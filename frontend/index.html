@@ -4361,15 +4361,17 @@
                         <div class="ambient-cover-glow"></div>
                     </div>
                     <div class="ambient-text-group">
-                        <div id="ambient-track-title" class="ambient-track-title" title="Titre du morceau">Titre du morceau</div>
+                        <div class="ambient-title-row">
+                            <div id="ambient-track-title" class="ambient-track-title" title="Titre du morceau">Titre du morceau</div>
+                            <!-- Bouton Déclinaisons Radio dans le centre de commandes (Mode Ambiance) -->
+                            <button type="button" id="ambient-radio-variants-btn" class="ambient-radio-variants-pill" style="display: none;" title="Changer de déclinaison radio">
+                                <span class="ambient-variants-icon">✨</span>
+                                <span id="ambient-radio-variants-label" class="ambient-variants-label">Déclinaisons</span>
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg>
+                            </button>
+                        </div>
                         <div id="ambient-track-sub" class="ambient-track-sub">Artiste &bull; Album</div>
                     </div>
-                    <!-- Bouton Déclinaisons Radio dans le centre de commandes (Mode Ambiance) -->
-                    <button type="button" id="ambient-radio-variants-btn" class="ambient-radio-variants-pill" style="display: none;" title="Changer de déclinaison radio">
-                        <span class="ambient-variants-icon">✨</span>
-                        <span id="ambient-radio-variants-label" class="ambient-variants-label">Déclinaisons</span>
-                        <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg>
-                    </button>
                 </div>
 
                 <!-- Centre : Commandes Transport & Scrubber -->
