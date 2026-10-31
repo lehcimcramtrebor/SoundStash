@@ -1325,8 +1325,14 @@ const RadioManager = {
             if (window.AmbientVisualizer && window.AmbientVisualizer.isActive) {
                 const ambTitle = document.getElementById("ambient-track-title");
                 const ambSub = document.getElementById("ambient-track-sub");
-                if (ambTitle) ambTitle.textContent = np.title || np.raw || this.state.currentStation.name;
-                if (ambSub) ambSub.textContent = `${this.state.currentStation.name} • ${np.raw}`;
+                if (ambTitle) {
+                    ambTitle.textContent = np.title || np.raw || this.state.currentStation.name;
+                    ambTitle.title = ambTitle.textContent;
+                }
+                if (ambSub) {
+                    ambSub.textContent = `${this.state.currentStation.name} • ${np.raw}`;
+                    ambSub.title = ambSub.textContent;
+                }
             }
 
             // Synchroniser le Grand Écran Radio (Now Playing) s'il est affiché

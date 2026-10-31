@@ -10102,8 +10102,14 @@ const AudioPlayer = {
         const ambientTitle = document.getElementById("ambient-track-title");
         const ambientSub = document.getElementById("ambient-track-sub");
         if (ambientThumb) ambientThumb.src = coverUrl;
-        if (ambientTitle) ambientTitle.textContent = trk.title;
-        if (ambientSub) ambientSub.textContent = `${trk.artist}${albumName ? " • " + albumName : ""}${albumYear}`;
+        if (ambientTitle) {
+            ambientTitle.textContent = trk.title;
+            ambientTitle.title = trk.title || "";
+        }
+        if (ambientSub) {
+            ambientSub.textContent = `${trk.artist}${albumName ? " • " + albumName : ""}${albumYear}`;
+            ambientSub.title = ambientSub.textContent;
+        }
 
         this.showPlayerBar();
         this.updateMiniDockVisibility();

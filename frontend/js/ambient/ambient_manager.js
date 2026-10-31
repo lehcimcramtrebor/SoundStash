@@ -628,8 +628,14 @@ const AmbientVisualizer = {
             const titleEl = document.getElementById("ambient-track-title");
             const subEl = document.getElementById("ambient-track-sub");
             const coverEl = document.getElementById("ambient-cover-thumb");
-            if (titleEl) titleEl.textContent = currentModalVideoItem.title || "Clip Vidéo";
-            if (subEl) subEl.textContent = `${currentModalVideoItem.artist || "Artiste"} • Clip Vidéo`;
+            if (titleEl) {
+                titleEl.textContent = currentModalVideoItem.title || "Clip Vidéo";
+                titleEl.title = titleEl.textContent;
+            }
+            if (subEl) {
+                subEl.textContent = `${currentModalVideoItem.artist || "Artiste"} • Clip Vidéo`;
+                subEl.title = subEl.textContent;
+            }
             if (coverEl) coverEl.src = currentModalVideoItem.thumbnail || "/static/placeholder-cover.svg";
 
             const playIcon = document.getElementById("ambient-icon-play");
@@ -674,8 +680,14 @@ const AmbientVisualizer = {
                 subText = subLabelBadge ? `${stationName} • ${subLabelBadge} • 📻 Direct` : `${stationName} • 📻 Flux en direct`;
             }
 
-            if (titleEl) titleEl.textContent = np ? np : stationName;
-            if (subEl) subEl.textContent = subText;
+            if (titleEl) {
+                titleEl.textContent = np ? np : stationName;
+                titleEl.title = titleEl.textContent;
+            }
+            if (subEl) {
+                subEl.textContent = subText;
+                subEl.title = subText;
+            }
             if (coverEl) {
                 let logo = station.favicon;
                 if (!logo || logo.includes("radio_placeholder") || logo.includes("upload.wikimedia.org")) {
