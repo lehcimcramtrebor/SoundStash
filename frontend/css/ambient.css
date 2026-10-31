@@ -292,10 +292,10 @@ body.video-playback-active .floating-fullscreen-btn,
 .ambient-controls-bar {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(380px, 520px) 1fr 240px;
+    grid-template-columns: minmax(0, 1fr) minmax(360px, 460px) minmax(0, 1fr);
     align-items: center;
-    gap: 20px;
-    width: min(1360px, 95vw);
+    gap: 24px;
+    width: min(1440px, 95vw);
     background: rgba(13, 10, 24, 0.78);
     backdrop-filter: blur(28px) saturate(180%);
     -webkit-backdrop-filter: blur(28px) saturate(180%);
@@ -347,7 +347,7 @@ body.video-playback-active .floating-fullscreen-btn,
 
 .ambient-text-group {
     min-width: 0;
-    flex: 1;
+    flex: 0 1 auto;
     display: flex;
     flex-direction: column;
     gap: 3px;
@@ -537,7 +537,8 @@ body.ambient-mode-active.ambient-video-hidden #video-modal-backdrop {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 12px;
+    gap: 10px;
+    min-width: 0;
 }
 
 .ambient-volume-slider {
@@ -610,24 +611,30 @@ body.ambient-mode-active.ambient-dock-pinned .ambient-dock-container {
 
 @media (min-width: 1680px) {
     .ambient-controls-bar {
-        width: min(1560px, 95vw);
-        grid-template-columns: minmax(440px, 620px) 1fr 260px;
+        width: min(1600px, 95vw);
+        grid-template-columns: minmax(0, 1fr) minmax(380px, 500px) minmax(0, 1fr);
     }
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1280px) {
     .ambient-controls-bar {
-        width: min(1140px, 96vw);
-        grid-template-columns: minmax(320px, 420px) 1fr 230px;
+        width: 96vw;
+        grid-template-columns: minmax(0, 1fr) minmax(300px, 380px) minmax(0, 1fr);
         gap: 16px;
-        padding: 12px 22px;
+        padding: 12px 20px;
+    }
+    .ambient-actions-right {
+        gap: 6px;
+    }
+    .ambient-volume-slider {
+        width: 64px;
     }
 }
 
 @media (max-width: 980px) {
     .ambient-controls-bar {
         width: 96vw;
-        grid-template-columns: minmax(260px, 340px) 1fr 210px;
+        grid-template-columns: minmax(0, 1fr) minmax(260px, 320px) minmax(0, 1fr);
         gap: 12px;
         padding: 10px 16px;
     }
