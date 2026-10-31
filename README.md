@@ -1,4 +1,4 @@
-# 🎵 SoundStash v6.1.1
+# 🎵 SoundStash v6.1.2
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -11,6 +11,17 @@
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v6.1.2
+
+### 📻 Accès Universel aux Déclinaisons Radio (Grand Écran & Mode Ambiance) & Résilience Réseau
+- **Déclinaisons Radio Accessibles dans la Colonne de Gauche du Grand Écran** : Lorsque vous écoutez une station appartenant à un réseau ou disposant de déclinaisons thématiques ou locales (ex: *Chante France*, *RTL2*, *NRJ*, *FIP*, *Skyrock*...), un nouveau panneau dédié s'affiche directement dans la colonne d'informations de gauche (sous les actions et métadonnées). Vous pouvez naviguer et basculer instantanément d'une déclinaison à l'autre en un clic tout en gardant un œil sur le direct.
+- **Accès Direct aux Déclinaisons depuis le Mode Ambiance (Centre de Commandes)** : En plein écran immersif (Mode Soirée / Ambiance), une nouvelle pilule lumineuse interactive `📻 X déclinaisons` apparaît dans le centre de commandes (dock inférieur). Un clic ouvre un popover glassmorphic suspendu permettant de zapper entre toutes les antennes du bouquet sans jamais quitter le visualiseur ni interrompre l'expérience visuelle.
+- **Synchronisation Instantanée & Universelle de l'Affichage** : Lors du changement de déclinaison, tous les composants d'affichage se synchronisent en temps réel : pochette de station, flux audio, métadonnées du direct (titre/artiste ICY), badge égaliseur animé, et mise à jour simultanée du Grand Écran et du Mode Ambiance.
+- **Moteur de Recherche Radio Résilient (Zero-Loss Cache Fallback)** : Intégration d'un système de secours automatique sur le cache local pour les recherches de stations. Même en cas d'indisponibilité ou d'erreur 503 des serveurs miroirs mondiaux Radio-Browser, vos recherches (ex: `rtl2`, `fip`, `jazz`) restent instantanées, complètes et ne disparaissent plus jamais intempestivement de l'écran.
+- **Résolution Ciblée du Bouquet RTL2** : Clarification et fiabilisation des flux officiels du réseau RTL2 (Direct National HD & antenne régionale Mulhouse) directement indexés et accessibles.
 
 ---
 
