@@ -4732,6 +4732,14 @@ def get_radio_pills_counts_endpoint(name: str = "", codes: str = ""):
     country_codes = [c.strip().upper() for c in codes.split(",") if c.strip()] if codes else []
     return {"counts": radio_manager.get_filter_pills_counts(name=name, country_codes=country_codes)}
 
+@app.get("/api/radio/bouquet")
+def get_radio_bouquet_endpoint(brand: str = "", station_id: str = "", station_name: str = ""):
+    """Retourne le bouquet complet de déclinaisons d'une station ou d'un réseau."""
+    bouquet = radio_manager.get_station_bouquet(brand=brand, station_id=station_id, station_name=station_name)
+    if bouquet:
+        return {"success": True, "bouquet": bouquet, "variants": bouquet.get("variants", [])}
+    return {"success": False, "bouquet": None, "variants": []}
+
 @app.post("/api/radio/test")
 def test_radio_stream_endpoint(url: str):
     """Teste la joignabilité d'un flux audio distant."""

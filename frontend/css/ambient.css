@@ -768,3 +768,181 @@ body.app-hidden .workshop-drawer {
 
 
 
+
+
+/* ==========================================================================
+   CENTRE DE COMMANDES AMBIANCE : DÉCLINAISONS RADIO v6.1.2
+   ========================================================================== */
+.ambient-radio-variants-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 46, 99, 0.22);
+    border: 1px solid rgba(255, 46, 99, 0.5);
+    color: #fff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    margin-left: 10px;
+    flex-shrink: 0;
+    user-select: none;
+}
+
+.ambient-radio-variants-pill:hover {
+    background: rgba(255, 46, 99, 0.45);
+    border-color: #ff2e63;
+    transform: scale(1.05);
+    box-shadow: 0 0 14px rgba(255, 46, 99, 0.55);
+}
+
+.ambient-radio-variants-pill .ambient-variants-icon {
+    font-size: 0.82rem;
+}
+
+/* Popover Flottant des Déclinaisons en Mode Ambiance */
+.ambient-variants-popover {
+    position: absolute;
+    bottom: 92px;
+    left: 20px;
+    width: 320px;
+    max-height: 380px;
+    background: rgba(18, 20, 32, 0.94);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 25px rgba(255, 46, 99, 0.22);
+    display: flex;
+    flex-direction: column;
+    z-index: 10000;
+    overflow: hidden;
+    animation: ambientPopoverFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes ambientPopoverFadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(12px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+.ambient-variants-popover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    background: rgba(255, 255, 255, 0.035);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ambient-variants-popover-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #fff;
+}
+
+.ambient-variants-close-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted, #a6adc8);
+    font-size: 1.3rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+    transition: color 0.15s ease;
+}
+
+.ambient-variants-close-btn:hover {
+    color: #fff;
+}
+
+.ambient-variants-popover-list {
+    display: flex;
+    flex-direction: column;
+    padding: 8px;
+    gap: 5px;
+    overflow-y: auto;
+    max-height: 310px;
+}
+
+.ambient-variants-popover-list::-webkit-scrollbar {
+    width: 5px;
+}
+.ambient-variants-popover-list::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.2);
+}
+.ambient-variants-popover-list::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 4px;
+}
+.ambient-variants-popover-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 46, 99, 0.5);
+}
+
+.ambient-variants-popover-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    gap: 8px;
+}
+
+.ambient-variants-popover-item:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.15);
+    transform: translateX(2px);
+}
+
+.ambient-variants-popover-item.is-active {
+    background: rgba(255, 46, 99, 0.22);
+    border-color: rgba(255, 46, 99, 0.55);
+    box-shadow: 0 0 12px rgba(255, 46, 99, 0.25);
+}
+
+.ambient-variants-item-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+    flex: 1;
+}
+
+.ambient-variants-item-name {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ambient-variants-popover-item.is-active .ambient-variants-item-name {
+    color: #ff5277;
+    font-weight: 700;
+}
+
+.ambient-variants-item-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.7rem;
+    color: var(--text-muted, #a6adc8);
+}

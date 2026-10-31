@@ -931,7 +931,79 @@ const RadioManager = {
         }
     },
 
-    async playStation(station) {
+    async getBouquetForStation(station) {
+        if (!station) return null;
+
+        // Si la station passée est déjà un bouquet complet
+        if (station.is_group && Array.isArray(station.variants) && station.variants.length > 0) {
+            return station;
+        }
+
+        const stId = station.id || station.stationuuid || station.url;
+        const brand = station.parent_brand || "";
+        const name = station.name || "";
+
+        // 1. Vérifier si currentMasterGroup correspond à cette station
+        if (this.state.currentMasterGroup && Array.isArray(this.state.currentMasterGroup.variants)) {
+            const mg = this.state.currentMasterGroup;
+            const hasVariant = mg.variants.some(v => (v.id || v.stationuuid || v.url) === stId || (v.url && v.url === station.url));
+            if (hasVariant || (brand && (mg.name === brand || mg.parent_brand === brand))) {
+                return mg;
+            }
+        }
+
+        // 2. Vérifier dans browseResults
+        if (Array.isArray(this.state.browseResults)) {
+            const grp = this.state.browseResults.find(g => g.is_group && (
+                (brand && (g.name === brand || g.parent_brand === brand)) ||
+                (Array.isArray(g.variants) && g.variants.some(v => (v.id || v.stationuuid || v.url) === stId || (v.url && v.url === station.url)))
+            ));
+            if (grp && Array.isArray(grp.variants) && grp.variants.length > 0) {
+                this.state.currentMasterGroup = grp;
+                return grp;
+            }
+        }
+
+        // 3. Vérifier dans countryCache
+        if (this.state.countryCache) {
+            for (const code of Object.keys(this.state.countryCache)) {
+                const list = this.state.countryCache[code];
+                if (Array.isArray(list)) {
+                    const grp = list.find(g => g.is_group && (
+                        (brand && (g.name === brand || g.parent_brand === brand)) ||
+                        (Array.isArray(g.variants) && g.variants.some(v => (v.id || v.stationuuid || v.url) === stId || (v.url && v.url === station.url)))
+                    ));
+                    if (grp && Array.isArray(grp.variants) && grp.variants.length > 0) {
+                        this.state.currentMasterGroup = grp;
+                        return grp;
+                    }
+                }
+            }
+        }
+
+        // 4. Appel ultra-rapide de l'API backend /api/radio/bouquet
+        try {
+            const qParams = new URLSearchParams();
+            if (brand) qParams.set("brand", brand);
+            if (stId && typeof stId === "string" && !stId.startsWith("http")) qParams.set("station_id", stId);
+            if (name) qParams.set("station_name", name);
+
+            const resp = await fetch(`/api/radio/bouquet?${qParams.toString()}`);
+            if (resp.ok) {
+                const data = await resp.json();
+                if (data && data.success && data.bouquet && Array.isArray(data.variants) && data.variants.length > 0) {
+                    this.state.currentMasterGroup = data.bouquet;
+                    return data.bouquet;
+                }
+            }
+        } catch (e) {
+            console.warn("[RadioManager] Erreur récupération bouquet:", e);
+        }
+
+        return null;
+    },
+
+    async playStation(station, opts = {}) {
         if (!station) return;
         let actualStation = station;
 
@@ -943,12 +1015,10 @@ const RadioManager = {
             const selectedIdx = selectEl ? (parseInt(selectEl.value, 10) || 0) : 0;
             actualStation = station.variants[selectedIdx] || station.default_station || station.variants[0];
         } else {
-            if (station.parent_brand && this.state.browseResults) {
-                const parentGrp = this.state.browseResults.find(g => g.is_group && g.name === station.parent_brand);
-                this.state.currentMasterGroup = parentGrp || null;
-            } else {
-                this.state.currentMasterGroup = null;
-            }
+            // Identifier et sauvegarder le bouquet associé de façon asynchrone
+            this.getBouquetForStation(station).then(b => {
+                if (b) this.state.currentMasterGroup = b;
+            }).catch(() => {});
         }
 
         // --- INTERCEPTION : Si la station demandée est déjà celle en cours d'écoute ---
@@ -1014,12 +1084,22 @@ const RadioManager = {
             }
 
             if (window.AudioPlayer && typeof window.AudioPlayer.playRadioStream === "function") {
-                window.AudioPlayer.playRadioStream(actualStation);
+                window.AudioPlayer.playRadioStream(actualStation, opts);
             }
 
             this.state.isPlaying = true;
             this.renderGrid();
             this.startStatusPolling();
+
+            // Rafraîchir immédiatement la page dédiée Grand Écran
+            if (window.AudioPlayer && typeof window.AudioPlayer.renderPlayerTab === "function") {
+                window.AudioPlayer.renderPlayerTab();
+            }
+
+            // Rafraîchir immédiatement le Mode Ambiance
+            if (window.AmbientVisualizer && window.AmbientVisualizer.isActive && typeof window.AmbientVisualizer.syncState === "function") {
+                window.AmbientVisualizer.syncState();
+            }
         } catch (err) {
             console.error("[RadioManager] Échec lecture radio:", err);
             if (typeof showToast === "function") {

@@ -179,6 +179,34 @@ const AmbientVisualizer = {
         this.updateDockPinnedUI();
 
         // Boutons déclencheurs (Universels depuis n'importe quel écran)
+        // Bouton et Popover des Déclinaisons Radio dans le centre de commandes
+        const btnRadioVariants = document.getElementById("ambient-radio-variants-btn");
+        const popoverVariants = document.getElementById("ambient-radio-variants-popover");
+        const closeVariantsBtn = document.getElementById("ambient-variants-close-btn");
+
+        if (btnRadioVariants && popoverVariants) {
+            btnRadioVariants.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const isShown = (popoverVariants.style.display === "flex");
+                popoverVariants.style.display = isShown ? "none" : "flex";
+                this.handleUserActivity();
+            });
+        }
+        if (closeVariantsBtn && popoverVariants) {
+            closeVariantsBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                popoverVariants.style.display = "none";
+                this.handleUserActivity();
+            });
+        }
+        document.addEventListener("click", (e) => {
+            if (popoverVariants && popoverVariants.style.display === "flex") {
+                if (!popoverVariants.contains(e.target) && (!btnRadioVariants || !btnRadioVariants.contains(e.target))) {
+                    popoverVariants.style.display = "none";
+                }
+            }
+        });
+
         const btnHeader = document.getElementById("btn-ambient-mode");
         const btnMini = document.getElementById("mini-player-ambient-btn");
         const btnFocus = document.getElementById("player-now-playing-ambient-btn");
@@ -530,6 +558,8 @@ const AmbientVisualizer = {
         }
         const overlay = document.getElementById("ambient-mode-overlay");
         if (overlay) overlay.style.display = "none";
+        const popover = document.getElementById("ambient-radio-variants-popover");
+        if (popover) popover.style.display = "none";
 
         // Si une vidéo était ouverte, rétablir la classe de théâtre vidéo
         if (currentModalVideoItem && document.getElementById("video-modal-backdrop")?.classList.contains("active")) {
@@ -671,8 +701,87 @@ const AmbientVisualizer = {
             if (typeof window.updateVideoToggleButtons === "function") {
                 window.updateVideoToggleButtons();
             }
+
+            // Gestion du sélecteur de déclinaisons dans le centre de commandes (Mode Ambiance)
+            const btnVariants = document.getElementById("ambient-radio-variants-btn");
+            const lblVariants = document.getElementById("ambient-radio-variants-label");
+            const popoverEl = document.getElementById("ambient-radio-variants-popover");
+            const popoverCount = document.getElementById("ambient-variants-count-badge");
+            const popoverList = document.getElementById("ambient-variants-popover-list");
+
+            const renderAmbientVariants = (variants) => {
+                if (!Array.isArray(variants) || variants.length <= 1) {
+                    if (btnVariants) btnVariants.style.display = "none";
+                    if (popoverEl) popoverEl.style.display = "none";
+                    return;
+                }
+                if (btnVariants) {
+                    btnVariants.style.display = "inline-flex";
+                    if (lblVariants) lblVariants.textContent = `${variants.length} déclinaisons`;
+                }
+                if (popoverCount) popoverCount.textContent = variants.length;
+                if (popoverList) {
+                    const curId = station.id || station.stationuuid || station.url;
+                    popoverList.innerHTML = variants.map((v, vIdx) => {
+                        const vId = v.id || v.stationuuid || v.url;
+                        const isThis = (vId === curId || (v.url && v.url === station.url));
+                        const vSub = v.sub_label
+                            ? (v.sub_label_type === "location" ? `📍 ${v.sub_label}` : `🏷️ ${v.sub_label}`)
+                            : (v.sub_label_type === "parent" ? "🇫🇷 Direct National" : v.name);
+                        const fmt = v.bitrate ? `${v.bitrate}k` : (v.codec || "MP3");
+
+                        return `
+                            <div class="ambient-variants-popover-item ${isThis ? 'is-active' : ''}" data-ambient-variant-idx="${vIdx}" title="Écouter ${escapeHtml(v.name)}">
+                                <div class="ambient-variants-item-info">
+                                    <span class="ambient-variants-item-name">${escapeHtml(v.name)}</span>
+                                    <div class="ambient-variants-item-meta">
+                                        <span>${escapeHtml(vSub)}</span>
+                                        <span>•</span>
+                                        <span>${escapeHtml(fmt)}</span>
+                                    </div>
+                                </div>
+                                ${isThis ? `
+                                    <span class="player-equalizer-bars" style="display: inline-flex;">
+                                        <span class="player-equalizer-bar"></span>
+                                        <span class="player-equalizer-bar"></span>
+                                        <span class="player-equalizer-bar"></span>
+                                    </span>
+                                ` : `
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="opacity: 0.6;"><path d="M8 5v14l11-7z"/></svg>
+                                `}
+                            </div>
+                        `;
+                    }).join('');
+
+                    popoverList.querySelectorAll(".ambient-variants-popover-item").forEach(item => {
+                        item.addEventListener("click", () => {
+                            const idx = parseInt(item.getAttribute("data-ambient-variant-idx"), 10);
+                            if (variants[idx] && rm) {
+                                rm.playStation(variants[idx], { keepAmbient: true });
+                            }
+                        });
+                    });
+                }
+            };
+
+            if (rm && typeof rm.getBouquetForStation === "function") {
+                rm.getBouquetForStation(station).then(b => {
+                    if (b && Array.isArray(b.variants) && b.variants.length > 1) {
+                        renderAmbientVariants(b.variants);
+                    } else {
+                        renderAmbientVariants([]);
+                    }
+                }).catch(() => renderAmbientVariants([]));
+            } else {
+                renderAmbientVariants([]);
+            }
+
             return;
         } else {
+            const btnVariants = document.getElementById("ambient-radio-variants-btn");
+            const popoverEl = document.getElementById("ambient-radio-variants-popover");
+            if (btnVariants) btnVariants.style.display = "none";
+            if (popoverEl) popoverEl.style.display = "none";
             const ambShuffleBtn = document.getElementById("ambient-shuffle-btn");
             const ambRepeatBtn = document.getElementById("ambient-repeat-btn");
             if (ambShuffleBtn) ambShuffleBtn.style.display = "inline-flex";

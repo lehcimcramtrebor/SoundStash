@@ -1239,3 +1239,144 @@
     border-color: #ffffff;
     color: #ffffff;
 }
+
+
+/* ==========================================================================
+   VOLET LATÉRAL GAUCHE GRAND ÉCRAN : DÉCLINAISONS DU RÉSEAU v6.1.2
+   ========================================================================== */
+.radio-sidebar-declinations-card {
+    margin-top: 14px;
+    background: rgba(18, 22, 34, 0.78);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 10px 10px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    width: 100%;
+    box-sizing: border-box;
+    transition: all 0.2s ease;
+}
+
+.radio-sidebar-declinations-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 7px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.radio-sidebar-declinations-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #fff;
+    letter-spacing: 0.2px;
+}
+
+.radio-sidebar-declinations-icon {
+    font-size: 0.88rem;
+}
+
+.radio-sidebar-declinations-brand {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--text-muted, #a6adc8);
+    max-width: 95px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.radio-sidebar-declinations-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 250px;
+    overflow-y: auto;
+    padding-right: 3px;
+}
+
+.radio-sidebar-declinations-list::-webkit-scrollbar {
+    width: 4px;
+}
+.radio-sidebar-declinations-list::-webkit-scrollbar-track {
+    background: rgba(0, 0, 0, 0.2);
+    border-radius: 4px;
+}
+.radio-sidebar-declinations-list::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 4px;
+}
+.radio-sidebar-declinations-list::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 46, 99, 0.5);
+}
+
+.radio-sidebar-declination-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+    gap: 6px;
+    user-select: none;
+}
+
+.radio-sidebar-declination-item:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.16);
+    transform: translateX(2px);
+}
+
+.radio-sidebar-declination-item.is-active {
+    background: rgba(255, 46, 99, 0.20);
+    border-color: rgba(255, 46, 99, 0.55);
+    box-shadow: 0 0 12px rgba(255, 46, 99, 0.25);
+}
+
+.radio-sidebar-declination-item-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+    flex: 1;
+}
+
+.radio-sidebar-declination-item-name {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text, #cdd6f4);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.radio-sidebar-declination-item.is-active .radio-sidebar-declination-item-name {
+    color: #ff5277;
+    font-weight: 700;
+}
+
+.radio-sidebar-declination-item-badge {
+    font-size: 0.65rem;
+    font-weight: 600;
+    color: var(--text-muted, #a6adc8);
+    background: rgba(0, 0, 0, 0.32);
+    padding: 1px 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.radio-sidebar-declination-item.is-active .radio-sidebar-declination-item-badge {
+    background: rgba(255, 46, 99, 0.35);
+    color: #fff;
+}

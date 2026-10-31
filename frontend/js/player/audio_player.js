@@ -9864,7 +9864,7 @@ const AudioPlayer = {
         }).catch(() => {});
     },
 
-    playRadioStream(station) {
+    playRadioStream(station, opts = {}) {
         if (!station) return;
         this.isRadioPlaying = true;
         this.currentRadio = station;
@@ -9968,11 +9968,17 @@ const AudioPlayer = {
         if (typeof closeWorkshopDrawer === "function" && typeof isWorkshopDrawerOpen !== "undefined" && isWorkshopDrawerOpen) {
             closeWorkshopDrawer();
         }
-        if (typeof enterPlayerMode === "function" && typeof isPlayerModeActive !== "undefined" && !isPlayerModeActive) {
-            enterPlayerMode();
+        const inAmbient = Boolean(window.AmbientVisualizer && window.AmbientVisualizer.isActive);
+        if (!inAmbient && (!opts || !opts.keepAmbient)) {
+            if (typeof enterPlayerMode === "function" && typeof isPlayerModeActive !== "undefined" && !isPlayerModeActive) {
+                enterPlayerMode();
+            }
+            this.setView("now-playing");
         }
-        this.setView("now-playing");
         this.renderPlayerTab();
+        if (inAmbient && window.AmbientVisualizer && typeof window.AmbientVisualizer.syncState === "function") {
+            window.AmbientVisualizer.syncState();
+        }
     },
 
     updateDisplayedAlbumUI() {
@@ -10176,7 +10182,60 @@ const AudioPlayer = {
             if (addPl) addPl.style.display = "none";
             if (onlineDown) onlineDown.style.display = "none";
 
-            // Identification du bouquet de déclinaisons de cette station
+            // Helper : rendu du volet déclinaisons sous les infos de gauche
+            const renderSidebarDeclinations = (variants, bName) => {
+                const sidebarDecl = document.getElementById("player-radio-declinations-sidebar");
+                const sidebarCount = document.getElementById("player-radio-sidebar-count-badge");
+                const sidebarBrand = document.getElementById("player-radio-sidebar-brand");
+                const sidebarList = document.getElementById("player-radio-sidebar-list");
+                if (!sidebarDecl || !sidebarList) return;
+
+                if (!Array.isArray(variants) || variants.length <= 1) {
+                    sidebarDecl.style.display = "none";
+                    return;
+                }
+
+                sidebarDecl.style.display = "flex";
+                if (sidebarCount) sidebarCount.textContent = variants.length;
+                if (sidebarBrand) sidebarBrand.textContent = bName || st.parent_brand || st.name || "";
+
+                const curId = st.id || st.stationuuid || st.url;
+                sidebarList.innerHTML = variants.map((v, vIdx) => {
+                    const vId = v.id || v.stationuuid || v.url;
+                    const isThisStation = (vId === curId || (v.url && v.url === st.url));
+                    const vSub = v.sub_label
+                        ? (v.sub_label_type === "location" ? `📍 ${v.sub_label}` : `🏷️ ${v.sub_label}`)
+                        : (v.sub_label_type === "parent" ? "🇫🇷 Direct National" : v.name);
+                    const fmt = v.bitrate ? `${v.bitrate}k` : (v.codec || "MP3");
+
+                    return `
+                        <div class="radio-sidebar-declination-item ${isThisStation ? 'is-active' : ''}" data-sidebar-variant-idx="${vIdx}" title="Écouter ${escapeHtml(v.name)}">
+                            <div class="radio-sidebar-declination-item-left">
+                                ${isThisStation ? `
+                                    <span class="player-equalizer-bars" style="display: inline-flex; margin-right: 2px;">
+                                        <span class="player-equalizer-bar"></span>
+                                        <span class="player-equalizer-bar"></span>
+                                        <span class="player-equalizer-bar"></span>
+                                    </span>
+                                ` : `<span style="font-size: 0.72rem; opacity: 0.6; min-width: 14px;">${vIdx + 1}</span>`}
+                                <span class="radio-sidebar-declination-item-name">${escapeHtml(v.name)}</span>
+                            </div>
+                            <span class="radio-sidebar-declination-item-badge">${escapeHtml(vSub)} • ${escapeHtml(fmt)}</span>
+                        </div>
+                    `;
+                }).join('');
+
+                sidebarList.querySelectorAll(".radio-sidebar-declination-item").forEach(item => {
+                    item.addEventListener("click", () => {
+                        const idx = parseInt(item.getAttribute("data-sidebar-variant-idx"), 10);
+                        if (variants[idx] && window.RadioManager) {
+                            window.RadioManager.playStation(variants[idx]);
+                        }
+                    });
+                });
+            };
+
+            // Identification synchrone puis asynchrone du bouquet de déclinaisons de cette station
             let bouquetVariants = [];
             let bouquetName = "";
             if (window.RadioManager) {
@@ -10184,6 +10243,9 @@ const AudioPlayer = {
                 if (st.is_group && Array.isArray(st.variants)) {
                     bouquetVariants = st.variants;
                     bouquetName = st.name;
+                } else if (rm.state.currentMasterGroup && Array.isArray(rm.state.currentMasterGroup.variants)) {
+                    bouquetVariants = rm.state.currentMasterGroup.variants;
+                    bouquetName = rm.state.currentMasterGroup.name;
                 } else if (st.parent_brand && Array.isArray(rm.state.browseResults)) {
                     const grp = rm.state.browseResults.find(g => g.is_group && (g.name === st.parent_brand || g.parent_brand === st.parent_brand));
                     if (grp && Array.isArray(grp.variants)) {
@@ -10191,10 +10253,24 @@ const AudioPlayer = {
                         bouquetName = grp.name;
                     }
                 }
-                if (!bouquetVariants.length && rm.state.currentMasterGroup && Array.isArray(rm.state.currentMasterGroup.variants)) {
-                    bouquetVariants = rm.state.currentMasterGroup.variants;
-                    bouquetName = rm.state.currentMasterGroup.name;
-                }
+            }
+
+            if (bouquetVariants.length > 1) {
+                renderSidebarDeclinations(bouquetVariants, bouquetName);
+            } else if (window.RadioManager && typeof window.RadioManager.getBouquetForStation === "function") {
+                window.RadioManager.getBouquetForStation(st).then(b => {
+                    if (b && Array.isArray(b.variants) && b.variants.length > 1) {
+                        renderSidebarDeclinations(b.variants, b.name);
+                        // Si le volet droit n'avait pas affiché les déclinaisons, réactualiser
+                        const rightSec = container ? container.querySelector(".radio-declinations-section") : null;
+                        if (!rightSec && container) {
+                            this.renderPlayerTab();
+                        }
+                    }
+                }).catch(() => {});
+            } else {
+                const sidebarDecl = document.getElementById("player-radio-declinations-sidebar");
+                if (sidebarDecl) sidebarDecl.style.display = "none";
             }
 
             const currentOffset = window.RadioManager ? window.RadioManager.state.currentOffset : 0;
@@ -10411,6 +10487,10 @@ const AudioPlayer = {
             }
             return;
         }
+
+        // Masquer le volet des déclinaisons radio hors mode radio
+        const sidebarDeclinations = document.getElementById("player-radio-declinations-sidebar");
+        if (sidebarDeclinations) sidebarDeclinations.style.display = "none";
 
         // Restaurer la visibilité des boutons albums
         const playAll = document.getElementById("player-now-playing-btn-play-all");

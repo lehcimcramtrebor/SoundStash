@@ -829,7 +829,7 @@ class RadioManager:
             try:
                 RADIOS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
                 initial_data = {
-                    "version": "6.1.0",
+                    "version": "6.1.2",
                     "favorites": DEFAULT_CURATED_STATIONS,
                     "custom": []
                 }
@@ -1170,6 +1170,64 @@ class RadioManager:
             logger.warning(f"[RadioManager] Erreur lecture caches locaux: {e}")
 
         return stations
+
+    def get_station_bouquet(
+        self,
+        brand: str = "",
+        station_id: str = "",
+        station_name: str = ""
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Récupère le bouquet complet de déclinaisons pour une station ou une marque mère,
+        en consultant l'ensemble des catalogues locaux (cache pays, favoris, sélections intégrées).
+        """
+        target_brand = (brand or "").strip()
+        all_st = self.get_all_cached_and_local_stations()
+
+        # Si un ID de station est fourni, retrouver la station pour déduire la marque parente
+        if not target_brand and station_id:
+            for s in all_st:
+                sid = s.get("id") or s.get("stationuuid") or s.get("url")
+                if sid == station_id:
+                    target_brand = s.get("parent_brand") or ""
+                    if not target_brand:
+                        m = detect_parent_brand_and_sublabel(s.get("name", ""))
+                        if m:
+                            target_brand = m[0]
+                    break
+
+        # Si aucun parent_brand mais station_name fourni
+        if not target_brand and station_name:
+            m = detect_parent_brand_and_sublabel(station_name)
+            if m:
+                target_brand = m[0]
+            else:
+                target_brand = station_name.strip()
+
+        if not target_brand:
+            return None
+
+        # Collecter toutes les stations de cette marque mère
+        matching: List[Dict[str, Any]] = []
+        for s in all_st:
+            pb = s.get("parent_brand")
+            if not pb:
+                m = detect_parent_brand_and_sublabel(s.get("name", ""))
+                if m:
+                    pb = m[0]
+            if pb and pb.lower() == target_brand.lower():
+                matching.append(s)
+
+        if not matching:
+            return None
+
+        grouped = group_stations_by_brand(matching)
+        if grouped:
+            for g in grouped:
+                if g.get("name", "").lower() == target_brand.lower() or g.get("parent_brand", "").lower() == target_brand.lower():
+                    return g
+            return grouped[0]
+        return None
 
     def search_stations(
         self,
