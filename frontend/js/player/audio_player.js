@@ -7335,7 +7335,7 @@ const AudioPlayer = {
                 this._isRestoringSavedSession = false;
                 this._hasPlayedInCurrentRun = true;
                 if (window.RadioManager && typeof window.RadioManager.playStation === "function") {
-                    window.RadioManager.playStation(this.currentRadio);
+                    window.RadioManager.playStation(this.currentRadio, { forceReload: true });
                     return;
                 }
             }
@@ -7417,7 +7417,7 @@ const AudioPlayer = {
                 this._isRestoringSavedSession = false;
                 this._hasPlayedInCurrentRun = true;
                 if (window.RadioManager && typeof window.RadioManager.playStation === "function") {
-                    window.RadioManager.playStation(this.currentRadio);
+                    window.RadioManager.playStation(this.currentRadio, { forceReload: true });
                     return;
                 }
             }
@@ -10123,6 +10123,7 @@ const AudioPlayer = {
             if (emptyState) emptyState.style.display = "none";
             if (mainLayout) mainLayout.style.display = "flex";
             const st = this.currentRadio;
+            const curStationId = st.id || st.stationuuid || st.url;
             const logo = st.favicon || (window.RadioManager ? window.RadioManager.getProceduralStationCover(st.name, st.tags, st.country) : "/static/assets/radio_placeholder.svg");
 
             const coverImg = document.getElementById("player-cover-img");
@@ -10260,6 +10261,11 @@ const AudioPlayer = {
             } else if (window.RadioManager && typeof window.RadioManager.getBouquetForStation === "function") {
                 window.RadioManager.getBouquetForStation(st).then(b => {
                     if (b && Array.isArray(b.variants) && b.variants.length > 1) {
+                        if (window.RadioManager) window.RadioManager.state.currentMasterGroup = b;
+                        if (!st.variants) {
+                            st.variants = b.variants;
+                            st.parent_brand = b.brand || b.name;
+                        }
                         renderSidebarDeclinations(b.variants, b.name);
                         // Si le volet droit n'avait pas affiché les déclinaisons, réactualiser
                         const rightSec = container ? container.querySelector(".radio-declinations-section") : null;
@@ -10471,12 +10477,13 @@ const AudioPlayer = {
 
                 // Clic sur les déclinaisons de bouquet
                 container.querySelectorAll(".radio-declination-row").forEach(row => {
-                    row.addEventListener("click", () => {
+                    row.addEventListener("click", (e) => {
+                        e.stopPropagation();
                         const idx = parseInt(row.getAttribute("data-declination-idx"), 10);
                         if (!isNaN(idx) && bouquetVariants[idx] && window.RadioManager) {
                             const v = bouquetVariants[idx];
                             const vId = v.id || v.stationuuid || v.url;
-                            if (vId === curId) {
+                            if (vId === curStationId || (v.url && v.url === st.url)) {
                                 window.AudioPlayer.togglePlayPause();
                             } else {
                                 window.RadioManager.playStation(v);

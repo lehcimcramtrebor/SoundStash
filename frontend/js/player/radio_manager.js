@@ -1022,12 +1022,29 @@ const RadioManager = {
         }
 
         // --- INTERCEPTION : Si la station demandée est déjà celle en cours d'écoute ---
-        const curStation = this.state.currentStation || (window.AudioPlayer ? window.AudioPlayer.currentRadio : null);
+        const ap = window.AudioPlayer;
+        const curStation = this.state.currentStation || (ap ? ap.currentRadio : null);
         const curId = curStation ? (curStation.id || curStation.stationuuid || curStation.url) : null;
         const targetId = actualStation.id || actualStation.stationuuid || actualStation.url;
+
+        // Conditions strictes pour intercepter sans recharger :
+        // 1. AudioPlayer doit être actif et jouer effectivement dans cette session
+        // 2. Le flux audio HTML5 doit être déjà connecté et non vide (/api/radio/stream)
+        // 3. Ce ne doit PAS être une reprise de session au démarrage
+        // 4. L'option forceReload ne doit pas être demandée
+        const isAudioActiveInCurrentRun = Boolean(
+            !opts.forceReload &&
+            ap &&
+            ap.audio &&
+            ap.audio.src &&
+            ap.audio.src.includes("/api/radio/stream") &&
+            ap._hasPlayedInCurrentRun &&
+            !ap._isRestoringSavedSession
+        );
+
         const isCurrentRadioPlaying = Boolean(
-            window.AudioPlayer &&
-            window.AudioPlayer.isRadioPlaying &&
+            isAudioActiveInCurrentRun &&
+            ap.isRadioPlaying &&
             curId &&
             targetId &&
             (curId === targetId || (curStation.url && curStation.url === actualStation.url))
@@ -1036,11 +1053,11 @@ const RadioManager = {
         if (isCurrentRadioPlaying) {
             // L'utilisateur clique sur la radio qu'il est déjà en train d'écouter :
             // Pas de coupure audio, pas de rechargement du flux, simple redirection vers le Grand Écran
-            if (window.AudioPlayer && window.AudioPlayer.audio && window.AudioPlayer.audio.paused && window.AudioPlayer.audio.src) {
-                window.AudioPlayer.audio.play().catch(() => {});
-                window.AudioPlayer.isPlaying = true;
+            if (ap.audio && ap.audio.paused && ap.audio.src) {
+                ap.audio.play().catch(() => {});
+                ap.isPlaying = true;
                 this.state.isPlaying = true;
-                window.AudioPlayer.updatePlayStateUI();
+                ap.updatePlayStateUI();
                 this.renderGrid();
             }
             if (this.state.activeGroup) {
@@ -1052,9 +1069,9 @@ const RadioManager = {
             if (typeof enterPlayerMode === "function" && typeof isPlayerModeActive !== "undefined" && !isPlayerModeActive) {
                 enterPlayerMode();
             }
-            if (window.AudioPlayer) {
-                window.AudioPlayer.setView("now-playing");
-                window.AudioPlayer.renderPlayerTab();
+            if (ap) {
+                ap.setView("now-playing");
+                ap.renderPlayerTab();
             }
             if (typeof showToast === "function") {
                 showToast(`📻 Déjà à l'écoute : ${actualStation.name || "Station en direct"}`, "info", 1800);
