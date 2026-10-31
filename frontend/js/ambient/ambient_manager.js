@@ -188,7 +188,12 @@ const AmbientVisualizer = {
             btnRadioVariants.addEventListener("click", (e) => {
                 e.stopPropagation();
                 const isShown = (popoverVariants.style.display === "flex");
-                popoverVariants.style.display = isShown ? "none" : "flex";
+                if (!isShown) {
+                    popoverVariants.style.display = "flex";
+                    this.updateVariantsPopoverPosition();
+                } else {
+                    popoverVariants.style.display = "none";
+                }
                 this.handleUserActivity();
             });
         }
@@ -204,6 +209,11 @@ const AmbientVisualizer = {
                 if (!popoverVariants.contains(e.target) && (!btnRadioVariants || !btnRadioVariants.contains(e.target))) {
                     popoverVariants.style.display = "none";
                 }
+            }
+        });
+        window.addEventListener("resize", () => {
+            if (this.isActive && popoverVariants && popoverVariants.style.display === "flex") {
+                this.updateVariantsPopoverPosition();
             }
         });
 
@@ -761,6 +771,12 @@ const AmbientVisualizer = {
                             }
                         });
                     });
+
+                    // Si le popover est actuellement ouvert, recalibrer sa position
+                    const popoverEl = document.getElementById("ambient-radio-variants-popover");
+                    if (popoverEl && popoverEl.style.display === "flex") {
+                        this.updateVariantsPopoverPosition();
+                    }
                 }
             };
 
@@ -817,7 +833,31 @@ const AmbientVisualizer = {
         if (typeof window.updateVideoToggleButtons === "function") {
             window.updateVideoToggleButtons();
         }
-    }
+    },
+    updateVariantsPopoverPosition() {
+        const btn = document.getElementById("ambient-radio-variants-btn");
+        const popover = document.getElementById("ambient-radio-variants-popover");
+        const bar = document.getElementById("ambient-controls-bar");
+        if (!btn || !popover || !bar || popover.style.display !== "flex") return;
+
+        const btnRect = btn.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        const popoverWidth = popover.offsetWidth || 340;
+
+        // Calcul du centre horizontal du bouton par rapport au bord gauche de la barre de contrôle
+        const btnCenterInBar = (btnRect.left - barRect.left) + (btnRect.width / 2);
+        let left = btnCenterInBar - (popoverWidth / 2);
+
+        // Gardes anti-débordement à l'intérieur de la barre
+        const minLeft = 12;
+        const maxLeft = Math.max(minLeft, barRect.width - popoverWidth - 12);
+        left = Math.max(minLeft, Math.min(left, maxLeft));
+
+        // Positionnement horizontal et calcul de la flèche indicatrice
+        popover.style.left = `${Math.round(left)}px`;
+        const arrowX = Math.round(btnCenterInBar - left);
+        popover.style.setProperty("--popover-arrow-x", `${Math.max(16, Math.min(popoverWidth - 16, arrowX))}px`);
+    },
 };
 
 window.AmbientVisualizer = AmbientVisualizer;

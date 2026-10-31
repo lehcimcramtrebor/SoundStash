@@ -290,6 +290,7 @@ body.video-playback-active .floating-fullscreen-btn,
 }
 
 .ambient-controls-bar {
+    position: relative;
     display: grid;
     grid-template-columns: 290px 1fr 240px;
     align-items: center;
@@ -808,21 +809,46 @@ body.app-hidden .workshop-drawer {
 /* Popover Flottant des Déclinaisons en Mode Ambiance */
 .ambient-variants-popover {
     position: absolute;
-    bottom: 92px;
-    left: 20px;
-    width: 320px;
+    bottom: calc(100% + 14px);
+    left: 16px;
+    width: 340px;
     max-height: 380px;
-    background: rgba(18, 20, 32, 0.94);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    border-radius: 14px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75), 0 0 25px rgba(255, 46, 99, 0.22);
+    background: rgba(18, 20, 32, 0.95);
+    backdrop-filter: blur(24px) saturate(160%);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 16px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.8), 0 0 25px rgba(255, 46, 99, 0.25);
     display: flex;
     flex-direction: column;
     z-index: 10000;
-    overflow: hidden;
+    overflow: visible;
     animation: ambientPopoverFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ambient-variants-popover::after {
+    content: "";
+    position: absolute;
+    bottom: -6px;
+    left: var(--popover-arrow-x, 50%);
+    transform: translateX(-50%) rotate(45deg);
+    width: 12px;
+    height: 12px;
+    background: rgba(18, 20, 32, 0.95);
+    border-right: 1px solid rgba(255, 255, 255, 0.15);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+    pointer-events: none;
+}
+
+[data-theme="light"] .ambient-variants-popover {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(236, 72, 153, 0.4);
+    box-shadow: 0 16px 40px rgba(217, 70, 239, 0.25), 0 0 25px rgba(236, 72, 153, 0.2);
+}
+
+[data-theme="light"] .ambient-variants-popover::after {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(236, 72, 153, 0.4);
 }
 
 @keyframes ambientPopoverFadeIn {
@@ -843,6 +869,8 @@ body.app-hidden .workshop-drawer {
     padding: 10px 14px;
     background: rgba(255, 255, 255, 0.035);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-top-left-radius: 15px;
+    border-top-right-radius: 15px;
 }
 
 .ambient-variants-popover-title {
@@ -876,6 +904,8 @@ body.app-hidden .workshop-drawer {
     gap: 5px;
     overflow-y: auto;
     max-height: 310px;
+    border-bottom-left-radius: 15px;
+    border-bottom-right-radius: 15px;
 }
 
 .ambient-variants-popover-list::-webkit-scrollbar {
