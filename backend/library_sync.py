@@ -801,7 +801,7 @@ def heal_misplaced_albums(
 
                     # Nettoyer l'ancien dossier artiste s'il est désormais vide
                     safe_clean_empty_artist_dir(artist_dir)
-
+                    _remap_moved_album_references(album_dir, target_album_dir)
 
                     actions_count += 1
                     msg = f"🔄 Réalignement : '{album_dir.name}' replacé sous '{tag_artist}' (au lieu de '{parent_artist_name}')"
@@ -813,6 +813,20 @@ def heal_misplaced_albums(
                     logger.error(f"Erreur déplacement album mal placé '{album_dir.name}': {e}", exc_info=True)
 
     return actions_count
+
+def _remap_moved_album_references(old_dir: Path, new_dir: Path) -> None:
+    """Met à jour les statistiques d'écoute et playlists utilisateur après déplacement/renommage d'album."""
+    try:
+        from backend.playback_stats import playback_stats
+        playback_stats.remap_album_paths(old_dir, new_dir)
+    except Exception:
+        pass
+    try:
+        from backend.playlist_manager import playlist_manager
+        playlist_manager.remap_album_paths(old_dir, new_dir)
+    except Exception:
+        pass
+
 
 def heal_misnamed_albums(
     library_dir: Path,
@@ -893,9 +907,15 @@ def heal_misnamed_albums(
 
                 if should_rename:
                     target_path = album_dir.parent / safe_album_name
-                    if not target_path.exists():
+                    is_case_only = target_path.resolve() == album_dir.resolve() and target_path.name != album_dir.name
+                    if not target_path.exists() or is_case_only:
                         try:
-                            album_dir.rename(target_path)
+                            if is_case_only:
+                                from backend.tagger import _rename_dir_case_safe
+                                _rename_dir_case_safe(album_dir, target_path)
+                            else:
+                                album_dir.rename(target_path)
+                            _remap_moved_album_references(album_dir, target_path)
                             actions_count += 1
                             msg = f"✏️ Harmonisation : Dossier renommé en '{safe_album_name}' (au lieu de '{album_dir.name}')"
                             logger.info(msg)
@@ -1293,9 +1313,9 @@ class LibraryWatcher(threading.Thread):
                         # Exécuter aussi une vérification d'auto-organisation silencieuse si nécessaire
                         synchronize_collection(target_path, is_automatic=True)
                         self._last_signature = self.compute_signature(target_path)
-                    elif sig != self._last_signature:
+                    elif sig is not None and sig != self._last_signature:
                         had_change = True
-                        is_deletion = bool(self._last_signature and len(sig) < len(self._last_signature))
+                        is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
                         logger.info(f"Changement détecté dans la collection musicale (suppression={is_deletion})...")
                         if not is_deletion:
                             time.sleep(1.2)

@@ -1,13 +1,17 @@
 import asyncio
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import sys
 import threading
 import subprocess
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 from pathlib import Path
 from typing import Optional, List, Union
 import httpx
@@ -36,7 +40,8 @@ from backend.tagger import (
     save_pending_substitutes, clear_pending_substitutes,
     save_editor_draft, clear_editor_draft, clean_artist_name,
     extract_embedded_cover, consolidate_album_cover, parse_track_filename,
-    invalidate_album_cache, sanitize_folder_name, classify_album_type
+    invalidate_album_cache, sanitize_folder_name, classify_album_type,
+    escape_lucene_phrase, escape_lucene_query, embed_cover_with_kid3, _kid3_escape
 )
 from backend.ytm_client import (
     extract_ytm_browse_id, browse_ytm_innertube, search_ytm_innertube, search_ytm_continuation,
@@ -367,6 +372,9 @@ class UpdateConfigRequest(BaseModel):
     auto_check_app_updates: Optional[bool] = None
     cookies_file: Optional[str] = None
     max_audio_quality_when_signed: Optional[bool] = None
+    start_in_fullscreen: Optional[bool] = None
+    audio_fader_enabled: Optional[bool] = None
+    audio_fader_duration: Optional[float] = None
     language: Optional[str] = None
     radio_country_codes: Optional[List[str]] = None
 
@@ -456,6 +464,7 @@ class SmartPlaylistGenerateRequest(BaseModel):
     name: str
     smart_type: str
     criteria: Optional[dict] = None
+    cover_url: Optional[str] = None
 
 class UpdatePlaylistCoverRequest(BaseModel):
     cover_url: str
@@ -564,6 +573,9 @@ async def get_configuration():
         "cookies_file": getattr(config, "cookies_file", None),
         "has_cookies": bool(get_effective_cookies_file()),
         "max_audio_quality_when_signed": getattr(config, "max_audio_quality_when_signed", True),
+        "start_in_fullscreen": getattr(config, "start_in_fullscreen", True),
+        "audio_fader_enabled": getattr(config, "audio_fader_enabled", True),
+        "audio_fader_duration": getattr(config, "audio_fader_duration", 0.5),
         "language": getattr(config, "language", "auto"),
         "radio_country_codes": getattr(config, "radio_country_codes", ["FR", "BE", "CH", "CA", "GB", "US"]),
         "app_version": APP_VERSION
@@ -609,6 +621,12 @@ async def update_configuration(req: UpdateConfigRequest):
         config.cookies_file = req.cookies_file.strip() if (req.cookies_file and req.cookies_file.strip()) else None
     if req.max_audio_quality_when_signed is not None:
         config.max_audio_quality_when_signed = req.max_audio_quality_when_signed
+    if req.start_in_fullscreen is not None:
+        config.start_in_fullscreen = req.start_in_fullscreen
+    if req.audio_fader_enabled is not None:
+        config.audio_fader_enabled = req.audio_fader_enabled
+    if req.audio_fader_duration is not None:
+        config.audio_fader_duration = max(0.0, min(10.0, float(req.audio_fader_duration)))
     if req.language is not None and req.language.strip().lower() in ("auto", "fr", "en"):
         config.language = req.language.strip().lower()
     if req.radio_country_codes is not None:
@@ -884,23 +902,16 @@ async def reset_application():
         save_config(config)
 
         deleted_drafts = 0
-        if TEMP_DOWNLOAD_DIR.exists():
-            for item in TEMP_DOWNLOAD_DIR.iterdir():
-                if item.is_dir():
-                    ed_file = item / ".editor_draft.json"
-                    rp_file = item / ".reconstitute_pending.json"
-                    if ed_file.exists():
+        draft_names = {".editor_draft.json", ".reconstitute_pending.json"}
+        for t_root in {Path(TEMP_DOWNLOAD_DIR), Path(config.temp_download_dir)}:
+            if t_root.exists():
+                for draft_file in t_root.rglob("*.json"):
+                    if draft_file.name in draft_names:
                         try:
-                            ed_file.unlink()
+                            draft_file.unlink()
                             deleted_drafts += 1
                         except Exception as e:
-                            print(f"[Reset] Erreur suppression brouillon {ed_file}: {e}")
-                    if rp_file.exists():
-                        try:
-                            rp_file.unlink()
-                            deleted_drafts += 1
-                        except Exception as e:
-                            print(f"[Reset] Erreur suppression sélection {rp_file}: {e}")
+                            print(f"[Reset] Erreur suppression brouillon {draft_file}: {e}")
 
         if PREVIEW_CACHE_DIR.exists():
             try:
@@ -908,6 +919,17 @@ async def reset_application():
                 PREVIEW_CACHE_DIR.mkdir(parents=True, exist_ok=True)
             except Exception as e:
                 print(f"[Reset] Erreur purge cache aperçu: {e}")
+
+        try:
+            library_indexer.albums = []
+            library_indexer.invalidate_cache()
+        except Exception:
+            pass
+
+        try:
+            dispatch_library_updated()
+        except Exception:
+            pass
 
         return {
             "success": True,
@@ -1332,8 +1354,9 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
         # Crucial pour Google Video : sans Range, les flux audio YouTube retournent 403 Forbidden
         upstream_headers["Range"] = "bytes=0-"
 
+    client = httpx.AsyncClient(timeout=20.0, follow_redirects=True)
+    resp = None
     try:
-        client = httpx.AsyncClient(timeout=20.0, follow_redirects=True)
         req = client.build_request("GET", stream_url, headers=upstream_headers)
         resp = await client.send(req, stream=True)
 
@@ -1342,6 +1365,7 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
             logger.warning(f"URL de flux audio expirée/rejetée ({resp.status_code}) pour {video_id}, renouvellement...")
             del _audio_stream_url_cache[video_id]
             await resp.aclose()
+            resp = None
             cmd = [
                 YT_DLP_PATH,
                 "-4",
@@ -1365,9 +1389,12 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
                 resp = await client.send(req, stream=True)
 
         # Repli ultime infaillible : si le flux direct Google Video échoue (code >= 400), diffuser directement via le pipe stdout de yt-dlp
-        if resp.status_code >= 400:
-            logger.warning(f"Repli sur streaming yt-dlp direct pour {video_id} (code {resp.status_code})")
-            await resp.aclose()
+        if resp is None or resp.status_code >= 400:
+            code = resp.status_code if resp is not None else "unavailable"
+            logger.warning(f"Repli sur streaming yt-dlp direct pour {video_id} (code {code})")
+            if resp is not None:
+                await resp.aclose()
+                resp = None
             await client.aclose()
             dlp_cmd = [
                 YT_DLP_PATH,
@@ -1393,6 +1420,10 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
                 finally:
                     try:
                         dlp_proc.kill()
+                    except Exception:
+                        pass
+                    try:
+                        await dlp_proc.wait()
                     except Exception:
                         pass
 
@@ -1440,6 +1471,15 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
             headers=resp_headers
         )
     except Exception as e:
+        if resp is not None:
+            try:
+                await resp.aclose()
+            except Exception:
+                pass
+        try:
+            await client.aclose()
+        except Exception:
+            pass
         logger.error(f"Erreur proxy streaming audio {video_id}: {e}")
         raise HTTPException(status_code=502, detail=f"Erreur passerelle audio : {str(e)}")
 
@@ -1455,7 +1495,7 @@ async def stream_video_endpoint(id: str = Query(..., min_length=1)):
     preview_dir = Path(PREVIEW_CACHE_DIR)
     preview_dir.mkdir(parents=True, exist_ok=True)
     cache_file = preview_dir / f"{video_id}.webm"
-    part_file = preview_dir / f"{video_id}.webm.part"
+    part_file = preview_dir / f"{video_id}.{os.getpid()}_{time.time_ns()}.webm.part"
 
     # 1. Si le clip a déjà été entièrement téléchargé et mis en cache
     if cache_file.exists() and cache_file.stat().st_size > 50000:
@@ -1487,6 +1527,7 @@ async def stream_video_endpoint(id: str = Query(..., min_length=1)):
         )
 
         async def iter_video_stream():
+            completed = False
             try:
                 with open(part_file, "wb") as f_out:
                     while True:
@@ -1495,14 +1536,7 @@ async def stream_video_endpoint(id: str = Query(..., min_length=1)):
                             break
                         f_out.write(chunk)
                         yield chunk
-                # Téléchargement terminé avec succès : renommer en .webm pour le cache
-                if part_file.exists() and part_file.stat().st_size > 50000:
-                    try:
-                        if cache_file.exists():
-                            cache_file.unlink()
-                        part_file.rename(cache_file)
-                    except Exception:
-                        pass
+                completed = True
             except (asyncio.CancelledError, GeneratorExit):
                 pass
             finally:
@@ -1514,10 +1548,20 @@ async def stream_video_endpoint(id: str = Query(..., min_length=1)):
                     await proc.wait()
                 except Exception:
                     pass
-                # Si le fichier partiel est incomplet et le stream a été interrompu
-                if part_file.exists() and not cache_file.exists():
+                if completed and part_file.exists() and part_file.stat().st_size > 50000:
                     try:
-                        part_file.unlink()
+                        if not cache_file.exists():
+                            part_file.replace(cache_file)
+                        else:
+                            part_file.unlink(missing_ok=True)
+                    except Exception:
+                        try:
+                            part_file.unlink(missing_ok=True)
+                        except Exception:
+                            pass
+                elif part_file.exists():
+                    try:
+                        part_file.unlink(missing_ok=True)
                     except Exception:
                         pass
 
@@ -1544,21 +1588,78 @@ AUDIO_MIME_TYPES = {
     ".wma": "audio/x-ms-wma"
 }
 
-def _is_safe_audio_path(file_path: Path) -> bool:
+def _get_allowed_media_roots(include_video: bool = True) -> List[Path]:
+    """Retourne les dossiers racines autorisés pour l'accès aux médias locaux."""
+    candidates = [
+        config.library_dir,
+        config.temp_download_dir,
+        config.export_dir,
+        TEMP_DOWNLOAD_DIR,
+        PREVIEW_CACHE_DIR,
+    ]
+    if include_video:
+        candidates.extend([
+            getattr(config, "video_library_dir", None),
+            getattr(config, "video_export_dir", None),
+        ])
+        try:
+            candidates.append(video_indexer.get_video_dir())
+        except Exception:
+            pass
+    roots: List[Path] = []
+    seen = set()
+    for raw in candidates:
+        if not raw:
+            continue
+        try:
+            p = Path(raw).resolve()
+            if p.exists() and str(p) not in seen:
+                seen.add(str(p))
+                roots.append(p)
+        except Exception:
+            continue
+    return roots
+
+
+def _is_safe_audio_path(file_path: Path, include_video: bool = True) -> bool:
+    """Vérifie strictement par confinement Path.is_relative_to qu'un chemin reste dans les dossiers autorisés."""
     try:
         resolved = file_path.resolve()
-        allowed = []
-        if config.library_dir and Path(config.library_dir).exists():
-            allowed.append(Path(config.library_dir).resolve())
-        if config.temp_download_dir and Path(config.temp_download_dir).exists():
-            allowed.append(Path(config.temp_download_dir).resolve())
-        if config.export_dir and Path(config.export_dir).exists():
-            allowed.append(Path(config.export_dir).resolve())
-        allowed.append(Path(TEMP_DOWNLOAD_DIR).resolve())
-
-        return any(str(resolved).startswith(str(a)) for a in allowed)
+        return any(resolved.is_relative_to(root) for root in _get_allowed_media_roots(include_video=include_video))
     except Exception:
         return False
+
+
+def _validate_public_http_url(raw_url: str) -> str:
+    """Valide une URL HTTP/HTTPS publique (refuse hôtes privés, loopback et link-local)."""
+    clean_url = (raw_url or "").strip()
+    parsed = urllib.parse.urlparse(clean_url)
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        raise ValueError("URL HTTP/HTTPS invalide.")
+    if parsed.username or parsed.password:
+        raise ValueError("Identifiants non autorisés dans l'URL.")
+    host = parsed.hostname.strip().lower()
+    if host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"} or host.endswith(".local"):
+        raise ValueError("Hôte local non autorisé.")
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80), type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ValueError(f"Impossible de résoudre l'hôte '{host}': {exc}") from exc
+    if not infos:
+        raise ValueError(f"Hôte introuvable: {host}")
+    for _, _, _, _, sockaddr in infos:
+        ip_str = sockaddr[0].split("%", 1)[0]
+        ip_obj = ipaddress.ip_address(ip_str)
+        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_reserved or ip_obj.is_unspecified:
+            raise ValueError("Adresse IP réseau privé ou réservée non autorisée.")
+    return clean_url
+
+
+class _SafePublicRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Bloque les redirections HTTP vers des hôtes ou adresses réseau privées."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_public_http_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 @app.get("/api/audio/stream-local")
 async def stream_local_audio_endpoint(request: Request, path: str = Query(..., min_length=1)):
@@ -1731,7 +1832,7 @@ async def get_local_album_cover_endpoint(request: Request, path: str = Query(...
 
     # Si aucun fichier image n'est présent, tenter d'extraire la pochette intégrée depuis un fichier audio
     try:
-        audio_files = [f for f in p.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+        audio_files = _collect_album_media_files(p, AUDIO_EXTENSIONS)
         if audio_files:
             target_cover = p / "cover.jpg"
             for af in audio_files:
@@ -1789,17 +1890,9 @@ async def get_local_album_cover_endpoint(request: Request, path: str = Query(...
                 generate_rip_audio_cover(thumb, target_cover, artist_name=target_artist, subtitle="Single Vidéo")
 
                 # Intégrer également la pochette dans les fichiers audio sans image avec Kid3
-                if Path(KID3_CLI_PATH).exists() and audio_files and target_cover.exists():
-                    for af in audio_files:
-                        try:
-                            subprocess.run([
-                                str(KID3_CLI_PATH),
-                                "-c", f'set picture:"{target_cover.resolve()}" ""',
-                                "-c", "save",
-                                str(af.resolve())
-                            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8)
-                        except Exception:
-                            pass
+                if target_cover.exists():
+                    audio_for_embed = _collect_album_media_files(p, AUDIO_EXTENSIONS)
+                    embed_cover_with_kid3(audio_for_embed, target_cover, timeout=15)
                 # Actualiser library_indexer
                 p_str = str(p.resolve())
                 for alb in library_indexer.albums:
@@ -1833,15 +1926,27 @@ async def remove_queue_item_endpoint(task_id: str):
     removed = download_manager.cancel_download(task_id)
     return {"success": removed}
 
+RESERVED_TEMP_SCAN_EXCLUDES = {"previews", ".cache", "cache", "_cache", "_external", "_hors_analyse", "updates"}
+
+
+def _collect_album_media_files(album_dir: Path, extensions: set) -> List[Path]:
+    """Collecte les fichiers médias d'un dossier d'album en incluant les sous-dossiers multi-disques."""
+    files = [f for f in album_dir.iterdir() if f.is_file() and f.suffix.lower() in extensions]
+    for sub in sorted(album_dir.iterdir(), key=lambda d: d.name.lower()):
+        if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
+            files.extend(f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in extensions)
+    return files
+
+
 def _scan_albums_in_dir(base_dir: Path) -> list:
     if not base_dir.exists():
         return []
     albums = []
     for item in base_dir.iterdir():
         if item.is_dir():
-            if item.name.lower() in {"previews", ".cache", "cache", "_cache", "_external", "_hors_analyse"} or item.name.startswith("."):
+            if item.name.lower() in RESERVED_TEMP_SCAN_EXCLUDES or item.name.startswith("."):
                 continue
-            media_files = [f for f in item.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+            media_files = _collect_album_media_files(item, AUDIO_EXTENSIONS)
             media_count = len(media_files)
             if media_count > 0:
                 is_video = any(f.suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov"} for f in media_files) or any(k in item.name.lower() for k in ["[vidéo]", "[video]", "[concert]"])
@@ -1855,13 +1960,11 @@ def _scan_albums_in_dir(base_dir: Path) -> list:
                     "mtime": item.stat().st_mtime
                 })
             else:
-                sub_has_media = False
                 for sub in item.iterdir():
-                    if sub.is_dir():
-                        sub_media = [f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+                    if sub.is_dir() and not sub.name.startswith("."):
+                        sub_media = _collect_album_media_files(sub, AUDIO_EXTENSIONS)
                         sub_count = len(sub_media)
                         if sub_count > 0:
-                            sub_has_media = True
                             sub_is_video = any(f.suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov"} for f in sub_media) or any(k in sub.name.lower() for k in ["[vidéo]", "[video]", "[concert]"])
                             sub_is_concert = "[concert]" in sub.name.lower() or (sub_is_video and any(w in sub.name.lower() for w in ["concert", "live", "bercy", "tour", "festival", "show"]))
                             albums.append({
@@ -1922,11 +2025,11 @@ async def list_external_albums():
         if item.is_dir():
             if item.name.startswith("."):
                 continue
-            media_files = [f for f in item.iterdir() if f.is_file() and f.suffix.lower() in ALL_SUPPORTED_MEDIA]
+            media_files = _collect_album_media_files(item, ALL_SUPPORTED_MEDIA)
             if not media_files:
                 for sub in item.iterdir():
                     if sub.is_dir() and not sub.name.startswith("."):
-                        sub_media = [f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in ALL_SUPPORTED_MEDIA]
+                        sub_media = _collect_album_media_files(sub, ALL_SUPPORTED_MEDIA)
                         if sub_media:
                             info = get_album_info(sub)
                             art = (info.get("album_artist") or "").strip()
@@ -2073,8 +2176,12 @@ async def export_custom_endpoint(req: ExportCustomRequest):
     tgt = Path(req.target_dir).resolve()
     if not src.exists():
         raise HTTPException(status_code=404, detail="Dossier source introuvable.")
+    if not _is_safe_audio_path(src, include_video=True) or src in _get_allowed_media_roots(include_video=True):
+        raise HTTPException(status_code=403, detail="Source non autorisée pour l'exportation personnalisée.")
     if not tgt.exists() or not tgt.is_dir():
         raise HTTPException(status_code=400, detail="Dossier cible introuvable ou inaccessible.")
+    if src == tgt or src in tgt.parents:
+        raise HTTPException(status_code=400, detail="Le dossier cible ne peut pas être identique à la source ni situé à l'intérieur de celle-ci.")
 
     dest_folder = tgt / src.name
     if dest_folder.exists():
@@ -2082,7 +2189,7 @@ async def export_custom_endpoint(req: ExportCustomRequest):
 
     try:
         shutil.copytree(str(src), str(dest_folder))
-        if req.delete_source:
+        if req.delete_source and dest_folder.exists():
             safe_rmtree(src)
             dispatch_library_updated()
         return {
@@ -2183,8 +2290,8 @@ async def retag_album(req: RetagRequest):
 
         if config.library_dir and Path(config.library_dir).exists():
             try:
-                lib_resolved = str(Path(config.library_dir).resolve())
-                if str(new_album_dir.resolve()).startswith(lib_resolved) or str(album_p.resolve()).startswith(lib_resolved):
+                lib_root = Path(config.library_dir).resolve()
+                if new_album_dir.resolve().is_relative_to(lib_root) or album_p.resolve().is_relative_to(lib_root):
                     if new_album_dir.resolve() != album_p.resolve():
                         library_indexer.remove_album_by_path(album_p)
                     library_indexer.add_or_update_album(new_album_dir)
@@ -2647,7 +2754,16 @@ async def proxy_cover_image(url: str = Query(...)):
     Relais mandataire sécurisé pour les miniatures Google CDN/YouTube Music.
     Permet de contourner les blocages de Referer ou les erreurs 429 du CDN Google.
     """
-    if not url.startswith("https://") or not any(d in url for d in ["googleusercontent.com", "ytimg.com", "ggpht.com", "youtube.com"]):
+    parsed = urllib.parse.urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower()
+    allowed_domains = ("googleusercontent.com", "ytimg.com", "ggpht.com", "youtube.com")
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or not host
+        or not any(host == d or host.endswith(f".{d}") for d in allowed_domains)
+    ):
         raise HTTPException(status_code=400, detail="URL d'image non autorisée")
 
     if url in _COVER_CACHE:
@@ -2855,9 +2971,10 @@ async def apply_album_cover_endpoint(req: ApplyCoverRequest):
 
     # Option B : Image à télécharger depuis une URL officielle (iTunes, Deezer, YTM)
     elif req.cover_url:
-        cover_url = req.cover_url.strip()
-        if not cover_url.startswith("http://") and not cover_url.startswith("https://"):
-            raise HTTPException(status_code=400, detail="URL de pochette invalide.")
+        try:
+            cover_url = _validate_public_http_url(req.cover_url)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=f"URL de pochette invalide : {ve}")
         try:
             clean_headers = {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
@@ -2868,6 +2985,8 @@ async def apply_album_cover_endpoint(req: ApplyCoverRequest):
                 if resp.status_code != 200 or len(resp.content) < 500:
                     raise HTTPException(status_code=400, detail="Impossible de télécharger l'image depuis l'URL fournie.")
                 img_bytes = resp.content
+        except HTTPException:
+            raise
         except Exception as e:
             logger.warning(f"Erreur téléchargement pochette : {e}")
             raise HTTPException(status_code=500, detail=f"Erreur lors du téléchargement de la pochette : {e}")
@@ -2904,21 +3023,13 @@ async def apply_album_cover_endpoint(req: ApplyCoverRequest):
         raise HTTPException(status_code=500, detail=f"Erreur traitement de l'image : {e}")
 
     # Injection dans les tags audio si demandé via Kid3-CLI
-    audio_files = [f for f in p.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
-    for d in p.iterdir():
-        if d.is_dir() and DISC_SUBFOLDER_RE.match(d.name):
-            audio_files.extend([f for f in d.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS])
+    audio_files = _collect_album_media_files(p, AUDIO_EXTENSIONS)
 
     if req.embed_in_tags and audio_files and Path(KID3_CLI_PATH).exists():
-        try:
-            kid3_args = [str(KID3_CLI_PATH), "-c", f'set picture:"{str(target_cover.resolve())}" ""']
-            for af in audio_files:
-                kid3_args.append(str(af.resolve()))
-            loop = asyncio.get_event_loop()
-            await loop.run_in_executor(None, lambda: subprocess.run(kid3_args, capture_output=True, timeout=30))
+        loop = asyncio.get_event_loop()
+        embedded = await loop.run_in_executor(None, lambda: embed_cover_with_kid3(audio_files, target_cover, timeout=30))
+        if embedded:
             logger.info(f"Pochette injectée dans les tags de {len(audio_files)} fichier(s) via Kid3.")
-        except Exception as e:
-            logger.warning(f"Avertissement injection pochette Kid3 : {e}")
 
     # Marquer la jaquette comme normalisée (Règle d'or)
     marker = p / ".cover_normalized"
@@ -2974,7 +3085,7 @@ async def extract_embedded_covers_endpoint(source: str = Query("library")):
         seen = set()
         for t_dir in temp_dirs:
             for item in t_dir.iterdir():
-                if item.is_dir() and not item.name.startswith(".") and item.name.lower() not in {"previews", ".cache", "cache"}:
+                if item.is_dir() and not item.name.startswith(".") and item.name.lower() not in RESERVED_TEMP_SCAN_EXCLUDES:
                     p_str = str(item.resolve())
                     if p_str in seen:
                         continue
@@ -3102,9 +3213,9 @@ async def musicbrainz_search_releases(req: MusicBrainzLookupRequest):
     
     core_album = core_album.strip()
     clean_art = clean_art.strip()
-    core_album_safe = core_album.replace('"', '').strip()
-    clean_art_safe = clean_art.replace('"', '').strip()
-    logger.info(f"[MusicBrainz Search] Requête reçue : album='{req.album}' -> '{core_album_safe}', artiste='{req.artist}' -> '{clean_art_safe}', pistes={req.expected_track_count}")
+    core_album_safe = escape_lucene_phrase(core_album)
+    clean_art_safe = escape_lucene_phrase(clean_art)
+    logger.info(f"[MusicBrainz Search] Requête reçue : album='{req.album}' -> '{core_album}', artiste='{req.artist}' -> '{clean_art}', pistes={req.expected_track_count}")
 
     # Stratégie multicandidats inspirée de tagger.py
     query_candidates = []
@@ -3116,8 +3227,8 @@ async def musicbrainz_search_releases(req: MusicBrainzLookupRequest):
         query_candidates.append(f'artist:"{clean_art_safe}"')
 
     # Recherche souple par termes simples (sans guillemets stricts)
-    target_clean = re.sub(r'[^\w\s]', ' ', core_album_safe).strip()
-    art_clean = re.sub(r'[^\w\s]', ' ', clean_art_safe).strip()
+    target_clean = escape_lucene_query(re.sub(r'[^\w\s]', ' ', core_album).strip())
+    art_clean = escape_lucene_query(re.sub(r'[^\w\s]', ' ', clean_art).strip())
     if target_clean and art_clean:
         query_candidates.append(f'release:({target_clean}) AND artist:({art_clean})')
     elif target_clean:
@@ -3134,6 +3245,9 @@ async def musicbrainz_search_releases(req: MusicBrainzLookupRequest):
                 }
                 try:
                     r = await client.get(search_url, params=params, headers=headers)
+                    if r.status_code in (429, 503):
+                        await asyncio.sleep(1.1)
+                        r = await client.get(search_url, params=params, headers=headers)
                     if r.status_code == 200:
                         cur_releases = r.json().get("releases", [])
                         if cur_releases:
@@ -3299,16 +3413,21 @@ async def musicbrainz_lookup(req: MusicBrainzLookupRequest):
     Rétro-compatibilité : Interroge MusicBrainz pour obtenir les crédits d'artistes par piste d'un album.
     Retourne un dict { position: artist_credit_string } pour chaque piste trouvée.
     """
-    headers = {"User-Agent": "SoundStash/3.0.1 (contact@soundstash.local)"}
+    headers = {"User-Agent": f"SoundStash/{APP_VERSION} (contact@soundstash.local)"}
     search_url = "https://musicbrainz.org/ws/2/release/"
+    alb_q = escape_lucene_phrase((req.album or "").strip())
+    art_q = escape_lucene_phrase((req.artist or "").strip())
     params = {
-        "query": f'release:"{req.album}" AND artist:"{req.artist}"',
+        "query": f'release:"{alb_q}" AND artist:"{art_q}"',
         "fmt": "json",
         "limit": 5
     }
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             r = await client.get(search_url, params=params, headers=headers)
+            if r.status_code in (429, 503):
+                await asyncio.sleep(1.1)
+                r = await client.get(search_url, params=params, headers=headers)
             r.raise_for_status()
             data = r.json()
             releases = data.get("releases", [])
@@ -3320,6 +3439,9 @@ async def musicbrainz_lookup(req: MusicBrainzLookupRequest):
 
             detail_url = f"https://musicbrainz.org/ws/2/release/{release_id}"
             r2 = await client.get(detail_url, params={"inc": "recordings+artist-credits", "fmt": "json"}, headers=headers)
+            if r2.status_code in (429, 503):
+                await asyncio.sleep(1.1)
+                r2 = await client.get(detail_url, params={"inc": "recordings+artist-credits", "fmt": "json"}, headers=headers)
             r2.raise_for_status()
             detail = r2.json()
 
@@ -3459,15 +3581,15 @@ async def get_library_albums(source: str = Query("library")):
             if not t_dir.exists():
                 continue
             for item in t_dir.iterdir():
-                if item.is_dir() and not item.name.startswith(".") and item.name.lower() not in {"previews", ".cache", "cache"}:
+                if item.is_dir() and not item.name.startswith(".") and item.name.lower() not in RESERVED_TEMP_SCAN_EXCLUDES:
                     p_str = str(item.resolve())
                     if p_str in seen_paths:
                         continue
-                    audio_files = [f for f in item.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+                    audio_files = _collect_album_media_files(item, AUDIO_EXTENSIONS)
                     if not audio_files:
                         for sub in item.iterdir():
-                            if sub.is_dir():
-                                sub_audio = [f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+                            if sub.is_dir() and not sub.name.startswith("."):
+                                sub_audio = _collect_album_media_files(sub, AUDIO_EXTENSIONS)
                                 if sub_audio:
                                     sub_p_str = str(sub.resolve())
                                     if sub_p_str not in seen_paths:
@@ -3519,18 +3641,19 @@ async def get_library_albums(source: str = Query("library")):
     def _classify_type(title: str, path: str, track_count: int) -> str:
         return classify_album_type(title=title, path=path, track_count=track_count)
 
-    v_dir = None
+    v_dir_path = None
     try:
         from backend.video_indexer import video_indexer
         v_dir_obj = video_indexer.get_video_dir()
         if v_dir_obj and v_dir_obj.exists():
-            v_dir = str(v_dir_obj.resolve()).lower()
+            v_dir_path = v_dir_obj.resolve()
     except Exception:
         pass
 
     if source in ("library", "all"):
         for alb in library_indexer.albums:
-            alb_p_str = str(Path(alb.path).resolve())
+            alb_resolved = Path(alb.path).resolve()
+            alb_p_str = str(alb_resolved)
             if alb_p_str in seen_paths:
                 continue
 
@@ -3538,7 +3661,7 @@ async def get_library_albums(source: str = Query("library")):
             p_lower = alb_p_str.lower()
             if p_lower.endswith((".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v")):
                 continue
-            if v_dir and (p_lower.startswith(v_dir) or p_lower == v_dir):
+            if v_dir_path and alb_resolved.is_relative_to(v_dir_path):
                 continue
             try:
                 p_p = Path(alb.path)
@@ -3716,13 +3839,13 @@ async def get_library_catalog(source: str = Query("library")):
         seen_paths = set()
         for t_dir in temp_dirs:
             for item in t_dir.iterdir():
-                if item.is_dir() and not item.name.startswith(".") and item.name.lower() not in {"previews", ".cache", "cache"}:
+                if item.is_dir() and not item.name.startswith(".") and item.name.lower() not in RESERVED_TEMP_SCAN_EXCLUDES:
                     p_str = str(item.resolve())
                     if p_str in seen_paths:
                         continue
                     seen_paths.add(p_str)
 
-                    audio_files = [f for f in item.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+                    audio_files = _collect_album_media_files(item, AUDIO_EXTENSIONS)
                     tags_meta = extract_album_tags_priority(item, audio_files)
                     folder_name = item.name
                     folder_art = "Artiste inconnu"
@@ -4036,26 +4159,35 @@ async def get_videos_catalog(force_refresh: bool = False):
     return video_indexer.scan_catalog(force_refresh=force_refresh)
 
 def _resolve_video_file(path_str: str) -> Path:
+    """Résout un chemin vidéo uniquement à l'intérieur des dossiers médias autorisés."""
     if not path_str or str(path_str).strip().lower() in ("undefined", "null", ""):
         return Path("__not_found__")
     clean_str = str(path_str).strip()
     p = Path(clean_str)
-    if p.is_absolute() and p.exists():
-        return p.resolve()
+    if p.is_absolute():
+        resolved = p.resolve()
+        if resolved.exists() and _is_safe_audio_path(resolved, include_video=True):
+            return resolved
+        return Path("__not_found__")
+
     clean_rel = clean_str.lstrip("/\\")
-    temp_cand = Path(config.temp_download_dir) / clean_rel
-    if temp_cand.exists():
-        return temp_cand.resolve()
-    vid_cand = video_indexer.get_video_dir() / clean_rel
-    if vid_cand.exists():
-        return vid_cand.resolve()
+    search_bases = [
+        Path(config.temp_download_dir),
+        video_indexer.get_video_dir(),
+    ]
     if config.video_export_dir:
-        exp_cand = Path(config.video_export_dir) / clean_rel
-        if exp_cand.exists():
-            return exp_cand.resolve()
-    if Path(clean_rel).exists():
-        return Path(clean_rel).resolve()
-    return (video_indexer.get_video_dir() / clean_rel).resolve()
+        search_bases.append(Path(config.video_export_dir))
+    if getattr(config, "video_library_dir", None):
+        search_bases.append(Path(config.video_library_dir))
+
+    for base in search_bases:
+        try:
+            cand = (base / clean_rel).resolve()
+            if cand.exists() and _is_safe_audio_path(cand, include_video=True):
+                return cand
+        except Exception:
+            continue
+    return Path("__not_found__")
 
 
 @app.get("/api/videos/thumbnail")
@@ -4152,11 +4284,14 @@ async def extract_audio_from_video_endpoint(req: ExtractAudioRequest):
     if title_clean.lower().startswith(prefix.lower()):
         title_clean = title_clean[len(prefix):].strip()
 
-    dest_artist_dir = target_base / artist_clean / "Singles & Rips"
+    safe_artist_dir = sanitize_folder_name(artist_clean) or "Artiste Inconnu"
+    safe_title_name = sanitize_folder_name(title_clean) or "Audio"
+
+    dest_artist_dir = target_base / safe_artist_dir / "Singles & Rips"
     dest_artist_dir.mkdir(parents=True, exist_ok=True)
-    out_audio = dest_artist_dir / f"{title_clean}.m4a"
+    out_audio = dest_artist_dir / f"{safe_title_name}.m4a"
     if out_audio.exists():
-        out_audio = dest_artist_dir / f"{title_clean}_{int(time.time())}.m4a"
+        out_audio = dest_artist_dir / f"{safe_title_name}_{int(time.time())}.m4a"
 
     cmd = [
         FFMPEG_PATH,
@@ -4185,12 +4320,12 @@ async def extract_audio_from_video_endpoint(req: ExtractAudioRequest):
     if Path(KID3_CLI_PATH).exists():
         kid3_cmds = [
             str(KID3_CLI_PATH),
-            "-c", f'set artist "{artist_clean}"',
-            "-c", f'set title "{title_clean}"',
-            "-c", f'set album "Singles & Rips"',
+            "-c", f'set artist "{_kid3_escape(artist_clean)}"',
+            "-c", f'set title "{_kid3_escape(title_clean)}"',
+            "-c", 'set album "Singles & Rips"',
         ]
         if picture_to_embed and picture_to_embed.exists():
-            kid3_cmds.extend(["-c", f'set picture:"{picture_to_embed.resolve()}" ""'])
+            kid3_cmds.extend(["-c", f'set picture:"{_kid3_escape(str(picture_to_embed.resolve()))}" ""'])
         kid3_cmds.extend(["-c", "save", str(out_audio.resolve())])
         try:
             subprocess.run(kid3_cmds, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
@@ -4225,8 +4360,10 @@ async def get_system_busy_status():
     is_lib_sync = bool(is_library_syncing())
     is_vid_sync = bool(is_video_syncing())
     is_migr = bool(is_migrating())
+    is_exporting = bool(getattr(export_manager, "is_running", False))
+    is_restoring_covers = bool(get_restoration_status().get("running"))
 
-    is_busy = is_downloading or is_lib_sync or is_vid_sync or is_migr
+    is_busy = is_downloading or is_lib_sync or is_vid_sync or is_migr or is_exporting or is_restoring_covers
 
     details = []
     if is_downloading:
@@ -4237,6 +4374,10 @@ async def get_system_busy_status():
         details.append("Synchronisation et organisation de la vidéothèque")
     if is_migr:
         details.append("Migration et déplacement de fichiers")
+    if is_exporting:
+        details.append("Exportation de la collection en cours")
+    if is_restoring_covers:
+        details.append("Restauration des pochettes en cours")
 
     return {
         "busy": is_busy,
@@ -4244,6 +4385,8 @@ async def get_system_busy_status():
         "is_library_syncing": is_lib_sync,
         "is_video_syncing": is_vid_sync,
         "is_migrating": is_migr,
+        "is_exporting": is_exporting,
+        "is_restoring_covers": is_restoring_covers,
         "details": details,
         "message": " • ".join(details) if details else ""
     }
@@ -4364,6 +4507,9 @@ async def trash_library_item_endpoint(req: TrashItemRequest):
         raise HTTPException(status_code=400, detail="Chemin requis.")
 
     p = Path(req.path).resolve()
+    allowed_roots = _get_allowed_media_roots(include_video=True)
+    if not _is_safe_audio_path(p, include_video=True) or p in allowed_roots:
+        raise HTTPException(status_code=403, detail="Suppression refusée pour ce chemin.")
     if not p.exists():
         # Si le fichier a déjà été recyclé par Electron shell.trashItem avant l'appel API
         library_indexer.remove_album_by_path(p)
@@ -4389,10 +4535,10 @@ async def trash_library_item_endpoint(req: TrashItemRequest):
     library_indexer.remove_album_by_path(p)
     video_indexer.remove_video_by_path(p)
 
-    # Nettoyage du dossier parent artiste si désormais complètement vide
+    # Nettoyage du dossier parent artiste si désormais complètement vide (sans jamais toucher aux dossiers racines)
     try:
-        parent = p.parent
-        if parent.exists() and parent.is_dir() and not any(parent.iterdir()):
+        parent = p.parent.resolve()
+        if parent not in allowed_roots and parent.exists() and parent.is_dir() and not any(parent.iterdir()):
             move_to_recycle_bin(parent)
     except Exception:
         pass
@@ -4544,7 +4690,8 @@ async def smart_generate_playlist_endpoint(req: SmartPlaylistGenerateRequest):
         req.smart_type,
         req.criteria or {},
         albums,
-        video_indexer
+        video_indexer,
+        cover_url=req.cover_url
     )
     return {"success": True, "playlist": pl, **pl}
 
@@ -4744,10 +4891,12 @@ def get_radio_bouquet_endpoint(brand: str = "", station_id: str = "", station_na
 def test_radio_stream_endpoint(url: str):
     """Teste la joignabilité d'un flux audio distant."""
     real_url = parse_playlist_url(url.strip())
-    headers = {"User-Agent": "SoundStash/6.1.0"}
+    headers = {"User-Agent": f"SoundStash/{APP_VERSION}"}
     try:
+        _validate_public_http_url(real_url)
         req = urllib.request.Request(real_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
+        opener = urllib.request.build_opener(_SafePublicRedirectHandler())
+        with opener.open(req, timeout=5.0) as resp:
             content_type = resp.headers.get("Content-Type", "")
             return {
                 "success": True,

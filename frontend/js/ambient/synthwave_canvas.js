@@ -38,7 +38,7 @@ const AmbientThemeManager = {
 
         this.handleResize = this.handleResize.bind(this);
         this.handleResize();
-        window.addEventListener("resize", this.handleResize, { passive: true });
+        window.addEventListener("resize", () => this.handleResize(), { passive: true });
 
         this.updateThemeMode();
         if (typeof MutationObserver !== "undefined") {
@@ -96,6 +96,11 @@ const AmbientThemeManager = {
         const currentTheme = this.themes[this.currentThemeIndex] || this.themes[0];
         const themeId = currentTheme ? currentTheme.id : "synthwave";
         const mode = this.theme === "light" ? "light" : "dark";
+        const BACKDROP_THEMES = new Set(["synthwave", "cyberpunk_city", "vector_wireframe", "infinite_tetris"]);
+        if (!BACKDROP_THEMES.has(themeId)) {
+            backdropImg.style.backgroundImage = "none";
+            return;
+        }
 
         const imgUrl = `/static/assets/backdrops/${themeId}_${mode}.webp`;
         backdropImg.style.backgroundImage = `url('${imgUrl}')`;

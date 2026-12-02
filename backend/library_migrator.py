@@ -185,6 +185,12 @@ def _do_execute_migration(migration_type: str, source_path: str, target_path: st
     if not source.is_dir():
         return {"success": False, "error": f"Dossier source introuvable : {source}"}
 
+    if source == target or source in target.parents:
+        return {
+            "success": False,
+            "error": "Le dossier cible ne peut pas être identique au dossier source ni situé à l'intérieur de celui-ci."
+        }
+
     target.mkdir(parents=True, exist_ok=True)
 
     if migration_type == "music":
@@ -290,7 +296,12 @@ def _do_execute_migration(migration_type: str, source_path: str, target_path: st
             import tempfile
             target_res = target.resolve()
             t_sys = Path(tempfile.gettempdir()).resolve()
-            is_temp = (t_sys == target_res or t_sys in target_res.parents or "tmp" in target_res.name.lower())
+            is_temp = (
+                t_sys == target_res
+                or t_sys in target_res.parents
+                or target_res.name.lower() in {"tmp", "temp"}
+                or target_res.name.lower().startswith(("_tmp", "pytest-of-"))
+            )
             if not is_temp:
                 library_indexer.scan(force=True, custom_dir=str(target), save_cache=True)
             else:

@@ -44,8 +44,9 @@ function setupPlayerShortcutsAndWheel() {
 
         // Touche Espace : Lecture / Pause universelle (Audio ou Vidéo)
         if (e.code === "Space" || e.key === " ") {
-            const closeConfirmModal = document.getElementById("close-confirm-modal");
-            if (closeConfirmModal && closeConfirmModal.classList.contains("active")) return;
+            if (typeof isCustomModalOpen === "function" && isCustomModalOpen()) return;
+            const activeModal = document.querySelector(".modal-backdrop.active, #close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active");
+            if (activeModal && activeModal.id !== "video-modal-backdrop") return;
 
             e.preventDefault();
             const vPlayer = document.getElementById("video-modal-player");
@@ -56,7 +57,8 @@ function setupPlayerShortcutsAndWheel() {
                 } else {
                     if (window.AudioFader && window.AudioFader.enabled) {
                         const targetVol = vPlayer.dataset.normalVolume ? parseFloat(vPlayer.dataset.normalVolume) : (vPlayer.volume || 1);
-                        AudioFader.fadeOut(vPlayer, 400).then(() => {
+                        AudioFader.fadeOut(vPlayer, 400).then((completed) => {
+                            if (completed === false) return;
                             vPlayer.pause();
                             vPlayer.volume = targetVol;
                         });

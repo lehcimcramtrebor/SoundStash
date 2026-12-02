@@ -27,8 +27,11 @@ function waitForServer(port, maxTries = 30) {
 
 app.whenReady().then(async () => {
     console.log('[Test Core Modules] Démarrage du backend Python...');
+    const fs = require('fs');
     const projectRoot = path.resolve(__dirname, '..');
-    const pyProcess = spawn('python', ['-m', 'uvicorn', 'backend.app:app', '--port', String(PORT), '--log-level', 'warning'], {
+    const bundledPython = path.join(projectRoot, 'python_runtime', 'python.exe');
+    const pythonCmd = fs.existsSync(bundledPython) ? bundledPython : 'python';
+    const pyProcess = spawn(pythonCmd, ['-m', 'uvicorn', 'backend.app:app', '--port', String(PORT), '--log-level', 'warning'], {
         cwd: projectRoot,
         env: Object.assign({}, process.env, { PYTHONUNBUFFERED: '1' })
     });
@@ -62,7 +65,6 @@ app.whenReady().then(async () => {
 
         await win.loadURL(`http://127.0.0.1:${PORT}/`);
         // Attendre l'initialisation du DOM et des composants
-        const fs = require('fs');
         const clientScript = fs.readFileSync(path.join(__dirname, 'test_client_script.js'), 'utf-8');
         const testResults = await win.webContents.executeJavaScript(clientScript);
 

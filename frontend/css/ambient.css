@@ -57,7 +57,7 @@ body.ambient-mode-active .persistent-player-bar {
 
 body.ambient-mode-active .floating-fullscreen-btn,
 body.video-playback-active .floating-fullscreen-btn,
-.video-dialog.video-inwindow-fullscreen ~ .floating-fullscreen-btn,
+body:has(.video-dialog.video-inwindow-fullscreen) .floating-fullscreen-btn,
 .video-theater-backdrop.active ~ .floating-fullscreen-btn {
     display: none !important;
 }

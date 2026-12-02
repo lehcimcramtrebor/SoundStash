@@ -12,7 +12,10 @@ from backend.library_indexer import (
     library_indexer, smart_matcher, normalize_text, AUDIO_EXTENSIONS, COVER_NAMES, DISC_SUBFOLDER_RE
 )
 from backend.ytm_client import browse_artist_discography, search_ytm_innertube, clean_artist_name
-from backend.tagger import clean_track_title, _kid3_escape, parse_track_filename, consolidate_album_cover, safe_rmtree
+from backend.tagger import (
+    clean_track_title, _kid3_escape, parse_track_filename,
+    consolidate_album_cover, safe_rmtree, sanitize_folder_name
+)
 
 logger = get_logger(__name__)
 
@@ -139,7 +142,7 @@ def audit_collection_health(library_dir: Optional[str] = None) -> dict:
     root_p = Path(target_dir)
     issues: List[Dict[str, Any]] = []
     scanned_albums_count = 0
-    artists_found: Dict[str, List[str]] = {}
+    artists_found: Dict[str, Dict[str, Path]] = {}
 
     issue_id_counter = 0
     checked_topic_paths: set = set()
@@ -259,30 +262,29 @@ def audit_collection_health(library_dir: Optional[str] = None) -> dict:
                         "description": f"Piste polluée par des mentions parasites : '{stem_no_num}' -> '{cleaned_title}'"
                     })
 
-            # 4. Enregistrer l'artiste pour détecter les incohérences typographiques
+            # 4. Enregistrer l'artiste pour détecter les incohérences typographiques (uniquement si un dossier artiste réel existe)
             rel = folder_p.relative_to(root_p)
-            if len(rel.parts) >= 2:
+            if len(rel.parts) >= 2 and folder_p.parent != root_p:
                 art_name = rel.parts[-2].strip()
-            elif " - " in folder_name:
-                art_name = folder_name.split(" - ", 1)[0].strip()
+                artist_dir_p = folder_p.parent
             else:
                 art_name = ""
+                artist_dir_p = None
 
-            if art_name:
+            if art_name and artist_dir_p is not None:
                 norm_art = normalize_text(art_name)
                 if norm_art:
-                    if norm_art not in artists_found:
-                        artists_found[norm_art] = []
-                    if art_name not in artists_found[norm_art]:
-                        artists_found[norm_art].append(art_name)
+                    artists_found.setdefault(norm_art, {})
+                    artists_found[norm_art].setdefault(art_name, artist_dir_p)
 
         # 4. Traiter les incohérences de nommage d'artiste
-        for norm_art, variants in artists_found.items():
+        for norm_art, variants_map in artists_found.items():
+            variants = list(variants_map.keys())
             if len(variants) > 1:
                 # Plusieurs variantes typographiques pour le même artiste normalisé
                 main_variant = max(variants, key=len)
-                for var in variants:
-                    if var != main_variant:
+                for var, var_path in variants_map.items():
+                    if var != main_variant and var_path.is_dir():
                         issue_id_counter += 1
                         issues.append({
                             "id": f"issue_{issue_id_counter}",
@@ -290,7 +292,7 @@ def audit_collection_health(library_dir: Optional[str] = None) -> dict:
                             "severity": "warning",
                             "badge_label": "Graphie Artiste",
                             "badge_class": "audit-badge-artist",
-                            "target_path": str(root_p / var),
+                            "target_path": str(var_path),
                             "current_value": var,
                             "suggested_value": main_variant,
                             "description": f"Variation de graphie détectée : '{var}' vs '{main_variant}'"
@@ -309,6 +311,43 @@ def audit_collection_health(library_dir: Optional[str] = None) -> dict:
         "issues_count": len(issues),
         "issues": issues
     }
+
+
+def _merge_or_rename_dir(p: Path, new_path: Path, category_label: str, errors: List[str]) -> bool:
+    """Renomme ou fusionne un dossier de manière sûre (gère le changement de casse NTFS et les collisions)."""
+    if p.resolve() == new_path.resolve():
+        if p.name == new_path.name:
+            errors.append(f"Le dossier cible '{new_path.name}' est identique.")
+            return False
+        tmp_path = p.parent / f"__case_tmp_{os.getpid()}_{p.name}"
+        p.rename(tmp_path)
+        tmp_path.rename(new_path)
+        logger.info(f"Harmonisation [{category_label} Case Renamed] : {p.name} -> {new_path.name}")
+        return True
+
+    if not new_path.exists():
+        p.rename(new_path)
+        logger.info(f"Harmonisation [{category_label} Renamed] : {p.name} -> {new_path.name}")
+        return True
+
+    collisions = []
+    for sub in list(p.iterdir()):
+        if sub.name.lower() in {"desktop.ini", "thumbs.db"}:
+            continue
+        dest = new_path / sub.name
+        if not dest.exists():
+            shutil.move(str(sub), str(dest))
+        else:
+            collisions.append(sub.name)
+
+    remaining = [f for f in p.iterdir() if f.name.lower() not in {"desktop.ini", "thumbs.db"}]
+    if not remaining:
+        safe_rmtree(p)
+        logger.info(f"Harmonisation [{category_label} Merged] : {p.name} fusionné dans {new_path.name}")
+        return True
+
+    errors.append(f"Fusion partielle de '{p.name}' -> '{new_path.name}' : {len(collisions)} élément(s) en collision conservé(s).")
+    return False
 
 
 def apply_harmonization_fixes(fixes: List[dict]) -> dict:
@@ -332,42 +371,18 @@ def apply_harmonization_fixes(fixes: List[dict]) -> dict:
         try:
             if fix_type == "topic_pollution" and p.is_dir() and suggested:
                 new_path = p.parent / suggested
-                if not new_path.exists():
-                    p.rename(new_path)
+                if _merge_or_rename_dir(p, new_path, "Topic", errors):
                     success_count += 1
-                    logger.info(f"Harmonisation [Topic Cleaned] : {p.name} -> {suggested}")
-                elif new_path != p:
-                    # Fusion intelligente si le dossier assaini existe déjà
-                    for sub in p.iterdir():
-                        dest = new_path / sub.name
-                        if not dest.exists():
-                            sub.rename(dest)
-                    if not any(p.iterdir()):
-                        p.rmdir()
-                    success_count += 1
-                    logger.info(f"Harmonisation [Topic Merged] : {p.name} fusionné dans {suggested}")
-                else:
-                    errors.append(f"Le dossier cible '{suggested}' est identique.")
 
             elif fix_type == "inconsistent_artist" and p.is_dir() and suggested:
                 new_path = p.parent / suggested
-                # Fusion des dossiers d'artiste si le dossier cible existe déjà
-                if new_path.exists() and new_path != p:
-                    for sub in p.iterdir():
-                        dest = new_path / sub.name
-                        if not dest.exists():
-                            sub.rename(dest)
-                    # Supprimer l'ancien dossier vide
-                    if not any(p.iterdir()):
-                        p.rmdir()
+                if _merge_or_rename_dir(p, new_path, "Artist", errors):
                     success_count += 1
-                    logger.info(f"Harmonisation [Artist Merged] : {p.name} fusionné dans {suggested}")
-                else:
-                    p.rename(new_path)
-                    success_count += 1
-                    logger.info(f"Harmonisation [Artist Renamed] : {p.name} -> {suggested}")
 
             elif fix_type == "noisy_title" and p.is_file() and suggested:
+                if not Path(KID3_CLI_PATH).exists():
+                    errors.append(f"kid3-cli introuvable pour nettoyer '{p.name}'.")
+                    continue
                 cmd = [
                     KID3_CLI_PATH,
                     "-c", f"set title \"{_kid3_escape(suggested)}\"",
@@ -375,6 +390,13 @@ def apply_harmonization_fixes(fixes: List[dict]) -> dict:
                     str(p.resolve())
                 ]
                 subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=20)
+                num, _ = parse_track_filename(p.name)
+                safe_title = sanitize_folder_name(suggested)
+                if safe_title:
+                    new_stem = f"{num:02d} {safe_title}" if num is not None else safe_title
+                    new_file = p.parent / f"{new_stem}{p.suffix}"
+                    if new_file.resolve() != p.resolve() and not new_file.exists():
+                        p.rename(new_file)
                 success_count += 1
                 logger.info(f"Harmonisation [Title Cleaned] : {p.name} -> {suggested}")
 
@@ -429,14 +451,20 @@ def apply_harmonization_fixes(fixes: List[dict]) -> dict:
                     new_filename = f"{seq_num:02d} {clean_t}{ext}"
                     dest_path = p / new_filename
 
-                    # Déplacement vers la racine de l'album
-                    if af != dest_path:
+                    # Déplacement vers la racine de l'album sans jamais écraser un fichier en collision
+                    if af.resolve() != dest_path.resolve():
                         if dest_path.exists():
-                            temp_dest = p / f"__temp_{seq_num:02d}_{clean_t}{ext}"
-                            shutil.move(str(af), str(temp_dest))
-                            shutil.move(str(temp_dest), str(dest_path))
-                        else:
-                            shutil.move(str(af), str(dest_path))
+                            dup_idx = 2
+                            candidate = p / f"{seq_num:02d} {clean_t} ({dup_idx}){ext}"
+                            while candidate.exists():
+                                dup_idx += 1
+                                candidate = p / f"{seq_num:02d} {clean_t} ({dup_idx}){ext}"
+                            dest_path = candidate
+                        shutil.move(str(af), str(dest_path))
+                    elif af.name != dest_path.name:
+                        temp_dest = p / f"__temp_{seq_num:02d}_{clean_t}{ext}"
+                        shutil.move(str(af), str(temp_dest))
+                        shutil.move(str(temp_dest), str(dest_path))
 
                     # Taguer avec Kid3 (piste, total, discnumber=1/1, titre)
                     if Path(KID3_CLI_PATH).exists():
@@ -459,10 +487,12 @@ def apply_harmonization_fixes(fixes: List[dict]) -> dict:
                         for rem_f in list(ds.iterdir()):
                             if rem_f.is_file():
                                 if rem_f.suffix.lower() not in {".ini", ".db", ".m3u", ".m3u8", ".nfo", ".sfv", ".log", ".txt", ".jpg", ".png"}:
-                                    try:
-                                        shutil.move(str(rem_f), str(p / rem_f.name))
-                                    except Exception:
-                                        pass
+                                    dest_rem = p / rem_f.name
+                                    if not dest_rem.exists():
+                                        try:
+                                            shutil.move(str(rem_f), str(dest_rem))
+                                        except Exception:
+                                            pass
                         safe_rmtree(ds)
 
                 consolidate_album_cover(p)

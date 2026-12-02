@@ -347,6 +347,11 @@ video::-internal-media-controls-overflow-button {
 /* =========================================================
    Plein Écran Dans la Fenêtre (In-Window Fullscreen)
    ========================================================= */
+.video-theater-backdrop:has(.video-dialog.video-inwindow-fullscreen) {
+    z-index: 290000 !important;
+    padding: 0 !important;
+}
+
 .video-dialog.video-inwindow-fullscreen {
     position: fixed !important;
     inset: 0 !important;
@@ -356,7 +361,7 @@ video::-internal-media-controls-overflow-button {
     max-height: 100vh !important;
     border-radius: 0 !important;
     border: none !important;
-    z-index: 9998 !important;
+    z-index: 290000 !important;
     aspect-ratio: auto !important;
     box-shadow: none !important;
 }

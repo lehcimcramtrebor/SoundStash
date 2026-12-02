@@ -100,6 +100,8 @@ class ExportManager:
         """Envoie l'état courant avec un intervalle minimum pour fluidifier le WebSocket."""
         now = time.time()
         with self.lock:
+            if self.cancel_requested or not self.is_running:
+                return
             should_send = (now - self._last_notify_time >= min_interval) or (self.processed_items >= self.total_items)
             if should_send:
                 self._last_notify_time = now
@@ -565,6 +567,8 @@ class ExportManager:
 
             finally:
                 with self.lock:
+                    if self.cancel_requested or not self.is_running:
+                        return
                     self.processed_items += 1
                     self.percent = (self.processed_items / self.total_items) * 100.0
                 self._throttled_notify_progress()
@@ -576,7 +580,7 @@ class ExportManager:
             for future in concurrent.futures.as_completed(futures):
                 if self.cancel_requested:
                     logger.info("Export interrompu par l'utilisateur, arrêt immédiat des tâches en attente.")
-                    executor.shutdown(wait=False, cancel_futures=True)
+                    executor.shutdown(wait=True, cancel_futures=True)
                     break
             else:
                 executor.shutdown(wait=True)
@@ -605,7 +609,7 @@ class ExportManager:
                         f.write(f"{track_rel}\n")
                 logger.info(f"Playlist M3U8 générée : {m3u_file}")
             except Exception as pl_err:
-                logger.warn(f"Impossible de créer la playlist M3U8: {pl_err}")
+                logger.warning(f"Impossible de créer la playlist M3U8: {pl_err}")
 
         # Nettoyer les sous-dossiers vides s'il n'y a eu aucun média de ce type
         try:
@@ -644,8 +648,10 @@ class ExportManager:
             str(FFMPEG_PATH),
             "-y",
             "-i", str(src_path),
-            "-c:a", codec
         ]
+        if fmt in {"ogg", "opus"}:
+            cmd.append("-vn")
+        cmd.extend(["-c:a", codec])
 
         if fmt in {"mp3", "aac", "opus"}:
             cmd.extend(["-b:a", bitrate])

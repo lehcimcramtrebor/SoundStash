@@ -11,8 +11,11 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 
 def run_audit():
+    pkg_json = json.loads(Path("package.json").read_text(encoding="utf-8"))
+    app_ver = pkg_json.get("version", "0.0.0")
+
     print("=" * 70)
-    print("SOUNDSTASH v5.0.0 COMPREHENSIVE REPOSITORY AUDIT")
+    print(f"SOUNDSTASH v{app_ver} COMPREHENSIVE REPOSITORY AUDIT")
     print("=" * 70)
 
     # 1. API Route Coverage & Matching
@@ -41,10 +44,11 @@ def run_audit():
             except Exception:
                 continue
 
-            # Match fetch("/api/...", { method: "POST" })
+            # Match fetch("/api/...", { method: "POST" }) including multiline options
             fetch_matches = re.finditer(
-                r'fetch\(\s*[`"\'](/api/[^`"\'?#\s]+)(?:\?[^`"\'#]*)?[`"\'](?:,\s*\{[^}]*?method\s*:\s*["\']([A-Za-z]+)["\'])?',
-                content
+                r'fetch\(\s*[`"\'](/api/[^`"\'?#\s]+)(?:\?[^`"\'#]*)?[`"\'](?:,\s*\{.*?\bmethod\s*:\s*["\']([A-Za-z]+)["\'])?',
+                content,
+                re.DOTALL,
             )
             for m in fetch_matches:
                 api_path = m.group(1).rstrip('/')
@@ -186,7 +190,7 @@ def run_audit():
         print(f"[!] Version mismatch detected across files: {all_ver}")
 
     # 5. Check Script Tag Query Parameters in index.html
-    print("\n--- 5. SCRIPT TAG CACHE BUSTING (?v=5.0.0) AUDIT ---")
+    print(f"\n--- 5. SCRIPT TAG CACHE BUSTING (?v={version_json.get('version')}) AUDIT ---")
     script_tags = re.findall(r'<script\s+src=["\']([^"\']+)["\']', index_html)
     expected_v = f"v={version_json.get('version')}"
     script_issues = []
@@ -274,8 +278,9 @@ def run_audit():
     readme_path = Path("README.md")
     readme_text = readme_path.read_text(encoding="utf-8") if readme_path.exists() else ""
     has_exporter_doc = "Export" in readme_text or "export" in readme_text
-    has_v5_doc = "5.0.0" in readme_text or "v5" in readme_text
-    print(f"  • README.md mentions v5.0.0: {'Oui' if has_v5_doc else 'NON'}")
+    major_ver = app_ver.split('.')[0]
+    has_ver_doc = app_ver in readme_text or f"v{major_ver}" in readme_text
+    print(f"  • README.md mentions v{app_ver} / v{major_ver}: {'Oui' if has_ver_doc else 'NON'}")
     print(f"  • README.md mentions Media Exporter: {'Oui' if has_exporter_doc else 'NON'}")
 
     print("\n" + "=" * 70)

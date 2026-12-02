@@ -380,6 +380,9 @@ function setupSettings() {
             if (res.ok) {
                 showToast("Paramètres enregistrés avec succès.", "success");
                 await loadConfiguration();
+            } else {
+                const errData = await res.json().catch(() => ({}));
+                throw new Error(errData.detail || errData.message || `Erreur HTTP ${res.status}`);
             }
         } catch (err) {
             await showModalAlert("Erreur", err.message, "danger");
@@ -1087,7 +1090,10 @@ async function loadConfiguration() {
         if (startFsEl) startFsEl.checked = data.start_in_fullscreen !== false;
         const faderEl = document.getElementById("cfg-audio-crossfade");
         if (faderEl) {
-            const isFaderActive = (data.audio_fader_enabled !== false) && (localStorage.getItem("ytm_audio_fader_enabled") !== "false");
+            const isFaderActive = typeof data.audio_fader_enabled === "boolean"
+                ? data.audio_fader_enabled
+                : (localStorage.getItem("ytm_audio_fader_enabled") !== "false");
+            localStorage.setItem("ytm_audio_fader_enabled", String(isFaderActive));
             faderEl.checked = isFaderActive;
             AudioFader.enabled = isFaderActive;
         }

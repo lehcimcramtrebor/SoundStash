@@ -32,13 +32,24 @@ def _resolve_user_data_dir() -> Path:
     return target
 
 # Détection du mode packagé (resources, AppData/Local/Temp, ou variable explicite)
-_is_packaged = bool(
-    os.environ.get("SOUNDSTASH_CONFIG_DIR")
-    or os.environ.get("STASH_CONFIG_DIR")
-    or os.environ.get("YTM_CONFIG_DIR")
-    or "resources" in str(PROJECT_ROOT).lower()
-    or "temp" in str(PROJECT_ROOT).lower()
-)
+def _is_running_packaged() -> bool:
+    import tempfile
+    if (
+        os.environ.get("SOUNDSTASH_CONFIG_DIR")
+        or os.environ.get("STASH_CONFIG_DIR")
+        or os.environ.get("YTM_CONFIG_DIR")
+    ):
+        return True
+    if any(part.lower() in {"resources", "app.asar.unpacked"} for part in PROJECT_ROOT.parts):
+        return True
+    try:
+        tmp_root = Path(tempfile.gettempdir()).resolve()
+        return PROJECT_ROOT.resolve().is_relative_to(tmp_root)
+    except Exception:
+        return False
+
+
+_is_packaged = _is_running_packaged()
 
 if _is_packaged:
     CONFIG_DIR = _resolve_user_data_dir()
@@ -94,7 +105,7 @@ def get_app_version() -> str:
                         return str(data["version"]).strip()
         except Exception:
             pass
-    return "6.1.2"
+    return "6.1.3"
 
 APP_VERSION = get_app_version()
 

@@ -5,6 +5,7 @@ permettre la génération de playlists intelligentes ("Les plus écoutés", "Pé
 """
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -122,15 +123,30 @@ class PlaybackStatsManager:
             logger.info(f"Playback stats : {len(keys_to_remove)} piste(s) supprimée(s) du disque retirée(s) de l'historique.")
         return len(keys_to_remove)
 
+    def get_play_count(self, path: str) -> int:
+        """Retourne le nombre d'écoutes d'une piste en normalisant le chemin (insensible à la casse sous Windows)."""
+        if not path:
+            return 0
+        try:
+            norm_key = str(Path(path).resolve()).lower()
+        except Exception:
+            norm_key = str(path).lower()
+        entry = self._cache.get(norm_key)
+        if not entry and str(path) != norm_key:
+            entry = self._cache.get(str(path))
+        return int(entry.get("play_count", 0)) if entry else 0
+
     def remap_album_paths(self, old_dir: str | Path, new_dir: str | Path) -> int:
         """Remappe les chemins des pistes dans l'historique lors d'un renommage de dossier d'album."""
         try:
-            old_str = str(Path(old_dir).resolve()).lower().rstrip("\\/")
+            old_p = Path(old_dir).resolve()
+            old_str = str(old_p).lower().rstrip("\\/")
             new_p = Path(new_dir).resolve()
             new_str = str(new_p).rstrip("\\/")
         except Exception:
             old_str = str(old_dir).lower().rstrip("\\/")
-            new_str = str(new_dir).rstrip("\\/")
+            new_p = Path(new_dir)
+            new_str = str(new_p).rstrip("\\/")
 
         if old_str == str(new_str).lower():
             return 0
@@ -145,9 +161,10 @@ class PlaybackStatsManager:
                 except Exception:
                     norm_orig = str(orig_p)
 
-                if norm_orig.lower().startswith(old_str):
+                norm_lower = norm_orig.lower().rstrip("\\/")
+                if norm_lower == old_str or norm_lower.startswith(old_str + os.sep) or norm_lower.startswith(old_str + "/"):
                     sub_path = norm_orig[len(old_str):].lstrip("\\/")
-                    remapped_path = str(new_p / sub_path)
+                    remapped_path = str(new_p / sub_path) if sub_path else str(new_p)
                     v["path"] = remapped_path
                     try:
                         new_k = str(Path(remapped_path).resolve()).lower()

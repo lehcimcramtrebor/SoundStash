@@ -152,13 +152,17 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
             elif hdr[:3] == b'ID3':
                 f.seek(0)
                 id3_hdr = f.read(10)
+                id3_ver = id3_hdr[3] if len(id3_hdr) >= 4 else 3
                 tag_sz = ((id3_hdr[6] & 0x7f) << 21) | ((id3_hdr[7] & 0x7f) << 14) | ((id3_hdr[8] & 0x7f) << 7) | (id3_hdr[9] & 0x7f)
                 data = f.read(min(tag_sz, 2 * 1024 * 1024))
 
                 def _read_frame(fr_id: bytes) -> str:
                     idx = data.find(fr_id)
-                    if idx != -1:
-                        fsz = struct.unpack('>I', data[idx+4:idx+8])[0]
+                    if idx != -1 and idx + 10 <= len(data):
+                        if id3_ver >= 4:
+                            fsz = ((data[idx+4] & 0x7f) << 21) | ((data[idx+5] & 0x7f) << 14) | ((data[idx+6] & 0x7f) << 7) | (data[idx+7] & 0x7f)
+                        else:
+                            fsz = struct.unpack('>I', data[idx+4:idx+8])[0]
                         payload = data[idx+10 : idx+10+fsz]
                         if payload:
                             enc = payload[0]
@@ -716,17 +720,16 @@ class LibraryIndexer:
             logger.info(f"Cache de la collection persisté dans {self.cache_file} ({len(self.albums)} albums).")
 
             # Maintenir également synchronisé le cache AppData uniquement pour le cache officiel
-            if self.cache_file.name == ".library_cache.json" and "tmp" not in str(self.cache_file).lower():
+            import tempfile
+            try:
+                is_temp_cache = self.cache_file.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+            except Exception:
+                is_temp_cache = False
+            if self.cache_file.name == ".library_cache.json" and not is_temp_cache:
                 appdata_cache = Path.home() / "AppData/Roaming/SoundStash/.library_cache.json"
                 if self.cache_file.resolve() != appdata_cache.resolve() and appdata_cache.parent.exists():
                     try:
                         shutil.copy2(self.cache_file, appdata_cache)
-                    except Exception:
-                        pass
-                local_cache = Path(".library_cache.json")
-                if self.cache_file.resolve() != local_cache.resolve() and local_cache.parent.exists():
-                    try:
-                        shutil.copy2(self.cache_file, local_cache)
                     except Exception:
                         pass
         except Exception as e:
@@ -920,7 +923,7 @@ class LibraryIndexer:
                 try:
                     c_res = Path(custom_dir).resolve()
                     t_sys = Path(tempfile.gettempdir()).resolve()
-                    if t_sys == c_res or t_sys in c_res.parents or "tmp" in c_res.name.lower():
+                    if t_sys == c_res or t_sys in c_res.parents or c_res.name.lower() in {"tmp", "temp"}:
                         is_temp_scan = True
                 except Exception:
                     pass
@@ -930,7 +933,10 @@ class LibraryIndexer:
             if lib_p:
                 dirs_to_scan.append((lib_p, "library"))
 
-            if not custom_dir and config.export_dir and os.path.isdir(config.export_dir) and (not lib_p or str(lib_p.resolve()) != str(Path(config.export_dir).resolve())):
+            is_default_lib_scan = (not custom_dir) or (
+                config.library_dir and os.path.isdir(config.library_dir) and lib_p and lib_p.resolve() == Path(config.library_dir).resolve()
+            )
+            if is_default_lib_scan and config.export_dir and os.path.isdir(config.export_dir) and (not lib_p or lib_p.resolve() != Path(config.export_dir).resolve()):
                 dirs_to_scan.append((Path(config.export_dir), "export"))
 
             existing_cache: Dict[str, IndexedAlbum] = {a.path: a for a in self.albums} if not force else {}
@@ -1077,7 +1083,7 @@ class LibraryIndexer:
                     genre=inferred_genre,
                     track_count=all_audio_count,
                     cover_file=cover_file,
-                    mtime=mtime,
+                    mtime=effective_mtime,
                     norm_artist=normalize_text(artist),
                     norm_album=normalize_text(album),
                     source=source,
@@ -1283,12 +1289,28 @@ class LibraryIndexer:
 
         audio_files = []
         cover_file = None
-        for f in p.iterdir():
+        effective_mtime = p.stat().st_mtime
+        disc_dirs = []
+        for f in sorted(p.iterdir(), key=lambda x: x.name.lower()):
             if f.is_file():
                 if f.suffix.lower() in AUDIO_EXTENSIONS:
                     audio_files.append(f)
                 elif f.name.lower() in COVER_NAMES and not cover_file:
                     cover_file = str(f)
+            elif f.is_dir() and DISC_SUBFOLDER_RE.match(f.name):
+                disc_dirs.append(f)
+                try:
+                    sub_mtime = f.stat().st_mtime
+                    if sub_mtime > effective_mtime:
+                        effective_mtime = sub_mtime
+                except Exception:
+                    pass
+                for sf in sorted(f.iterdir(), key=lambda x: x.name.lower()):
+                    if sf.is_file():
+                        if sf.suffix.lower() in AUDIO_EXTENSIONS:
+                            audio_files.append(sf)
+                        elif sf.name.lower() in COVER_NAMES and not cover_file:
+                            cover_file = str(sf)
 
         if not audio_files:
             return None
@@ -1327,7 +1349,7 @@ class LibraryIndexer:
             genre=inferred_genre,
             track_count=len(audio_files),
             cover_file=cover_file,
-            mtime=p.stat().st_mtime,
+            mtime=effective_mtime,
             norm_artist=norm_art,
             norm_album=norm_alb,
             source="library",
@@ -1393,7 +1415,6 @@ class LibraryIndexer:
         self.albums.clear()
         self.artists_map.clear()
         self.last_scanned_at = None
-        self._save_to_cache()
 
 
 class SmartMatcher:

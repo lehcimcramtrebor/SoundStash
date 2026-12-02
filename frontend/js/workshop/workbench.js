@@ -362,6 +362,7 @@ function setupTabs() {
     // Raccourci Échap pour fermer le tiroir ou les modales
     window.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
+            if (typeof isCustomModalOpen === "function" && isCustomModalOpen()) return;
             const partyUnlockModal = document.getElementById("party-lock-unlock-modal");
             if (partyUnlockModal && partyUnlockModal.style.display !== "none") {
                 if (window.PartyLock) window.PartyLock.closeUnlockModal();

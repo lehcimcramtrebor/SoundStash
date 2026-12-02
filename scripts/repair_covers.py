@@ -5,7 +5,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
-from backend.config import config
+from backend.config import config, DEFAULT_EXPORT_DIR
 from backend.cover_restorer import repair_album_cover, _run_restore_all
 
 if __name__ == "__main__":
@@ -14,7 +14,7 @@ if __name__ == "__main__":
         if arg == "--all":
             export_path = (
                 Path(config.library_dir) if config.library_dir else (
-                    Path(config.export_dir) if config.export_dir else Path(r"D:\GoogleDrive\Musique\Mes Albums")
+                    Path(config.export_dir) if config.export_dir else DEFAULT_EXPORT_DIR
                 )
             )
             print(f"Lancement de la restauration intégrale sur : {export_path}")

@@ -30,7 +30,11 @@ GITHUB_REPO = "lehcimcramtrebor/SoundStash"
 GITHUB_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 GITHUB_RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 
-UPDATES_DIR = Path(config.temp_download_dir if config.temp_download_dir else TEMP_DOWNLOAD_DIR) / "updates"
+def get_updates_dir() -> Path:
+    """Retourne dynamiquement le dossier de mises à jour selon la configuration active."""
+    base_temp = config.temp_download_dir if config.temp_download_dir else TEMP_DOWNLOAD_DIR
+    return Path(base_temp) / "updates"
+
 
 _download_lock = asyncio.Lock()
 _update_download_task: Optional[asyncio.Task] = None
@@ -86,19 +90,25 @@ async def check_app_update(current_version: Optional[str] = None) -> Dict[str, A
 
         update_available = (remote_semver > current_semver)
 
-        # Recherche de l'asset d'installation Windows (.exe)
+        # Recherche de l'asset d'installation Windows (.exe) en excluant les archives portables
         assets = data.get("assets", [])
+        exe_assets = [
+            a for a in assets
+            if a.get("name", "").lower().endswith(".exe") and "portable" not in a.get("name", "").lower()
+        ]
         installer_asset = None
-        for a in assets:
+        for a in exe_assets:
             name = a.get("name", "").lower()
-            if name.endswith(".exe") and ("setup" in name or "soundstash" in name):
+            if "setup" in name or "installer" in name:
                 installer_asset = a
                 break
-        if not installer_asset and assets:
-            for a in assets:
-                if a.get("name", "").lower().endswith(".exe"):
+        if not installer_asset:
+            for a in exe_assets:
+                if "soundstash" in a.get("name", "").lower():
                     installer_asset = a
                     break
+        if not installer_asset and exe_assets:
+            installer_asset = exe_assets[0]
 
         return {
             "status": "success",
@@ -128,58 +138,66 @@ async def start_download_update(download_url: str, asset_name: str, version: str
     """Télécharge le fichier d'installation en tâche de fond avec suivi de progression."""
     global _update_progress, _update_download_task
 
-    if _update_progress["status"] == "downloading":
-        return {"status": "already_downloading", "progress": _update_progress}
+    if not download_url or not download_url.strip().startswith("https://"):
+        return {"status": "error", "error": "URL de téléchargement invalide (HTTPS requis)."}
 
-    UPDATES_DIR.mkdir(parents=True, exist_ok=True)
-    target_file = UPDATES_DIR / (asset_name or f"SoundStash-Setup-{version}.exe")
+    async with _download_lock:
+        if _update_progress["status"] == "downloading":
+            return {"status": "already_downloading", "progress": _update_progress}
 
-    _update_progress = {
-        "status": "downloading",
-        "downloaded_bytes": 0,
-        "total_bytes": 0,
-        "percent": 0.0,
-        "percentage": 0.0,
-        "installer_path": str(target_file.resolve()),
-        "version": version,
-        "error": ""
-    }
+        updates_dir = get_updates_dir()
+        updates_dir.mkdir(parents=True, exist_ok=True)
+        safe_asset = Path(asset_name).name if asset_name else ""
+        if not safe_asset or safe_asset in {".", ".."} or not safe_asset.lower().endswith(".exe"):
+            safe_asset = f"SoundStash-Setup-{Path(version or 'latest').name}.exe"
+        target_file = updates_dir / safe_asset
 
-    async def _download_worker():
-        try:
-            headers = {"User-Agent": f"SoundStash/{CURRENT_APP_VERSION}"}
-            async with httpx.AsyncClient(timeout=180.0, follow_redirects=True) as client:
-                async with client.stream("GET", download_url, headers=headers) as resp:
-                    if resp.status_code != 200:
-                        raise Exception(f"HTTP {resp.status_code} lors du téléchargement de l'exécutable")
+        _update_progress = {
+            "status": "downloading",
+            "downloaded_bytes": 0,
+            "total_bytes": 0,
+            "percent": 0.0,
+            "percentage": 0.0,
+            "installer_path": str(target_file.resolve()),
+            "version": version,
+            "error": ""
+        }
 
-                    total = int(resp.headers.get("content-length", 0))
-                    _update_progress["total_bytes"] = total
-                    downloaded = 0
+        async def _download_worker():
+            try:
+                headers = {"User-Agent": f"SoundStash/{CURRENT_APP_VERSION}"}
+                async with httpx.AsyncClient(timeout=180.0, follow_redirects=True) as client:
+                    async with client.stream("GET", download_url.strip(), headers=headers) as resp:
+                        if resp.status_code != 200:
+                            raise Exception(f"HTTP {resp.status_code} lors du téléchargement de l'exécutable")
 
-                    with open(target_file, "wb") as f:
-                        async for chunk in resp.aiter_bytes(chunk_size=65536):
-                            if not chunk:
-                                continue
-                            f.write(chunk)
-                            downloaded += len(chunk)
-                            _update_progress["downloaded_bytes"] = downloaded
-                            if total > 0:
-                                p = round((downloaded / total) * 100, 1)
-                                _update_progress["percent"] = p
-                                _update_progress["percentage"] = p
+                        total = int(resp.headers.get("content-length", 0))
+                        _update_progress["total_bytes"] = total
+                        downloaded = 0
 
-            _update_progress["status"] = "completed"
-            _update_progress["percent"] = 100.0
-            _update_progress["percentage"] = 100.0
-            logger.info(f"Téléchargement mise à jour réussi : {target_file}")
-        except Exception as e:
-            logger.error(f"Erreur téléchargement mise à jour : {e}")
-            _update_progress["status"] = "error"
-            _update_progress["error"] = str(e)
+                        with open(target_file, "wb") as f:
+                            async for chunk in resp.aiter_bytes(chunk_size=65536):
+                                if not chunk:
+                                    continue
+                                f.write(chunk)
+                                downloaded += len(chunk)
+                                _update_progress["downloaded_bytes"] = downloaded
+                                if total > 0:
+                                    p = round((downloaded / total) * 100, 1)
+                                    _update_progress["percent"] = p
+                                    _update_progress["percentage"] = p
 
-    _update_download_task = asyncio.create_task(_download_worker())
-    return {"status": "started", "progress": _update_progress}
+                _update_progress["status"] = "completed"
+                _update_progress["percent"] = 100.0
+                _update_progress["percentage"] = 100.0
+                logger.info(f"Téléchargement mise à jour réussi : {target_file}")
+            except Exception as e:
+                logger.error(f"Erreur téléchargement mise à jour : {e}")
+                _update_progress["status"] = "error"
+                _update_progress["error"] = str(e)
+
+        _update_download_task = asyncio.create_task(_download_worker())
+        return {"status": "started", "progress": _update_progress}
 
 def get_download_progress() -> Dict[str, Any]:
     return _update_progress

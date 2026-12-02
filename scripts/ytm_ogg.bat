@@ -27,9 +27,7 @@ if exist "%BIN_DIR%\yt-dlp.exe" (
 )
 
 set "FFMPEG_ARG="
-if exist "%BIN_DIR%\ffmpeg.exe" (
-    set "FFMPEG_ARG=--ffmpeg-location %BIN_DIR%\ffmpeg.exe"
-)
+if exist "%BIN_DIR%\ffmpeg.exe" set FFMPEG_ARG=--ffmpeg-location "%BIN_DIR%\ffmpeg.exe"
 
 echo [SoundStash] Telechargement dans : %TEMP_DIR%
 

@@ -21,6 +21,7 @@ from typing import Optional, Callable, Dict, List, Tuple, Any
 
 from backend.config import config, KID3_CLI_PATH
 from backend.logger import get_logger
+from backend.tagger import _kid3_escape
 from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS, probe_video_metadata
 
 logger = get_logger(__name__)
@@ -117,9 +118,9 @@ def tag_video_file(video_path: Path, artist: str, title: str):
     try:
         cmd = [
             KID3_CLI_PATH,
-            "-c", f'set artist "{artist}"',
-            "-c", f'set title "{title}"',
-            "-c", f'set album "Clips Vidéos"',
+            "-c", f'set artist "{_kid3_escape(artist)}"',
+            "-c", f'set title "{_kid3_escape(title)}"',
+            "-c", 'set album "Clips Vidéos"',
             str(video_path)
         ]
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6)
@@ -231,7 +232,7 @@ def heal_misnamed_videos(video_dir: Path) -> int:
                                     for img_ext in [".jpg", ".png", ".webp"]:
                                         companion = vid.with_suffix(img_ext)
                                         if companion.exists():
-                                            companion.rename(cur_dir / f"{safe_name}{img_ext}")
+                                            companion.replace(cur_dir / f"{safe_name}{img_ext}")
                                     renamed_count += 1
     except Exception as e:
         logger.error(f"Erreur heal_misnamed_videos: {e}")

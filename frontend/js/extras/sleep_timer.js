@@ -62,17 +62,22 @@ const SleepTimer = {
         this.clear();
         if (window.AudioPlayer) {
             if (window.AudioPlayer.isRadioPlaying) {
+                window.AudioPlayer.isRadioPlaying = false;
+                window.AudioPlayer.currentRadio = null;
                 fetch("/api/radio/stop", { method: "POST" }).catch(() => {});
-                if (window.RadioManager) window.RadioManager.stopStatusPolling();
+                if (window.RadioManager) {
+                    window.RadioManager.state.isPlaying = false;
+                    window.RadioManager.stopStatusPolling();
+                }
             }
             if (window.AudioPlayer.audio && !window.AudioPlayer.audio.paused) {
                 if (window.AudioFader && window.AudioFader.enabled) {
                     await window.AudioFader.fadeOut(window.AudioPlayer.audio, 800);
                 }
                 window.AudioPlayer.audio.pause();
-                window.AudioPlayer.isPlaying = false;
-                window.AudioPlayer.updatePlayStateUI();
             }
+            window.AudioPlayer.isPlaying = false;
+            window.AudioPlayer.updatePlayStateUI();
         }
         const videoPlayer = document.getElementById("video-modal-player");
         if (videoPlayer && !videoPlayer.paused) {

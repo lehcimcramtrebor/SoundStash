@@ -12,6 +12,7 @@ import re
 import json
 import time
 import random
+import uuid
 import urllib.parse
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
@@ -275,7 +276,7 @@ class PlaylistManager:
     def create_playlist(self, name: str, description: str = "", items: Optional[List[Dict[str, Any]]] = None, cover_url: Optional[str] = None, is_smart: bool = False, smart_type: Optional[str] = None, smart_criteria: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Crée une nouvelle playlist et l'enregistre sur disque."""
         self._ensure_dir()
-        pl_id = f"pl_{int(time.time() * 1000)}"
+        pl_id = f"pl_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
         clean_name = name.strip() if name and name.strip() else "Nouvelle Playlist"
         
         now = int(time.time())
@@ -770,8 +771,7 @@ class PlaylistManager:
 
         elif smart_type == "unplayed":
             sample = _extract_tracks_sample(library_albums, target_count=None if is_unlimited else (limit * 3))
-            stats_cache = playback_stats._cache
-            unplayed = [t for t in sample if t.get("path") not in stats_cache or stats_cache[t.get("path")].get("play_count", 0) == 0]
+            unplayed = [t for t in sample if playback_stats.get_play_count(t.get("path", "")) == 0]
             if not unplayed:
                 unplayed = sample
             random.shuffle(unplayed)
@@ -839,19 +839,28 @@ class PlaylistManager:
 
         return selected_items, desc, cover_url
 
-    def generate_smart_playlist(self, name: str, smart_type: str, criteria: Dict[str, Any], library_albums: List[Dict[str, Any]], video_indexer: Any = None) -> Dict[str, Any]:
+    def generate_smart_playlist(
+        self,
+        name: str,
+        smart_type: str,
+        criteria: Dict[str, Any],
+        library_albums: List[Dict[str, Any]],
+        video_indexer: Any = None,
+        cover_url: Optional[str] = None
+    ) -> Dict[str, Any]:
         """Génère automatiquement une playlist intelligente basée sur des critères dynamiques."""
-        selected_items, desc, cover_url = self._compute_smart_items(
+        selected_items, desc, default_cover = self._compute_smart_items(
             smart_type=smart_type,
             criteria=criteria,
             library_albums=library_albums,
             video_indexer=video_indexer
         )
+        chosen_cover = cover_url.strip() if cover_url and cover_url.strip() else default_cover
         return self.create_playlist(
             name=name,
             description=desc,
             items=selected_items,
-            cover_url=cover_url,
+            cover_url=chosen_cover,
             is_smart=True,
             smart_type=smart_type,
             smart_criteria=criteria
@@ -969,9 +978,10 @@ class PlaylistManager:
                             except Exception:
                                 norm_val = str(val)
 
-                            if norm_val.lower().startswith(old_str):
+                            norm_lower = norm_val.lower().rstrip("\\/")
+                            if norm_lower == old_str or norm_lower.startswith(old_str + os.sep) or norm_lower.startswith(old_str + "/"):
                                 sub = norm_val[len(old_str):].lstrip("\\/")
-                                it[field] = str(new_p / sub) if field != "album_path" else str(new_p)
+                                it[field] = (str(new_p / sub) if sub else str(new_p)) if field != "album_path" else str(new_p)
                                 has_changed = True
 
                 if has_changed:

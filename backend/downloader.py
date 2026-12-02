@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 from backend.config import (
-    YTM_BAT_PATH, YTM_OGG_BAT_PATH, YT_DLP_PATH, FFMPEG_PATH, TEMP_DOWNLOAD_DIR,
+    YT_DLP_PATH, FFMPEG_PATH, TEMP_DOWNLOAD_DIR,
     config, get_effective_cookies_file, save_cached_cookies_verification
 )
 from backend.tagger import (
@@ -22,6 +22,25 @@ from backend.tagger import (
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm"}
 ALL_MEDIA_EXTENSIONS = AUDIO_EXTENSIONS | VIDEO_EXTENSIONS
+RESERVED_TEMP_SUBDIRS = {"_external", "_hors_analyse", "updates", "previews"}
+
+def _sweep_non_media_temp_dirs(temp_dir: Path, consolidate_cover_to: Optional[Path] = None) -> None:
+    """Supprime les sous-dossiers résiduels sans média de temp_dir tout en préservant les dossiers réservés et multi-disques."""
+    target_cover = (consolidate_cover_to / "cover.jpg") if (consolidate_cover_to and consolidate_cover_to.exists()) else None
+    for d in list(temp_dir.iterdir()):
+        if not d.is_dir() or d.name.lower() in RESERVED_TEMP_SUBDIRS:
+            continue
+        has_media = any(f.suffix.lower() in ALL_MEDIA_EXTENSIONS for f in d.rglob("*") if f.is_file())
+        if not has_media:
+            if target_cover is not None and not target_cover.exists():
+                for img in d.rglob("*"):
+                    if img.is_file() and img.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
+                        try:
+                            shutil.copy2(str(img), str(target_cover))
+                            break
+                        except Exception:
+                            pass
+            safe_rmtree(d)
 
 from backend.ytm_client import extract_ytm_browse_id, browse_ytm_innertube
 from backend.logger import get_logger
@@ -427,8 +446,13 @@ class DownloadManager:
                 cmd_args += ['-o', default_template]
 
             if task.get('custom_artist') and not is_empty_or_na(task['custom_artist']):
-                safe_artist = sanitize_folder_name(clean_artist_name(task['custom_artist']))
-                cmd_args += ['--parse-metadata', f'{safe_artist}:%(album_artist)s']
+                clean_art_tag = clean_artist_name(task['custom_artist'])
+                if clean_art_tag:
+                    if ":" not in clean_art_tag:
+                        cmd_args += ['--parse-metadata', f"{clean_art_tag.replace('%', '%%')}:%(album_artist)s"]
+                    else:
+                        escaped_art = clean_art_tag.replace('"', '\\"')
+                        cmd_args += ['--postprocessor-args', f'ffmpeg:-metadata album_artist="{escaped_art}"']
 
         # Injection automatique des cookies de session YouTube si configurés et non désactivés
         if effective_cookies:
@@ -604,10 +628,7 @@ class DownloadManager:
                                 "message": "Votre session YouTube (cookies.txt) a expiré. Poursuite du téléchargement en accès standard.",
                                 "task_id": task["id"]
                             })
-                            for d in temp_dir.iterdir():
-                                if d.is_dir() and d.name not in {"_external", "_Hors_Analyse"}:
-                                    if not any(f.suffix.lower() in ALL_MEDIA_EXTENSIONS for f in d.iterdir() if f.is_file()):
-                                        safe_rmtree(d)
+                            _sweep_non_media_temp_dirs(temp_dir)
                             return await self._execute_download(task)
 
                         logger.error(f"Échec total du téléchargement : Session YouTube (cookies.txt) expirée ou rejetée | url={url}")
@@ -646,10 +667,7 @@ class DownloadManager:
                         err_reason = "unknown"
                         err_msg = f"Le téléchargement a échoué (code {process.returncode}). Aucun fichier n'a pu être récupéré."
 
-                    for d in temp_dir.iterdir():
-                        if d.is_dir() and d.name not in {"_external", "_Hors_Analyse"}:
-                            if not any(f.suffix.lower() in ALL_MEDIA_EXTENSIONS for f in d.iterdir() if f.is_file()):
-                                safe_rmtree(d)
+                    _sweep_non_media_temp_dirs(temp_dir)
                     await self.broadcast("status", {
                         "status": "error",
                         "reason": err_reason,
@@ -738,19 +756,9 @@ class DownloadManager:
                         logger.error(f"album_dir introuvable — aucun dossier audio dans temp_dir | url={url}")
 
             # Consolider les dossiers d'images/miniatures résiduels sans fichiers audio
-            non_audio_dirs = [d for d in temp_dir.iterdir() if d.is_dir() and not any(f.suffix.lower() in ALL_MEDIA_EXTENSIONS for f in d.iterdir() if f.is_file())]
             if album_dir and album_dir.exists():
+                _sweep_non_media_temp_dirs(temp_dir, consolidate_cover_to=album_dir)
                 target_cover = album_dir / "cover.jpg"
-                if non_audio_dirs:
-                    for nad in non_audio_dirs:
-                        for img in nad.iterdir():
-                            if img.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
-                                if not target_cover.exists():
-                                    try:
-                                        shutil.copy2(str(img), str(target_cover))
-                                    except Exception:
-                                        pass
-                        safe_rmtree(nad)
                 # Si une URL de pochette officielle a été fournie (ex: pour une playlist), la télécharger comme cover.jpg
                 if task.get("thumbnail_url"):
                     def download_thumbnail_sync(url, dest):

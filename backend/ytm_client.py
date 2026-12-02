@@ -1284,7 +1284,7 @@ async def browse_ytm_innertube(url_or_id: str) -> Optional[dict]:
     if not title:
         t_runs = hdr.get("title", {}).get("runs", [])
         if t_runs:
-            title = t_runs[0].get("text")
+            title = "".join(r.get("text", "") for r in t_runs).strip()
     if not title:
         title = "Album / Playlist"
 
@@ -1295,7 +1295,9 @@ async def browse_ytm_innertube(url_or_id: str) -> Optional[dict]:
 
     strap_runs = hdr.get("straplineTextOne", {}).get("runs", [])
     if strap_runs:
-        artist = clean_artist_name(strap_runs[0].get("text"))
+        strap_full = "".join(r.get("text", "") for r in strap_runs).split("•")[0].strip()
+        if strap_full:
+            artist = clean_artist_name(strap_full)
 
     sub_runs = hdr.get("subtitle", {}).get("runs", [])
     for r in sub_runs:
@@ -1303,8 +1305,8 @@ async def browse_ytm_innertube(url_or_id: str) -> Optional[dict]:
         if not txt:
             continue
         txt_lower = txt.lower()
-        if txt_lower in ["ep", "single", "album"]:
-            release_subtype = txt_lower
+        if txt_lower in ["ep", "single", "album", "mini-album"]:
+            release_subtype = "ep" if txt_lower == "mini-album" else txt_lower
         elif re.match(r"^(19\d\d|20\d\d)$", txt):
             year_val = txt
         nav = r.get("navigationEndpoint", {})
@@ -1345,7 +1347,7 @@ async def browse_ytm_innertube(url_or_id: str) -> Optional[dict]:
 
         # Titre de la piste (colonne 0)
         t_runs = flex[0].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", [])
-        t_name = t_runs[0].get("text") if t_runs else f"Piste {idx}"
+        t_name = "".join(r.get("text", "") for r in t_runs).strip() if t_runs else f"Piste {idx}"
 
         # Extraction du videoId
         play_nav = (
@@ -1364,7 +1366,7 @@ async def browse_ytm_innertube(url_or_id: str) -> Optional[dict]:
         if fixed_cols:
             f_runs = fixed_cols[0].get("musicResponsiveListItemFixedColumnRenderer", {}).get("text", {}).get("runs", [])
             if f_runs:
-                dur_text = f_runs[0].get("text")
+                dur_text = "".join(r.get("text", "") for r in f_runs).strip() or None
 
         track_artist = "Artiste inconnu"
         album_name = None
@@ -1392,7 +1394,9 @@ async def browse_ytm_innertube(url_or_id: str) -> Optional[dict]:
         if track_artist == "Artiste inconnu" and len(flex) > 1:
             col1 = flex[1].get("musicResponsiveListItemFlexColumnRenderer", {}).get("text", {}).get("runs", [])
             if col1:
-                track_artist = clean_artist_name(col1[0].get("text", "").strip())
+                col1_art = "".join(r.get("text", "") for r in col1).split("•")[0].strip()
+                if col1_art:
+                    track_artist = clean_artist_name(col1_art)
 
         if track_artist == "Artiste inconnu" and artist and artist != "Artiste inconnu":
             track_artist = clean_artist_name(artist)
@@ -1496,6 +1500,8 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(url, json=payload, headers=YTM_HEADERS)
+            if resp.status_code != 200:
+                return {"results": [], "artist": artist_name, "error": f"HTTP {resp.status_code}", "official": True}
             data = resp.json()
     except Exception as e:
         return {"results": [], "artist": artist_name, "error": str(e), "official": True}
@@ -1514,7 +1520,8 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
         car = sec.get("musicCarouselShelfRenderer", {})
         if not car:
             continue
-        header_title = car.get("header", {}).get("musicCarouselShelfBasicHeaderRenderer", {}).get("title", {}).get("runs", [{}])[0].get("text", "").lower()
+        header_runs = car.get("header", {}).get("musicCarouselShelfBasicHeaderRenderer", {}).get("title", {}).get("runs", [])
+        header_title = "".join(r.get("text", "") for r in header_runs).lower()
         more_btn = car.get("header", {}).get("musicCarouselShelfBasicHeaderRenderer", {}).get("moreContentButton", {}).get("buttonRenderer", {}).get("navigationEndpoint", {}).get("browseEndpoint", {})
         
         if "album" in header_title:
@@ -1534,7 +1541,7 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
         m = it.get("musicTwoRowItemRenderer", {})
         if not m:
             return None
-        title = m.get("title", {}).get("runs", [{}])[0].get("text", "")
+        title = "".join(r.get("text", "") for r in m.get("title", {}).get("runs", [])).strip()
         if not title:
             return None
         
@@ -1599,12 +1606,13 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
                     "params": album_endpoint.get("params", "")
                 }
                 r = await client.post(url, json=p, headers=YTM_HEADERS)
-                d = r.json()
-                for it in _find_all_key(d, "musicTwoRowItemRenderer"):
-                    item_dict = parse_two_row_item({"musicTwoRowItemRenderer": it}, default_subtype="album")
-                    if item_dict:
-                        item_dict["subtype_explicit"] = True
-                        results.append(item_dict)
+                if r.status_code == 200:
+                    d = r.json()
+                    for it in _find_all_key(d, "musicTwoRowItemRenderer"):
+                        item_dict = parse_two_row_item({"musicTwoRowItemRenderer": it}, default_subtype="album")
+                        if item_dict:
+                            item_dict["subtype_explicit"] = True
+                            results.append(item_dict)
             elif direct_album_items:
                 for it in direct_album_items:
                     item_dict = parse_two_row_item(it, default_subtype="album")
@@ -1620,11 +1628,12 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
                     "params": single_endpoint.get("params", "")
                 }
                 r = await client.post(url, json=p, headers=YTM_HEADERS)
-                d = r.json()
-                for it in _find_all_key(d, "musicTwoRowItemRenderer"):
-                    item_dict = parse_two_row_item({"musicTwoRowItemRenderer": it}, default_subtype="single")
-                    if item_dict:
-                        results.append(item_dict)
+                if r.status_code == 200:
+                    d = r.json()
+                    for it in _find_all_key(d, "musicTwoRowItemRenderer"):
+                        item_dict = parse_two_row_item({"musicTwoRowItemRenderer": it}, default_subtype="single")
+                        if item_dict:
+                            results.append(item_dict)
             elif direct_single_items:
                 for it in direct_single_items:
                     item_dict = parse_two_row_item(it, default_subtype="single")
@@ -1633,11 +1642,12 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
     except Exception:
         pass
 
-    # Déduplication par titre + année
+    # Déduplication par titre + année (ou identifiant/sous-type si année absente)
     seen = set()
     deduped = []
     for it in results:
-        key = (it["title"].lower(), it["year"])
+        year_part = it["year"] if it["year"] is not None else (it.get("id") or it.get("subtype") or "")
+        key = (it["title"].lower(), year_part)
         if key not in seen:
             seen.add(key)
             deduped.append(it)

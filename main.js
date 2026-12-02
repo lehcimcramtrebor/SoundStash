@@ -150,10 +150,20 @@ ipcMain.handle('show-item-in-folder', async (event, targetPath) => {
     }
 });
 
+function isSafeExternalUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    try {
+        const parsed = new URL(rawUrl);
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+        return false;
+    }
+}
+
 // Handler IPC pour ouvrir un lien externe dans le navigateur Web par défaut
 ipcMain.handle('open-external', async (event, url) => {
     try {
-        if (!url || typeof url !== 'string') return { success: false, error: 'URL invalide' };
+        if (!isSafeExternalUrl(url)) return { success: false, error: 'URL invalide ou protocole non autorisé' };
         await shell.openExternal(url);
         return { success: true };
     } catch (e) {
@@ -258,16 +268,19 @@ if (!fs.existsSync(cacheDir)) {
     }
 }
 
-// Si en mode packagé, copier le config.json initial s'il n'existe pas encore dans userData
+// Si en mode packagé, copier le config.json initial (ou config.example.json) s'il n'existe pas encore dans userData
 if (isPackaged) {
     const targetConfig = path.join(configDir, 'config.json');
-    const seedConfig = path.join(projectRoot, 'config.json');
-    if (!fs.existsSync(targetConfig) && fs.existsSync(seedConfig)) {
+    const seedConfig = [
+        path.join(projectRoot, 'config.json'),
+        path.join(projectRoot, 'config.example.json')
+    ].find((candidate) => fs.existsSync(candidate));
+    if (!fs.existsSync(targetConfig) && seedConfig) {
         try {
             fs.copyFileSync(seedConfig, targetConfig);
-            console.log('[Electron] config.json initial copié vers userData:', targetConfig);
+            console.log('[Electron] Configuration initiale copiée vers userData:', targetConfig);
         } catch (e) {
-            console.error('[Electron] Erreur copie seed config.json:', e);
+            console.error('[Electron] Erreur copie configuration initiale:', e);
         }
     }
 }
@@ -360,11 +373,19 @@ function startPythonServer(port) {
         ];
 
         console.log(`[Electron] Lancement Python: ${pythonExe} dans ${projectRoot}`);
+        let settled = false;
         pythonProcess = spawn(pythonExe, args, {
             cwd: projectRoot,
             env: env,
             windowsHide: true,
             stdio: ['ignore', 'pipe', 'pipe']
+        });
+
+        pythonProcess.once('spawn', () => {
+            if (!settled) {
+                settled = true;
+                resolve();
+            }
         });
 
         pythonProcess.stdout.on('data', (data) => {
@@ -377,12 +398,21 @@ function startPythonServer(port) {
 
         pythonProcess.on('error', (err) => {
             console.error('[Electron] Erreur au démarrage du processus Python:', err);
-            reject(err);
+            if (!settled) {
+                settled = true;
+                reject(err);
+            }
         });
 
         pythonProcess.on('exit', async (code, signal) => {
             console.log(`[Electron] Processus Python terminé (code: ${code}, signal: ${signal})`);
             pythonProcess = null;
+
+            if (!settled) {
+                settled = true;
+                reject(new Error(`Le processus Python s'est terminé prématurément (code: ${code}, signal: ${signal})`));
+                return;
+            }
 
             // 1. Si fermeture ordonnée de l'application, ignorer
             if (isQuitting) return;
@@ -438,8 +468,6 @@ function startPythonServer(port) {
                 app.exit(0);
             }
         });
-
-        resolve();
     });
 }
 
@@ -710,6 +738,7 @@ function updateTrayMenu() {
                     if (mainWindow && !mainWindow.isDestroyed()) {
                         currentMediaState.isPlaying = !currentMediaState.isPlaying;
                         updateTrayMenu();
+                        updateThumbarButtons(currentMediaState.isPlaying);
                         mainWindow.webContents.send('media-action', 'play-pause');
                     }
                 }
@@ -739,6 +768,7 @@ function updateTrayMenu() {
                     if (mainWindow && !mainWindow.isDestroyed()) {
                         currentMediaState.isPlaying = !currentMediaState.isPlaying;
                         updateTrayMenu();
+                        updateThumbarButtons(currentMediaState.isPlaying);
                         mainWindow.webContents.send('media-action', 'play-pause');
                     }
                 }
@@ -862,11 +892,22 @@ ipcMain.on('minimize', () => {
     }
 });
 
-ipcMain.on('minimize-to-tray', () => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.hide();
-        updateTrayMenu();
+function hideToTrayWithNotice() {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const cfg = getAppConfig();
+    if (!cfg.has_seen_tray_notice) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+        mainWindow.webContents.send('show-tray-notice');
+        return;
     }
+    mainWindow.hide();
+    updateTrayMenu();
+}
+
+ipcMain.on('minimize-to-tray', () => {
+    hideToTrayWithNotice();
 });
 
 ipcMain.on('mark-tray-notice-seen', () => {
@@ -1046,9 +1087,11 @@ function createMainWindow(port) {
     }
 
     const cfg = getAppConfig();
-    const shouldStartFullScreen = cfg.start_in_fullscreen !== false;
+    const shouldStartFullScreen = cfg.start_in_fullscreen === false
+        ? false
+        : (cfg.start_in_fullscreen !== false || state.isFullScreen);
 
-    if (shouldStartFullScreen || state.isFullScreen) {
+    if (shouldStartFullScreen) {
         mainWindow.setFullScreen(true);
     } else if (state.isMaximized) {
         mainWindow.maximize();
@@ -1084,8 +1127,7 @@ function createMainWindow(port) {
         const cfg = getAppConfig();
         if (cfg.minimize_to_tray_on_minimize !== false) {
             event.preventDefault();
-            mainWindow.hide();
-            updateTrayMenu();
+            hideToTrayWithNotice();
         }
     });
 
@@ -1167,7 +1209,9 @@ function createMainWindow(port) {
 
     // Ouvrir les liens externes vers le navigateur système
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-        shell.openExternal(url);
+        if (isSafeExternalUrl(url)) {
+            shell.openExternal(url);
+        }
         return { action: 'deny' };
     });
 
@@ -1201,9 +1245,11 @@ function killPythonServer() {
 
 // Cycle de vie Electron
 app.on('second-instance', () => {
-    if (mainWindow) {
+    if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore();
+        if (!mainWindow.isVisible()) mainWindow.show();
         mainWindow.focus();
+        updateTrayMenu();
     }
 });
 

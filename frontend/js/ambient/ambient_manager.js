@@ -266,7 +266,8 @@ const AmbientVisualizer = {
                     videoPlayer.play().catch(e => console.warn(e));
                 } else {
                     if (AudioFader.enabled) {
-                        AudioFader.fadeOut(videoPlayer, 400).then(() => {
+                        AudioFader.fadeOut(videoPlayer, 400).then((completed) => {
+                            if (completed === false) return;
                             videoPlayer.pause();
                             videoPlayer.volume = targetVol;
                         });
@@ -279,8 +280,8 @@ const AmbientVisualizer = {
             }
         });
         if (prevBtn) prevBtn.addEventListener("click", () => {
-            if (window.AudioPlayer && window.AudioPlayer.isRadioPlaying && window.RadioManager) {
-                window.RadioManager.seekOffset(-15);
+            if (window.AudioPlayer && window.AudioPlayer.isRadioPlaying && window.RadioManager && typeof window.RadioManager.seekRelative === "function") {
+                window.RadioManager.seekRelative(-15);
             } else if (window.AudioPlayer) {
                 window.AudioPlayer.playPrev();
             }
@@ -475,6 +476,7 @@ const AmbientVisualizer = {
     },
 
     enter() {
+        if (this.isActive) return;
         const player = window.AudioPlayer;
         const videoPlayer = document.getElementById("video-modal-player");
         const isVideoActive = Boolean(currentModalVideoItem && videoPlayer && (!videoPlayer.paused || videoPlayer.src));
@@ -541,9 +543,6 @@ const AmbientVisualizer = {
         }
         if (typeof window.updateScreenWakeLock === "function") {
             window.updateScreenWakeLock();
-        }
-        if (window.RadioManager && typeof window.RadioManager.updateNowPlayingUI === "function") {
-            window.RadioManager.updateNowPlayingUI();
         }
         if (window.RadioManager && typeof window.RadioManager.updateNowPlayingUI === "function") {
             window.RadioManager.updateNowPlayingUI();

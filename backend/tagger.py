@@ -59,6 +59,52 @@ def safe_rmtree(target_path: str | Path) -> bool:
 
     return True
 
+def escape_lucene_phrase(value: str) -> str:
+    """Échappe les guillemets et antislashs dans une chaîne destinée à être placée entre guillemets dans Lucene."""
+    if not value:
+        return ""
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+
+def escape_lucene_query(value: str) -> str:
+    """Échappe les opérateurs et caractères réservés Lucene pour une clause non guillemetée."""
+    if not value:
+        return ""
+    return re.sub(r'([+\-!(){}\[\]^"~*?:\\/]|&&|\|\|)', r'\\\1', value)
+
+
+def embed_cover_with_kid3(audio_files: list[Path], cover_path: Path, timeout: int = 30) -> bool:
+    """Intègre une pochette dans des fichiers audio en groupant par dossier parent pour kid3-cli."""
+    if not audio_files or not cover_path.exists() or not Path(KID3_CLI_PATH).exists():
+        return False
+    by_dir: Dict[Path, list[Path]] = {}
+    for af in audio_files:
+        by_dir.setdefault(af.parent.resolve(), []).append(af)
+    cov_resolved = str(cover_path.resolve()).replace('"', '\\"')
+    ok = True
+    for _, dir_files in by_dir.items():
+        cmd = [str(KID3_CLI_PATH), "-c", f'set picture:"{cov_resolved}" ""'] + [str(af.resolve()) for af in dir_files]
+        try:
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout)
+        except Exception as e:
+            ok = False
+            logger.warning(f"Erreur intégration pochette kid3-cli : {e}")
+    return ok
+
+
+def _rename_dir_case_safe(src_dir: Path, dst_dir: Path) -> Path:
+    """Renomme un dossier en gérant les changements purement de casse sous Windows/NTFS."""
+    if src_dir.resolve() == dst_dir.resolve():
+        if src_dir.name == dst_dir.name:
+            return src_dir
+        tmp_dir = src_dir.parent / f"__case_tmp_{os.getpid()}_{time.time_ns()}"
+        src_dir.rename(tmp_dir)
+        tmp_dir.rename(dst_dir)
+        return dst_dir
+    src_dir.rename(dst_dir)
+    return dst_dir
+
+
 def is_empty_or_na(val: Optional[str]) -> bool:
     """Vérifie si une chaîne de métadonnées est vide ou équivalente à 'NA'."""
     if not val:
@@ -399,35 +445,38 @@ def fetch_musicbrainz_track_artists_sync(
 
         core_title, is_ost = extract_core_album_title(album)
         is_va = artist.lower() in {"various artists", "various", "artiste inconnu", "divers artistes", "soundtrack", "ost"} or is_ost
+        q_album = escape_lucene_phrase(album)
+        q_artist = escape_lucene_phrase(artist)
+        q_core = escape_lucene_phrase(core_title) if core_title else ""
 
         # Stratégie multicandidats pour maximiser les chances de correspondance exacte
         query_candidates = []
         if not is_va:
-            query_candidates.append(f'release:"{album}" AND artist:"{artist}"')
+            query_candidates.append(f'release:"{q_album}" AND artist:"{q_artist}"')
         
         if is_va:
-            query_candidates.append(f'release:"{album}" AND (artist:"Various Artists" OR soundtrack)')
-            query_candidates.append(f'release:"{album}"')
+            query_candidates.append(f'release:"{q_album}" AND (artist:"Various Artists" OR soundtrack)')
+            query_candidates.append(f'release:"{q_album}"')
         else:
-            query_candidates.append(f'release:"{album}"')
+            query_candidates.append(f'release:"{q_album}"')
 
         if core_title and core_title.lower() != album.lower():
             if is_va:
-                query_candidates.append(f'release:"{core_title}" AND (artist:"Various Artists" OR soundtrack)')
-                query_candidates.append(f'release:({core_title}) AND soundtrack')
-                query_candidates.append(f'release:"{core_title}"')
+                query_candidates.append(f'release:"{q_core}" AND (artist:"Various Artists" OR soundtrack)')
+                query_candidates.append(f'release:({escape_lucene_query(core_title)}) AND soundtrack')
+                query_candidates.append(f'release:"{q_core}"')
             else:
-                query_candidates.append(f'release:"{core_title}" AND artist:"{artist}"')
-                query_candidates.append(f'release:"{core_title}"')
+                query_candidates.append(f'release:"{q_core}" AND artist:"{q_artist}"')
+                query_candidates.append(f'release:"{q_core}"')
 
         # Fallback par termes de recherche Lucene sans contrainte de guillemets stricts
         target_text = core_title if core_title else album
         target_clean = re.sub(r'[^\w\s]', ' ', target_text).strip()
         if target_clean:
             if is_va:
-                query_candidates.append(f'release:({target_clean}) AND (soundtrack OR "Various Artists")')
+                query_candidates.append(f'release:({escape_lucene_query(target_clean)}) AND (soundtrack OR "Various Artists")')
             else:
-                query_candidates.append(f'release:({target_clean}) AND artist:({artist})')
+                query_candidates.append(f'release:({escape_lucene_query(target_clean)}) AND artist:({escape_lucene_query(artist)})')
 
         releases = []
         for q_str in query_candidates:
@@ -1117,8 +1166,7 @@ def normalize_cover_artwork(
                         if d.is_dir() and DISC_SUBFOLDER_RE.match(d.name):
                             audio_files.extend([f for f in d.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS])
                     if audio_files:
-                        cmd = [str(KID3_CLI_PATH), "-c", f'set picture:"{str(cov.resolve())}" ""'] + [str(af.resolve()) for af in audio_files]
-                        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                        embed_cover_with_kid3(audio_files, cov)
                         logger.info(f"Tags audio mis à jour avec la pochette 1:1 ({len(audio_files)} pistes) dans {album_dir.name}")
 
                 try:
@@ -1247,7 +1295,7 @@ def get_album_info(album_dir: Path | str) -> dict:
     audio_files.sort(key=sort_key)
 
     is_multidisc_virtual = False
-    if not audio_files:
+    if not is_single_file_mode:
         disc_subfolders = [d for d in album_dir.iterdir() if d.is_dir() and DISC_SUBFOLDER_RE.match(d.name)]
         if disc_subfolders:
             is_multidisc_virtual = True
@@ -1280,7 +1328,8 @@ def get_album_info(album_dir: Path | str) -> dict:
     tracks = get_album_tracks_metadata_batch(audio_files)
     if is_multidisc_virtual:
         for idx, t in enumerate(tracks, start=1):
-            t["track"] = str(idx)
+            if not t.get("track_number") or is_empty_or_na(str(t["track_number"])):
+                t["track_number"] = str(idx)
             t["total_tracks"] = str(len(tracks))
     
     valid_albums = [t["album"] for t in tracks if not is_empty_or_na(t["album"])]
@@ -2399,7 +2448,10 @@ def uniformize_album(
                 safe_artist = re.sub(r'[\\/*?:"<>|]', "_", final_artist).strip() or "Artiste inconnu"
                 new_filename = f"{safe_artist} - {safe_title}{ext}"
             else:
-                new_filename = naming_pattern.format(track=track_idx, title=safe_title) + ext
+                try:
+                    new_filename = naming_pattern.format(track=track_idx, title=safe_title) + ext
+                except (ValueError, KeyError, IndexError, TypeError):
+                    new_filename = f"{track_idx:02d} {safe_title}{ext}"
 
             new_path = old_path.parent / new_filename
             if new_path != old_path:
@@ -2584,16 +2636,31 @@ def uniformize_album(
         target_artist_dir = collection_root / safe_artist_name
         target_album_dir = target_artist_dir / safe_album_name
         
-        # Si le dossier d'album ou le dossier d'artiste a changé de nom
+        # Si le dossier d'album ou le dossier d'artiste a changé de nom (y compris changement purement de casse NTFS)
+        if target_artist_dir.resolve() == parent_p.resolve() and target_artist_dir.name != parent_p.name:
+            try:
+                _rename_dir_case_safe(parent_p, target_artist_dir)
+                parent_p = target_artist_dir
+                current_dir = parent_p / current_dir.name
+                target_album_dir = target_artist_dir / safe_album_name
+            except Exception as e:
+                logger.warning(f"Renommage casse dossier artiste {parent_p.name} -> {target_artist_dir.name}: {e}")
+
         if target_album_dir.resolve() != current_dir.resolve() or target_album_dir.name != current_dir.name or target_artist_dir.resolve() != parent_p.resolve():
             target_artist_dir.mkdir(parents=True, exist_ok=True)
-            if not target_album_dir.exists():
+            if target_album_dir.resolve() == current_dir.resolve():
+                if target_album_dir.name != current_dir.name:
+                    try:
+                        current_dir = _rename_dir_case_safe(current_dir, target_album_dir)
+                    except Exception as e:
+                        logger.warning(f"Renommage casse dossier album {current_dir.name} -> {target_album_dir.name}: {e}")
+            elif not target_album_dir.exists():
                 try:
                     current_dir.rename(target_album_dir)
                     current_dir = target_album_dir
                 except Exception as e:
                     logger.warning(f"Déplacement dossier album {current_dir.name} -> {target_album_dir}: {e}")
-            elif target_album_dir.resolve() != current_dir.resolve():
+            else:
                 for item in list(current_dir.iterdir()):
                     dest_item = target_album_dir / item.name
                     if not dest_item.exists():
@@ -2621,12 +2688,11 @@ def uniformize_album(
         safe_dir_name = sanitize_folder_name(folder_label)
         if safe_dir_name and safe_dir_name != current_dir.name:
             new_dir = current_dir.parent / safe_dir_name
-            if not new_dir.exists():
+            if new_dir.resolve() == current_dir.resolve() or not new_dir.exists():
                 try:
-                    current_dir.rename(new_dir)
-                    current_dir = new_dir
+                    current_dir = _rename_dir_case_safe(current_dir, new_dir)
                 except Exception as e:
-                    logger.warning(f"Renommage dossier {current_dir.name}:  -> {safe_dir_name}: {e}")
+                    logger.warning(f"Renommage dossier {current_dir.name} -> {safe_dir_name}: {e}")
 
     # Enregistrer ou supprimer le marqueur de playlist selon le mode
     meta_file = current_dir / ".playlist_meta.json"
@@ -2866,89 +2932,110 @@ def export_album(
     consolidate_album_cover(album_dir)
 
     exported_files = []
+    copy_errors = 0
+    src_resolved = album_dir.resolve()
+    dst_resolved = dest_dir.resolve()
+    same_dir = (src_resolved == dst_resolved)
+    album_contains_dest = (src_resolved in dst_resolved.parents)
+
+    def _export_item_to_dir(item: Path, target_sub_dir: Path, rel_prefix: str = "") -> None:
+        nonlocal copy_errors
+        # Ne jamais exporter de fichiers cachés ou de métadonnées temporaires (.playlist_meta.json)
+        if item.name.startswith("."):
+            if delete_temp and not same_dir:
+                try:
+                    os.chmod(str(item), stat.S_IWRITE)
+                    item.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            return
+        # Ne jamais exporter de résidus temporaires de téléchargement (.part, .ytdl, .tmp, etc.)
+        is_temp_artifact = (
+            any(item.name.lower().endswith(ext) for ext in [".part", ".ytdl", ".tmp", ".temp", ".crdownload"])
+            or (".mp4.part" in item.name.lower())
+        )
+        if is_temp_artifact:
+            if delete_temp and not same_dir:
+                try:
+                    os.chmod(str(item), stat.S_IWRITE)
+                    item.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            return
+        # Ne jamais exporter de vignettes individuelles par titre
+        if item.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"} and item.name.lower() not in {"cover.jpg", "folder.jpg"}:
+            return
+        # Pour le conteneur 'Singles & Rips', chaque morceau a son image intégrée dans ses métadonnées audio
+        if album_name == "Singles & Rips" and item.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
+            if delete_temp and not same_dir:
+                try:
+                    os.chmod(str(item), stat.S_IWRITE)
+                    item.unlink(missing_ok=True)
+                except Exception:
+                    pass
+            return
+
+        target_filename = item.name
+        if is_video_folder and item.suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"}:
+            clean_stem = re.sub(r'^\s*\d{1,3}(?:\s*[\.\-_]\s*|\s+)', '', item.stem).strip()
+            if artist_name and artist_name.strip() and artist_name not in ("Various Artists", "Artiste Inconnu", "Artiste inconnu"):
+                clean_stem = re.sub(r'^' + re.escape(artist_name.strip()) + r'\s*[\-–—\/:|_~]+\s*', '', clean_stem, flags=re.IGNORECASE).strip()
+            target_filename = f"{clean_stem}{item.suffix.lower()}"
+
+        target_sub_dir.mkdir(parents=True, exist_ok=True)
+        dest_file = target_sub_dir / target_filename
+        if dest_file.resolve() == item.resolve():
+            exported_files.append(f"{rel_prefix}{item.name}")
+            return
+
+        if dest_file.exists():
+            if eff_policy == "merge" and dest_file.stat().st_size > 0:
+                logger.info(f"Smart Export (merge) : Piste existante conservée -> {dest_file.name}")
+                if delete_temp and not same_dir:
+                    try:
+                        os.chmod(str(item), stat.S_IWRITE)
+                        item.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+                exported_files.append(f"{rel_prefix}{item.name}")
+                return
+            else:
+                try:
+                    os.chmod(str(dest_file), stat.S_IWRITE)
+                    dest_file.unlink(missing_ok=True)
+                except Exception:
+                    pass
+        try:
+            shutil.copy2(str(item), str(dest_file))
+        except Exception as e:
+            logger.error(f"Échec copie {item.name}: {e}")
+            copy_errors += 1
+            return
+        if delete_temp and not same_dir:
+            for attempt in range(4):
+                try:
+                    os.chmod(str(item), stat.S_IWRITE)
+                    item.unlink(missing_ok=True)
+                    break
+                except Exception as e:
+                    if attempt < 3:
+                        import gc
+                        gc.collect()
+                        time.sleep(0.25 * (attempt + 1))
+                    else:
+                        logger.warning(f"Suppression temp {item.name}: {e}")
+        exported_files.append(f"{rel_prefix}{item.name}")
+
     for item in album_dir.iterdir():
         if item.is_file():
-            # Ne jamais exporter de fichiers cachés ou de métadonnées temporaires (.playlist_meta.json)
-            if item.name.startswith("."):
-                if delete_temp:
-                    try:
-                        os.chmod(str(item), stat.S_IWRITE)
-                        item.unlink(missing_ok=True)
-                    except Exception:
-                        pass
-                continue
-            # Ne jamais exporter de résidus temporaires de téléchargement (.part, .ytdl, .tmp, etc.)
-            is_temp_artifact = (
-                any(item.name.lower().endswith(ext) for ext in [".part", ".ytdl", ".tmp", ".temp", ".crdownload"])
-                or (".mp4.part" in item.name.lower())
-            )
-            if is_temp_artifact:
-                if delete_temp:
-                    try:
-                        os.chmod(str(item), stat.S_IWRITE)
-                        item.unlink(missing_ok=True)
-                    except Exception:
-                        pass
-                continue
-            # Ne jamais exporter de vignettes individuelles par titre
-            if item.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"} and item.name.lower() not in {"cover.jpg", "folder.jpg"}:
-                continue
-            # Pour le conteneur 'Singles & Rips', chaque morceau a son image intégrée dans ses métadonnées audio
-            if album_name == "Singles & Rips" and item.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}:
-                if delete_temp:
-                    try:
-                        os.chmod(str(item), stat.S_IWRITE)
-                        item.unlink(missing_ok=True)
-                    except Exception:
-                        pass
-                continue
-            target_filename = item.name
-            if is_video_folder and item.suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"}:
-                clean_stem = re.sub(r'^\s*\d{1,3}(?:\s*[\.\-_]\s*|\s+)', '', item.stem).strip()
-                if artist_name and artist_name.strip() and artist_name not in ("Various Artists", "Artiste Inconnu", "Artiste inconnu"):
-                    clean_stem = re.sub(r'^' + re.escape(artist_name.strip()) + r'\s*[\-–—\/:|_~]+\s*', '', clean_stem, flags=re.IGNORECASE).strip()
-                target_filename = f"{clean_stem}{item.suffix.lower()}"
+            _export_item_to_dir(item, dest_dir)
+        elif item.is_dir() and DISC_SUBFOLDER_RE.match(item.name):
+            sub_target = dest_dir / item.name
+            for sub_item in item.iterdir():
+                if sub_item.is_file():
+                    _export_item_to_dir(sub_item, sub_target, rel_prefix=f"{item.name}/")
 
-            dest_file = dest_dir / target_filename
-            if dest_file.exists():
-                if eff_policy == "merge" and dest_file.stat().st_size > 0:
-                    # En mode merge, conserver la piste existante de la bibliothèque sans l'écraser
-                    logger.info(f"Smart Export (merge) : Piste existante conservée -> {dest_file.name}")
-                    if delete_temp:
-                        try:
-                            os.chmod(str(item), stat.S_IWRITE)
-                            item.unlink(missing_ok=True)
-                        except Exception:
-                            pass
-                    exported_files.append(item.name)
-                    continue
-                else:
-                    try:
-                        os.chmod(str(dest_file), stat.S_IWRITE)
-                        dest_file.unlink(missing_ok=True)
-                    except Exception:
-                        pass
-            try:
-                shutil.copy2(str(item), str(dest_file))
-            except Exception as e:
-                logger.error(f"Échec copie {item.name}: {e}")
-                continue
-            if delete_temp:
-                for attempt in range(4):
-                    try:
-                        os.chmod(str(item), stat.S_IWRITE)
-                        item.unlink(missing_ok=True)
-                        break
-                    except Exception as e:
-                        if attempt < 3:
-                            import gc
-                            gc.collect()
-                            time.sleep(0.25 * (attempt + 1))
-                        else:
-                            logger.warning(f"Suppression temp {item.name}: {e}")
-            exported_files.append(item.name)
-
-    if delete_temp and album_dir.exists():
+    if delete_temp and not same_dir and not album_contains_dest and copy_errors == 0 and album_dir.exists():
         import gc
         gc.collect()
         safe_rmtree(album_dir)
@@ -3077,16 +3164,17 @@ def open_in_explorer(path: str) -> bool:
     if not target.exists():
         return False
     try:
-        subprocess.Popen(f'explorer.exe "{target}"')
-        folder_title = target.name
+        subprocess.Popen(["explorer.exe", str(target)])
+        env = os.environ.copy()
+        env["STASH_EXPLORER_TITLE"] = target.name
         ps_cmd = (
-            f"$ws = New-Object -ComObject WScript.Shell; "
-            f"for ($i = 0; $i -lt 8; $i++) {{ "
-            f"  Start-Sleep -Milliseconds 150; "
-            f"  if ($ws.AppActivate('{folder_title}')) {{ break }} "
-            f"}}"
+            "$ws = New-Object -ComObject WScript.Shell; "
+            "for ($i = 0; $i -lt 8; $i++) { "
+            "  Start-Sleep -Milliseconds 150; "
+            "  if ($ws.AppActivate($env:STASH_EXPLORER_TITLE)) { break } "
+            "}"
         )
-        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd])
+        subprocess.Popen(["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps_cmd], env=env)
         return True
     except Exception as e:
         logger.error(f"Ouverture explorateur: {e}")

@@ -485,7 +485,6 @@ function setupVideoModal() {
                 }
                 if (dlAudioBtn) dlAudioBtn.style.display = "inline-flex";
                 if (dlVideoBtn) dlVideoBtn.style.display = "inline-flex";
-                if (extractAudioBtn) extractAudioBtn.style.display = "none";
                 if (extLink) extLink.style.display = "inline-flex";
             }, 200);
         } else {

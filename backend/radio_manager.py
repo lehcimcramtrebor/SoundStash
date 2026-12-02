@@ -465,11 +465,18 @@ class RadioStreamManager:
 
     def start(self, station: Dict[str, Any]):
         """Démarre l'enregistrement du flux radio dans le tampon de Timeshifting."""
+        old_thread = None
         with self._lock:
             # Si la même station est déjà en cours et active, rien à faire
             if self.is_recording and self.active_station and self.active_station.get("id") == station.get("id"):
                 return
+            old_thread = self._thread
+            self._stop_internal()
 
+        if old_thread and old_thread.is_alive() and old_thread is not threading.current_thread():
+            old_thread.join(timeout=1.5)
+
+        with self._lock:
             self._stop_internal()
 
             self.active_station = station
@@ -490,12 +497,14 @@ class RadioStreamManager:
             if self.estimated_bitrate_kbps <= 0:
                 self.estimated_bitrate_kbps = 128
 
-            self._stop_event.clear()
+            session_stop = threading.Event()
+            self._stop_event = session_stop
             self._ready_event.clear()
             self.is_recording = True
 
             self._thread = threading.Thread(
                 target=self._recording_loop,
+                args=(session_stop,),
                 name="SoundStashRadioRecorder",
                 daemon=True
             )
@@ -506,15 +515,20 @@ class RadioStreamManager:
         # Cela garantit que le client HTTP reçoit immédiatement 3 à 4 secondes de pré-buffer
         self._ready_event.wait(timeout=2.5)
         with self._lock:
-            if self._stop_event.is_set() or not self.is_recording:
+            if session_stop.is_set() or self._stop_event is not session_stop or not self.is_recording:
                 err = getattr(self, "_last_error", "Flux distant inaccessible ou format non supporté")
                 raise ConnectionError(f"Impossible de joindre le flux radio : {err}")
 
     def stop(self):
         """Arrête le flux radio et libère le tampon."""
+        old_thread = None
         with self._lock:
+            old_thread = self._thread
             self._stop_internal()
+            self._thread = None
             logger.info("[RadioManager] Arrêt du flux radio et purge du tampon Timeshift")
+        if old_thread and old_thread.is_alive() and old_thread is not threading.current_thread():
+            old_thread.join(timeout=1.0)
 
     def _stop_internal(self):
         self.is_recording = False
@@ -533,10 +547,11 @@ class RadioStreamManager:
         self.active_station = None
         self.stream_url = None
 
-    def _read_exact(self, fp, n: int) -> Optional[bytes]:
+    def _read_exact(self, fp, n: int, stop_event: Optional[threading.Event] = None) -> Optional[bytes]:
         """Lit exactement n octets depuis le flux socket sans perte en cas de segmentation TCP."""
+        ev = stop_event or self._stop_event
         buf = bytearray()
-        while len(buf) < n and not self._stop_event.is_set():
+        while len(buf) < n and not ev.is_set():
             needed = n - len(buf)
             try:
                 part = fp.read(min(needed, 16384))
@@ -547,12 +562,13 @@ class RadioStreamManager:
             buf.extend(part)
         return bytes(buf) if len(buf) == n else None
 
-    def _recording_loop(self):
+    def _recording_loop(self, stop_event: Optional[threading.Event] = None):
         """
         Boucle d'écoute et de capture continue du flux avec reconnexion automatique résiliente.
         Protège l'écoute contre les fermetures de socket distantes (ex: Icecast/Shoutcast après 30-45 min),
         les micro-coupures réseau et le jitter.
         """
+        stop_ev = stop_event or self._stop_event
         url = self.stream_url
         if not url:
             return
@@ -568,13 +584,19 @@ class RadioStreamManager:
         reconnect_attempts = 0
         max_reconnects = 50
 
-        while not self._stop_event.is_set():
+        while not stop_ev.is_set():
             req = urllib.request.Request(url, headers=headers)
             resp = None
 
             try:
                 resp = urllib.request.urlopen(req, timeout=10)
                 with self._lock:
+                    if stop_ev.is_set():
+                        try:
+                            resp.close()
+                        except Exception:
+                            pass
+                        break
                     self._current_resp = resp
                 content_type = resp.headers.get("Content-Type", "audio/mpeg")
                 metaint_header = resp.headers.get("icy-metaint")
@@ -593,9 +615,9 @@ class RadioStreamManager:
                 # Connexion réussie : réinitialisation du compteur d'erreurs
                 reconnect_attempts = 0
 
-                while not self._stop_event.is_set():
+                while not stop_ev.is_set():
                     if metaint > 0:
-                        audio_part = self._read_exact(resp, metaint)
+                        audio_part = self._read_exact(resp, metaint, stop_ev)
                         if not audio_part:
                             break
                         audio_accumulator.extend(audio_part)
@@ -608,7 +630,7 @@ class RadioStreamManager:
                             break
                         mlen = ord(len_byte) * 16
                         if mlen > 0:
-                            meta_bytes = self._read_exact(resp, mlen)
+                            meta_bytes = self._read_exact(resp, mlen, stop_ev)
                             if meta_bytes:
                                 meta_changed = self._parse_icy_meta(meta_bytes)
                                 if meta_changed and len(audio_accumulator) >= 8192:
@@ -631,12 +653,12 @@ class RadioStreamManager:
                             audio_accumulator.clear()
 
                 # Vidage partiel si données résiduelles
-                if audio_accumulator and not self._stop_event.is_set():
+                if audio_accumulator and not stop_ev.is_set():
                     self._append_audio_chunk(bytes(audio_accumulator), bytes_per_sec)
                     audio_accumulator.clear()
 
             except Exception as e:
-                if self._stop_event.is_set():
+                if stop_ev.is_set():
                     break
                 reconnect_attempts += 1
                 with self._lock:
@@ -646,16 +668,19 @@ class RadioStreamManager:
                 if not self._ready_event.is_set() and reconnect_attempts >= 3:
                     logger.warning(f"[RadioManager] Échec initial de connexion au flux distant ({url}): {e}")
                     with self._lock:
-                        self.is_recording = False
-                    self._stop_event.set()
-                    self._ready_event.set()
+                        if self._stop_event is stop_ev:
+                            self.is_recording = False
+                    stop_ev.set()
+                    if self._stop_event is stop_ev:
+                        self._ready_event.set()
                     break
 
                 if reconnect_attempts > max_reconnects:
                     logger.error(f"[RadioManager] Abandon après {max_reconnects} tentatives de reconnexion pour {url}: {e}")
                     with self._lock:
-                        self.is_recording = False
-                    self._stop_event.set()
+                        if self._stop_event is stop_ev:
+                            self.is_recording = False
+                    stop_ev.set()
                     break
 
                 logger.warning(f"[RadioManager] Flux distant coupé ({url}): {e}. Reconnexion automatique ({reconnect_attempts}/{max_reconnects})...")
@@ -667,11 +692,12 @@ class RadioStreamManager:
                         resp.close()
                     except Exception:
                         pass
-                if not self.is_recording or self._stop_event.is_set():
-                    self._ready_event.set()
+                with self._lock:
+                    if self._stop_event is stop_ev and (not self.is_recording or stop_ev.is_set()):
+                        self._ready_event.set()
 
             # Si le flux s'est fermé sans exception (fermeture normale de socket par le serveur distant après 30-45 min)
-            if not self._stop_event.is_set():
+            if not stop_ev.is_set():
                 reconnect_attempts += 1
                 logger.info(f"[RadioManager] Le serveur distant a clos la connexion TCP ({url}), reconnexion immédiate ({reconnect_attempts}/{max_reconnects})...")
                 time.sleep(0.5)
@@ -794,15 +820,16 @@ class RadioStreamManager:
                     last_served_seq = initial_chunks[-1].seq
 
         # 1. Diffusion immédiate de la rafale initiale (pré-buffer / historique Timeshift)
+        stop_ev = self._stop_event
         try:
             for chunk in initial_chunks:
                 yield chunk.data
 
             # 2. Diffusion continue en temps réel
-            while not self._stop_event.is_set():
+            while not stop_ev.is_set():
                 chunks_to_send = []
                 with self._new_chunk_cond:
-                    while not self._stop_event.is_set():
+                    while not stop_ev.is_set():
                         new_chunks = [c for c in self.chunks if c.seq > last_served_seq]
                         if new_chunks:
                             chunks_to_send = new_chunks
@@ -829,7 +856,7 @@ class RadioManager:
             try:
                 RADIOS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
                 initial_data = {
-                    "version": "6.1.2",
+                    "version": "6.1.3",
                     "favorites": DEFAULT_CURATED_STATIONS,
                     "custom": []
                 }

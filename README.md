@@ -1,4 +1,4 @@
-# 🎵 SoundStash v6.1.2
+# 🎵 SoundStash v6.1.3
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -11,6 +11,16 @@
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v6.1.3
+
+### 🛡️ Sécurité, Stabilité & Cohérence Générale (Audit Complet)
+- **Sécurité Fichiers & Réseau** : Renforcement des contrôles sur la corbeille, les migrations et les scripts d'installation (protection ZipSlip, blocage SSRF/schémas non autorisés sur le proxy de pochettes, validation stricte des URL externes dans Electron et quoting des chemins Windows avec espaces dans les scripts `.bat`).
+- **Bibliothèque, Tags & Export** : Suivi automatique des statistiques d'écoute et des playlists utilisateur lors du déplacement ou du renommage d'albums (y compris changement de casse sous Windows), prise en charge des sous-dossiers multi-disques dans la réparation de pochettes (`kid3-cli`), échappement propre des caractères spéciaux dans les tags/requêtes MusicBrainz, décodage ID3v2.4 corrigé, nettoyage sûr des sous-dossiers vides de `temp_downloads`, et respect immédiat de l'annulation pendant l'exportation.
+- **Lecteur Audio, Radios Web, Vidéo & Ambiance** : Gestion sécurisée des fondus audio interrompus, réinitialisation complète à la fin du minuteur de veille, blocage du raccourci `Espace` lorsqu'une modale est ouverte, harmonisation du timeshifting radio (`seekRelative` / `seekOffset`), correction du contexte d'empilement (`z-index`) en plein écran vidéo in-window, correction du thème `subwoofer` et suppression des collisions d'ID HTML sur les badges Vidéos/Concerts.
+- **Interface, Modales, Electron & Thèmes** : Remplacement des derniers dialogues natifs (`prompt`/`confirm`) par les modales asynchrones de l'app, fermeture cohérente via `Échap`, alignement de `config.example.json` sur les 29 champs d'`AppConfig`, définition des variables CSS manquantes (modes sombre et clair), déduplication des clés `i18n` et fiabilisation du démarrage backend / barre des tâches Electron.
 
 ---
 

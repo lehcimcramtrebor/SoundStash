@@ -419,7 +419,7 @@ async function loadLibrary() {
             libExportAllBtn.title = "Dossier temporaire vide (aucun album à exporter)";
         }
         updateEditorInteractiveState();
-        tempGrid.innerHTML = `<p class="text-danger">Erreur: ${err.message}</p>`;
+        tempGrid.innerHTML = `<p class="text-danger">Erreur: ${escapeHtml(err.message)}</p>`;
     } finally {
         isLoadingLibrary = false;
         loadExternalTempAlbums();
@@ -688,7 +688,12 @@ async function loadExternalTempAlbums() {
                 if (window.electronAPI && window.electronAPI.selectFolder) {
                     chosenFolder = await window.electronAPI.selectFolder();
                 } else {
-                    chosenFolder = prompt("Dossier de destination pour l'export manuel (ex: Clé USB, Bureau) :");
+                    chosenFolder = await showModalPrompt(
+                        "Exportation Manuelle",
+                        "Dossier de destination pour l'export manuel (ex: Clé USB, Bureau) :",
+                        "",
+                        "C:\\Musique\\Export"
+                    );
                 }
                 if (!chosenFolder || !chosenFolder.trim()) return;
 
@@ -775,7 +780,7 @@ async function loadExternalTempAlbums() {
 
     } catch (err) {
         console.error("loadExternalTempAlbums error:", err);
-        extGrid.innerHTML = `<p class="text-danger" style="padding: 12px;">Erreur lors du chargement des contenus externes : ${err.message}</p>`;
+        extGrid.innerHTML = `<p class="text-danger" style="padding: 12px;">Erreur lors du chargement des contenus externes : ${escapeHtml(err.message)}</p>`;
     }
 }
 

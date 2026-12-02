@@ -25,8 +25,8 @@ from typing import Optional, Dict, Any, List
 
 from PIL import Image
 
-from backend.config import config, YT_DLP_PATH, KID3_CLI_PATH
-from backend.tagger import AUDIO_EXTENSIONS, get_album_info
+from backend.config import config, YT_DLP_PATH, KID3_CLI_PATH, DEFAULT_EXPORT_DIR
+from backend.tagger import AUDIO_EXTENSIONS, get_album_info, embed_cover_with_kid3
 from backend.library_indexer import DISC_SUBFOLDER_RE, library_indexer
 from backend.logger import get_logger
 
@@ -290,12 +290,9 @@ def repair_album_cover(album_path: Path | str) -> bool:
         if temp_thumb.exists():
             temp_thumb.unlink()
 
-        # 4. Injection dans les tags des pistes avec kid3-cli
-        kid3_bin = str(KID3_CLI_PATH)
-        if Path(kid3_bin).exists() and audio_files:
-            track_args = [str(af.resolve()) for af in audio_files]
-            kid3_cmd = [kid3_bin, "-c", f'set picture:"{str(cov.resolve())}" ""'] + track_args
-            subprocess.run(kid3_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=40)
+        # 4. Injection dans les tags des pistes avec kid3-cli (compatible sous-dossiers multi-disques)
+        if audio_files:
+            embed_cover_with_kid3(audio_files, cov, timeout=40)
 
         # Mettre à jour le marqueur de normalisation
         marker = p / ".cover_normalized"
@@ -349,15 +346,18 @@ def _run_restore_all(target_dir: Path, broadcast_fn=None):
 
     if broadcast_fn:
         try:
+            with _restore_lock:
+                snapshot = dict(_restore_state)
             broadcast_fn({
                 "type": "covers_restore_progress",
-                **_restore_state
+                **snapshot
             })
         except Exception:
             pass
 
     repaired = 0
     failed = 0
+    pct = 0.0
 
     for i, a_dir in enumerate(album_dirs, 1):
         if _restore_stop_event.is_set():
@@ -373,12 +373,13 @@ def _run_restore_all(target_dir: Path, broadcast_fn=None):
                 "album": album_label,
                 "percent": pct
             })
+            snapshot = dict(_restore_state)
 
         if broadcast_fn:
             try:
                 broadcast_fn({
                     "type": "covers_restore_progress",
-                    **_restore_state
+                    **snapshot
                 })
             except Exception:
                 pass
@@ -403,12 +404,13 @@ def _run_restore_all(target_dir: Path, broadcast_fn=None):
             "done": True,
             "percent": 100.0 if not _restore_stop_event.is_set() else pct
         })
+        final_snapshot = dict(_restore_state)
 
     if broadcast_fn:
         try:
             broadcast_fn({
                 "type": "covers_restore_completed",
-                **_restore_state
+                **final_snapshot
             })
         except Exception:
             pass
@@ -441,7 +443,7 @@ def start_restoration_task(target_dir: Optional[Path | str] = None, broadcast_fn
 
     lib_path = Path(target_dir) if target_dir else (
         Path(config.library_dir) if config.library_dir else (
-            Path(config.export_dir) if config.export_dir else Path(r"D:\GoogleDrive\Musique\Mes Albums")
+            Path(config.export_dir) if config.export_dir else Path(DEFAULT_EXPORT_DIR)
         )
     )
 

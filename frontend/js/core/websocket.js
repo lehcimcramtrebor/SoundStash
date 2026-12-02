@@ -48,6 +48,19 @@ window.updateTempTabBadge = updateTempTabBadge;
 // Connexion & Cycle de Vie WebSocket
 // ===================================================
 function setupWebSocket() {
+    if (ws) {
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onerror = null;
+        ws.onclose = null;
+        try {
+            if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+                ws.close();
+            }
+        } catch (e) {}
+        ws = null;
+    }
+
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const wsUrl = `${protocol}//${window.location.host}/ws/logs`;
     

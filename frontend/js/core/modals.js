@@ -15,6 +15,18 @@ window.isCustomModalOpen = isCustomModalOpen;
 let _customModalGen = 0;
 const _trModal = (s) => (typeof window.t === "function" && typeof s === "string") ? window.t(s) : s;
 
+function _bindModalEsc(onEscape) {
+    function handler(e) {
+        if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            onEscape();
+        }
+    }
+    window.addEventListener("keydown", handler, true);
+    return () => window.removeEventListener("keydown", handler, true);
+}
+
 // ===================================================
 // Modale Alert Personnalisée
 // ===================================================
@@ -47,7 +59,9 @@ function showModalAlert(title, message, type = "info") {
         void backdrop.offsetWidth;
         backdrop.classList.add("active");
 
+        let unbindEsc = () => {};
         function cleanup(result) {
+            unbindEsc();
             btnConfirm.removeEventListener("click", onConfirm);
             if (_customModalGen === myGen) {
                 backdrop.classList.remove("active");
@@ -62,6 +76,7 @@ function showModalAlert(title, message, type = "info") {
 
         function onConfirm() { cleanup(true); }
 
+        unbindEsc = _bindModalEsc(onConfirm);
         btnConfirm.addEventListener("click", onConfirm, { once: true });
         btnConfirm.focus();
     });
@@ -102,7 +117,9 @@ function showModalConfirm(title, message, confirmText = "Confirmer", isDanger = 
         void backdrop.offsetWidth;
         backdrop.classList.add("active");
 
+        let unbindEsc = () => {};
         function cleanup(result) {
+            unbindEsc();
             btnConfirm.removeEventListener("click", onConfirm);
             btnCancel.removeEventListener("click", onCancel);
             if (_customModalGen === myGen) {
@@ -120,6 +137,7 @@ function showModalConfirm(title, message, confirmText = "Confirmer", isDanger = 
         function onConfirm() { cleanup(true); }
         function onCancel() { cleanup(false); }
 
+        unbindEsc = _bindModalEsc(onCancel);
         btnConfirm.addEventListener("click", onConfirm, { once: true });
         btnCancel.addEventListener("click", onCancel, { once: true });
         btnConfirm.focus();
@@ -173,7 +191,9 @@ function showModalPrompt(title, message, defaultValue = "", placeholder = "") {
             }, 60);
         }
 
+        let unbindEsc = () => {};
         function cleanup(result) {
+            unbindEsc();
             btnConfirm.removeEventListener("click", onConfirm);
             btnCancel.removeEventListener("click", onCancel);
             if (inputEl) inputEl.removeEventListener("keydown", onKeyDown);
@@ -201,12 +221,10 @@ function showModalPrompt(title, message, defaultValue = "", placeholder = "") {
             if (e.key === "Enter") {
                 e.preventDefault();
                 onConfirm();
-            } else if (e.key === "Escape") {
-                e.preventDefault();
-                onCancel();
             }
         }
 
+        unbindEsc = _bindModalEsc(onCancel);
         btnConfirm.addEventListener("click", onConfirm, { once: true });
         btnCancel.addEventListener("click", onCancel, { once: true });
         if (inputEl) inputEl.addEventListener("keydown", onKeyDown);
@@ -254,7 +272,9 @@ function showModalChoice3(title, message, confirmText = "Confirmer", cancelText 
         void backdrop.offsetWidth;
         backdrop.classList.add("active");
 
+        let unbindEsc = () => {};
         function cleanup(result) {
+            unbindEsc();
             btnConfirm.removeEventListener("click", onConfirm);
             btnCancel.removeEventListener("click", onCancel);
             if (btnExtra) btnExtra.removeEventListener("click", onExtra);
@@ -278,6 +298,7 @@ function showModalChoice3(title, message, confirmText = "Confirmer", cancelText 
         function onCancel() { cleanup("cancel"); }
         function onExtra() { cleanup("extra"); }
 
+        unbindEsc = _bindModalEsc(onCancel);
         btnConfirm.addEventListener("click", onConfirm, { once: true });
         btnCancel.addEventListener("click", onCancel, { once: true });
         if (btnExtra) btnExtra.addEventListener("click", onExtra, { once: true });
@@ -318,7 +339,9 @@ function showExportConflictModal(albumTitle, artistName, existingTracksCount = 0
         void backdrop.offsetWidth;
         backdrop.classList.add("active");
 
+        let unbindEsc = () => {};
         function cleanup(result) {
+            unbindEsc();
             backdrop.classList.remove("active");
             setTimeout(() => {
                 backdrop.style.display = "none";
@@ -345,6 +368,7 @@ function showExportConflictModal(albumTitle, artistName, existingTracksCount = 0
             }
         }
 
+        unbindEsc = _bindModalEsc(onCancel);
         confirmBtn.addEventListener("click", onConfirm, { once: true });
         cancelBtn.addEventListener("click", onCancel, { once: true });
         backdrop.addEventListener("click", onBackdropClick);

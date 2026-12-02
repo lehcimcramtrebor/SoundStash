@@ -905,10 +905,11 @@ const UserPlaylists = {
                         <td colspan="6" style="text-align: center; padding: 50px 20px;">
                             <div style="color: var(--danger, #ef4444); font-weight: 600; margin-bottom: 8px;">Impossible de charger cette playlist</div>
                             <div class="text-muted" style="font-size: 0.85rem; margin-bottom: 14px;">${escapeHtml(err.message)}</div>
-                            <button type="button" class="btn btn-sm btn-primary" onclick="UserPlaylists.openDetail('${escapeHtml(playlistId)}')">Réessayer</button>
+                            <button type="button" id="btn-retry-open-playlist" class="btn btn-sm btn-primary">Réessayer</button>
                         </td>
                     </tr>
                 `;
+                document.getElementById("btn-retry-open-playlist")?.addEventListener("click", () => this.openDetail(playlistId));
             }
         }
     },
@@ -1842,7 +1843,10 @@ function setupUserPlaylists() {
                             cover_url: selectedCreateCoverUrl
                         })
                     });
-                    const data = await res.json();
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        throw new Error(data.detail || data.message || `Erreur HTTP ${res.status}`);
+                    }
                     if (data.success || data.id) {
                         showToast(`Playlist « ${name} » créée avec succès !`, "success");
                         closeCreatePlaylistModal();
@@ -1874,7 +1878,10 @@ function setupUserPlaylists() {
                             cover_url: selectedCreateCoverUrl
                         })
                     });
-                    const data = await res.json();
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                        throw new Error(data.detail || data.message || `Erreur HTTP ${res.status}`);
+                    }
                     if (data.success || data.playlist) {
                         const pl = data.playlist || data;
                         showToast(`⚡ Playlist intelligente « ${pl.name || name} » générée (${pl.track_count || pl.items_count || 0} titres) !`, "success");

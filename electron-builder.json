@@ -44,6 +44,10 @@
       "from": "build",
       "to": "build",
       "filter": ["icon.ico", "icon.png"]
+    },
+    {
+      "from": "config.example.json",
+      "to": "config.example.json"
     }
   ],
   "afterPack": "scripts/afterPack.js",

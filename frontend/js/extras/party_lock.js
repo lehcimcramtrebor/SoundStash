@@ -131,8 +131,8 @@ const PartyLock = {
         }
 
         // Verrouiller la source du lecteur sur Ma Collection
-        if (typeof playerStore !== "undefined" && typeof playerStore.setSource === "function") {
-            playerStore.setSource("library");
+        if (window.AudioPlayer && typeof window.AudioPlayer.setSource === "function") {
+            window.AudioPlayer.setSource("library");
         }
 
         window.isPartyLockActive = true;
@@ -440,8 +440,8 @@ const PartyLock = {
                 if (typeof closeWorkshopDrawer === "function") {
                     closeWorkshopDrawer();
                 }
-                if (typeof playerStore !== "undefined" && typeof playerStore.setSource === "function") {
-                    playerStore.setSource("library");
+                if (window.AudioPlayer && typeof window.AudioPlayer.setSource === "function") {
+                    window.AudioPlayer.setSource("library");
                 }
             }
         } catch (e) {}

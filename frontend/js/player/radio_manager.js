@@ -304,7 +304,35 @@ const RadioManager = {
                 }
             }, true);
 
+            grid.addEventListener("change", (e) => {
+                const selectEl = e.target.closest(".radio-card-variant-select");
+                if (selectEl) {
+                    const groupId = selectEl.getAttribute("data-group-id");
+                    if (groupId) this.handleVariantChange(selectEl, groupId);
+                }
+            });
+
             grid.addEventListener("click", (e) => {
+                const loadMoreBtn = e.target.closest("#btn-radios-load-more");
+                if (loadMoreBtn) {
+                    e.stopPropagation();
+                    this.loadMore();
+                    return;
+                }
+
+                if (e.target.closest(".radio-card-variant-wrap")) {
+                    e.stopPropagation();
+                    return;
+                }
+
+                const bouquetBadge = e.target.closest(".radio-card-bouquet-badge");
+                if (bouquetBadge) {
+                    e.stopPropagation();
+                    const groupId = bouquetBadge.getAttribute("data-group-id");
+                    if (groupId) this.openBouquetModal(groupId);
+                    return;
+                }
+
                 const card = e.target.closest(".radio-card");
                 if (!card) return;
                 const stationId = card.getAttribute("data-station-id");
@@ -484,7 +512,7 @@ const RadioManager = {
         let count = 0;
         const allKnown = [
             ...(this.state.favorites || []),
-            ...(DEFAULT_CURATED_STATIONS || []),
+            ...(this.state.custom || []),
             ...(this.state.browseResults || [])
         ];
         for (const s of allKnown) {
@@ -506,9 +534,12 @@ const RadioManager = {
 
         const stId = station.id || station.stationuuid || station.url;
         const groupId = station.parent_group || (this.state.currentMasterGroup ? (this.state.currentMasterGroup.id || this.state.currentMasterGroup.name) : null);
-        let card = document.querySelector(`.radio-card[data-station-id="${stId}"]`);
+        const safeCssEscape = (v) => (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+            ? CSS.escape(String(v || ""))
+            : String(v || "").replace(/(["'\\])/g, "\\$1");
+        let card = stId ? document.querySelector(`.radio-card[data-station-id="${safeCssEscape(stId)}"]`) : null;
         if (!card && groupId) {
-            card = document.querySelector(`.radio-card[data-station-id="${groupId}"]`);
+            card = document.querySelector(`.radio-card[data-station-id="${safeCssEscape(groupId)}"]`);
         }
 
         if (!card) {
@@ -520,7 +551,7 @@ const RadioManager = {
                 this.state.browseResults.unshift(station);
             }
             this.renderGrid();
-            card = document.querySelector(`.radio-card[data-station-id="${stId}"]`);
+            card = stId ? document.querySelector(`.radio-card[data-station-id="${safeCssEscape(stId)}"]`) : null;
         }
 
         if (card) {
@@ -597,7 +628,15 @@ const RadioManager = {
             }
         }
         s = this.state.custom.find(x => x.id === id);
-        return s || null;
+        if (s) return s;
+        if (this.state.countryCache) {
+            for (const list of Object.values(this.state.countryCache)) {
+                if (!Array.isArray(list)) continue;
+                s = list.find(x => (x.id || x.stationuuid || x.url) === id);
+                if (s) return s;
+            }
+        }
+        return null;
     },
 
     isStationFavorite(station) {
@@ -784,7 +823,7 @@ const RadioManager = {
             let topBadgeHtml = "";
             if (s.is_group && s.variants_count > 1) {
                 topBadgeHtml = `
-                    <div class="radio-card-bouquet-badge" data-group-id="${escapeHtml(stId)}" title="Explorer les ${s.variants_count} déclinaisons de ce bouquet" onclick="event.stopPropagation(); window.RadioManager && window.RadioManager.openBouquetModal('${escapeHtml(stId)}');">
+                    <div class="radio-card-bouquet-badge" data-group-id="${escapeHtml(stId)}" title="Explorer les ${s.variants_count} déclinaisons de ce bouquet">
                         <i class="fas fa-layer-group"></i> ${s.variants_count} déclinaisons
                     </div>
                 `;
@@ -803,8 +842,8 @@ const RadioManager = {
             let variantSelectHtml = "";
             if (s.is_group && Array.isArray(s.variants) && s.variants.length > 1) {
                 variantSelectHtml = `
-                    <div class="radio-card-variant-wrap" onclick="event.stopPropagation();">
-                        <select class="radio-card-variant-select" data-group-id="${escapeHtml(stId)}" onchange="window.RadioManager && window.RadioManager.handleVariantChange(this, '${escapeHtml(stId)}');">
+                    <div class="radio-card-variant-wrap">
+                        <select class="radio-card-variant-select" data-group-id="${escapeHtml(stId)}">
                             ${s.variants.map((v, vIdx) => {
                                 const vSub = v.sub_label
                                     ? (v.sub_label_type === 'location' ? '📍 ' + v.sub_label : v.sub_label)
@@ -883,7 +922,7 @@ const RadioManager = {
             const remaining = totalCount - currentLimit;
             cardsHtml += `
                 <div class="radios-load-more-row">
-                    <button type="button" id="btn-radios-load-more" class="radios-load-more-btn" onclick="window.RadioManager && window.RadioManager.loadMore();">
+                    <button type="button" id="btn-radios-load-more" class="radios-load-more-btn">
                         <i class="fas fa-plus"></i> Charger plus de stations (${remaining} restantes sur ${totalCount})
                     </button>
                 </div>
@@ -897,8 +936,8 @@ const RadioManager = {
         }
 
         grid.innerHTML = cardsHtml;
-        if (window.SoundStashI18n && typeof window.SoundStashI18n.translateDOM === "function") {
-            window.SoundStashI18n.translateDOM(grid);
+        if (window.I18n && typeof window.I18n.translateSubtree === "function") {
+            window.I18n.translateSubtree(grid);
         }
     },
 
@@ -1011,7 +1050,10 @@ const RadioManager = {
         if (station.is_group && Array.isArray(station.variants) && station.variants.length > 0) {
             this.state.currentMasterGroup = station;
             const stId = station.id || station.stationuuid;
-            const selectEl = document.querySelector(`.radio-card-variant-select[data-group-id="${stId}"]`);
+            const escapedId = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+                ? CSS.escape(String(stId || ""))
+                : String(stId || "").replace(/(["'\\])/g, "\\$1");
+            const selectEl = stId ? document.querySelector(`.radio-card-variant-select[data-group-id="${escapedId}"]`) : null;
             const selectedIdx = selectEl ? (parseInt(selectEl.value, 10) || 0) : 0;
             actualStation = station.variants[selectedIdx] || station.default_station || station.variants[0];
         } else {
@@ -1211,7 +1253,7 @@ const RadioManager = {
             const targetIdx = originalIdx >= 0 ? originalIdx : 0;
 
             return `
-                <div class="bouquet-card ${isThisPlaying ? 'is-active-playing' : ''}" onclick="window.RadioManager && window.RadioManager.playBouquetVariant(${targetIdx});">
+                <div class="bouquet-card ${isThisPlaying ? 'is-active-playing' : ''}" data-variant-idx="${targetIdx}">
                     <div class="bouquet-card-info">
                         <span class="bouquet-card-name" title="${escapeHtml(v.name)}">${escapeHtml(v.name)}</span>
                         <div class="bouquet-card-meta">
@@ -1236,7 +1278,10 @@ const RadioManager = {
         if (!variant) return;
 
         const groupId = group.id || group.stationuuid;
-        const selectEl = document.querySelector(`.radio-card-variant-select[data-group-id="${groupId}"]`);
+        const escapedGroupId = (typeof CSS !== "undefined" && typeof CSS.escape === "function")
+            ? CSS.escape(String(groupId || ""))
+            : String(groupId || "").replace(/(["'\\])/g, "\\$1");
+        const selectEl = groupId ? document.querySelector(`.radio-card-variant-select[data-group-id="${escapedGroupId}"]`) : null;
         if (selectEl) {
             selectEl.value = String(vIdx);
         }
@@ -1251,6 +1296,16 @@ const RadioManager = {
         const btnClose = document.getElementById("btn-close-radios-bouquet-modal");
         const searchInput = document.getElementById("radios-bouquet-search");
         const clearBtn = document.getElementById("radios-bouquet-search-clear");
+        const grid = document.getElementById("radios-bouquet-grid");
+
+        if (grid) {
+            grid.addEventListener("click", (e) => {
+                const card = e.target.closest(".bouquet-card[data-variant-idx]");
+                if (!card) return;
+                const idx = parseInt(card.getAttribute("data-variant-idx"), 10);
+                if (!Number.isNaN(idx)) this.playBouquetVariant(idx);
+            });
+        }
 
         if (btnClose) btnClose.addEventListener("click", () => this.closeBouquetModal());
         if (modal) {
@@ -1521,6 +1576,14 @@ const RadioManager = {
         const btnSave = document.getElementById("btn-save-radios-countries");
         const btnReset = document.getElementById("btn-reset-radios-countries");
         const searchInput = document.getElementById("radios-countries-search");
+        const countriesGrid = document.getElementById("radios-countries-grid");
+
+        if (countriesGrid) {
+            countriesGrid.addEventListener("change", (e) => {
+                const cb = e.target.closest('input[type="checkbox"]');
+                if (cb) this.handleCountryCheckboxChange(cb);
+            });
+        }
 
         if (btnOpen) btnOpen.addEventListener("click", () => this.openCountriesModal());
         if (btnClose) btnClose.addEventListener("click", () => this.closeCountriesModal());
@@ -1565,7 +1628,7 @@ const RadioManager = {
             const isChecked = userCodes.has(c.code);
             html += `
                 <label class="country-checkbox-card ${isChecked ? 'is-selected' : ''}" data-country-code="${c.code.toLowerCase()}" data-country-name="${escapeHtml(c.name.toLowerCase())}">
-                    <input type="checkbox" value="${c.code}" ${isChecked ? 'checked' : ''} onchange="window.RadioManager && window.RadioManager.handleCountryCheckboxChange(this);">
+                    <input type="checkbox" value="${c.code}" ${isChecked ? 'checked' : ''}>
                     <span class="country-checkbox-flag">${c.flag}</span>
                     <span class="country-checkbox-name" title="${escapeHtml(c.name)}">${escapeHtml(c.name)}</span>
                     <span class="country-checkbox-code">${c.code}</span>
@@ -1735,7 +1798,14 @@ const RadioManager = {
 
     async deleteCustomRadio(station) {
         if (!station || !station.id) return;
-        const confirmDelete = window.confirm(`Supprimer définitivement la radio "${station.name}" ?`);
+        const confirmDelete = typeof showModalConfirm === "function"
+            ? await showModalConfirm(
+                "Supprimer cette radio",
+                `Supprimer définitivement la radio "${station.name}" ?`,
+                "Supprimer",
+                true
+            )
+            : false;
         if (!confirmDelete) return;
 
         try {
@@ -1758,16 +1828,6 @@ function formatSeconds(totalSec) {
     const mins = Math.floor(s / 60);
     const secs = s % 60;
     return `${mins}:${secs < 10 ? "0" : ""}${secs}`;
-}
-
-function escapeHtml(str) {
-    if (!str) return "";
-    return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;")
-        .replace(/'/g, "&#39;");
 }
 
 window.RadioManager = RadioManager;

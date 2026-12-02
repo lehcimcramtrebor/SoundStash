@@ -242,8 +242,14 @@
         // 1. Bouton Vider le panier
         const clearBtn = document.getElementById("export-clear-cart-btn");
         if (clearBtn) {
-            clearBtn.addEventListener("click", () => {
-                if (confirm("Voulez-vous vraiment vider tout le panier d'exportation ?")) {
+            clearBtn.addEventListener("click", async () => {
+                const confirmed = await showModalConfirm(
+                    "Vider le panier",
+                    "Voulez-vous vraiment vider tout le panier d'exportation ?",
+                    "Vider",
+                    true
+                );
+                if (confirmed) {
                     clearExportCart();
                 }
             });

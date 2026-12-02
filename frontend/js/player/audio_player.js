@@ -911,7 +911,8 @@ const AudioPlayer = {
                         vPlayer.play().catch(e => console.warn(e));
                     } else {
                         if (AudioFader.enabled) {
-                            AudioFader.fadeOut(vPlayer, 400).then(() => {
+                            AudioFader.fadeOut(vPlayer, 400).then((completed) => {
+                                if (completed === false) return;
                                 vPlayer.pause();
                                 vPlayer.volume = targetVol;
                             });
@@ -1502,8 +1503,8 @@ const AudioPlayer = {
             navigator.mediaSession.setActionHandler('play', () => this.play());
             navigator.mediaSession.setActionHandler('pause', () => this.pause());
             navigator.mediaSession.setActionHandler('previoustrack', () => {
-                if (this.isRadioPlaying && window.RadioManager && typeof window.RadioManager.seekOffset === "function") {
-                    window.RadioManager.seekOffset(-15);
+                if (this.isRadioPlaying && window.RadioManager && typeof window.RadioManager.seekRelative === "function") {
+                    window.RadioManager.seekRelative(-15);
                 } else {
                     this.playPrev();
                 }
@@ -1518,16 +1519,23 @@ const AudioPlayer = {
             try {
                 navigator.mediaSession.setActionHandler('seekbackward', (details) => {
                     const offset = -(details.seekOffset || 15);
-                    if (this.isRadioPlaying && window.RadioManager) window.RadioManager.seekOffset(offset);
-                    else if (this.audio) this.audio.currentTime = Math.max(0, this.audio.currentTime + offset);
+                    if (this.isRadioPlaying && window.RadioManager && typeof window.RadioManager.seekRelative === "function") {
+                        window.RadioManager.seekRelative(offset);
+                    } else if (this.audio) {
+                        this.audio.currentTime = Math.max(0, this.audio.currentTime + offset);
+                    }
                 });
                 navigator.mediaSession.setActionHandler('seekforward', (details) => {
                     const offset = (details.seekOffset || 15);
-                    if (this.isRadioPlaying && window.RadioManager) window.RadioManager.seekOffset(offset);
-                    else if (this.audio) this.audio.currentTime = Math.min(this.audio.duration || 0, this.audio.currentTime + offset);
+                    if (this.isRadioPlaying && window.RadioManager && typeof window.RadioManager.seekRelative === "function") {
+                        window.RadioManager.seekRelative(offset);
+                    } else if (this.audio) {
+                        const maxDur = Number.isFinite(this.audio.duration) ? this.audio.duration : Infinity;
+                        this.audio.currentTime = Math.min(maxDur, this.audio.currentTime + offset);
+                    }
                 });
                 navigator.mediaSession.setActionHandler('seekto', (details) => {
-                    if (details.seekTime !== undefined && this.audio && this.audio.duration) {
+                    if (details.seekTime !== undefined && this.audio && Number.isFinite(this.audio.duration)) {
                         this.audio.currentTime = details.seekTime;
                     }
                 });
@@ -1543,8 +1551,8 @@ const AudioPlayer = {
                 if (action === 'play-pause') {
                     this.togglePlayPause();
                 } else if (action === 'radio-rewind') {
-                    if (window.RadioManager && typeof window.RadioManager.seekOffset === "function") {
-                        window.RadioManager.seekOffset(-15);
+                    if (window.RadioManager && typeof window.RadioManager.seekRelative === "function") {
+                        window.RadioManager.seekRelative(-15);
                     }
                 } else if (action === 'radio-live') {
                     if (window.RadioManager && typeof window.RadioManager.jumpToLive === "function") {
@@ -1560,8 +1568,8 @@ const AudioPlayer = {
                     }
                 } else if (action === 'prev') {
                     if (this.isRadioPlaying) {
-                        if (window.RadioManager && typeof window.RadioManager.seekOffset === "function") {
-                            window.RadioManager.seekOffset(-15);
+                        if (window.RadioManager && typeof window.RadioManager.seekRelative === "function") {
+                            window.RadioManager.seekRelative(-15);
                         }
                     } else {
                         this.playPrev();
@@ -6645,13 +6653,13 @@ const AudioPlayer = {
         const clips = all.filter(v => v.video_type !== "concert" && !v.is_concert);
         const concerts = all.filter(v => v.video_type === "concert" || v.is_concert);
 
-        const clipsBadge = document.getElementById("player-videos-count-badge");
+        const clipsBadge = document.getElementById("player-videos-total-badge");
         if (clipsBadge) {
             clipsBadge.textContent = `${clips.length} clip${clips.length > 1 ? "s" : ""}`;
             clipsBadge.className = clips.length > 0 ? "badge badge-success" : "badge badge-idle";
         }
 
-        const concertsBadge = document.getElementById("player-concerts-count-badge");
+        const concertsBadge = document.getElementById("player-concerts-total-badge");
         if (concertsBadge) {
             concertsBadge.textContent = `${concerts.length} concert${concerts.length > 1 ? "s" : ""}`;
             concertsBadge.className = concerts.length > 0 ? "badge badge-success" : "badge badge-idle";
@@ -6709,7 +6717,7 @@ const AudioPlayer = {
 
     renderVideosGrid() {
         const grid = document.getElementById("player-videos-grid");
-        const countBadge = document.getElementById("player-videos-count-badge");
+        const countBadge = document.getElementById("player-videos-total-badge");
         if (!grid) return;
 
         let list = [...(this.videosCatalog || [])].filter(v => v.video_type !== "concert" && !v.is_concert);
@@ -6984,7 +6992,7 @@ const AudioPlayer = {
 
     renderConcertsGrid() {
         const grid = document.getElementById("player-concerts-grid");
-        const countBadge = document.getElementById("player-concerts-count-badge");
+        const countBadge = document.getElementById("player-concerts-total-badge");
         if (!grid) return;
 
         let list = [...(this.videosCatalog || [])].filter(v => v.video_type === "concert" || v.is_concert);
@@ -9950,7 +9958,9 @@ const AudioPlayer = {
         };
 
         if (this.audio && !this.audio.paused && AudioFader.enabled) {
-            AudioFader.fadeOut(this.audio, 280).then(() => startRadioAudio());
+            AudioFader.fadeOut(this.audio, 280).then((completed) => {
+                if (completed !== false) startRadioAudio();
+            });
         } else {
             startRadioAudio();
         }
@@ -11496,18 +11506,22 @@ const AudioPlayer = {
     }
 };
 
-window.goToNowPlaying = function() {
-    if (window.AudioPlayer) {
-        window.AudioPlayer.navigateToCurrentlyPlaying();
-    }
-};
-
-function setupAudioPlayer() {
+if (typeof window.goToNowPlaying !== "function") {
     window.goToNowPlaying = function() {
         if (window.AudioPlayer) {
             window.AudioPlayer.navigateToCurrentlyPlaying();
         }
     };
+}
+
+function setupAudioPlayer() {
+    if (typeof window.goToNowPlaying !== "function") {
+        window.goToNowPlaying = function() {
+            if (window.AudioPlayer) {
+                window.AudioPlayer.navigateToCurrentlyPlaying();
+            }
+        };
+    }
     AudioPlayer.init();
 }
 
