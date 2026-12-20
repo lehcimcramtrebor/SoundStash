@@ -1,11 +1,11 @@
-# 🏛️ Architecture Frontend Modulaire — SoundStash v3.0.0
+# 🏛️ Architecture Frontend Modulaire — SoundStash v6.2.0 (Socle v3.0+)
 > **Guide de référence technique pour les développeurs et les IA locales à contexte restreint.**
 
 ---
 
 ## 📌 1. Principes Fondamentaux de l'Architecture
 
-L'application frontend de **SoundStash v3.0.0** a été intégralement découpée pour éliminer les fichiers monolithiques géants (~20 000 lignes) et permettre à n'importe quelle IA locale (avec une fenêtre de contexte de 4k à 16k tokens) d'analyser, comprendre et modifier un composant sans risque d'effet de bord.
+L'application frontend de **SoundStash** (architecture modulaire introduite en v3.0.0 et étendue jusqu'en **v6.2.0**) a été intégralement découpée pour éliminer les fichiers monolithiques géants et permettre à n'importe quelle IA locale (avec une fenêtre de contexte de 4k à 16k tokens) d'analyser, comprendre et modifier un composant sans risque d'effet de bord.
 
 1. **Modularité Forte & Responsabilité Unique** : Chaque fichier CSS et JS traite un domaine métier spécifique et délimité.
 2. **Compatibilité Ascendante Totale (Non-Module & Inline HTML)** : Tous les gestionnaires d'événements inline du DOM (`onclick="AudioPlayer.play()"`, etc.) continuent de fonctionner sans rupture car les objets et fonctions publiques sont systématiquement exposés sur `window`.
@@ -16,61 +16,69 @@ L'application frontend de **SoundStash v3.0.0** a été intégralement découpé
 
 ## 🎨 2. Cartographie des Feuilles de Style CSS (`frontend/css/`)
 
-Le fichier racine `frontend/style.css` (45 lignes) sert uniquement de chef d'orchestre via des directives `@import` vers 11 fichiers spécialisés :
+Le fichier racine `frontend/style.css` (46 lignes) sert uniquement de chef d'orchestre via des directives `@import` vers **14 fichiers spécialisés** :
 
 | Fichier CSS | Taille | Rôle & Composants Cibles |
 | :--- | :--- | :--- |
-| `frontend/css/variables.css` | 134 lignes | Variables CSS globales (`--bg-primary`, `--accent-color`, `--text-main`, gradients synthwave, tokens de thèmes sombre/clair). |
-| `frontend/css/base.css` | 240 lignes | Reset, typographie, boutons de base (`.btn`, `.btn-primary`), barres de défilement personnalisées et animations globales. |
-| `frontend/css/layout.css` | 741 lignes | En-tête global (`#main-header`), indicateurs de statut, barre de transport supérieure et conteneurs d'onglets. |
-| `frontend/css/modals.css` | 1 093 lignes | Modales génériques, système de dialogue custom (Alert, Confirm, Prompt), modale des paramètres (`#settings-modal`), panneau de migration v3. |
-| `frontend/css/workshop.css` | 1 129 lignes | Tiroir escamotable Atelier (`#workshop-drawer`), grille de recherche en ligne, cartes de résultats, formulaire de téléchargement et logs temps réel. |
-| `frontend/css/editor.css` | 2 546 lignes | Interface d'édition de tags Kid3 (`#tab-editor`), tableau des pistes, sélecteur de pochettes, autocomplétion intelligente, modale de reconstitution d'album (`#reconstitute-modal`). |
-| `frontend/css/playlists.css` | 845 lignes | Vue Playlists (`#player-view-playlists`), mosaïques de 4 pochettes dynamiques, modale d'ajout à une playlist, formulaires de critères intelligents. |
-| `frontend/css/player.css` | 3 138 lignes | Écran d'accueil permanent (`#player-panel`), vue En cours d'écoute, grille d'albums/artistes, catalogue Tout, tiroir de file d'attente (`#queue-drawer`), mini-dock flottant. |
-| `frontend/css/equalizer.css` | 1 144 lignes | Modale de l'égaliseur 10 bandes DSP (`#equalizer-modal-backdrop`), sliders verticaux, potentiomètre de loudness physiologique, affichage de la courbe de réponse. |
-| `frontend/css/video.css` | 1 086 lignes | Hub Vidéo Musical 16:9 (`#player-view-videos`), modale de lecture cinéma in-app (`#video-modal-backdrop`), barres de contrôles vidéo, sélecteurs de qualité MP4. |
-| `frontend/css/ambient.css` | 517 lignes | Mode Ambiance plein écran immersif (`#ambient-mode-overlay`), canvas audio-réactif, idle auto-hide des commandes, horloge rétro synthwave. |
+| `frontend/css/variables.css` | 138 lignes | Variables CSS globales (`--bg-primary`, `--accent-color`, `--text-main`, gradients synthwave, tokens de thèmes sombre/clair). |
+| `frontend/css/base.css` | 395 lignes | Reset, typographie, boutons de base (`.btn`, `.btn-primary`), barres de défilement personnalisées et animations globales. |
+| `frontend/css/layout.css` | 397 lignes | En-tête global (`#main-header`), indicateurs de statut, barre de transport supérieure et conteneurs d'onglets. |
+| `frontend/css/modals.css` | 2 104 lignes | Modales génériques, système de dialogue custom (Alert, Confirm, Prompt), modale des paramètres (`#settings-modal`), panneau de migration, updater. |
+| `frontend/css/workshop.css` | 3 054 lignes | Tiroir escamotable Atelier (`#workshop-drawer`), grille de recherche en ligne, cartes de résultats, formulaire de téléchargement et logs temps réel. |
+| `frontend/css/editor.css` | 1 584 lignes | Interface d'édition de tags Kid3 (`#tab-editor`), tableau des pistes, sélecteur de pochettes, autocomplétion intelligente, modale de reconstitution d'album (`#reconstitute-modal`). |
+| `frontend/css/collection_edit.css` | 572 lignes | Contrôles contextuels du Mode Édition Collection (`.col-edit-only`, *Atelier-Gated*), modales `#collection-edit-modal-backdrop` et `#collection-delete-modal-backdrop`. |
+| `frontend/css/export.css` | 459 lignes | Onglet Exportation & Baladeur (`#tab-export`), panier persistant, progression FFmpeg et modales de sélection/résultat. |
+| `frontend/css/playlists.css` | 996 lignes | Vue Playlists (`#player-view-playlists`), mosaïques de 4 pochettes dynamiques, modale d'ajout à une playlist, formulaires de critères intelligents. |
+| `frontend/css/radios.css` | 1 384 lignes | Vue Radios Web (`#player-view-radios`), cartes 16:10, bouquets & déclinaisons (sidebar Grand Écran + modale), pilule `EN DIRECT` et timeshifting. |
+| `frontend/css/player.css` | 4 506 lignes | Écran d'accueil permanent (`#player-panel`), vue En cours d'écoute, grille d'albums/artistes, catalogue Tout, tiroir de file d'attente (`#queue-drawer`), barre flottante persistante. |
+| `frontend/css/equalizer.css` | 407 lignes | Modale de l'égaliseur 10 bandes DSP (`#player-equalizer-modal`), sliders verticaux, potentiomètre de loudness physiologique, affichage de la courbe de réponse. |
+| `frontend/css/video.css` | 1 032 lignes | Hub Vidéo Musical 16:9 (`#player-view-videos`), modale de lecture cinéma in-app (`#video-modal-backdrop`), barres de contrôles vidéo, sélecteurs de qualité MP4. |
+| `frontend/css/ambient.css` | 1 023 lignes | Mode Ambiance plein écran immersif (`#ambient-mode-overlay`), canvas audio-réactif, dock soirée élargi, idle auto-hide, popover déclinaisons radio. |
 
 ---
 
 ## ⚡ 3. Cartographie des Modules JavaScript (`frontend/js/`)
 
-L'arborescence JS regroupe **20 modules autonomes** et un orchestrateur ultra-léger :
+L'arborescence JS regroupe **25 modules autonomes** et un orchestrateur ultra-léger :
 
 ```
 frontend/
-├── app.js                          # (455 lignes) Orchestrateur principal & cycle de vie
+├── app.js                          # (474 lignes)   Orchestrateur principal & cycle de vie
 └── js/
     ├── core/                       # Socle universel partagé
-    │   ├── icons.js                # (14 lignes)   ICONS_SVG (info, success, warning, danger)
-    │   ├── utils.js                # (231 lignes)  escapeHtml, cleanArtistName, formatTime, isPlaylistUrlOrItem
-    │   ├── modals.js               # (411 lignes)  showModalAlert, showModalConfirm, showModalPrompt, showToast
-    │   └── websocket.js            # (515 lignes)  setupWebSocket, handleWsEvent, updateSyncWatchIndicator
+    │   ├── i18n.js                 # (2 646 lignes) Internationalisation bilingue FR/EN temps réel (window.I18n, window.t)
+    │   ├── icons.js                # (14 lignes)    ICONS_SVG (info, success, warning, danger)
+    │   ├── utils.js                # (305 lignes)   escapeHtml, cleanArtistName, formatTime, isPlaylistUrlOrItem
+    │   ├── modals.js               # (556 lignes)   showModalAlert, showModalConfirm, showModalPrompt, showToast
+    │   ├── websocket.js            # (769 lignes)   setupWebSocket, handleWsEvent, updateSyncWatchIndicator
+    │   └── app_updater.js          # (466 lignes)   Vérification, téléchargement et lancement mise à jour in-app
     ├── ambient/                    # Mode immersif audio-réactif
-    │   ├── synthwave_canvas.js     # (1 132 lignes) AmbientThemeManager, canvas 2D, presets visuels
-    │   └── ambient_manager.js      # (512 lignes)  ScreenWakeLockManager, AmbientVisualizer, idle auto-hide
+    │   ├── synthwave_canvas.js     # (1 781 lignes) AmbientThemeManager, canvas 2D, presets visuels (4 thèmes)
+    │   └── ambient_manager.js      # (892 lignes)   ScreenWakeLockManager, AmbientVisualizer, idle auto-hide, popover radio
     ├── playlists/                  # Playlists personnalisées
-    │   └── user_playlists.js       # (1 698 lignes) UserPlaylists, mosaïques dynamiques, critères intelligents
+    │   └── user_playlists.js       # (1 982 lignes) UserPlaylists, mosaïques dynamiques, critères intelligents
     ├── extras/                     # Fonctionnalités avancées & sécurité
-    │   ├── settings.js             # (1 591 lignes) openSettingsModal, configuration, maintenance, Kid3 audit
-    │   ├── sleep_timer.js          # (209 lignes)  SleepTimer (minuteur fade-out & mode fin d'album)
-    │   ├── party_lock.js           # (455 lignes)  PartyLock (code PIN, protection contre suppression)
-    │   └── user_guide.js           # (217 lignes)  WelcomeWizard, setupUserGuideModal
-    ├── workshop/                   # Atelier de recherche & téléchargement
-    │   ├── workbench.js            # (377 lignes)  Tiroir escamotable canopy, switchWorkflowTab, setupTabs
-    │   ├── search.js               # (1 606 lignes) setupSearch, filtres, tri, setupAlbumPreview, openAlbumPreview
-    │   └── download.js             # (459 lignes)  setupDownloadForm, downloadItemFromSearch, isYouTubeUrl
-    ├── editor/                     # Édition & reconstitution
-    │   ├── tag_editor.js           # (1 872 lignes) loadAlbumInEditor, setupEditorActions, autocomplétion
-    │   └── reconstitute.js         # (682 lignes)  openReconstituteModal, enqueuePendingMissingAlbum, submit
+    │   ├── settings.js             # (2 493 lignes) openSettingsModal, configuration, cookies, maintenance, Kid3 audit
+    │   ├── sleep_timer.js          # (220 lignes)   SleepTimer (minuteur fade-out & mode fin d'album)
+    │   ├── party_lock.js           # (458 lignes)   PartyLock (code PIN, protection contre suppression/édition)
+    │   └── user_guide.js           # (217 lignes)   WelcomeWizard, setupUserGuideModal
+    ├── workshop/                   # Atelier de recherche, téléchargement & exportation
+    │   ├── workbench.js            # (480 lignes)   Tiroir escamotable canopy, switchWorkflowTab, setupTabs
+    │   ├── search.js               # (2 340 lignes) setupSearch, filtres, tri, setupAlbumPreview, openAlbumPreview
+    │   ├── download.js             # (493 lignes)   setupDownloadForm, downloadItemFromSearch, isYouTubeUrl
+    │   └── exporter.js             # (918 lignes)   Moteur d'exportation UI (panier persistant, options FFmpeg, modales)
+    ├── editor/                     # Édition, reconstitution & édition collection
+    │   ├── tag_editor.js           # (4 114 lignes) loadAlbumInEditor, setupEditorActions, lot genres, galerie jaquettes
+    │   ├── reconstitute.js         # (720 lignes)   openReconstituteModal, enqueuePendingMissingAlbum, submit
+    │   └── collection_edit_mode.js # (1 116 lignes) Mode Édition Collection (Atelier-Gated), modales édition/suppression
     ├── library/                    # Discothèque locale & Corbeille
-    │   └── library_manager.js      # (1 050 lignes) setupLibrary, loadLibrary, confirmDeleteCollectionItem
-    ├── player/                     # Moteur audio & raccourcis
-    │   ├── audio_player.js         # (6 561 lignes) AudioPlayer, EQ_PRESETS, AudioFader, vues, dock flottant
-    │   └── shortcuts.js            # (303 lignes)  setupPlayerShortcutsAndWheel, suspension GPU
+    │   └── library_manager.js      # (1 195 lignes) setupLibrary, loadLibrary, confirmDeleteCollectionItem
+    ├── player/                     # Moteur audio, radios web & raccourcis
+    │   ├── audio_player.js         # (12 327 lignes) AudioPlayer, EQ_PRESETS, AudioFader, vues, file, recherche unifiée
+    │   ├── radio_manager.js        # (1 833 lignes) RadioManager, annuaire, favoris, bouquets, timeshift 30 min
+    │   └── shortcuts.js            # (330 lignes)   setupPlayerShortcutsAndWheel, suspension GPU
     └── video/                      # Lecteur vidéo clip
-        └── video_player.js         # (803 lignes)  VideoAudioManager, setupVideoModal, openVideoModal
+        └── video_player.js         # (1 251 lignes) VideoAudioManager, setupVideoModal, openVideoModal
 ```
 
 ---
@@ -128,6 +136,20 @@ Si vous êtes une IA locale avec un contexte restreint, voici **où intervenir d
 - **Fichiers JS** : `frontend/js/extras/settings.js`, `frontend/js/extras/sleep_timer.js`, `frontend/js/extras/party_lock.js`
 - **Fichier CSS** : `frontend/css/modals.css`
 - **Objets Clés** : `openSettingsModal()`, `window.SleepTimer`, `window.PartyLock`.
+
+### 🌐 11. Modifier l'Internationalisation Bilingue (FR / EN)
+- **Fichier JS** : `frontend/js/core/i18n.js`
+- **Objets Clés** : `window.I18n` (`setLanguage`, `syncFromConfig`, `applyLanguageToDOM`, `translateSubtree`), `window.t()`.
+- **Intégration Electron** : canal IPC `set-app-language` (`preload.js` → `main.js`) pour Systray et `ThumbarButtons`.
+
+### 📻 12. Modifier les Radios Web, Bouquets ou Timeshifting
+- **Fichier JS** : `frontend/js/player/radio_manager.js` (+ intégration transport dans `audio_player.js`)
+- **Fichier CSS** : `frontend/css/radios.css`
+- **Objets Clés** : `window.RadioManager` (`playStation`, `seekOffset`, `updateFilterPillBadges`, bouquets et déclinaisons Grand Écran / Mode Ambiance).
+
+### ✏️ 13. Modifier le Mode Édition Collection ou l'Exporteur Multimédia
+- **Mode Édition Collection (Atelier-Gated)** : `frontend/js/editor/collection_edit_mode.js`, `frontend/css/collection_edit.css`, `window.CollectionEditMode`.
+- **Exporteur Multimédia (FFmpeg 12 workers)** : `frontend/js/workshop/exporter.js`, `frontend/css/export.css`.
 
 ---
 
