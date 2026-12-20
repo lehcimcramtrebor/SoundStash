@@ -1,5 +1,5 @@
 # SoundStash — Contexte Agent IA (Index Compact)
-**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 2 (nettoyage `scripts/`, backdrops `.jpg`, doublons d'icônes, exclusion Git `stations_cache/`)
+**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 3.1 (`i18n.js` modularisé vers `frontend/locales/{fr,en}.json`)
 
 > **Point d'entrée unique pour tout agent IA** reprenant le travail sur SoundStash.
 > Ce fichier est volontairement maintenu **court (< 250 lignes)**. Les détails d'architecture et l'historique complet vivent dans `docs/` et `.gemini/rules/`.
@@ -109,6 +109,7 @@ SoundStash/
 │   ├── app.js / style.css     # Orchestrateur JS & point d'entrée @import CSS
 │   ├── css/                   # 14 feuilles CSS spécialisées
 │   ├── js/                    # 25 modules JS (core, ambient, playlists, extras, workshop, editor, library, player, video)
+│   ├── locales/               # Dictionnaires i18n JSON (fr.json, en.json)
 │   ├── assets/backdrops/      # 8 fonds .webp actifs
 │   └── playlist_covers/       # 23 pochettes SVG prédéfinies
 ├── bin/                       # yt-dlp.exe, ffmpeg.exe, ffprobe.exe, kid3/kid3-cli.exe (ignorés Git)

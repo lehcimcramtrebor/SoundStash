@@ -1,4 +1,4 @@
-(() => {
+(async () => {
     try {
         const results = [];
         function assert(name, condition, details = "") {
@@ -252,6 +252,38 @@
         // 19. Tests Player: Raccourcis Clavier & Molette
         // ==========================================
         assert("setupPlayerShortcutsAndWheel", typeof window.setupPlayerShortcutsAndWheel === "function");
+
+        // ==========================================
+        // 20. Tests Core: I18n & Locales JSON (FR / EN)
+        // ==========================================
+        assert("window.I18n présent", typeof window.I18n === "object" && window.I18n !== null);
+        assert("window.t présent", typeof window.t === "function");
+        assert("window.I18n.loadLocale présent", typeof window.I18n?.loadLocale === "function");
+        const enLoc = await window.I18n.loadLocale("en");
+        assert("en.json exact entries >= 1700", Boolean(enLoc && enLoc.exact && Object.keys(enLoc.exact).length >= 1700), String(enLoc && enLoc.exact ? Object.keys(enLoc.exact).length : 0));
+        assert("en.json patterns >= 160", Boolean(enLoc && Array.isArray(enLoc.patterns) && enLoc.patterns.length >= 160), String(enLoc && enLoc.patterns ? enLoc.patterns.length : 0));
+        assert("en.json substrings >= 50", Boolean(enLoc && Array.isArray(enLoc.substrings) && enLoc.substrings.length >= 50), String(enLoc && enLoc.substrings ? enLoc.substrings.length : 0));
+        assert("en.json userGuideHtml chargé", typeof enLoc?.userGuideHtml === "string" && enLoc.userGuideHtml.length > 10000);
+
+        const prevLangPref = localStorage.getItem("soundstash_language");
+        try {
+            await window.I18n.setLanguage("en", false);
+            assert("I18n EN exact", window.t("Radios Web") === "Web Radios", window.t("Radios Web"));
+            assert("I18n EN regex dynamique", window.t("3 déclinaisons") === "3 declinations", window.t("3 déclinaisons"));
+            assert("I18n EN substring composite", window.t("📂 Emplacement : C:\\Music") === "📂 Location: C:\\Music", window.t("📂 Emplacement : C:\\Music"));
+            assert("I18n EN Guide Utilisateur actif", document.getElementById("user-guide-content")?.dataset.langActive === "en");
+
+            await window.I18n.setLanguage("fr", false);
+            assert("I18n FR restauration exacte", window.t("Radios Web") === "Radios Web", window.t("Radios Web"));
+            assert("I18n FR Guide Utilisateur restauré", document.getElementById("user-guide-content")?.dataset.langActive === "fr");
+        } finally {
+            if (prevLangPref === null) {
+                localStorage.removeItem("soundstash_language");
+            } else {
+                localStorage.setItem("soundstash_language", prevLangPref);
+            }
+            window.I18n.applyLanguageToDOM();
+        }
 
         return results;
     } catch (e) {

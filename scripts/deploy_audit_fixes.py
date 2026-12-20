@@ -48,6 +48,13 @@ if js_dir.exists():
         rel = f.relative_to(ROOT).as_posix()
         files_to_sync.append((rel, rel))
 
+# Ajouter dynamiquement tous les fichiers de langues JSON
+locales_dir = ROOT / "frontend" / "locales"
+if locales_dir.exists():
+    for f in sorted(locales_dir.glob("*.json")):
+        rel = f.relative_to(ROOT).as_posix()
+        files_to_sync.append((rel, rel))
+
 # Ajouter dynamiquement tous les assets
 assets_dir = ROOT / "frontend" / "assets"
 if assets_dir.exists():

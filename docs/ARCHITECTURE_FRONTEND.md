@@ -46,7 +46,7 @@ frontend/
 ├── app.js                          # (474 lignes)   Orchestrateur principal & cycle de vie
 └── js/
     ├── core/                       # Socle universel partagé
-    │   ├── i18n.js                 # (2 646 lignes) Internationalisation bilingue FR/EN temps réel (window.I18n, window.t)
+    │   ├── i18n.js                 # (452 lignes)   Moteur i18n FR/EN temps réel (chargeur JSON /static/locales/*.json)
     │   ├── icons.js                # (14 lignes)    ICONS_SVG (info, success, warning, danger)
     │   ├── utils.js                # (305 lignes)   escapeHtml, cleanArtistName, formatTime, isPlaylistUrlOrItem
     │   ├── modals.js               # (556 lignes)   showModalAlert, showModalConfirm, showModalPrompt, showToast
@@ -138,8 +138,9 @@ Si vous êtes une IA locale avec un contexte restreint, voici **où intervenir d
 - **Objets Clés** : `openSettingsModal()`, `window.SleepTimer`, `window.PartyLock`.
 
 ### 🌐 11. Modifier l'Internationalisation Bilingue (FR / EN)
-- **Fichier JS** : `frontend/js/core/i18n.js`
-- **Objets Clés** : `window.I18n` (`setLanguage`, `syncFromConfig`, `applyLanguageToDOM`, `translateSubtree`), `window.t()`.
+- **Fichier JS** : `frontend/js/core/i18n.js` (moteur pur)
+- **Fichiers JSON** : `frontend/locales/fr.json` (manifeste natif), `frontend/locales/en.json` (`exact`, `patterns`, `substrings`, `userGuideHtml`)
+- **Objets Clés** : `window.I18n` (`setLanguage`, `syncFromConfig`, `applyLanguageToDOM`, `translateSubtree`, `loadLocale`), `window.t()`.
 - **Intégration Electron** : canal IPC `set-app-language` (`preload.js` → `main.js`) pour Systray et `ThumbarButtons`.
 
 ### 📻 12. Modifier les Radios Web, Bouquets ou Timeshifting
