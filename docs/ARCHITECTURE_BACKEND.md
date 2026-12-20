@@ -67,6 +67,7 @@ main.js (Electron) → spawn python_runtime/python.exe -m uvicorn backend.app:ap
 | `backend/library_migrator.py` | 409 | Détection et exécution de migration/rapatriement de bibliothèque. |
 | `backend/video_sync.py` | 346 | Surveillance et réconciliation du dossier vidéo (`VideoWatcher`). |
 | `backend/playback_stats.py` | 294 | Statistiques d'écoute (`playback_stats.json`), top titres, `remap_file_paths` / `remove_paths`. |
+| `backend/local_mix.py` | 530 | Moteur de recommandation **Mix local** 100 % hors-ligne : 3 profils (`faithful`, `balanced`, `rediscovery`), 12 familles de genres, plafond artiste, tirage pondéré top 18, repli progressif 4 paliers et motifs `reason`. |
 | `backend/config.py` | 280 | Chemins, résolution portable `CONFIG_DIR`, binaires `bin/`, `AppConfig`, `cookies.txt`. |
 | `backend/genre_service.py` | 252 | Détection et résolution des genres via API Apple Music / iTunes (remplace les tags génériques `"Music"`). |
 | `backend/app_updater.py` | 245 | Vérification GitHub Releases, normalisation SemVer `parse_semver()`, résolution dynamique `backend/version.json`. |

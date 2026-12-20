@@ -1,5 +1,5 @@
 # SoundStash — Contexte Agent IA (Index Compact)
-**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique — `backend/tagger.py` découpé en façade + package `backend/tagger_pkg/` (11 modules)
+**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Mode « Mix local » (auto-queue intelligente 100 % hors ligne sur `feat/local-mix`)
 
 > **Point d'entrée unique pour tout agent IA** reprenant le travail sur SoundStash.
 > Ce fichier est volontairement maintenu **court (< 250 lignes)**. Les détails d'architecture et l'historique complet vivent dans `docs/` et `.gemini/rules/`.
@@ -21,8 +21,8 @@
 | Besoin | Fichier de référence |
 | :--- | :--- |
 | **Updater in-app, fermeture NSIS, versioning** *(règle sanctuarisée)* | [.gemini/rules/app-updater.md](.gemini/rules/app-updater.md) & [docs/APP_UPDATER_ARCHITECTURE.md](docs/APP_UPDATER_ARCHITECTURE.md) |
-| **Backend Python (22 modules), 107 routes API, `yt-dlp`, Kid3, MusicBrainz, sync** | [docs/ARCHITECTURE_BACKEND.md](docs/ARCHITECTURE_BACKEND.md) |
-| **Frontend modulaire (37 JS, 14 CSS), guide d'intervention rapide** | [docs/ARCHITECTURE_FRONTEND.md](docs/ARCHITECTURE_FRONTEND.md) |
+| **Backend Python (26 modules + `tagger_pkg/`), 150 routes API, `yt-dlp`, Kid3, MusicBrainz, sync, `local_mix.py`** | [docs/ARCHITECTURE_BACKEND.md](docs/ARCHITECTURE_BACKEND.md) |
+| **Frontend modulaire (38 JS, 14 CSS), guide d'intervention rapide** | [docs/ARCHITECTURE_FRONTEND.md](docs/ARCHITECTURE_FRONTEND.md) |
 | **AudioPlayer, DSP 10 bandes, file prioritaire, Radios Web 30 min, Ambiance, raccourcis** | [docs/AUDIO_ENGINE.md](docs/AUDIO_ENGINE.md) |
 | **Historique intégral Phases 1–211 & audit initial** *(investigation uniquement)* | [docs/CHANGELOG_ARCHIVE.md](docs/CHANGELOG_ARCHIVE.md) |
 
@@ -105,14 +105,14 @@ SoundStash/
 │   ├── downloader.py / ytm_client.py / genre_service.py
 │   ├── library_indexer.py / library_sync.py / library_curator.py / library_migrator.py
 │   ├── collection_editor.py / cover_restorer.py / video_indexer.py / video_sync.py
-│   ├── playlist_manager.py / playback_stats.py / radio_manager.py / exporter.py
+│   ├── playlist_manager.py / playback_stats.py / local_mix.py / radio_manager.py / exporter.py
 │   ├── app_updater.py / tool_updater.py / version.json
 ├── frontend/                  # Interface (voir docs/ARCHITECTURE_FRONTEND.md)
 │   ├── index.html             # Squelette DOM (1 173 l.) assemblant 8 partials côté serveur
 │   ├── partials/              # 8 fragments HTML (onglets Atelier, modales, overlay Ambiance, guide)
 │   ├── app.js / style.css     # Orchestrateur JS & point d'entrée @import CSS
 │   ├── css/                   # 14 feuilles CSS spécialisées
-│   ├── js/                    # 37 modules JS (core, ambient, playlists, extras, workshop, editor, library, player, video)
+│   ├── js/                    # 38 modules JS (core, ambient, playlists, extras, workshop, editor, library, player, video)
 │   ├── locales/               # Dictionnaires i18n JSON (fr.json, en.json)
 │   ├── assets/backdrops/      # 8 fonds .webp actifs
 │   └── playlist_covers/       # 23 pochettes SVG prédéfinies
@@ -132,7 +132,7 @@ SoundStash/
 python -m py_compile backend/app.py backend/downloader.py backend/tool_updater.py
 node -c frontend/app.js frontend/js/player/audio_player.js
 
-# Suite de tests modulaires sous Electron réel (215 tests, 0 erreur console attendue)
+# Suite de tests modulaires sous Electron réel (229 tests, 0 erreur console attendue)
 npx electron scripts/test_core_modules.js
 
 # Suivre / vider les logs applicatifs

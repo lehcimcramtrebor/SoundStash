@@ -39,7 +39,7 @@ Le fichier racine `frontend/style.css` (46 lignes) sert uniquement de chef d'orc
 
 ## ⚡ 3. Cartographie des Modules JavaScript (`frontend/js/`)
 
-L'arborescence JS regroupe **37 modules autonomes** et un orchestrateur ultra-léger, adossés au squelette **`frontend/index.html`** (1 182 lignes) et aux **8 fragments HTML `frontend/partials/*.html`** assemblés côté serveur par `render_index_html()` dans `backend/app.py` (`GET /`) :
+L'arborescence JS regroupe **38 modules autonomes** et un orchestrateur ultra-léger, adossés au squelette **`frontend/index.html`** (1 191 lignes) et aux **8 fragments HTML `frontend/partials/*.html`** assemblés côté serveur par `render_index_html()` dans `backend/app.py` (`GET /`) :
 
 | Fragment HTML (`frontend/partials/`) | Lignes | Contenu |
 | :--- | ---: | :--- |
@@ -98,6 +98,7 @@ frontend/
     │   ├── player_unified_search.js        # (1 149 lignes) Recherche globale unifiée multi-onglets & Top Match
     │   ├── player_videos_hub.js            # (850 lignes)   Hub Vidéo & Concerts 16:9, badges & passerelle éditeur
     │   ├── player_now_playing_and_sources.js # (1 835 lignes) Grand Écran « En cours », hooks NTFS & sources/playlists
+    │   ├── player_local_mix.js     # (642 lignes)   Mode « Mix local » hors-ligne (auto-queue, profils, menu contextuel, motifs i18n)
     │   ├── radio_manager.js        # (1 833 lignes) RadioManager, annuaire, favoris, bouquets, timeshift 30 min
     │   └── shortcuts.js            # (330 lignes)   setupPlayerShortcutsAndWheel, suspension GPU
     └── video/                      # Lecteur vidéo clip
@@ -191,7 +192,7 @@ Après toute modification sur les fichiers frontend :
    ```powershell
    npx electron scripts/test_core_modules.js
    ```
-   *(Tous les 215+ tests doivent être au vert `[PASS]`, avec 0 erreur console).*
+   *(Tous les 229+ tests doivent être au vert `[PASS]`, avec 0 erreur console).*
 
 3. **Déployer et synchroniser les builds de production (`app.asar` et répertoires décompressés)** :
    ```powershell

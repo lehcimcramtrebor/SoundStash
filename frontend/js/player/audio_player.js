@@ -268,6 +268,7 @@ const AudioPlayer = {
         this.updateQueueBadges();
         this.updateEqualizerUI();
         if (window.UserPlaylists) window.UserPlaylists.updateBadge();
+        if (window.LocalMixManager) window.LocalMixManager.init();
         this.restoreSavedPlaybackSession();
         this.onTabActivated();
     },
@@ -1434,7 +1435,9 @@ const AudioPlayer = {
             return;
         }
         // Niveau 1 : File prioritaire manuelle (Morceaux ajoutés via « Lire ensuite » ou « En file »)
-        if (this.userQueue && this.userQueue.length > 0) {
+        const originList = (this.activePlaylist && this.activePlaylist.length > 0) ? this.activePlaylist : this.playlist;
+        const hasMoreOriginTracks = Boolean(!this._localMixSingleSeed && !this.isShuffle && originList && this.currentIndex >= 0 && this.currentIndex + 1 < originList.length);
+        if (this.userQueue && this.userQueue.length > 0 && (!this.userQueue[0].autoMix || !hasMoreOriginTracks)) {
             // Mémoriser l'album d'origine pour y revenir ensuite exactement où l'on s'est arrêté
             if (!this.playbackContext && this.currentAlbum && this.playlist && this.currentIndex >= 0) {
                 this.playbackContext = {
@@ -1447,6 +1450,7 @@ const AudioPlayer = {
             this.updateQueueBadges();
             this.playQueueTrack(nextTrack);
             if (this.isQueueDrawerOpen) this.renderQueueDrawer();
+            if (window.LocalMixManager) window.LocalMixManager.onPlaybackAdvanced();
             return;
         }
 
@@ -1664,6 +1668,7 @@ const AudioPlayer = {
             localStorage.setItem("ytm_player_repeat_mode", this.repeatMode);
         } catch (e) {}
         this.updateRepeatUI();
+        if (window.LocalMixManager) window.LocalMixManager.syncUI();
         this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
 
         const isFromAll = (this.currentView === "all" || (this.playbackOrigin && this.playbackOrigin.view === "all") || (this.currentAlbum && (this.currentAlbum.path === "system:all-collection" || this.currentAlbum.path === "system:search-results")));
@@ -2297,6 +2302,7 @@ const AudioPlayer = {
         this._pendingResumeDuration = 0;
         this._hasPlayedInCurrentRun = true;
         this.currentIndex = index;
+        if (!this._startingSingleSeedMix) this._localMixSingleSeed = false;
         this.currentTrackIsFromQueue = false;
         this.currentQueueTrack = null;
         this.currentTrackPlayLogged = false;
@@ -2397,6 +2403,7 @@ const AudioPlayer = {
         this.updateCurrentTrackUI(trk);
         this.updatePlayStateUI();
         this.savePlaybackSession(true);
+        if (window.LocalMixManager) window.LocalMixManager.onTrackStarted(trk);
         if (this.isQueueDrawerOpen) this.renderQueueDrawer();
     },
 
@@ -2522,6 +2529,7 @@ const AudioPlayer = {
         this.updatePlayStateUI();
         this.updateMiniDockVisibility();
         this.syncSystemMediaState();
+        if (window.LocalMixManager) window.LocalMixManager.syncUI();
         if (this.isQueueDrawerOpen) this.renderQueueDrawer();
         if (window.RadioManager) window.RadioManager.updateTimeshiftTimeline();
         if (window.AmbientVisualizer && window.AmbientVisualizer.isActive) {

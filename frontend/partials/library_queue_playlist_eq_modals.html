@@ -205,6 +205,34 @@
         </div>
 
         <div class="queue-drawer-body">
+            <!-- Panneau compact : Mode Mix local (100 % hors ligne) -->
+            <div class="queue-local-mix-panel" id="queue-local-mix-panel">
+                <div class="queue-local-mix-top">
+                    <div class="queue-local-mix-title-wrap">
+                        <span class="queue-local-mix-icon" aria-hidden="true">✨</span>
+                        <div>
+                            <div class="queue-local-mix-title" data-i18n="localMix.title">Mix local</div>
+                            <div class="queue-local-mix-status" id="local-mix-status-text" data-i18n="localMix.status.off">Inactif (manuel)</div>
+                        </div>
+                    </div>
+                    <button type="button" id="btn-local-mix-toggle" class="btn-local-mix-switch" aria-pressed="false" data-i18n-aria-label="localMix.toggleAria" data-i18n="localMix.off">ARRÊT</button>
+                </div>
+                <div class="mix-profile-pills" role="group" data-i18n-aria-label="localMix.profile.label">
+                    <button type="button" class="mix-profile-pill" data-mix-profile="faithful" data-i18n="localMix.profile.faithful" data-i18n-title="localMix.profile.faithfulDesc">Fidèle</button>
+                    <button type="button" class="mix-profile-pill active" data-mix-profile="balanced" data-i18n="localMix.profile.balanced" data-i18n-title="localMix.profile.balancedDesc">Équilibré</button>
+                    <button type="button" class="mix-profile-pill" data-mix-profile="rediscovery" data-i18n="localMix.profile.rediscovery" data-i18n-title="localMix.profile.rediscoveryDesc">Redécouverte</button>
+                </div>
+                <div class="queue-local-mix-actions">
+                    <button type="button" id="btn-local-mix-regenerate" class="btn btn-sm btn-secondary" style="display: none;" data-i18n-title="localMix.action.regenerateTitle">
+                        <span>↻</span>
+                        <span data-i18n="localMix.action.regenerate">Régénérer</span>
+                    </button>
+                    <button type="button" id="btn-local-mix-clear-auto" class="btn btn-sm btn-danger-subtle" style="display: none;" data-i18n-title="localMix.action.clearAutoTitle">
+                        <span data-i18n="localMix.action.clearAuto">Vider auto</span>
+                    </button>
+                </div>
+            </div>
+
             <!-- Section 1 : Morceau en cours de lecture -->
             <div class="queue-section" id="queue-section-current">
                 <div class="queue-section-header">

@@ -13,6 +13,8 @@ Object.assign(window.AudioPlayer, {
             artist: t.artist || "",
             album: t.album || "",
             album_path: t.album_path || "",
+            year: t.year || "",
+            genre: t.genre || "",
             duration: t.duration || "--:--",
             duration_seconds: t.duration_seconds || 0,
             path: t.path || "",
@@ -25,7 +27,9 @@ Object.assign(window.AudioPlayer, {
             format: t.format || "M4A",
             bitrate: t.bitrate || t.bitrate_kbps || 0,
             is_video: Boolean(t.is_video),
-            is_concert: Boolean(t.is_concert)
+            is_concert: Boolean(t.is_concert),
+            autoMix: Boolean(t.autoMix),
+            autoMixReason: t.autoMixReason || null
         };
     },
 
@@ -487,6 +491,7 @@ Object.assign(window.AudioPlayer, {
         this.updateMiniDockVisibility();
         this.updatePlayStateUI();
         this.syncSystemMediaState();
+        if (window.LocalMixManager) window.LocalMixManager.onTrackStarted(track);
         if (window.AmbientVisualizer && window.AmbientVisualizer.isActive && typeof window.AmbientVisualizer.syncState === "function") {
             window.AmbientVisualizer.syncState();
         }
@@ -577,13 +582,15 @@ Object.assign(window.AudioPlayer, {
             artist: track.artist || alb.artist || "Artiste inconnu",
             album: alb.title || "Album",
             year: alb.year || "",
+            genre: track.genre || alb.genre || "",
             filepath: fp,
             duration: track.duration || "--:--",
             format: track.format || "M4A",
             track_number: track.track_number || "",
             cover_url: alb.cover_url || (alb.path ? `/api/audio/cover?path=${encodeURIComponent(alb.path)}` : "/static/placeholder-cover.svg"),
             album_path: alb.path || "",
-            stream_url: track.stream_url || `/api/audio/stream-local?path=${encodeURIComponent(fp)}`
+            stream_url: track.stream_url || `/api/audio/stream-local?path=${encodeURIComponent(fp)}`,
+            autoMix: false
         };
 
         if (!this.isPlaying && !this.audio.src) {
@@ -598,12 +605,18 @@ Object.assign(window.AudioPlayer, {
             this.userQueue.unshift(queueItem);
             showToast(`⏭️ « ${queueItem.title} » sera lu ensuite`, "info");
         } else {
-            this.userQueue.push(queueItem);
+            const firstAutoIdx = this.userQueue.findIndex(it => Boolean(it && it.autoMix));
+            if (firstAutoIdx >= 0) {
+                this.userQueue.splice(firstAutoIdx, 0, queueItem);
+            } else {
+                this.userQueue.push(queueItem);
+            }
             showToast(`➕ « ${queueItem.title} » ajouté à la file d'attente`, "info");
         }
 
         this.updateQueueBadges();
         if (this.isQueueDrawerOpen) this.renderQueueDrawer();
+        if (window.LocalMixManager) window.LocalMixManager.onQueueMutated();
     },
 
     async enqueueAlbum(albumPath, playNext = false) {
@@ -667,6 +680,7 @@ Object.assign(window.AudioPlayer, {
             const removed = this.userQueue.splice(index, 1)[0];
             this.updateQueueBadges();
             this.renderQueueDrawer();
+            if (window.LocalMixManager) window.LocalMixManager.onQueueMutated(removed);
             if (removed) showToast(`Morceau retiré de la file`, "info");
         }
     },
@@ -674,8 +688,14 @@ Object.assign(window.AudioPlayer, {
     moveQueueItem(fromIndex, toIndex) {
         if (fromIndex < 0 || fromIndex >= this.userQueue.length || toIndex < 0 || toIndex >= this.userQueue.length) return;
         const item = this.userQueue.splice(fromIndex, 1)[0];
+        if (item && item.autoMix) {
+            item.autoMix = false;
+            delete item.autoMixReason;
+            delete item.reason;
+        }
         this.userQueue.splice(toIndex, 0, item);
         this.renderQueueDrawer();
+        if (window.LocalMixManager) window.LocalMixManager.syncUI();
     },
 
     clearQueue() {
@@ -683,6 +703,7 @@ Object.assign(window.AudioPlayer, {
         this.userQueue = [];
         this.updateQueueBadges();
         this.renderQueueDrawer();
+        if (window.LocalMixManager) window.LocalMixManager.onQueueMutated();
         showToast("🗑️ File d'attente vidée", "info");
     },
 
@@ -903,15 +924,26 @@ Object.assign(window.AudioPlayer, {
                     const isFirst = (idx === 0);
                     const isLast = (idx === count - 1);
                     const cover = item.cover_url || "/static/placeholder-cover.svg";
+                    const isAuto = Boolean(item.autoMix);
+                    const reasonText = (isAuto && window.LocalMixManager && typeof window.LocalMixManager.formatReason === "function")
+                        ? window.LocalMixManager.formatReason(item.autoMixReason || item.reason)
+                        : "";
+                    const autoBadgeLabel = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk("localMix.badge.auto") : "Mix";
+                    const keepTitle = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk("localMix.action.keepManualTitle") : "";
                     listHtml += `
-                        <div class="queue-track-item" data-qidx="${idx}">
+                        <div class="queue-track-item ${isAuto ? "is-automix" : ""}" data-qidx="${idx}">
                             <img class="queue-item-thumb" src="${cover}" alt="Cover" onerror="window.handleCoverError(this);">
                             <div class="queue-item-info">
-                                <div class="queue-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+                                <div class="queue-item-title-row">
+                                    <div class="queue-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+                                    ${isAuto ? `<span class="queue-automix-badge" title="${escapeHtml(reasonText || autoBadgeLabel)}">✨ ${escapeHtml(autoBadgeLabel)}</span>` : ""}
+                                </div>
                                 <div class="queue-item-artist">${escapeHtml(item.artist)}</div>
                                 <div class="queue-item-origin">↳ ${escapeHtml(item.album || "Album")}</div>
+                                ${isAuto && reasonText ? `<div class="queue-item-mix-reason" title="${escapeHtml(reasonText)}">${escapeHtml(reasonText)}</div>` : ""}
                             </div>
                             <div class="queue-item-actions">
+                                ${isAuto ? `<button type="button" class="btn-queue-order btn-queue-keep" data-action="keep" data-qidx="${idx}" title="${escapeHtml(keepTitle)}">📌</button>` : ""}
                                 <button type="button" class="btn-queue-order" data-action="up" data-qidx="${idx}" title="Monter" ${isFirst ? "disabled" : ""}>▲</button>
                                 <button type="button" class="btn-queue-order" data-action="down" data-qidx="${idx}" title="Descendre" ${isLast ? "disabled" : ""}>▼</button>
                                 <button type="button" class="btn-queue-remove" data-action="remove" data-qidx="${idx}" title="Retirer de la file">&times;</button>
@@ -927,7 +959,8 @@ Object.assign(window.AudioPlayer, {
                         e.stopPropagation();
                         const idx = parseInt(btn.getAttribute("data-qidx"), 10);
                         const act = btn.getAttribute("data-action");
-                        if (act === "up" && idx > 0) this.moveQueueItem(idx, idx - 1);
+                        if (act === "keep" && window.LocalMixManager) window.LocalMixManager.promoteToManual(idx);
+                        else if (act === "up" && idx > 0) this.moveQueueItem(idx, idx - 1);
                         else if (act === "down" && idx < this.userQueue.length - 1) this.moveQueueItem(idx, idx + 1);
                     });
                 });

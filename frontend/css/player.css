@@ -2959,6 +2959,239 @@ body.player-mode-active .nav-tabs {
 }
 
 /* =========================================================
+   MODE « MIX LOCAL » (Auto-Queue 100 % Hors Ligne)
+   ========================================================= */
+.mix-active-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+    box-shadow: 0 0 6px var(--success);
+    pointer-events: none;
+}
+
+.mix-active-dot.is-paused {
+    background: var(--warning);
+    box-shadow: 0 0 6px var(--warning);
+}
+
+#mini-player-mix-btn.active,
+.btn-local-mix-trigger.active {
+    color: var(--primary);
+    border-color: var(--primary);
+    background: var(--hover-overlay);
+}
+
+#mini-player-mix-btn.is-suspended,
+.btn-local-mix-trigger.is-suspended {
+    color: var(--warning);
+    border-color: var(--warning);
+}
+
+.queue-local-mix-panel {
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.queue-local-mix-panel.is-active {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px rgba(0, 240, 255, 0.12);
+}
+
+.queue-local-mix-panel.is-suspended {
+    border-color: var(--warning);
+}
+
+.queue-local-mix-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.queue-local-mix-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.queue-local-mix-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
+}
+
+.queue-local-mix-title {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--text-main);
+    line-height: 1.2;
+}
+
+.queue-local-mix-status {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    line-height: 1.25;
+}
+
+.btn-local-mix-switch {
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    border: 1px solid var(--border-color);
+    background: var(--bg-input);
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: var(--transition-fast);
+    flex-shrink: 0;
+}
+
+.btn-local-mix-switch.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.mix-profile-pills {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.mix-profile-pill {
+    padding: 5px 6px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-input);
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition-fast);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.mix-profile-pill:hover {
+    color: var(--text-main);
+    border-color: var(--border-color);
+}
+
+.mix-profile-pill.active {
+    color: var(--text-main);
+    border-color: var(--primary);
+    background: var(--hover-overlay);
+}
+
+.queue-local-mix-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.queue-local-mix-actions:empty,
+.queue-local-mix-actions button[style*="display: none"] {
+    margin: 0;
+}
+
+.queue-track-item.is-automix {
+    border-left: 2px solid var(--primary);
+}
+
+.queue-item-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.queue-item-title-row .queue-item-title {
+    min-width: 0;
+    flex: 1;
+}
+
+.queue-automix-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: var(--radius-full);
+    font-size: 0.63rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--primary);
+    border: 1px solid var(--primary);
+    background: var(--hover-overlay);
+    flex-shrink: 0;
+    cursor: help;
+}
+
+.queue-item-mix-reason {
+    font-size: 0.67rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.btn-queue-keep:hover:not(:disabled) {
+    color: var(--primary);
+    border-color: var(--primary);
+}
+
+.local-mix-context-menu {
+    position: fixed;
+    z-index: var(--z-modal-base);
+    min-width: 230px;
+    max-width: 300px;
+    background: var(--bg-surface-sticky);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    box-shadow: var(--modal-shadow);
+    padding: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.local-mix-ctx-item {
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    border: none;
+    background: transparent;
+    color: var(--text-main);
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: var(--transition-fast);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.local-mix-ctx-item:hover {
+    background: var(--hover-overlay);
+}
+
+.local-mix-ctx-item.is-primary {
+    color: var(--primary);
+    font-weight: 600;
+}
+
+/* =========================================================
    19. VUE « TOUT » : CATALOGUE GLOBAL & RECHERCHE DYNAMIQUE
    ========================================================= */
 

@@ -986,6 +986,10 @@
                                             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                                             <span id="player-download-header-label">Télécharger</span>
                                         </button>
+                                        <button type="button" id="player-btn-local-mix" class="btn btn-sm btn-secondary btn-local-mix-trigger" data-i18n-title="localMix.miniBtnTitle" aria-pressed="false" style="display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; padding: 4px 10px;">
+                                            <span aria-hidden="true">✨</span>
+                                            <span data-i18n="localMix.title">Mix local</span>
+                                        </button>
                                         <button type="button" id="player-btn-view-queue" class="btn btn-sm btn-secondary" title="Afficher la file d'attente (Raccourci: L)" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; padding: 4px 10px;">
                                             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                                             <span>File d'attente</span>
@@ -1088,6 +1092,10 @@
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M12.3 2a10 10 0 0 0-1.9 19.8 10 10 0 0 0 11.6-11.6A10 10 0 0 0 12.3 2zm-1.8 17.8A8 8 0 1 1 18.5 5.5a8.1 8.1 0 0 1-8 14.3zM12 6a1 1 0 0 0-1 1v5a1 1 0 0 0 .5.9l4 2.3a1 1 0 0 0 1-1.7l-3.5-2V7a1 1 0 0 0-1-1z"/></svg>
                 <span class="sleep-active-badge mini-sleep-badge" id="mini-sleep-active-badge" style="display: none;"></span>
             </button>
+            <button type="button" id="mini-player-mix-btn" class="mini-btn" data-i18n-title="localMix.miniBtnTitle" data-i18n-aria-label="localMix.toggleAria" aria-pressed="false" style="position: relative;">
+                <span aria-hidden="true" style="font-size: 0.95rem; line-height: 1;">✨</span>
+                <span class="mix-active-dot" id="mini-player-mix-dot" style="display: none;"></span>
+            </button>
             <button type="button" id="mini-player-queue-btn" class="mini-btn" title="File d'attente de lecture (Raccourci: L)" style="position: relative;">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                 <span class="queue-badge-pill mini-queue-badge-pill" id="bar-queue-badge" style="display: none;">0</span>
@@ -1171,6 +1179,7 @@
     <script src="/static/js/player/player_unified_search.js?v=6.2.0"></script>
     <script src="/static/js/player/player_videos_hub.js?v=6.2.0"></script>
     <script src="/static/js/player/player_now_playing_and_sources.js?v=6.2.0"></script>
+    <script src="/static/js/player/player_local_mix.js?v=6.2.0"></script>
     <script src="/static/js/player/shortcuts.js?v=6.2.0"></script>
 
     <!-- Modules Métier : Lecteur Vidéo Clip & Moteur Audio Vidéo -->

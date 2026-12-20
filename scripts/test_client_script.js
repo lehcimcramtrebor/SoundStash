@@ -344,6 +344,81 @@
         });
         assert("Aucun @include résiduel dans le HTML", !document.documentElement.innerHTML.includes("@include partials/"));
 
+        // ==========================================
+        // 22. Tests Player: Mode Mix Local (Offline Auto-Queue & I18n)
+        // ==========================================
+        assert("LocalMixManager présent", typeof window.LocalMixManager === "object" && window.LocalMixManager !== null);
+        assert("LocalMix DOM panneau tiroir présent", Boolean(document.getElementById("queue-local-mix-panel")));
+        assert("LocalMix DOM boutons présent", Boolean(document.getElementById("mini-player-mix-btn") && document.getElementById("btn-local-mix-toggle") && document.getElementById("cfg-local-mix-profile")));
+        assert("LocalMix état initial OFF", window.LocalMixManager.state.enabled === false);
+
+        const profRes = await fetch("/api/mix/profiles");
+        const profData = await profRes.json();
+        assert("API /api/mix/profiles retourne 3 profils", profRes.ok && Array.isArray(profData.profiles) && profData.profiles.length === 3, String(profData?.profiles?.length));
+
+        const nextRes = await fetch("/api/mix/next", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ profile: "balanced", count: 2, seed_track: { title: "Test", artist: "Artist" } })
+        });
+        const nextData = await nextRes.json();
+        assert("API /api/mix/next répond proprement", nextRes.ok && nextData && nextData.success === true && Array.isArray(nextData.tracks));
+
+        const savedQueue = (window.AudioPlayer.userQueue || []).slice();
+        const savedRepeat = window.AudioPlayer.repeatMode;
+        const savedRadio = window.AudioPlayer.isRadioPlaying;
+        const savedDrawer = window.AudioPlayer.isQueueDrawerOpen;
+        const savedMixState = Object.assign({}, window.LocalMixManager.state);
+        try {
+            window.LocalMixManager.setEnabled(true, { silent: true, keepRepeat: true });
+            window.AudioPlayer.repeatMode = "one";
+            assert("LocalMix suspendu si repeat-one", window.LocalMixManager.getSuspensionReason() === "repeat");
+            window.AudioPlayer.repeatMode = "none";
+            window.AudioPlayer.isRadioPlaying = true;
+            assert("LocalMix suspendu si radio active", window.LocalMixManager.getSuspensionReason() === "radio");
+            window.AudioPlayer.isRadioPlaying = false;
+
+            window.LocalMixManager.setProfile("rediscovery", { skipBackend: true, noRegenerate: true });
+            assert("LocalMix changement de profil", window.LocalMixManager.state.profile === "rediscovery");
+
+            window.AudioPlayer.userQueue = [
+                { title: "Manual Track", artist: "Manual Artist", album: "Manual Album", filepath: "C:\\M\\m1.mp3", autoMix: false },
+                {
+                    title: "Auto Track",
+                    artist: "Auto Artist",
+                    album: "Auto Album",
+                    filepath: "C:\\M\\a1.mp3",
+                    autoMix: true,
+                    autoMixReason: { code: "rediscovery_unplayed", genre_match: "exact", genre: "Rock", year: 2005, year_diff: 2, play_signal: "unplayed", play_count: 0, days_since_last_play: null, fallback_tier: 0, score: 91.2 }
+                }
+            ];
+            window.AudioPlayer.isQueueDrawerOpen = true;
+            window.AudioPlayer.renderQueueDrawer();
+            const badgeEl = document.querySelector("#queue-priority-list .queue-automix-badge");
+            const reasonEl = document.querySelector("#queue-priority-list .queue-item-mix-reason");
+            assert("LocalMix badge rendu dans le tiroir", Boolean(badgeEl));
+            assert("LocalMix motif traduit FR", Boolean(reasonEl && reasonEl.textContent.includes("Jamais écouté")), reasonEl ? reasonEl.textContent : "");
+
+            await window.I18n.setLanguage("en", false);
+            const reasonEn = document.querySelector("#queue-priority-list .queue-item-mix-reason");
+            assert("LocalMix motif traduit EN à chaud", Boolean(reasonEn && reasonEn.textContent.includes("Never played")), reasonEn ? reasonEn.textContent : "");
+            await window.I18n.setLanguage("fr", false);
+
+            assert("LocalMix promotion manuelle", window.LocalMixManager.promoteToManual(1) === true && window.AudioPlayer.userQueue[1].autoMix === false);
+            window.AudioPlayer.userQueue[1].autoMix = true;
+            const removed = window.LocalMixManager.clearAutoTracks({ silent: true });
+            assert("LocalMix purge auto préserve les pistes manuelles", removed === 1 && window.AudioPlayer.userQueue.length === 1 && window.AudioPlayer.userQueue[0].title === "Manual Track");
+        } finally {
+            window.AudioPlayer.userQueue = savedQueue;
+            window.AudioPlayer.repeatMode = savedRepeat;
+            window.AudioPlayer.isRadioPlaying = savedRadio;
+            window.AudioPlayer.isQueueDrawerOpen = savedDrawer;
+            Object.assign(window.LocalMixManager.state, savedMixState);
+            window.LocalMixManager._savePrefs();
+            window.LocalMixManager.syncUI();
+            window.AudioPlayer.updateQueueBadges();
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

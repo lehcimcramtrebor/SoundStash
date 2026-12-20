@@ -374,7 +374,11 @@ function setupSettings() {
                     auto_update_yt_dlp: document.getElementById("cfg-auto-update-yt-dlp") ? document.getElementById("cfg-auto-update-yt-dlp").checked : true,
                     auto_check_app_updates: document.getElementById("cfg-auto-check-app-updates") ? document.getElementById("cfg-auto-check-app-updates").checked : true,
                     max_audio_quality_when_signed: document.getElementById("cfg-max-audio-quality-signed") ? document.getElementById("cfg-max-audio-quality-signed").checked : true,
-                    language: document.getElementById("cfg-language") ? document.getElementById("cfg-language").value : "auto"
+                    language: document.getElementById("cfg-language") ? document.getElementById("cfg-language").value : "auto",
+                    local_mix_default_profile: document.getElementById("cfg-local-mix-profile") ? document.getElementById("cfg-local-mix-profile").value : "balanced",
+                    local_mix_prefetch_threshold: Math.max(1, Math.min(5, parseInt(document.getElementById("cfg-local-mix-threshold")?.value || "3", 10) || 3)),
+                    local_mix_same_decade_only: document.getElementById("cfg-local-mix-same-decade") ? document.getElementById("cfg-local-mix-same-decade").checked : false,
+                    local_mix_allow_same_album: document.getElementById("cfg-local-mix-allow-same-album") ? document.getElementById("cfg-local-mix-allow-same-album").checked : false
                 })
             });
             if (res.ok) {
@@ -1096,6 +1100,9 @@ async function loadConfiguration() {
             localStorage.setItem("ytm_audio_fader_enabled", String(isFaderActive));
             faderEl.checked = isFaderActive;
             AudioFader.enabled = isFaderActive;
+        }
+        if (window.LocalMixManager && typeof window.LocalMixManager.syncFromConfig === "function") {
+            window.LocalMixManager.syncFromConfig(data);
         }
         const staticBackdropEl = document.getElementById("cfg-static-backdrop-enabled");
         if (staticBackdropEl) {

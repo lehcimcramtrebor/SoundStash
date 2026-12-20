@@ -422,6 +422,43 @@
                             </div>
                         </div>
 
+                        <div class="settings-section-card" id="card-local-mix-settings">
+                            <h3 class="settings-card-title">
+                                <span aria-hidden="true">✨</span>
+                                <span data-i18n="localMix.settings.title">Mix local (Auto-queue 100 % hors ligne)</span>
+                            </h3>
+                            <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 12px;" data-i18n="localMix.settings.desc">
+                                Prolonge automatiquement la lecture avec des titres de votre collection selon le genre, l'époque, la durée et vos statistiques d'écoute locales.
+                            </p>
+                            <div class="form-row" style="gap: 20px; flex-wrap: wrap; margin-bottom: 12px;">
+                                <div class="form-group col" style="max-width: 240px;">
+                                    <label for="cfg-local-mix-profile" data-i18n="localMix.settings.defaultProfile">Profil par défaut :</label>
+                                    <select id="cfg-local-mix-profile" class="select-input">
+                                        <option value="faithful" data-i18n="localMix.profile.faithful">Fidèle</option>
+                                        <option value="balanced" selected data-i18n="localMix.profile.balanced">Équilibré</option>
+                                        <option value="rediscovery" data-i18n="localMix.profile.rediscovery">Redécouverte</option>
+                                    </select>
+                                </div>
+                                <div class="form-group col" style="max-width: 240px;">
+                                    <label for="cfg-local-mix-threshold" data-i18n="localMix.settings.threshold">Seuil d'anticipation :</label>
+                                    <div class="input-with-unit">
+                                        <input type="number" id="cfg-local-mix-threshold" min="1" max="5" value="3">
+                                        <span class="input-unit-badge" data-i18n="localMix.settings.thresholdUnit">pistes restantes</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="form-options">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="cfg-local-mix-same-decade">
+                                    <span data-i18n="localMix.settings.sameDecade">Rester dans la même décennie que le titre de départ</span>
+                                </label>
+                                <label class="checkbox-label" style="margin-top: 8px;">
+                                    <input type="checkbox" id="cfg-local-mix-allow-same-album">
+                                    <span data-i18n="localMix.settings.allowSameAlbum">Autoriser d'autres pistes du même album</span>
+                                </label>
+                            </div>
+                        </div>
+
                         <div class="settings-section-card">
                             <h3 class="settings-card-title">
                                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>

@@ -49,6 +49,7 @@
             exact: (raw && raw.exact && typeof raw.exact === "object") ? raw.exact : {},
             patterns: compiledPatterns,
             substrings: (raw && Array.isArray(raw.substrings)) ? raw.substrings : [],
+            keys: (raw && raw.keys && typeof raw.keys === "object") ? raw.keys : {},
             userGuideHtml: (raw && typeof raw.userGuideHtml === "string") ? raw.userGuideHtml : null,
             isNative: Boolean(raw && raw.meta && raw.meta.native)
         };
@@ -58,8 +59,8 @@
 
     function loadLocale(lang) {
         const code = String(lang || NATIVE_LANG).toLowerCase();
-        if (code === NATIVE_LANG || _localesCache[code]) {
-            return Promise.resolve(_localesCache[code] || _localesCache[NATIVE_LANG]);
+        if (_localesCache[code] && _localesCache[code]._loaded) {
+            return Promise.resolve(_localesCache[code]);
         }
         if (_loadingPromises[code]) {
             return _loadingPromises[code];
@@ -69,7 +70,11 @@
                 if (!res.ok) throw new Error("HTTP " + res.status);
                 return res.json();
             })
-            .then((raw) => compileLocale(raw, code))
+            .then((raw) => {
+                const c = compileLocale(raw, code);
+                c._loaded = true;
+                return c;
+            })
             .catch((err) => {
                 console.warn("[I18n] Unable to load locale '" + code + "':", err);
                 return _localesCache[NATIVE_LANG];
@@ -83,8 +88,8 @@
 
     function ensureLocaleSync(lang) {
         const code = String(lang || NATIVE_LANG).toLowerCase();
-        if (code === NATIVE_LANG || _localesCache[code]) {
-            return _localesCache[code] || _localesCache[NATIVE_LANG];
+        if (_localesCache[code] && _localesCache[code]._loaded) {
+            return _localesCache[code];
         }
         try {
             const xhr = new XMLHttpRequest();
@@ -92,12 +97,41 @@
             xhr.send(null);
             if (xhr.status >= 200 && xhr.status < 300 && xhr.responseText) {
                 const raw = JSON.parse(xhr.responseText);
-                return compileLocale(raw, code);
+                const c = compileLocale(raw, code);
+                c._loaded = true;
+                return c;
             }
         } catch (err) {
             console.warn("[I18n] Synchronous locale load failed for '" + code + "':", err);
         }
         return _localesCache[NATIVE_LANG];
+    }
+
+    function tk(key, vars = null) {
+        if (!key || typeof key !== "string") return "";
+        const eff = getEffectiveLang();
+        let locale = _localesCache[eff];
+        if (!locale || !locale._loaded) {
+            locale = ensureLocaleSync(eff);
+        }
+        let template = (locale && locale.keys && Object.prototype.hasOwnProperty.call(locale.keys, key))
+            ? locale.keys[key]
+            : null;
+        if (template === null && eff !== NATIVE_LANG) {
+            const frLoc = (_localesCache[NATIVE_LANG] && _localesCache[NATIVE_LANG]._loaded)
+                ? _localesCache[NATIVE_LANG]
+                : ensureLocaleSync(NATIVE_LANG);
+            if (frLoc && frLoc.keys && Object.prototype.hasOwnProperty.call(frLoc.keys, key)) {
+                template = frLoc.keys[key];
+            }
+        }
+        if (typeof template !== "string") return key;
+        if (!vars || typeof vars !== "object") return template;
+        return template.replace(/\{([A-Za-z0-9_]+)\}/g, (match, name) => (
+            Object.prototype.hasOwnProperty.call(vars, name) && vars[name] !== undefined && vars[name] !== null
+                ? String(vars[name])
+                : match
+        ));
     }
 
     function getPreference() {
@@ -243,6 +277,38 @@
         }
     }
 
+    function applyKeyedTranslations(el) {
+        if (!el || el.nodeType !== 1) return;
+        const key = el.getAttribute("data-i18n");
+        if (key) {
+            const val = tk(key);
+            if (val && el.textContent !== val) {
+                el.textContent = val;
+            }
+        }
+        const titleKey = el.getAttribute("data-i18n-title");
+        if (titleKey) {
+            const val = tk(titleKey);
+            if (val && el.getAttribute("title") !== val) {
+                el.setAttribute("title", val);
+            }
+        }
+        const ariaKey = el.getAttribute("data-i18n-aria-label");
+        if (ariaKey) {
+            const val = tk(ariaKey);
+            if (val && el.getAttribute("aria-label") !== val) {
+                el.setAttribute("aria-label", val);
+            }
+        }
+        const phKey = el.getAttribute("data-i18n-placeholder");
+        if (phKey) {
+            const val = tk(phKey);
+            if (val && el.getAttribute("placeholder") !== val) {
+                el.setAttribute("placeholder", val);
+            }
+        }
+    }
+
     function translateSubtree(root) {
         if (!root) return;
         if (root.nodeType === 3) {
@@ -251,14 +317,18 @@
         }
         if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
         if (root.nodeType === 1) {
+            applyKeyedTranslations(root);
             translateElementAttributes(root);
         }
         const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, null, false);
         let n = walker.nextNode();
         while (n) {
             if (n.nodeType === 3) {
-                translateTextNode(n);
+                if (!(n.parentElement && n.parentElement.hasAttribute && n.parentElement.hasAttribute("data-i18n"))) {
+                    translateTextNode(n);
+                }
             } else if (n.nodeType === 1) {
+                applyKeyedTranslations(n);
                 translateElementAttributes(n);
             }
             n = walker.nextNode();
@@ -420,6 +490,7 @@
 
     window.I18n = {
         t,
+        tk,
         getPreference,
         getEffectiveLang,
         setLanguage,
