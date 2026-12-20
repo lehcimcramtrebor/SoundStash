@@ -1033,26 +1033,23 @@ ipcMain.handle('set-display-wake-lock', (event, enable) => {
     return setDisplayWakeLock(Boolean(enable));
 });
 
-// Authentification YouTube intégrée Electron (partition isolée persist:youtube_auth)
+// Authentification YouTube via navigateur Chromium système + CDP local (profil isolé)
 ipcMain.handle('yt-auth:open-login', async () => {
     return youtubeAuth.openYouTubeLogin({
-        electron: { BrowserWindow, session },
-        parentWindow: mainWindow,
-        iconPath: getAppIconPath(),
-        lang: getEffectiveLang()
+        electron: { app, BrowserWindow, session }
     });
 });
 
 ipcMain.handle('yt-auth:refresh-cookies', async () => {
     return youtubeAuth.refreshYouTubeCookies({
-        electron: { BrowserWindow, session },
+        electron: { app, BrowserWindow, session },
         timeoutMs: 15000
     });
 });
 
 ipcMain.handle('yt-auth:clear-session', async () => {
     return youtubeAuth.clearYouTubeSession({
-        electron: { session }
+        electron: { app, session }
     });
 });
 

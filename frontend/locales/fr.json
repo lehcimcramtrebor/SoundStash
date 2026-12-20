@@ -140,6 +140,7 @@
     "ytAuth.toastLoginCancelled": "Connexion YouTube annulée.",
     "ytAuth.toastLoginAlreadyOpen": "La fenêtre de connexion YouTube est déjà ouverte.",
     "ytAuth.toastLoginNotAuth": "Connexion non finalisée : aucun compte YouTube authentifié détecté.",
+    "ytAuth.toastNoBrowser": "Aucun navigateur compatible (Chrome, Edge ou Brave) détecté. Utilisez l'import manuel cookies.txt ci-dessous.",
     "ytAuth.toastLoginError": "Erreur lors de la connexion YouTube : {error}",
     "ytAuth.toastRefreshSuccess": "✓ Session YouTube rafraîchie ({count} cookies mis à jour) !",
     "ytAuth.toastRefreshExpired": "Votre session YouTube a expiré. Cliquez sur « Se connecter à YouTube » pour vous reconnecter.",

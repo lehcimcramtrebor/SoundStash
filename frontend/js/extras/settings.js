@@ -654,6 +654,10 @@ function setupQuickDestButtons() {
                 showToast(ytTk("ytAuth.toastLoginAlreadyOpen"), "info");
                 return authRes;
             }
+            if (authRes.reason === "no_supported_browser") {
+                showToast(ytTk("ytAuth.toastNoBrowser"), "warning", 6000);
+                return authRes;
+            }
             if (authRes.cancelled) {
                 showToast(ytTk("ytAuth.toastLoginCancelled"), "info");
                 return authRes;
@@ -700,6 +704,10 @@ function setupQuickDestButtons() {
                 await uploadNetscapeCookiesContent(refRes.netscapeContent);
                 await verifyCookiesSession(false, false);
                 showToast(ytTk("ytAuth.toastRefreshSuccess", { count: refRes.cookieCount || 0 }), "success");
+                return refRes;
+            }
+            if (refRes && refRes.reason === "no_supported_browser") {
+                showToast(ytTk("ytAuth.toastNoBrowser"), "warning", 6000);
                 return refRes;
             }
             if (refRes && (refRes.reason === "not_logged_in" || refRes.reason === "session_expired")) {

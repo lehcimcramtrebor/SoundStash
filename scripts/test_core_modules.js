@@ -80,10 +80,10 @@ app.whenReady().then(async () => {
             reason: 'test_stub'
         }));
         ipcMain.handle('yt-auth:refresh-cookies', async () => {
-            return youtubeAuth.refreshYouTubeCookies({ electron: { BrowserWindow, session }, timeoutMs: 3000 });
+            return youtubeAuth.refreshYouTubeCookies({ electron: { app, BrowserWindow, session }, timeoutMs: 3000 });
         });
         ipcMain.handle('yt-auth:clear-session', async () => {
-            return youtubeAuth.clearYouTubeSession({ electron: { session } });
+            return youtubeAuth.clearYouTubeSession({ electron: { app, session } });
         });
 
         const win = new BrowserWindow({

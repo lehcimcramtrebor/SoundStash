@@ -3430,6 +3430,7 @@
     "ytAuth.toastLoginCancelled": "YouTube sign-in cancelled.",
     "ytAuth.toastLoginAlreadyOpen": "The YouTube sign-in window is already open.",
     "ytAuth.toastLoginNotAuth": "Sign-in incomplete: no authenticated YouTube account detected.",
+    "ytAuth.toastNoBrowser": "No supported browser (Chrome, Edge, or Brave) detected. Use the manual cookies.txt import below.",
     "ytAuth.toastLoginError": "YouTube sign-in error: {error}",
     "ytAuth.toastRefreshSuccess": "✓ YouTube session refreshed ({count} cookies updated)!",
     "ytAuth.toastRefreshExpired": "Your YouTube session has expired. Click \"Sign in to YouTube\" to sign in again.",

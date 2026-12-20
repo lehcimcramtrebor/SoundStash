@@ -1,29 +1,25 @@
 /**
- * SoundStash — Authentification YouTube intégrée Electron (partition isolée)
+ * SoundStash — Authentification YouTube via navigateur Chromium système + CDP local
  *
- * - Partition dédiée `persist:youtube_auth` (ne touche jamais `session.defaultSession`).
- * - User-Agent Firefox Desktop Windows + suppression complète des en-têtes Chromium Client Hints (`Sec-CH-UA*`, `X-Client-Data`) pour contourner le blocage Google sur Electron.
+ * - Lance le vrai navigateur Chromium installé sur le PC (Chrome, Edge ou Brave)
+ *   dans un profil isolé (`<userData>/youtube-auth-profile`) sans AUCUN drapeau d'automatisation
+ *   (`navigator.webdriver` absent, zéro blocage Google « navigateur non sécurisé »).
+ * - Client CDP minimal 100 % natif Node.js (zéro dépendance npm) : `globalThis.WebSocket`
+ *   ou fallback WebSocket RFC 6455 sur `net`/`crypto`.
  * - Export strict au format Netscape 7 colonnes compatible `http.cookiejar.MozillaCookieJar` et `yt-dlp`.
- * - Fenêtre de connexion unique, rafraîchissement discret en arrière-plan (avec timeout garanti) et déconnexion complète.
+ * - Contrat IPC strictement préservé : `openYouTubeLogin`, `refreshYouTubeCookies`, `clearYouTubeSession`.
  */
 
-const YT_AUTH_PARTITION = 'persist:youtube_auth';
-const YTM_URL = 'https://music.youtube.com';
-const YT_LOGIN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F';
-const FIREFOX_DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) Gecko/20100101 Firefox/134.0';
+const fs = require('fs');
+const path = require('path');
+const net = require('net');
+const http = require('http');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
 
-const CHROMIUM_CLIENT_HINT_HEADERS = new Set([
-    'sec-ch-ua',
-    'sec-ch-ua-mobile',
-    'sec-ch-ua-platform',
-    'sec-ch-ua-full-version',
-    'sec-ch-ua-full-version-list',
-    'sec-ch-ua-arch',
-    'sec-ch-ua-bitness',
-    'sec-ch-ua-model',
-    'sec-ch-ua-platform-version',
-    'x-client-data'
-]);
+const YT_AUTH_PARTITION = 'persist:youtube_auth';
+const YT_AUTH_PROFILE_DIRNAME = 'youtube-auth-profile';
+const YTM_URL = 'https://music.youtube.com';
 
 const ALLOWED_COOKIE_DOMAINS = [
     'youtube.com',
@@ -43,32 +39,137 @@ const AUTH_PRIMARY_COOKIE_NAMES = new Set([
 
 const AUTH_DOMAIN_BASES = ['youtube.com', 'google.com'];
 
-const _configuredSessions = new WeakSet();
-let _activeLoginWindow = null;
+let _isAuthBusy = false;
+let _activeBrowserProc = null;
+let _activeCdpClient = null;
 
 /**
- * Retourne un User-Agent Firefox Desktop Windows cohérent (contourne la détection Chromium/Electron de Google).
+ * Construit la liste ordonnée des emplacements standards Chromium sur le système.
  */
-function buildFirefoxUserAgent() {
-    return FIREFOX_DESKTOP_UA;
+function getCandidateBrowserPaths(env = process.env, platform = process.platform) {
+    const candidates = [];
+    const seen = new Set();
+
+    const push = (name, filePath) => {
+        if (!filePath || typeof filePath !== 'string') return;
+        const trimmed = filePath.trim();
+        if (!trimmed) return;
+        const key = platform === 'win32' ? trimmed.toLowerCase() : trimmed;
+        if (seen.has(key)) return;
+        seen.add(key);
+        candidates.push({ name, path: trimmed });
+    };
+
+    if (env && env.SOUNDSTASH_BROWSER_PATH) {
+        push(path.basename(env.SOUNDSTASH_BROWSER_PATH), env.SOUNDSTASH_BROWSER_PATH);
+    }
+
+    if (platform === 'win32') {
+        const roots = [
+            env && env.PROGRAMFILES,
+            env && env['PROGRAMFILES(X86)'],
+            env && env.LOCALAPPDATA
+        ].filter(Boolean);
+
+        // Ordre prioritaire : Google Chrome -> Microsoft Edge -> Brave
+        const rels = [
+            ['Google Chrome', path.join('Google', 'Chrome', 'Application', 'chrome.exe')],
+            ['Microsoft Edge', path.join('Microsoft', 'Edge', 'Application', 'msedge.exe')],
+            ['Brave', path.join('BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe')]
+        ];
+
+        for (const [name, rel] of rels) {
+            for (const root of roots) {
+                push(name, path.join(root, rel));
+            }
+        }
+    } else if (platform === 'darwin') {
+        push('Google Chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+        push('Microsoft Edge', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge');
+        push('Brave', '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser');
+    } else {
+        push('Google Chrome', '/usr/bin/google-chrome');
+        push('Google Chrome', '/usr/bin/google-chrome-stable');
+        push('Microsoft Edge', '/usr/bin/microsoft-edge');
+        push('Brave', '/usr/bin/brave-browser');
+        push('Chromium', '/usr/bin/chromium');
+        push('Chromium', '/usr/bin/chromium-browser');
+    }
+
+    return candidates;
 }
 
 /**
- * Nettoie les en-têtes HTTP sortants pour la session d'authentification :
- * - Remplace `User-Agent` par Firefox Desktop Windows.
- * - Supprime intégralement tous les en-têtes Chromium Client Hints (`sec-ch-ua*`, `x-client-data`)
- *   car Firefox ne les émet pas.
+ * Détecte le vrai navigateur Chromium installé sur le PC (Chrome, Edge ou Brave),
+ * avec surcharge optionnelle via `SOUNDSTASH_BROWSER_PATH`.
+ * Retourne `{ name, path }` ou `null` si aucun navigateur supporté n'est trouvé.
  */
-function sanitizeAuthRequestHeaders(requestHeaders) {
-    const headers = Object.assign({}, requestHeaders || {});
-    for (const key of Object.keys(headers)) {
-        const low = key.toLowerCase();
-        if (low === 'user-agent' || CHROMIUM_CLIENT_HINT_HEADERS.has(low)) {
-            delete headers[key];
+function findSystemChromiumBinary(opts = {}) {
+    const env = opts.env || process.env;
+    const platform = opts.platform || process.platform;
+    const existsFn = opts.existsFn || ((p) => {
+        try {
+            return fs.existsSync(p) && fs.statSync(p).isFile();
+        } catch {
+            return false;
+        }
+    });
+
+    const candidates = getCandidateBrowserPaths(env, platform);
+    for (const c of candidates) {
+        if (existsFn(c.path)) {
+            return c;
         }
     }
-    headers['User-Agent'] = buildFirefoxUserAgent();
-    return headers;
+    return null;
+}
+
+/**
+ * Résout le chemin du profil isolé dédié (`<userData>/youtube-auth-profile`).
+ * Ne touche jamais au profil navigateur principal de l'utilisateur.
+ */
+function getAuthProfileDir(electron, userDataPath) {
+    let baseDir = userDataPath;
+    if (!baseDir && electron && electron.app && typeof electron.app.getPath === 'function') {
+        baseDir = electron.app.getPath('userData');
+    }
+    if (!baseDir) {
+        throw new Error('Impossible de résoudre le dossier userData pour le profil YouTube isolé');
+    }
+    return path.join(baseDir, YT_AUTH_PROFILE_DIRNAME);
+}
+
+/**
+ * Vérifie si le dossier de profil isolé a déjà été initialisé par une connexion précédente.
+ */
+function hasInitializedAuthProfile(profileDir) {
+    if (!profileDir || !fs.existsSync(profileDir)) return false;
+    try {
+        const localState = path.join(profileDir, 'Local State');
+        const defaultDir = path.join(profileDir, 'Default');
+        return fs.existsSync(localState) || fs.existsSync(defaultDir);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Alloue un port TCP libre sur `127.0.0.1`.
+ */
+function allocateFreePort() {
+    return new Promise((resolve, reject) => {
+        const server = net.createServer();
+        server.unref();
+        server.on('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+            const addr = server.address();
+            const port = addr && typeof addr === 'object' ? addr.port : 0;
+            server.close((err) => {
+                if (err) reject(err);
+                else resolve(port);
+            });
+        });
+    });
 }
 
 /**
@@ -94,7 +195,7 @@ function sanitizeNetscapeField(val) {
 }
 
 /**
- * Détermine si un ensemble de cookies Electron contient une session Google / YouTube authentifiée.
+ * Détermine si un ensemble de cookies contient une session Google / YouTube authentifiée.
  */
 function isAuthenticatedCookies(cookies, nowEpochSec) {
     if (!Array.isArray(cookies) || cookies.length === 0) return false;
@@ -110,7 +211,6 @@ function isAuthenticatedCookies(cookies, nowEpochSec) {
         );
         if (!isAuthDomain) continue;
 
-        // Ignorer les cookies explicitement expirés
         if (typeof c.expirationDate === 'number' && Number.isFinite(c.expirationDate) && c.expirationDate > 0) {
             if (Math.floor(c.expirationDate) <= now) continue;
         }
@@ -123,7 +223,36 @@ function isAuthenticatedCookies(cookies, nowEpochSec) {
 }
 
 /**
- * Formate une liste de cookies Electron au format Netscape HTTP Cookie File (7 colonnes séparées par \t).
+ * Convertit le tableau de cookies retourné par CDP (`Storage.getCookies` / `Network.getAllCookies`)
+ * vers le format attendu par `formatNetscapeCookies()`.
+ */
+function mapCdpCookiesToElectronFormat(cdpCookies) {
+    if (!Array.isArray(cdpCookies)) return [];
+    return cdpCookies.map((c) => {
+        const domain = String((c && c.domain) || '');
+        const isSession = Boolean(
+            !c ||
+            c.session === true ||
+            typeof c.expires !== 'number' ||
+            !Number.isFinite(c.expires) ||
+            c.expires <= 0
+        );
+        return {
+            name: c && c.name,
+            value: c && c.value,
+            domain,
+            hostOnly: !domain.startsWith('.'),
+            path: (c && c.path) || '/',
+            secure: Boolean(c && c.secure),
+            httpOnly: Boolean(c && c.httpOnly),
+            session: isSession,
+            expirationDate: isSession ? undefined : c.expires
+        };
+    });
+}
+
+/**
+ * Formate une liste de cookies au format Netscape HTTP Cookie File (7 colonnes séparées par \t).
  *
  * Remarque de compatibilité critique :
  * - N'utilise PAS le préfixe `#HttpOnly_` devant le domaine, car `http.cookiejar.MozillaCookieJar`
@@ -198,47 +327,527 @@ function formatNetscapeCookies(cookies, nowEpochSec) {
 }
 
 /**
- * Configure la session isolée `persist:youtube_auth` avec un UA Firefox Desktop Windows
- * et la suppression complète des en-têtes Chromium Client Hints.
- * Ne modifie jamais `session.defaultSession`.
+ * Requête HTTP GET JSON locale (127.0.0.1 CDP).
  */
-function configureYouTubeAuthSession(authSession) {
-    if (!authSession || _configuredSessions.has(authSession)) return;
-    _configuredSessions.add(authSession);
-
-    const firefoxUA = buildFirefoxUserAgent();
-
-    try {
-        authSession.setUserAgent(firefoxUA);
-    } catch (e) {
-        console.warn('[YouTubeAuth] setUserAgent warning:', e);
-    }
-
-    try {
-        authSession.webRequest.onBeforeSendHeaders((details, callback) => {
-            callback({ requestHeaders: sanitizeAuthRequestHeaders(details.requestHeaders) });
+function httpGetJson(url, timeoutMs = 2000) {
+    return new Promise((resolve, reject) => {
+        const req = http.get(url, (res) => {
+            if (res.statusCode && (res.statusCode < 200 || res.statusCode >= 300)) {
+                res.resume();
+                reject(new Error(`HTTP ${res.statusCode} sur ${url}`));
+                return;
+            }
+            const chunks = [];
+            res.on('data', (chunk) => chunks.push(chunk));
+            res.on('end', () => {
+                try {
+                    const text = Buffer.concat(chunks).toString('utf8');
+                    resolve(JSON.parse(text));
+                } catch (err) {
+                    reject(err);
+                }
+            });
         });
-    } catch (e) {
-        console.warn('[YouTubeAuth] onBeforeSendHeaders warning:', e);
+        req.on('error', reject);
+        req.setTimeout(timeoutMs, () => {
+            req.destroy(new Error(`Timeout HTTP sur ${url}`));
+        });
+    });
+}
+
+function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Attend que l'endpoint `/json/version` du navigateur CDP soit prêt et renvoie `webSocketDebuggerUrl`.
+ */
+async function waitForCdpVersion(port, timeoutMs = 12000, isAbortedFn = null) {
+    const deadline = Date.now() + timeoutMs;
+    const url = `http://127.0.0.1:${port}/json/version`;
+    let lastErr = null;
+
+    while (Date.now() < deadline) {
+        if (typeof isAbortedFn === 'function' && isAbortedFn()) {
+            throw new Error('browser_exited');
+        }
+        try {
+            const info = await httpGetJson(url, Math.min(1500, Math.max(300, deadline - Date.now())));
+            if (info && typeof info.webSocketDebuggerUrl === 'string' && info.webSocketDebuggerUrl) {
+                return info;
+            }
+        } catch (err) {
+            lastErr = err;
+        }
+        await delay(200);
+    }
+    throw lastErr || new Error('Timeout démarrage CDP (/json/version)');
+}
+
+/**
+ * Liste les cibles actives (onglets) via `/json/list`.
+ */
+async function fetchCdpTargets(port, timeoutMs = 2000) {
+    try {
+        const list = await httpGetJson(`http://127.0.0.1:${port}/json/list`, timeoutMs);
+        return Array.isArray(list) ? list : [];
+    } catch {
+        return [];
     }
 }
 
 /**
- * Vérifie si une URL correspond à la destination YouTube / YouTube Music (hors page de connexion Google).
+ * Encode une trame WebSocket RFC 6455 client -> serveur (obligatoirement masquée).
  */
-function isYouTubeAppUrl(rawUrl) {
+function encodeWsClientFrame(opcode, payloadBuf) {
+    const payload = Buffer.isBuffer(payloadBuf) ? payloadBuf : Buffer.from(String(payloadBuf || ''), 'utf8');
+    const len = payload.length;
+    const maskKey = crypto.randomBytes(4);
+
+    let headerLen = 2;
+    if (len >= 126 && len <= 65535) headerLen = 4;
+    else if (len > 65535) headerLen = 10;
+
+    const frame = Buffer.allocUnsafe(headerLen + 4 + len);
+    frame[0] = 0x80 | (opcode & 0x0f); // FIN=1
+
+    let offset = 2;
+    if (len < 126) {
+        frame[1] = 0x80 | len;
+    } else if (len <= 65535) {
+        frame[1] = 0x80 | 126;
+        frame.writeUInt16BE(len, 2);
+        offset = 4;
+    } else {
+        frame[1] = 0x80 | 127;
+        frame.writeBigUInt64BE(BigInt(len), 2);
+        offset = 10;
+    }
+
+    maskKey.copy(frame, offset);
+    offset += 4;
+
+    for (let i = 0; i < len; i++) {
+        frame[offset + i] = payload[i] ^ maskKey[i & 3];
+    }
+    return frame;
+}
+
+/**
+ * Client WebSocket RFC 6455 minimal 100 % natif Node.js (`net` + `crypto`) :
+ * - Handshake HTTP Upgrade + validation `Sec-WebSocket-Accept`.
+ * - Décodage des trames texte, fragmentation (continuation 0x0), longueurs 7/16/64 bits.
+ * - Gestion automatique des trames `ping` (0x9 -> `pong` 0xA) et `close` (0x8).
+ */
+class MinimalWebSocketClient {
+    constructor() {
+        this._socket = null;
+        this._buffer = Buffer.alloc(0);
+        this._handshakeDone = false;
+        this._closed = false;
+        this._fragOpcode = 0;
+        this._fragChunks = [];
+        this.onmessage = null;
+        this.onclose = null;
+        this.onerror = null;
+    }
+
+    connect(wsUrl, timeoutMs = 5000) {
+        return new Promise((resolve, reject) => {
+            let parsed;
+            try {
+                parsed = new URL(wsUrl);
+            } catch (err) {
+                reject(err);
+                return;
+            }
+
+            const host = parsed.hostname || '127.0.0.1';
+            const port = parsed.port ? parseInt(parsed.port, 10) : 80;
+            const resource = (parsed.pathname || '/') + (parsed.search || '');
+            const wsKey = crypto.randomBytes(16).toString('base64');
+            const expectedAccept = crypto
+                .createHash('sha1')
+                .update(wsKey + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
+                .digest('base64');
+
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    this.close();
+                    reject(new Error(`Timeout connexion WebSocket CDP (${wsUrl})`));
+                }
+            }, timeoutMs);
+
+            const sock = net.createConnection({ host, port }, () => {
+                const reqLines = [
+                    `GET ${resource} HTTP/1.1`,
+                    `Host: ${host}:${port}`,
+                    'Upgrade: websocket',
+                    'Connection: Upgrade',
+                    `Sec-WebSocket-Key: ${wsKey}`,
+                    'Sec-WebSocket-Version: 13',
+                    '',
+                    ''
+                ];
+                sock.write(reqLines.join('\r\n'));
+            });
+            this._socket = sock;
+
+            sock.on('data', (chunk) => {
+                this._buffer = Buffer.concat([this._buffer, chunk]);
+
+                if (!this._handshakeDone) {
+                    const sepIdx = this._buffer.indexOf('\r\n\r\n');
+                    if (sepIdx === -1) return;
+
+                    const headerStr = this._buffer.slice(0, sepIdx).toString('utf8');
+                    this._buffer = this._buffer.slice(sepIdx + 4);
+
+                    const statusLine = headerStr.split('\r\n')[0] || '';
+                    const acceptMatch = headerStr.match(/sec-websocket-accept:\s*([^\r\n]+)/i);
+                    const actualAccept = acceptMatch ? acceptMatch[1].trim() : '';
+
+                    if (!statusLine.includes('101') || actualAccept !== expectedAccept) {
+                        if (!settled) {
+                            settled = true;
+                            clearTimeout(timer);
+                            this.close();
+                            reject(new Error(`Échec handshake WebSocket CDP (${statusLine})`));
+                        }
+                        return;
+                    }
+
+                    this._handshakeDone = true;
+                    if (!settled) {
+                        settled = true;
+                        clearTimeout(timer);
+                        resolve();
+                    }
+                }
+
+                this._drainFrames();
+            });
+
+            sock.on('error', (err) => {
+                if (!settled) {
+                    settled = true;
+                    clearTimeout(timer);
+                    reject(err);
+                } else if (typeof this.onerror === 'function') {
+                    this.onerror(err);
+                }
+            });
+
+            sock.on('close', () => {
+                this._closed = true;
+                if (!settled) {
+                    settled = true;
+                    clearTimeout(timer);
+                    reject(new Error('Socket WebSocket CDP fermé avant handshake'));
+                }
+                if (typeof this.onclose === 'function') {
+                    this.onclose();
+                }
+            });
+        });
+    }
+
+    _drainFrames() {
+        while (this._buffer.length >= 2) {
+            const b0 = this._buffer[0];
+            const b1 = this._buffer[1];
+            const fin = Boolean(b0 & 0x80);
+            const opcode = b0 & 0x0f;
+            const masked = Boolean(b1 & 0x80);
+            let payloadLen = b1 & 0x7f;
+            let offset = 2;
+
+            if (payloadLen === 126) {
+                if (this._buffer.length < 4) return;
+                payloadLen = this._buffer.readUInt16BE(2);
+                offset = 4;
+            } else if (payloadLen === 127) {
+                if (this._buffer.length < 10) return;
+                const bigLen = this._buffer.readBigUInt64BE(2);
+                payloadLen = Number(bigLen);
+                offset = 10;
+            }
+
+            const maskLen = masked ? 4 : 0;
+            if (this._buffer.length < offset + maskLen + payloadLen) {
+                return;
+            }
+
+            let maskKey = null;
+            if (masked) {
+                maskKey = this._buffer.slice(offset, offset + 4);
+                offset += 4;
+            }
+
+            const payload = Buffer.from(this._buffer.slice(offset, offset + payloadLen));
+            this._buffer = this._buffer.slice(offset + payloadLen);
+
+            if (maskKey) {
+                for (let i = 0; i < payload.length; i++) {
+                    payload[i] ^= maskKey[i & 3];
+                }
+            }
+
+            // Trames de contrôle (peuvent arriver au milieu d'un message fragmenté)
+            if (opcode === 0x09) {
+                // Ping -> Pong immédiat
+                this._sendRawFrame(0x0a, payload);
+                continue;
+            }
+            if (opcode === 0x0a) {
+                // Pong -> ignorer
+                continue;
+            }
+            if (opcode === 0x08) {
+                // Close -> répondre Close et fermer
+                this._sendRawFrame(0x08, Buffer.alloc(0));
+                this.close();
+                return;
+            }
+
+            // Trames de données (texte / binaire / continuation)
+            if (opcode === 0x01 || opcode === 0x02) {
+                if (fin) {
+                    this._emitMessage(opcode, payload);
+                } else {
+                    this._fragOpcode = opcode;
+                    this._fragChunks = [payload];
+                }
+            } else if (opcode === 0x00 && this._fragOpcode) {
+                this._fragChunks.push(payload);
+                if (fin) {
+                    const combined = Buffer.concat(this._fragChunks);
+                    const finalOpcode = this._fragOpcode;
+                    this._fragOpcode = 0;
+                    this._fragChunks = [];
+                    this._emitMessage(finalOpcode, combined);
+                }
+            }
+        }
+    }
+
+    _emitMessage(opcode, payload) {
+        if (opcode === 0x01 && typeof this.onmessage === 'function') {
+            this.onmessage(payload.toString('utf8'));
+        }
+    }
+
+    _sendRawFrame(opcode, payloadBuf) {
+        if (this._closed || !this._socket || this._socket.destroyed) return;
+        try {
+            this._socket.write(encodeWsClientFrame(opcode, payloadBuf));
+        } catch (_) {}
+    }
+
+    sendText(text) {
+        if (this._closed || !this._socket || this._socket.destroyed) {
+            throw new Error('WebSocket CDP fermé');
+        }
+        this._socket.write(encodeWsClientFrame(0x01, Buffer.from(String(text), 'utf8')));
+    }
+
+    close() {
+        if (this._closed) return;
+        this._closed = true;
+        if (this._socket && !this._socket.destroyed) {
+            try {
+                this._socket.write(encodeWsClientFrame(0x08, Buffer.alloc(0)));
+            } catch (_) {}
+            try {
+                this._socket.end();
+                this._socket.destroy();
+            } catch (_) {}
+        }
+        this._socket = null;
+    }
+}
+
+/**
+ * Client CDP JSON-RPC minimal (utilise `globalThis.WebSocket` si présent, sinon `MinimalWebSocketClient`).
+ */
+class CdpClient {
+    constructor(opts = {}) {
+        this._forceMinimalWs = Boolean(opts.forceMinimalWs);
+        this._ws = null;
+        this._isNativeWs = false;
+        this._nextId = 1;
+        this._pending = new Map();
+        this._closed = false;
+    }
+
+    async connect(wsUrl, timeoutMs = 5000) {
+        const useNative = !this._forceMinimalWs && typeof globalThis.WebSocket === 'function';
+
+        if (useNative) {
+            this._isNativeWs = true;
+            await new Promise((resolve, reject) => {
+                let settled = false;
+                const timer = setTimeout(() => {
+                    if (!settled) {
+                        settled = true;
+                        try { ws.close(); } catch (_) {}
+                        reject(new Error(`Timeout connexion WebSocket CDP (${wsUrl})`));
+                    }
+                }, timeoutMs);
+
+                const ws = new globalThis.WebSocket(wsUrl);
+                this._ws = ws;
+
+                ws.onopen = () => {
+                    if (!settled) {
+                        settled = true;
+                        clearTimeout(timer);
+                        resolve();
+                    }
+                };
+                ws.onerror = (evt) => {
+                    const err = new Error((evt && evt.message) || 'Erreur WebSocket CDP');
+                    if (!settled) {
+                        settled = true;
+                        clearTimeout(timer);
+                        reject(err);
+                    }
+                };
+                ws.onclose = () => {
+                    this._handleDisconnect();
+                };
+                ws.onmessage = (evt) => {
+                    const raw = evt && evt.data != null ? String(evt.data) : '';
+                    this._handleMessage(raw);
+                };
+            });
+            return;
+        }
+
+        this._isNativeWs = false;
+        const ws = new MinimalWebSocketClient();
+        this._ws = ws;
+        ws.onmessage = (raw) => this._handleMessage(raw);
+        ws.onclose = () => this._handleDisconnect();
+        await ws.connect(wsUrl, timeoutMs);
+    }
+
+    _handleMessage(rawText) {
+        let msg;
+        try {
+            msg = JSON.parse(rawText);
+        } catch {
+            return;
+        }
+        if (msg && typeof msg.id === 'number' && this._pending.has(msg.id)) {
+            const entry = this._pending.get(msg.id);
+            this._pending.delete(msg.id);
+            clearTimeout(entry.timer);
+            if (msg.error) {
+                entry.reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+            } else {
+                entry.resolve(msg.result || {});
+            }
+        }
+    }
+
+    _handleDisconnect() {
+        this._closed = true;
+        for (const [, entry] of this._pending.entries()) {
+            clearTimeout(entry.timer);
+            entry.reject(new Error('Connexion WebSocket CDP fermée'));
+        }
+        this._pending.clear();
+    }
+
+    send(method, params = {}, timeoutMs = 6000) {
+        if (this._closed || !this._ws) {
+            return Promise.reject(new Error('Client CDP non connecté'));
+        }
+        const id = this._nextId++;
+        const payload = JSON.stringify({ id, method, params });
+
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+                if (this._pending.has(id)) {
+                    this._pending.delete(id);
+                    reject(new Error(`Timeout commande CDP ${method}`));
+                }
+            }, timeoutMs);
+
+            this._pending.set(id, { resolve, reject, timer });
+
+            try {
+                if (this._isNativeWs) {
+                    this._ws.send(payload);
+                } else {
+                    this._ws.sendText(payload);
+                }
+            } catch (err) {
+                this._pending.delete(id);
+                clearTimeout(timer);
+                reject(err);
+            }
+        });
+    }
+
+    close() {
+        this._handleDisconnect();
+        if (this._ws) {
+            try {
+                this._ws.close();
+            } catch (_) {}
+            this._ws = null;
+        }
+    }
+}
+
+/**
+ * Lit les cookies déchiffrés en mémoire via CDP (`Storage.getCookies`, avec repli `Network.getAllCookies` sur cible page).
+ */
+async function readCookiesViaCdp(browserCdp, port) {
+    try {
+        const res = await browserCdp.send('Storage.getCookies', {}, 5000);
+        if (res && Array.isArray(res.cookies)) {
+            return res.cookies;
+        }
+    } catch (_) {
+        // Repli ci-dessous via une cible page
+    }
+
+    const targets = await fetchCdpTargets(port, 2000);
+    const pageTarget = targets.find((t) => t && t.type === 'page' && t.webSocketDebuggerUrl);
+    if (!pageTarget) return [];
+
+    const pageCdp = new CdpClient();
+    try {
+        await pageCdp.connect(pageTarget.webSocketDebuggerUrl, 4000);
+        const res = await pageCdp.send('Network.getAllCookies', {}, 5000);
+        return (res && Array.isArray(res.cookies)) ? res.cookies : [];
+    } catch {
+        return [];
+    } finally {
+        pageCdp.close();
+    }
+}
+
+/**
+ * Vérifie si une URL correspond à YouTube Music (hors pages de connexion Google).
+ */
+function isYouTubeMusicUrl(rawUrl) {
     if (!rawUrl || typeof rawUrl !== 'string') return false;
     try {
         const parsed = new URL(rawUrl);
-        const host = parsed.hostname.toLowerCase();
-        return host === 'music.youtube.com' || host === 'www.youtube.com' || host === 'youtube.com';
+        return parsed.hostname.toLowerCase() === 'music.youtube.com';
     } catch {
         return false;
     }
 }
 
 /**
- * Vérifie si une URL correspond à une page de connexion Google (signe de session expirée lors d'un refresh).
+ * Vérifie si une URL correspond à une page de connexion Google.
  */
 function isGoogleSignInUrl(rawUrl) {
     if (!rawUrl || typeof rawUrl !== 'string') return false;
@@ -247,31 +856,56 @@ function isGoogleSignInUrl(rawUrl) {
         const host = parsed.hostname.toLowerCase();
         if (host !== 'accounts.google.com') return false;
         const p = parsed.pathname.toLowerCase();
-        return p.includes('signin') || p.includes('servicelogin') || p.includes('accountchooser');
+        return p.includes('signin') || p.includes('servicelogin') || p.includes('accountchooser') || p.includes('v3/');
     } catch {
         return false;
     }
 }
 
 /**
- * Extrait les cookies Netscape depuis la partition `persist:youtube_auth`.
+ * Ferme proprement le processus navigateur (Browser.close CDP d'abord pour flusher le profil sur disque,
+ * puis kill en filet de sécurité si le processus ne s'arrête pas dans les délais).
  */
-async function extractYouTubeCookiesFromSession(authSession) {
-    const allCookies = await authSession.cookies.get({});
-    return formatNetscapeCookies(allCookies);
+async function closeBrowserProcess(proc, cdp) {
+    if (cdp) {
+        try {
+            await cdp.send('Browser.close', {}, 2000);
+        } catch (_) {}
+        try {
+            cdp.close();
+        } catch (_) {}
+    }
+
+    if (!proc || proc.exitCode !== null || proc.killed) return;
+
+    await new Promise((resolve) => {
+        let finished = false;
+        const done = () => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            resolve();
+        };
+        const timer = setTimeout(() => {
+            if (proc.exitCode === null && !proc.killed) {
+                try {
+                    proc.kill();
+                } catch (_) {}
+            }
+            setTimeout(done, 400);
+        }, 2500);
+
+        proc.once('exit', done);
+        proc.once('close', done);
+    });
 }
 
 /**
- * Ouvre la fenêtre Electron intégrée de connexion YouTube Music dans la partition `persist:youtube_auth`.
+ * Lance le vrai navigateur Chromium système dans le profil isolé pour la connexion YouTube Music,
+ * sonde les cibles et cookies via CDP local, puis ferme proprement dès authentification.
  */
-async function openYouTubeLogin({ electron, parentWindow, iconPath, lang }) {
-    const { BrowserWindow, session } = electron;
-
-    if (_activeLoginWindow && !_activeLoginWindow.isDestroyed()) {
-        try {
-            if (_activeLoginWindow.isMinimized()) _activeLoginWindow.restore();
-            _activeLoginWindow.focus();
-        } catch (_) {}
+async function openYouTubeLogin({ electron, userDataPath } = {}) {
+    if (_isAuthBusy) {
         return {
             ok: false,
             authenticated: false,
@@ -282,196 +916,197 @@ async function openYouTubeLogin({ electron, parentWindow, iconPath, lang }) {
         };
     }
 
-    const authSession = session.fromPartition(YT_AUTH_PARTITION);
-    configureYouTubeAuthSession(authSession);
-    const firefoxUA = buildFirefoxUserAgent();
-
-    // Déterminer l'URL de départ : si déjà connecté dans la partition, charger music.youtube.com, sinon page login Google -> YTM
-    let initiallyAuthenticated = false;
-    try {
-        const preCookies = await authSession.cookies.get({});
-        initiallyAuthenticated = isAuthenticatedCookies(preCookies);
-    } catch (_) {}
-
-    const isEn = lang === 'en';
-    const hasParent = Boolean(parentWindow && !parentWindow.isDestroyed());
-
-    const win = new BrowserWindow({
-        width: 980,
-        height: 740,
-        minWidth: 640,
-        minHeight: 520,
-        parent: hasParent ? parentWindow : undefined,
-        modal: false,
-        show: true,
-        autoHideMenuBar: true,
-        backgroundColor: '#0f1115',
-        icon: iconPath || undefined,
-        title: isEn ? 'Sign in to YouTube Music — SoundStash' : 'Connexion YouTube Music — SoundStash',
-        webPreferences: {
-            partition: YT_AUTH_PARTITION,
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: true
-        }
-    });
-
-    _activeLoginWindow = win;
-    try {
-        win.webContents.setUserAgent(firefoxUA);
-    } catch (_) {}
-
-    // Autoriser les popups Google/YouTube dans la même partition sécurisée (ex: OAuth / 2FA)
-    win.webContents.setWindowOpenHandler(({ url }) => {
-        try {
-            const parsed = new URL(url);
-            const host = parsed.hostname.toLowerCase();
-            if (
-                host === 'accounts.google.com' ||
-                host.endsWith('.google.com') ||
-                host === 'youtube.com' ||
-                host.endsWith('.youtube.com')
-            ) {
-                return {
-                    action: 'allow',
-                    overrideBrowserWindowOptions: {
-                        width: 600,
-                        height: 700,
-                        autoHideMenuBar: true,
-                        webPreferences: {
-                            partition: YT_AUTH_PARTITION,
-                            nodeIntegration: false,
-                            contextIsolation: true,
-                            sandbox: true
-                        }
-                    }
-                };
-            }
-        } catch (_) {}
-        return { action: 'deny' };
-    });
-
-    return new Promise((resolve) => {
-        let settled = false;
-        let autoCloseTimer = null;
-        let pollInterval = null;
-        let checkInFlight = false;
-
-        const cleanupTimers = () => {
-            if (autoCloseTimer) {
-                clearTimeout(autoCloseTimer);
-                autoCloseTimer = null;
-            }
-            if (pollInterval) {
-                clearInterval(pollInterval);
-                pollInterval = null;
-            }
+    const browser = findSystemChromiumBinary();
+    if (!browser) {
+        return {
+            ok: false,
+            authenticated: false,
+            netscapeContent: '',
+            cookieCount: 0,
+            cancelled: false,
+            reason: 'no_supported_browser'
         };
+    }
 
-        const finalize = async (cancelledByClose) => {
-            if (settled) return;
-            settled = true;
-            cleanupTimers();
-            if (_activeLoginWindow === win) {
-                _activeLoginWindow = null;
-            }
-
-            try {
-                const extracted = await extractYouTubeCookiesFromSession(authSession);
-                resolve({
-                    ok: true,
-                    authenticated: extracted.authenticated,
-                    netscapeContent: extracted.authenticated ? extracted.netscapeContent : '',
-                    cookieCount: extracted.cookieCount,
-                    cancelled: Boolean(cancelledByClose && !extracted.authenticated)
-                });
-            } catch (err) {
-                console.error('[YouTubeAuth] Erreur extraction cookies:', err);
-                resolve({
-                    ok: false,
-                    authenticated: false,
-                    netscapeContent: '',
-                    cookieCount: 0,
-                    cancelled: Boolean(cancelledByClose),
-                    reason: err.message || String(err)
-                });
-            }
-        };
-
-        const checkIfSignedInAndAutoClose = async () => {
-            if (settled || checkInFlight || autoCloseTimer || win.isDestroyed()) return;
-            checkInFlight = true;
-            try {
-                const currentUrl = win.webContents.getURL() || '';
-                if (!isYouTubeAppUrl(currentUrl)) return;
-
-                const cookies = await authSession.cookies.get({});
-                if (isAuthenticatedCookies(cookies)) {
-                    // Laisser 1,5 s à YouTube Music pour poser ses cookies complémentaires (.youtube.com)
-                    autoCloseTimer = setTimeout(() => {
-                        if (!settled && !win.isDestroyed()) {
-                            win.close();
-                        }
-                    }, 1500);
-                }
-            } catch (_) {
-                // Ignorer les erreurs transitoires pendant la navigation
-            } finally {
-                checkInFlight = false;
-            }
-        };
-
-        win.webContents.on('did-finish-load', () => {
-            checkIfSignedInAndAutoClose();
-        });
-        win.webContents.on('did-navigate', () => {
-            checkIfSignedInAndAutoClose();
-        });
-        win.webContents.on('did-navigate-in-page', () => {
-            checkIfSignedInAndAutoClose();
-        });
-
-        // Sondage léger en filet de sécurité pour les redirections SPA
-        pollInterval = setInterval(() => {
-            checkIfSignedInAndAutoClose();
-        }, 1500);
-
-        win.on('closed', () => {
-            finalize(true);
-        });
-
-        const startUrl = initiallyAuthenticated ? YTM_URL : YT_LOGIN_URL;
-        win.loadURL(startUrl, { userAgent: firefoxUA }).catch((err) => {
-            console.warn('[YouTubeAuth] Erreur chargement fenêtre de connexion:', err);
-        });
-    });
-}
-
-/**
- * Rafraîchit discrètement les cookies de session YouTube via une fenêtre cachée sur `persist:youtube_auth`.
- * Garantit le timeout (15 s par défaut) et la destruction de la fenêtre dans `finally`.
- */
-async function refreshYouTubeCookies({ electron, timeoutMs = 15000 }) {
-    const { BrowserWindow, session } = electron;
-    const authSession = session.fromPartition(YT_AUTH_PARTITION);
-    configureYouTubeAuthSession(authSession);
-
-    // 1. Vérifier d'abord la présence d'une session dans la partition
-    let initialCookies = [];
+    let profileDir;
     try {
-        initialCookies = await authSession.cookies.get({});
+        profileDir = getAuthProfileDir(electron, userDataPath);
+        fs.mkdirSync(profileDir, { recursive: true });
     } catch (err) {
         return {
             ok: false,
             authenticated: false,
-            reason: 'cookie_read_error',
-            error: err.message || String(err),
+            netscapeContent: '',
+            cookieCount: 0,
+            cancelled: false,
+            reason: err.message || 'profile_dir_error'
+        };
+    }
+
+    _isAuthBusy = true;
+    let proc = null;
+    let cdp = null;
+
+    try {
+        const port = await allocateFreePort();
+        const args = [
+            `--user-data-dir=${profileDir}`,
+            `--remote-debugging-port=${port}`,
+            '--remote-allow-origins=*',
+            '--no-first-run',
+            '--no-default-browser-check',
+            '--new-window',
+            YTM_URL
+        ];
+
+        let procExited = false;
+        proc = spawn(browser.path, args, {
+            detached: false,
+            windowsHide: false,
+            stdio: 'ignore'
+        });
+        _activeBrowserProc = proc;
+
+        const exitPromise = new Promise((resolve) => {
+            const onEnd = () => {
+                procExited = true;
+                resolve();
+            };
+            proc.once('exit', onEnd);
+            proc.once('close', onEnd);
+            proc.once('error', onEnd);
+        });
+
+        const versionInfo = await waitForCdpVersion(port, 15000, () => procExited);
+        cdp = new CdpClient();
+        _activeCdpClient = cdp;
+        await cdp.connect(versionInfo.webSocketDebuggerUrl, 6000);
+
+        let lastAuthSnapshot = null;
+
+        // Boucle de sondage CDP (1,5 s) tant que le navigateur est ouvert
+        while (!procExited) {
+            try {
+                const rawCookies = await readCookiesViaCdp(cdp, port);
+                const mapped = mapCdpCookiesToElectronFormat(rawCookies);
+                const formatted = formatNetscapeCookies(mapped);
+
+                if (formatted.authenticated) {
+                    lastAuthSnapshot = formatted;
+                }
+
+                const targets = await fetchCdpTargets(port, 1500);
+                const pageUrls = targets
+                    .filter((t) => t && t.type === 'page' && typeof t.url === 'string')
+                    .map((t) => t.url);
+
+                const onYtm = pageUrls.some((u) => isYouTubeMusicUrl(u));
+                const onGoogleAccounts = pageUrls.some((u) => {
+                    try {
+                        return new URL(u).hostname.toLowerCase() === 'accounts.google.com';
+                    } catch {
+                        return false;
+                    }
+                });
+
+                if (formatted.authenticated && onYtm && !onGoogleAccounts) {
+                    // Laisser 1,5 s à YouTube Music pour poser tous ses cookies complémentaires
+                    await delay(1500);
+                    let finalExtracted = formatted;
+                    if (!procExited) {
+                        try {
+                            const freshRaw = await readCookiesViaCdp(cdp, port);
+                            const freshFmt = formatNetscapeCookies(mapCdpCookiesToElectronFormat(freshRaw));
+                            if (freshFmt.authenticated) {
+                                finalExtracted = freshFmt;
+                            }
+                        } catch (_) {}
+                    }
+
+                    await closeBrowserProcess(proc, cdp);
+                    cdp = null;
+                    proc = null;
+
+                    return {
+                        ok: true,
+                        authenticated: true,
+                        netscapeContent: finalExtracted.netscapeContent,
+                        cookieCount: finalExtracted.cookieCount,
+                        cancelled: false
+                    };
+                }
+            } catch (_) {
+                // Peut survenir si l'utilisateur vient de fermer le navigateur
+                if (procExited) break;
+            }
+
+            await Promise.race([delay(1500), exitPromise]);
+        }
+
+        // L'utilisateur a fermé la fenêtre manuellement
+        if (lastAuthSnapshot && lastAuthSnapshot.authenticated) {
+            return {
+                ok: true,
+                authenticated: true,
+                netscapeContent: lastAuthSnapshot.netscapeContent,
+                cookieCount: lastAuthSnapshot.cookieCount,
+                cancelled: false
+            };
+        }
+
+        return {
+            ok: true,
+            authenticated: false,
+            netscapeContent: '',
+            cookieCount: 0,
+            cancelled: true
+        };
+    } catch (err) {
+        if (err && err.message === 'browser_exited') {
+            return {
+                ok: true,
+                authenticated: false,
+                netscapeContent: '',
+                cookieCount: 0,
+                cancelled: true
+            };
+        }
+        console.error('[YouTubeAuth] Erreur openYouTubeLogin:', err);
+        return {
+            ok: false,
+            authenticated: false,
+            netscapeContent: '',
+            cookieCount: 0,
+            cancelled: false,
+            reason: (err && err.message) || String(err)
+        };
+    } finally {
+        await closeBrowserProcess(proc, cdp);
+        _activeCdpClient = null;
+        _activeBrowserProc = null;
+        _isAuthBusy = false;
+    }
+}
+
+/**
+ * Rafraîchit discrètement les cookies YouTube en relançant le navigateur système en `--headless=new`
+ * sur le même profil isolé (`<userData>/youtube-auth-profile`), avec timeout et fermeture garantis.
+ */
+async function refreshYouTubeCookies({ electron, userDataPath, timeoutMs = 15000 } = {}) {
+    if (_isAuthBusy) {
+        return {
+            ok: false,
+            authenticated: false,
+            reason: 'already_open',
             netscapeContent: '',
             cookieCount: 0
         };
     }
 
-    if (!isAuthenticatedCookies(initialCookies)) {
+    let profileDir;
+    try {
+        profileDir = getAuthProfileDir(electron, userDataPath);
+    } catch (err) {
         return {
             ok: false,
             authenticated: false,
@@ -481,75 +1116,82 @@ async function refreshYouTubeCookies({ electron, timeoutMs = 15000 }) {
         };
     }
 
-    const firefoxUA = buildFirefoxUserAgent();
-    let hiddenWin = null;
-    let safetyTimer = null;
-    let settleDelayTimer = null;
+    if (!hasInitializedAuthProfile(profileDir)) {
+        return {
+            ok: false,
+            authenticated: false,
+            reason: 'not_logged_in',
+            netscapeContent: '',
+            cookieCount: 0
+        };
+    }
+
+    const browser = findSystemChromiumBinary();
+    if (!browser) {
+        return {
+            ok: false,
+            authenticated: false,
+            reason: 'no_supported_browser',
+            netscapeContent: '',
+            cookieCount: 0
+        };
+    }
+
+    _isAuthBusy = true;
+    let proc = null;
+    let cdp = null;
 
     try {
-        hiddenWin = new BrowserWindow({
-            width: 1024,
-            height: 700,
-            show: false,
-            webPreferences: {
-                partition: YT_AUTH_PARTITION,
-                nodeIntegration: false,
-                contextIsolation: true,
-                sandbox: true
-            }
-        });
+        const deadline = Date.now() + timeoutMs;
+        const port = await allocateFreePort();
+        const args = [
+            '--headless=new',
+            `--user-data-dir=${profileDir}`,
+            `--remote-debugging-port=${port}`,
+            '--remote-allow-origins=*',
+            '--no-first-run',
+            '--no-default-browser-check',
+            '--mute-audio',
+            YTM_URL
+        ];
 
-        try {
-            hiddenWin.webContents.setAudioMuted(true);
-            hiddenWin.webContents.setUserAgent(firefoxUA);
-        } catch (_) {}
+        let procExited = false;
+        proc = spawn(browser.path, args, {
+            detached: false,
+            windowsHide: true,
+            stdio: 'ignore'
+        });
+        _activeBrowserProc = proc;
+        proc.once('exit', () => { procExited = true; });
+        proc.once('close', () => { procExited = true; });
+        proc.once('error', () => { procExited = true; });
+
+        const cdpWaitMs = Math.max(3000, Math.min(10000, deadline - Date.now()));
+        const versionInfo = await waitForCdpVersion(port, cdpWaitMs, () => procExited);
+
+        cdp = new CdpClient();
+        _activeCdpClient = cdp;
+        await cdp.connect(versionInfo.webSocketDebuggerUrl, Math.min(4000, Math.max(1000, deadline - Date.now())));
 
         let redirectedToSignIn = false;
+        let landedOnYtm = false;
 
-        await new Promise((resolve) => {
-            let done = false;
-            const finish = () => {
-                if (done) return;
-                done = true;
-                if (safetyTimer) {
-                    clearTimeout(safetyTimer);
-                    safetyTimer = null;
-                }
-                if (settleDelayTimer) {
-                    clearTimeout(settleDelayTimer);
-                    settleDelayTimer = null;
-                }
-                resolve();
-            };
+        while (Date.now() < deadline - 1500 && !procExited) {
+            const targets = await fetchCdpTargets(port, 1200);
+            const pageUrls = targets
+                .filter((t) => t && t.type === 'page' && typeof t.url === 'string')
+                .map((t) => t.url);
 
-            safetyTimer = setTimeout(finish, timeoutMs);
-
-            hiddenWin.webContents.on('did-navigate', (_e, url) => {
-                if (isGoogleSignInUrl(url)) {
-                    redirectedToSignIn = true;
-                    finish();
-                }
-            });
-
-            hiddenWin.webContents.on('did-finish-load', () => {
-                const currentUrl = hiddenWin && !hiddenWin.isDestroyed() ? hiddenWin.webContents.getURL() : '';
-                if (isGoogleSignInUrl(currentUrl)) {
-                    redirectedToSignIn = true;
-                    finish();
-                    return;
-                }
-                // Attendre 1,5 s pour laisser YouTube Music rafraîchir ses jetons rotatifs
-                settleDelayTimer = setTimeout(finish, 1500);
-            });
-
-            hiddenWin.webContents.on('did-fail-load', () => {
-                finish();
-            });
-
-            hiddenWin.loadURL(YTM_URL, { userAgent: firefoxUA }).catch(() => {
-                finish();
-            });
-        });
+            if (pageUrls.some((u) => isGoogleSignInUrl(u))) {
+                redirectedToSignIn = true;
+                break;
+            }
+            if (pageUrls.some((u) => isYouTubeMusicUrl(u))) {
+                landedOnYtm = true;
+                break;
+            }
+            await delay(300);
+        }
 
         if (redirectedToSignIn) {
             return {
@@ -561,8 +1203,15 @@ async function refreshYouTubeCookies({ electron, timeoutMs = 15000 }) {
             };
         }
 
-        const extracted = await extractYouTubeCookiesFromSession(authSession);
-        if (!extracted.authenticated) {
+        if (landedOnYtm && !procExited) {
+            const settleMs = Math.min(1800, Math.max(300, deadline - Date.now() - 800));
+            if (settleMs > 0) await delay(settleMs);
+        }
+
+        const rawCookies = await readCookiesViaCdp(cdp, port);
+        const formatted = formatNetscapeCookies(mapCdpCookiesToElectronFormat(rawCookies));
+
+        if (!formatted.authenticated) {
             return {
                 ok: false,
                 authenticated: false,
@@ -575,68 +1224,55 @@ async function refreshYouTubeCookies({ electron, timeoutMs = 15000 }) {
         return {
             ok: true,
             authenticated: true,
-            netscapeContent: extracted.netscapeContent,
-            cookieCount: extracted.cookieCount
+            netscapeContent: formatted.netscapeContent,
+            cookieCount: formatted.cookieCount
         };
     } catch (err) {
-        console.error('[YouTubeAuth] Erreur rafraîchissement cookies:', err);
+        console.error('[YouTubeAuth] Erreur refreshYouTubeCookies:', err);
         return {
             ok: false,
             authenticated: false,
             reason: 'refresh_error',
-            error: err.message || String(err),
+            error: (err && err.message) || String(err),
             netscapeContent: '',
             cookieCount: 0
         };
     } finally {
-        if (safetyTimer) clearTimeout(safetyTimer);
-        if (settleDelayTimer) clearTimeout(settleDelayTimer);
-        if (hiddenWin && !hiddenWin.isDestroyed()) {
-            try {
-                hiddenWin.destroy();
-            } catch (_) {}
-        }
+        await closeBrowserProcess(proc, cdp);
+        _activeCdpClient = null;
+        _activeBrowserProc = null;
+        _isAuthBusy = false;
     }
 }
 
 /**
- * Vide intégralement la partition isolée `persist:youtube_auth` (cookies + storage + cache).
+ * Supprime intégralement le profil navigateur isolé (`<userData>/youtube-auth-profile`)
+ * ainsi que l'éventuelle ancienne partition Electron `persist:youtube_auth`.
  */
-async function clearYouTubeSession({ electron }) {
-    const { session } = electron;
-
-    if (_activeLoginWindow && !_activeLoginWindow.isDestroyed()) {
-        try {
-            _activeLoginWindow.close();
-        } catch (_) {}
-        _activeLoginWindow = null;
+async function clearYouTubeSession({ electron, userDataPath } = {}) {
+    if (_activeBrowserProc || _activeCdpClient) {
+        await closeBrowserProcess(_activeBrowserProc, _activeCdpClient);
+        _activeCdpClient = null;
+        _activeBrowserProc = null;
+        _isAuthBusy = false;
     }
 
-    const authSession = session.fromPartition(YT_AUTH_PARTITION);
     try {
-        await authSession.clearStorageData();
-    } catch (e) {
-        console.warn('[YouTubeAuth] clearStorageData warning:', e);
-    }
-    try {
-        await authSession.clearCache();
-    } catch (e) {
-        console.warn('[YouTubeAuth] clearCache warning:', e);
-    }
-
-    // Nettoyage explicite de tout cookie résiduel
-    try {
-        const remaining = await authSession.cookies.get({});
-        for (const c of remaining) {
-            const proto = c.secure ? 'https://' : 'http://';
-            const host = String(c.domain || '').replace(/^\.+/, '');
-            const cookiePath = c.path || '/';
-            if (host && c.name) {
-                await authSession.cookies.remove(`${proto}${host}${cookiePath}`, c.name).catch(() => {});
-            }
+        const profileDir = getAuthProfileDir(electron, userDataPath);
+        if (fs.existsSync(profileDir)) {
+            fs.rmSync(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
         }
-    } catch (e) {
-        console.warn('[YouTubeAuth] cookie cleanup warning:', e);
+    } catch (err) {
+        console.warn('[YouTubeAuth] Nettoyage profil isolé warning:', err);
+    }
+
+    // Nettoyage hérité si l'ancienne partition Electron avait été utilisée
+    if (electron && electron.session && typeof electron.session.fromPartition === 'function') {
+        try {
+            const legacySession = electron.session.fromPartition(YT_AUTH_PARTITION);
+            await legacySession.clearStorageData();
+            await legacySession.clearCache();
+        } catch (_) {}
     }
 
     return { ok: true };
@@ -644,15 +1280,20 @@ async function clearYouTubeSession({ electron }) {
 
 module.exports = {
     YT_AUTH_PARTITION,
-    FIREFOX_DESKTOP_UA,
-    CHROMIUM_CLIENT_HINT_HEADERS,
+    YT_AUTH_PROFILE_DIRNAME,
     ALLOWED_COOKIE_DOMAINS,
-    buildFirefoxUserAgent,
-    sanitizeAuthRequestHeaders,
+    getCandidateBrowserPaths,
+    findSystemChromiumBinary,
+    getAuthProfileDir,
+    hasInitializedAuthProfile,
+    allocateFreePort,
     isAllowedYouTubeDomain,
     isAuthenticatedCookies,
+    mapCdpCookiesToElectronFormat,
     formatNetscapeCookies,
-    configureYouTubeAuthSession,
+    encodeWsClientFrame,
+    MinimalWebSocketClient,
+    CdpClient,
     openYouTubeLogin,
     refreshYouTubeCookies,
     clearYouTubeSession
