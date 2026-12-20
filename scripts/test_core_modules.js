@@ -1,9 +1,29 @@
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
+const os = require('os');
+const fs = require('fs');
 const { spawn } = require('child_process');
 const http = require('http');
 
 const PORT = 8031;
+
+// Isolation totale des données utilisateur pendant les tests (backend + Electron userData)
+const testSandboxRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'soundstash-test-core-'));
+const testConfigDir = path.join(testSandboxRoot, 'config');
+const testTempDir = path.join(testSandboxRoot, 'temp_downloads');
+const testUserDataDir = path.join(testSandboxRoot, 'electron_userdata');
+fs.mkdirSync(testConfigDir, { recursive: true });
+fs.mkdirSync(testTempDir, { recursive: true });
+fs.mkdirSync(testUserDataDir, { recursive: true });
+app.setPath('userData', testUserDataDir);
+
+function cleanupSandbox() {
+    try {
+        fs.rmSync(testSandboxRoot, { recursive: true, force: true });
+    } catch (_) {
+        // Retry silencieux si un handle Windows se libère légèrement après la sortie
+    }
+}
 
 function waitForServer(port, maxTries = 30) {
     return new Promise((resolve, reject) => {
@@ -26,14 +46,17 @@ function waitForServer(port, maxTries = 30) {
 }
 
 app.whenReady().then(async () => {
-    console.log('[Test Core Modules] Démarrage du backend Python...');
-    const fs = require('fs');
+    console.log('[Test Core Modules] Démarrage du backend Python (sandbox isolé)...');
     const projectRoot = path.resolve(__dirname, '..');
     const bundledPython = path.join(projectRoot, 'python_runtime', 'python.exe');
     const pythonCmd = fs.existsSync(bundledPython) ? bundledPython : 'python';
     const pyProcess = spawn(pythonCmd, ['-m', 'uvicorn', 'backend.app:app', '--port', String(PORT), '--log-level', 'warning'], {
         cwd: projectRoot,
-        env: Object.assign({}, process.env, { PYTHONUNBUFFERED: '1' })
+        env: Object.assign({}, process.env, {
+            PYTHONUNBUFFERED: '1',
+            SOUNDSTASH_CONFIG_DIR: testConfigDir,
+            SOUNDSTASH_TEMP_DIR: testTempDir
+        })
     });
 
     pyProcess.stderr.on('data', d => {
@@ -100,7 +123,11 @@ app.whenReady().then(async () => {
         console.error('[TEST CRASH]', err);
         process.exitCode = 1;
     } finally {
-        pyProcess.kill();
+        try { pyProcess.kill(); } catch (_) {}
+        await new Promise(r => setTimeout(r, 350));
+        cleanupSandbox();
         app.quit();
     }
 });
+
+process.on('exit', cleanupSandbox);

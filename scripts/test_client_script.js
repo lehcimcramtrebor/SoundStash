@@ -998,6 +998,27 @@
             window.AudioPlayer.updateQueueBadges();
         }
 
+        // ===================================================
+        // 23. ISOLATION DES PLAYLISTS & SUPPRESSION API PROPRE
+        // ===================================================
+        let tempPlId = null;
+        try {
+            const createPlRes = await fetch("/api/playlists", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: "__Sandbox_Test_Playlist__", description: "Temporary sandbox test" })
+            });
+            const createPlData = await createPlRes.json();
+            tempPlId = createPlData?.playlist?.id || createPlData?.id || null;
+            assert("API POST /api/playlists (sandbox) crée une playlist", Boolean(createPlRes.ok && tempPlId), JSON.stringify(createPlData));
+        } finally {
+            if (tempPlId) {
+                const delRes = await fetch(`/api/playlists/${encodeURIComponent(tempPlId)}`, { method: "DELETE" });
+                const checkRes = await fetch(`/api/playlists/${encodeURIComponent(tempPlId)}`);
+                assert("API DELETE /api/playlists/{id} supprime proprement sans résidu", delRes.ok && checkRes.status === 404);
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

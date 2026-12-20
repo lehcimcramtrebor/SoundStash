@@ -332,9 +332,16 @@ def main():
     # Test 1 : Backend Unitaire
     test_backend_unit_matrix()
 
-    # Démarrage Serveur FastAPI
+    # Démarrage Serveur FastAPI dans un répertoire de configuration temporaire isolé
+    test_sandbox_dir = tempfile.mkdtemp(prefix="soundstash_test_matrix_")
+    test_config_dir = os.path.join(test_sandbox_dir, "config")
+    test_temp_dir = os.path.join(test_sandbox_dir, "temp_downloads")
+    os.makedirs(test_config_dir, exist_ok=True)
+    os.makedirs(test_temp_dir, exist_ok=True)
     env = os.environ.copy()
     env["PYTHONUNBUFFERED"] = "1"
+    env["SOUNDSTASH_CONFIG_DIR"] = test_config_dir
+    env["SOUNDSTASH_TEMP_DIR"] = test_temp_dir
     server_proc = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "backend.app:app", "--port", str(PORT), "--log-level", "warning"],
         cwd=PROJECT_ROOT,
@@ -390,6 +397,7 @@ def main():
                 server_proc.wait(timeout=2)
             except Exception:
                 server_proc.kill()
+        shutil.rmtree(test_sandbox_dir, ignore_errors=True)
 
     # Rapport final
     print("\n=====================================================================")
