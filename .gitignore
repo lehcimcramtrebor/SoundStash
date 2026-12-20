@@ -44,6 +44,7 @@ config.json
 playback_stats.json
 cookies_status.json
 export_selected_items.json
+window-state.json
 /playlists/
 .cache/
 stations_cache/
