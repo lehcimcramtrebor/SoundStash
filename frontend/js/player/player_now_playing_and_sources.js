@@ -39,6 +39,110 @@ Object.assign(window.AudioPlayer, {
         this.setView("now-playing");
     },
 
+    reanchorPlaybackToCurrentAlbum(activeTrack = null) {
+        const cur = activeTrack || (typeof this.getEffectiveCurrentTrack === "function" ? this.getEffectiveCurrentTrack() : null);
+        this._localMixSingleSeed = false;
+        if (!cur || this.isRadioPlaying) return;
+
+        const albumPath = this.resolveTrackAlbumPath(cur);
+        const normAlb = this._normTrackPath(albumPath);
+        const normCurFp = this._normTrackPath(cur.filepath || cur.path || cur.rel_path || "");
+        if (!normAlb || String(albumPath).startsWith("online:") || String(albumPath).startsWith("playlist:") || String(albumPath).startsWith("system:")) {
+            return;
+        }
+
+        const findTrackIndex = (tracks) => {
+            if (!Array.isArray(tracks) || tracks.length === 0) return 0;
+            let idx = -1;
+            if (normCurFp) {
+                idx = tracks.findIndex(t => this._normTrackPath(t && (t.filepath || t.path || t.rel_path)) === normCurFp);
+            }
+            if (idx < 0 && cur.title) {
+                const normTitle = String(cur.title).trim().toLowerCase();
+                idx = tracks.findIndex(t => t && String(t.title || "").trim().toLowerCase() === normTitle);
+            }
+            return idx >= 0 ? idx : 0;
+        };
+
+        const applyAnchor = (targetAlbum, targetTracks) => {
+            if (!targetAlbum || !Array.isArray(targetTracks) || targetTracks.length === 0) return;
+            const exactIdx = findTrackIndex(targetTracks);
+            this.isUserPlaylistActive = false;
+            this.currentTrackIsFromQueue = false;
+            this.currentQueueTrack = null;
+            this.currentAlbum = targetAlbum;
+            this.activeAlbumPath = targetAlbum.path;
+            this.playlist = targetTracks.slice();
+            this.activePlaylist = targetTracks.slice();
+            this.currentIndex = exactIdx;
+            this.currentTrack = targetTracks[exactIdx] || cur;
+            this.playbackContext = {
+                album: targetAlbum,
+                playlist: targetTracks.slice(),
+                currentIndex: exactIdx
+            };
+            this.playbackOrigin = {
+                type: "album",
+                view: "albums",
+                path: targetAlbum.path
+            };
+            this._playbackOriginCtxRef = this.playbackContext;
+            this.nowPlayingDisplayAlbum = targetAlbum;
+            this.nowPlayingDisplayTracks = targetTracks.slice();
+            this.updateCurrentTrackUI(this.currentTrack);
+            this.renderPlayerTab();
+            this.updatePlayStateUI();
+            if (this.isQueueDrawerOpen && typeof this.renderQueueDrawer === "function") {
+                this.renderQueueDrawer();
+            }
+            if (typeof this.savePlaybackSession === "function") {
+                this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
+            }
+        };
+
+        // 1. Réutiliser directement nowPlayingDisplayAlbum / nowPlayingDisplayTracks s'ils correspondent déjà
+        if (
+            this.nowPlayingDisplayAlbum &&
+            this._normTrackPath(this.nowPlayingDisplayAlbum.path) === normAlb &&
+            Array.isArray(this.nowPlayingDisplayTracks) &&
+            this.nowPlayingDisplayTracks.length > 0
+        ) {
+            applyAnchor(this.nowPlayingDisplayAlbum, this.nowPlayingDisplayTracks);
+            return;
+        }
+
+        // 2. Sinon résoudre via syncNowPlayingAlbumForTrack (cache synchrone ou fallback + fetch async)
+        this.syncNowPlayingAlbumForTrack(cur);
+        if (
+            this.nowPlayingDisplayAlbum &&
+            this._normTrackPath(this.nowPlayingDisplayAlbum.path) === normAlb &&
+            Array.isArray(this.nowPlayingDisplayTracks) &&
+            this.nowPlayingDisplayTracks.length > 0
+        ) {
+            applyAnchor(this.nowPlayingDisplayAlbum, this.nowPlayingDisplayTracks);
+            // Si le fallback n'avait qu'une piste (cache miss), ré-ancrer dès réception du fetch complet
+            if (this.nowPlayingDisplayTracks.length === 1 && !(this.albumInfoCache && this.albumInfoCache.has(this.nowPlayingDisplayAlbum.path))) {
+                const targetPath = this.nowPlayingDisplayAlbum.path;
+                const expectedFp = normCurFp;
+                fetch(`/api/album/info?path=${encodeURIComponent(targetPath)}`)
+                    .then(r => (r.ok ? r.json() : null))
+                    .then(freshInfo => {
+                        if (!freshInfo || !Array.isArray(freshInfo.tracks) || freshInfo.tracks.length === 0) return;
+                        const nowCur = typeof this.getEffectiveCurrentTrack === "function" ? this.getEffectiveCurrentTrack() : null;
+                        if (this._normTrackPath(nowCur && (nowCur.filepath || nowCur.path)) !== expectedFp) return;
+                        if (window.LocalMixManager && window.LocalMixManager.state.enabled) return;
+                        if (!this.albumInfoCache) this.albumInfoCache = new Map();
+                        this.albumInfoCache.set(targetPath, freshInfo);
+                        this.syncNowPlayingAlbumForTrack(nowCur);
+                        if (this.nowPlayingDisplayAlbum && Array.isArray(this.nowPlayingDisplayTracks) && this.nowPlayingDisplayTracks.length > 0) {
+                            applyAnchor(this.nowPlayingDisplayAlbum, this.nowPlayingDisplayTracks);
+                        }
+                    })
+                    .catch(() => {});
+            }
+        }
+    },
+
     playDisplayedNowPlayingTrack(idx) {
         const { album: dispAlbum, tracks: dispTracks } = this.getNowPlayingDisplayData();
         if (!Array.isArray(dispTracks) || idx < 0 || idx >= dispTracks.length) return;

@@ -860,7 +860,7 @@ Object.assign(window.AudioPlayer, {
                         curMixBtn.onclick = (e) => {
                             e.stopPropagation();
                             if (window.LocalMixManager) {
-                                window.LocalMixManager.startMixFromTrack(currentTrack, this.currentAlbum);
+                                window.LocalMixManager.startMixFromTrack(currentTrack, this.nowPlayingDisplayAlbum || this.currentAlbum, { silentSwitchView: true });
                             }
                         };
                     }

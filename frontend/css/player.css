@@ -2991,6 +2991,37 @@ body.player-mode-active .nav-tabs {
     border-color: var(--warning);
 }
 
+#mini-player-mix-btn:disabled,
+#mini-player-mix-btn.is-disabled-no-track,
+.btn-local-mix-trigger:disabled,
+.btn-local-mix-trigger.is-disabled-no-track,
+.btn-local-mix-switch:disabled,
+.btn-local-mix-switch.is-disabled-no-track {
+    opacity: 0.42;
+    cursor: not-allowed;
+    filter: grayscale(0.65);
+    color: var(--text-muted);
+    border-color: var(--border-color);
+    background: var(--bg-input);
+    box-shadow: none;
+    transform: none;
+}
+
+#mini-player-mix-btn:disabled:hover,
+.btn-local-mix-trigger:disabled:hover,
+.btn-local-mix-switch:disabled:hover {
+    opacity: 0.42;
+    color: var(--text-muted);
+    border-color: var(--border-color);
+    background: var(--bg-input);
+    transform: none;
+    box-shadow: none;
+}
+
+.queue-local-mix-panel.is-unavailable {
+    opacity: 0.78;
+}
+
 .queue-local-mix-panel {
     background: var(--bg-surface-elevated);
     border: 1px solid var(--border-color);

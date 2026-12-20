@@ -85,6 +85,13 @@
     "localMix.confirmCut.cancelBtn": "Continuer le mix",
     "localMix.confirmCut.titleReplace": "Remplacer le Mix local en cours ?",
     "localMix.confirmCut.messageReplace": "Un Mix local est actuellement en cours de lecture. Voulez-vous le remplacer par un nouveau mix basé sur ce titre ?",
-    "localMix.confirmCut.replaceBtn": "Remplacer le mix"
+    "localMix.confirmCut.replaceBtn": "Remplacer le mix",
+    "localMix.disabled.noLocalTrack": "Lancez d'abord une piste audio locale pour activer le Mix local",
+    "localMix.confirmDisable.title": "Désactiver le Mix local ?",
+    "localMix.confirmDisable.message": "Les pistes générées par le Mix vont être retirées de la file. Le morceau en cours continuera sans coupure, puis la lecture reprendra sur l'album en cours.",
+    "localMix.confirmDisable.confirmBtn": "Désactiver le mix",
+    "localMix.confirmRegenerate.title": "Régénérer le Mix local ?",
+    "localMix.confirmRegenerate.message": "Ce titre est déjà en cours de lecture dans le Mix local. Voulez-vous renouveler les prochaines pistes automatiques sans interrompre la lecture ?",
+    "localMix.confirmRegenerate.confirmBtn": "Régénérer le mix"
   }
 }

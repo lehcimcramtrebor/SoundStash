@@ -431,6 +431,8 @@
             let lockPrompts = 0;
             try {
                 window.isPartyLockActive = true;
+                window.AudioPlayer.currentTrackIsFromQueue = true;
+                window.AudioPlayer.currentQueueTrack = { title: "Local Seed", artist: "Seed Artist", album: "Seed Album", filepath: "C:\\M\\seed.mp3", type: "audio" };
                 if (window.PartyLock) {
                     window.PartyLock.requestUnlock = () => { lockPrompts++; };
                 }
@@ -455,6 +457,8 @@
                 );
             } finally {
                 window.isPartyLockActive = prevLock;
+                window.AudioPlayer.currentQueueTrack = prevCurTrack;
+                window.AudioPlayer.currentTrackIsFromQueue = prevFromQueue;
                 if (window.PartyLock && prevRequestUnlock) {
                     window.PartyLock.requestUnlock = prevRequestUnlock;
                 }
@@ -790,6 +794,183 @@
                         && window.AudioPlayer.userQueue.some(t => t.title === "Manual Queued"),
                     `res=${confirmRes}, act=${actionExecuted}, en=${window.LocalMixManager.state.enabled}, auto=${window.LocalMixManager.getAutoTrackCount()}, q=${window.AudioPlayer.userQueue.length}`
                 );
+
+                // 22.d — Affinage boutons Mix : état grisé sans piste, zéro redémarrage sur piste en cours, confirmation désactivation + reprise album
+                const origFetchBatch = window.LocalMixManager._fetchMixBatch;
+                const origPlayTrkAtIdx = window.AudioPlayer.playTrackAtIndex;
+                const origAudioLoad2 = window.AudioPlayer.audio ? window.AudioPlayer.audio.load : null;
+                let loadCalled = 0;
+                let playedIndexAfterReanchor = -1;
+                try {
+                    // 1) État inactif / grisé quand aucune piste locale n'est chargée (et en mode radio)
+                    window.AudioPlayer.currentAlbum = null;
+                    window.AudioPlayer.playlist = [];
+                    window.AudioPlayer.activePlaylist = [];
+                    window.AudioPlayer.currentTrackIsFromQueue = false;
+                    window.AudioPlayer.currentQueueTrack = null;
+                    window.AudioPlayer.isRadioPlaying = false;
+                    window.LocalMixManager.setEnabled(false, { silent: true });
+                    window.LocalMixManager.syncUI();
+
+                    const miniMixBtn = document.getElementById("mini-player-mix-btn");
+                    const mainMixBtn = document.getElementById("player-btn-local-mix");
+                    const drawerToggleBtn = document.getElementById("btn-local-mix-toggle");
+                    window.LocalMixManager.toggleEnabled();
+                    assert(
+                        "Boutons Mix grisés/disabled sans piste locale active et clic sans effet",
+                        Boolean(miniMixBtn?.disabled && mainMixBtn?.disabled && drawerToggleBtn?.disabled)
+                            && miniMixBtn.classList.contains("is-disabled-no-track")
+                            && window.LocalMixManager.state.enabled === false
+                    );
+
+                    // En mode radio : également désactivés même si une piste locale existait
+                    window.AudioPlayer.isRadioPlaying = true;
+                    window.LocalMixManager.syncUI();
+                    assert(
+                        "Boutons Mix grisés/disabled en mode radio",
+                        Boolean(miniMixBtn?.disabled && mainMixBtn?.disabled && drawerToggleBtn?.disabled)
+                    );
+                    window.AudioPlayer.isRadioPlaying = false;
+
+                    // 2) Clic Mix sur la piste DÉJÀ en lecture (zéro redémarrage, currentTime préservé, file autoMix remplie)
+                    const albReanchorPath = "C:\\FakeLib\\ReanchorBand\\GreatAlbum";
+                    const albReanchorTracks = [
+                        { title: "Track One", artist: "ReanchorBand", album: "GreatAlbum", album_path: albReanchorPath, track_number: 1, duration: "3:20", filepath: albReanchorPath + "\\01.m4a", path: albReanchorPath + "\\01.m4a", format: "M4A", stream_url: "/api/audio/stream-local?path=r1" },
+                        { title: "Track Two", artist: "ReanchorBand", album: "GreatAlbum", album_path: albReanchorPath, track_number: 2, duration: "4:10", filepath: albReanchorPath + "\\02.m4a", path: albReanchorPath + "\\02.m4a", format: "M4A", stream_url: "/api/audio/stream-local?path=r2" },
+                        { title: "Track Three", artist: "ReanchorBand", album: "GreatAlbum", album_path: albReanchorPath, track_number: 3, duration: "3:50", filepath: albReanchorPath + "\\03.m4a", path: albReanchorPath + "\\03.m4a", format: "M4A", stream_url: "/api/audio/stream-local?path=r3" }
+                    ];
+                    window.AudioPlayer.albumInfoCache.set(albReanchorPath, {
+                        album_name: "GreatAlbum",
+                        album_artist: "ReanchorBand",
+                        year: "1998",
+                        genre: "Rock",
+                        tracks: albReanchorTracks
+                    });
+                    window.AudioPlayer.currentAlbum = { title: "GreatAlbum", artist: "ReanchorBand", year: "1998", genre: "Rock", path: albReanchorPath, is_collection: true };
+                    window.AudioPlayer.activeAlbumPath = albReanchorPath;
+                    window.AudioPlayer.playlist = albReanchorTracks.slice();
+                    window.AudioPlayer.activePlaylist = albReanchorTracks.slice();
+                    window.AudioPlayer.currentIndex = 1; // Track Two en cours
+                    window.AudioPlayer.currentTrack = albReanchorTracks[1];
+                    window.AudioPlayer.currentTrackIsFromQueue = false;
+                    window.AudioPlayer.currentQueueTrack = null;
+                    window.AudioPlayer.isPlaying = true;
+                    window.AudioPlayer.isShuffle = false;
+                    window.AudioPlayer.userQueue = [
+                        { title: "Manual Keep", artist: "M", album: "MA", filepath: "C:\\M\\mk.m4a", autoMix: false }
+                    ];
+                    if (window.AudioPlayer.audio) {
+                        window.AudioPlayer.audio.load = () => { loadCalled++; };
+                    }
+                    let fakeTime = 42.5;
+                    const origDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
+                    if (window.AudioPlayer.audio) {
+                        Object.defineProperty(window.AudioPlayer.audio, "currentTime", {
+                            configurable: true,
+                            get: () => fakeTime,
+                            set: (v) => { fakeTime = v; }
+                        });
+                    }
+                    window.LocalMixManager._fetchMixBatch = async () => {
+                        const batch = [
+                            { title: "Mix Auto 1", artist: "Other 1", album: "OA1", filepath: "C:\\M\\ma1.m4a", autoMix: true },
+                            { title: "Mix Auto 2", artist: "Other 2", album: "OA2", filepath: "C:\\M\\ma2.m4a", autoMix: true }
+                        ];
+                        window.AudioPlayer.userQueue.push(...batch);
+                        window.AudioPlayer.updateQueueBadges();
+                        return batch;
+                    };
+
+                    window.LocalMixManager.syncUI();
+                    assert("Boutons Mix réactivés dès qu'une piste locale est active", !miniMixBtn?.disabled && !mainMixBtn?.disabled && !drawerToggleBtn?.disabled);
+
+                    await window.LocalMixManager.startMixFromTrack(albReanchorTracks[1], window.AudioPlayer.currentAlbum, { silentSwitchView: true });
+                    assert(
+                        "Mix sur la piste déjà en cours : zéro redémarrage, currentTime préservé et file autoMix remplie",
+                        loadCalled === 0
+                            && fakeTime === 42.5
+                            && window.LocalMixManager.state.enabled === true
+                            && window.LocalMixManager.getAutoTrackCount() === 2
+                            && window.AudioPlayer.userQueue.some(t => t.title === "Manual Keep"),
+                        `loadCalled=${loadCalled}, t=${fakeTime}, en=${window.LocalMixManager.state.enabled}, auto=${window.LocalMixManager.getAutoTrackCount()}`
+                    );
+
+                    // 3) Clic centre de contrôle Mix ON → OFF : modale de confirmation sans coupure
+                    window.AudioPlayer.currentView = "albums";
+                    const pDisableCancel = window.LocalMixManager.requestDisableWithConfirm();
+                    assert(
+                        "Désactivation Mix ouvre la modale sans couper ni désactiver avant validation",
+                        modalBackdrop?.classList.contains("active") === true
+                            && modalConfirmBtn?.textContent === "Désactiver le mix"
+                            && window.LocalMixManager.state.enabled === true
+                            && fakeTime === 42.5
+                            && loadCalled === 0
+                    );
+                    modalCancelBtn.click();
+                    await pDisableCancel;
+                    await new Promise(r => setTimeout(r, 230));
+                    assert("Annulation désactivation laisse Mix ON et file intacte", window.LocalMixManager.state.enabled === true && window.LocalMixManager.getAutoTrackCount() === 2);
+
+                    // 4) Confirmation désactivation : passe Mix OFF, purge autoMix, garde manuelles, ré-ancre sur l'album en cours (index 1 = Track Two)
+                    // Simuler que la piste courante provenait de la file Mix (autoMix) pour valider le ré-ancrage complet
+                    window.AudioPlayer.currentTrackIsFromQueue = true;
+                    window.AudioPlayer.currentQueueTrack = Object.assign({}, albReanchorTracks[1], { autoMix: true });
+                    window.AudioPlayer.currentAlbum = { title: "Autre Album Initial", artist: "Old", path: "C:\\Old\\Alb", is_collection: true };
+                    window.AudioPlayer.playlist = [];
+                    window.AudioPlayer.syncNowPlayingAlbumForTrack(window.AudioPlayer.currentQueueTrack);
+
+                    const pDisableConfirm = window.LocalMixManager.requestDisableWithConfirm();
+                    modalConfirmBtn.click();
+                    await pDisableConfirm;
+                    await new Promise(r => setTimeout(r, 230));
+                    assert(
+                        "Confirmation désactivation coupe Mix sans coupure audio, purge autoMix, garde manuelles et ré-ancre sur l'album",
+                        window.LocalMixManager.state.enabled === false
+                            && window.LocalMixManager.getAutoTrackCount() === 0
+                            && window.AudioPlayer.userQueue.length === 1
+                            && window.AudioPlayer.userQueue[0].title === "Manual Keep"
+                            && loadCalled === 0
+                            && fakeTime === 42.5
+                            && window.AudioPlayer.currentTrackIsFromQueue === false
+                            && window.AudioPlayer.currentAlbum?.title === "GreatAlbum"
+                            && window.AudioPlayer.currentIndex === 1
+                            && window.AudioPlayer.playlist.length === 3,
+                        `en=${window.LocalMixManager.state.enabled}, auto=${window.LocalMixManager.getAutoTrackCount()}, alb=${window.AudioPlayer.currentAlbum?.title}, idx=${window.AudioPlayer.currentIndex}`
+                    );
+
+                    // 5) Reprise après désactivation : piste manuelle d'abord, puis piste suivante de l'album (index 2 = Track Three)
+                    window.AudioPlayer.userQueue = [];
+                    window.AudioPlayer.playTrackAtIndex = (idx) => { playedIndexAfterReanchor = idx; };
+                    window.AudioPlayer.playNext();
+                    assert(
+                        "playNext après désactivation du Mix enchaîne sur la piste suivante de l'album en cours",
+                        playedIndexAfterReanchor === 2,
+                        `nextIdx=${playedIndexAfterReanchor}`
+                    );
+
+                    // 6) Clic centre de contrôle Mix OFF → ON sur piste active : même logique sans coupure et sans changer d'onglet
+                    window.AudioPlayer.currentView = "albums";
+                    window.LocalMixManager.toggleEnabled();
+                    await new Promise(r => setTimeout(r, 40));
+                    assert(
+                        "Centre de contrôle Mix OFF -> ON active sans coupure, sans changer d'onglet et remplit autoMix",
+                        window.LocalMixManager.state.enabled === true
+                            && window.AudioPlayer.currentView === "albums"
+                            && loadCalled === 0
+                            && fakeTime === 42.5
+                            && window.LocalMixManager.getAutoTrackCount() === 2,
+                        `en=${window.LocalMixManager.state.enabled}, view=${window.AudioPlayer.currentView}, load=${loadCalled}, auto=${window.LocalMixManager.getAutoTrackCount()}`
+                    );
+
+                    if (window.AudioPlayer.audio && origDesc) {
+                        delete window.AudioPlayer.audio.currentTime;
+                    }
+                } finally {
+                    window.LocalMixManager._fetchMixBatch = origFetchBatch;
+                    window.AudioPlayer.playTrackAtIndex = origPlayTrkAtIdx;
+                    if (window.AudioPlayer.audio && origAudioLoad2) window.AudioPlayer.audio.load = origAudioLoad2;
+                    if (window.AudioPlayer.audio) delete window.AudioPlayer.audio.currentTime;
+                }
             } finally {
                 window.AudioPlayer.currentAlbum = prevAlbum;
                 window.AudioPlayer.playlist = prevPlaylist;

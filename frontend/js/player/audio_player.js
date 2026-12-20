@@ -1875,6 +1875,9 @@ const AudioPlayer = {
         if (window.UserPlaylists && typeof window.UserPlaylists.syncHeroCoverFromPlayer === "function") {
             window.UserPlaylists.syncHeroCoverFromPlayer();
         }
+        if (window.LocalMixManager && window.LocalMixManager._initialized) {
+            window.LocalMixManager.syncUI();
+        }
 
         // ── Auto-scroll intelligent vers la piste active quelle que soit la vue active ──────
         // (Appelé impérativement APRÈS la mise à jour des classes .active sur le DOM pour cibler instantanément le bon élément)

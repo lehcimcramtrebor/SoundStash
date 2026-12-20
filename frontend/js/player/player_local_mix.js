@@ -319,6 +319,47 @@
             return changed;
         },
 
+        getActiveLocalAudioTrack() {
+            const ap = window.AudioPlayer;
+            if (!ap) return null;
+            if (ap.isRadioPlaying || this._isVideoCurrentlyActive()) return null;
+            const cur = typeof ap.getEffectiveCurrentTrack === "function" ? ap.getEffectiveCurrentTrack() : null;
+            if (!cur || !this.isLocalAudioTrack(cur)) return null;
+            return cur;
+        },
+
+        isSameAsCurrentTrack(track) {
+            const active = this.getActiveLocalAudioTrack();
+            if (!active || !track) return false;
+            const pA = normPath(active.filepath || active.path || "");
+            const pB = normPath(track.filepath || track.path || "");
+            return Boolean(pA && pB && pA === pB);
+        },
+
+        _buildSeedItem(track, album = null) {
+            const ap = window.AudioPlayer;
+            const dispAlb = (ap && typeof ap.getNowPlayingDisplayData === "function") ? ap.getNowPlayingDisplayData().album : null;
+            const alb = album || dispAlb || (ap && ap.currentAlbum) || {};
+            const fp = track.filepath || track.path || "";
+            return {
+                title: track.title || track.filename || "Piste",
+                artist: track.artist || alb.artist || "Artiste inconnu",
+                album: track.album || alb.title || "",
+                year: track.year || alb.year || "",
+                genre: track.genre || alb.genre || "",
+                filepath: fp,
+                path: fp,
+                duration: track.duration || "--:--",
+                duration_seconds: track.duration_seconds || track.duration_sec || 0,
+                format: track.format || (fp.split(".").pop() || "M4A").toUpperCase(),
+                track_number: track.track_number || "",
+                cover_url: track.cover_url || alb.cover_url || (alb.path ? `/api/audio/cover?path=${encodeURIComponent(alb.path)}` : "/static/placeholder-cover.svg"),
+                album_path: track.album_path || alb.path || "",
+                stream_url: track.stream_url || `/api/audio/stream-local?path=${encodeURIComponent(fp)}`,
+                type: "audio",
+            };
+        },
+
         getAutoTrackCount() {
             const ap = window.AudioPlayer;
             if (!ap || !Array.isArray(ap.userQueue)) return 0;
@@ -353,9 +394,10 @@
 
         confirmInterruptIfNeeded(actionFn, opts = {}) {
             if (typeof actionFn !== "function") return Promise.resolve(false);
-            const isStartNewMix = Boolean(opts && opts.isStartNewMix);
+            const mode = opts && opts.mode ? opts.mode : (opts && opts.isStartNewMix ? "replace" : "cut");
+            const keepsMixActive = (mode === "replace" || mode === "regenerate");
 
-            if (!this.isActiveMixSession()) {
+            if (mode !== "disable" && !this.isActiveMixSession() && !(mode === "regenerate" && this.state.enabled)) {
                 actionFn();
                 return Promise.resolve(true);
             }
@@ -376,22 +418,39 @@
             }
 
             if (typeof window.showModalConfirm !== "function") {
-                if (!isStartNewMix) this._cutActiveMixSilently();
+                if (!keepsMixActive && mode !== "disable") this._cutActiveMixSilently();
                 actionFn();
                 return Promise.resolve(true);
             }
 
+            let titleKey = "localMix.confirmCut.title";
+            let msgKey = "localMix.confirmCut.message";
+            let btnKey = "localMix.confirmCut.confirmBtn";
+            if (mode === "replace") {
+                titleKey = "localMix.confirmCut.titleReplace";
+                msgKey = "localMix.confirmCut.messageReplace";
+                btnKey = "localMix.confirmCut.replaceBtn";
+            } else if (mode === "regenerate") {
+                titleKey = "localMix.confirmRegenerate.title";
+                msgKey = "localMix.confirmRegenerate.message";
+                btnKey = "localMix.confirmRegenerate.confirmBtn";
+            } else if (mode === "disable") {
+                titleKey = "localMix.confirmDisable.title";
+                msgKey = "localMix.confirmDisable.message";
+                btnKey = "localMix.confirmDisable.confirmBtn";
+            }
+
             this._confirmModalOpen = true;
-            const title = tk(isStartNewMix ? "localMix.confirmCut.titleReplace" : "localMix.confirmCut.title");
-            const message = tk(isStartNewMix ? "localMix.confirmCut.messageReplace" : "localMix.confirmCut.message");
-            const confirmLabel = tk(isStartNewMix ? "localMix.confirmCut.replaceBtn" : "localMix.confirmCut.confirmBtn");
+            const title = tk(titleKey);
+            const message = tk(msgKey);
+            const confirmLabel = tk(btnKey);
             const cancelLabel = tk("localMix.confirmCut.cancelBtn");
 
             return window.showModalConfirm(title, message, confirmLabel, false, cancelLabel)
                 .then((confirmed) => {
                     this._confirmModalOpen = false;
                     if (!confirmed) return false;
-                    if (!isStartNewMix) {
+                    if (!keepsMixActive && mode !== "disable") {
                         this._cutActiveMixSilently();
                     }
                     actionFn();
@@ -401,6 +460,101 @@
                     this._confirmModalOpen = false;
                     return false;
                 });
+        },
+
+        async activateOnCurrentTrackWithoutRestart({ silentSwitchView = false, track = null, album = null } = {}) {
+            const ap = window.AudioPlayer;
+            if (!ap) return [];
+            const cur = track || this.getActiveLocalAudioTrack();
+            if (!cur || !this.isLocalAudioTrack(cur)) return [];
+
+            const seedItem = this._buildSeedItem(cur, album);
+            const fp = seedItem.filepath;
+            const wasEnabled = Boolean(this.state.enabled);
+
+            // Activer le Mix sans jamais recharger la source audio ni modifier currentTime
+            this.state.enabled = true;
+            this._emptyCooldownUntil = 0;
+            this._exhausted = false;
+            const disabledRepeat = this._disableRepeatIfNeeded();
+            this._savePrefs();
+
+            // Purger uniquement les anciennes pistes auto (conserver les pistes manuelles + File)
+            const discarded = [];
+            if (Array.isArray(ap.userQueue)) {
+                ap.userQueue = ap.userQueue.filter((it) => {
+                    if (it && it.autoMix) {
+                        discarded.push(it.filepath || it.path || "");
+                        return false;
+                    }
+                    return true;
+                });
+                this._mixGeneration++;
+                if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
+                if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") ap.renderQueueDrawer();
+            }
+
+            // Basculer le flux en mode Mix continu sans interrompre la lecture actuelle
+            ap._localMixSingleSeed = true;
+            this._recordHistory(seedItem);
+            this.syncUI();
+
+            if (!silentSwitchView && typeof ap.switchToNowPlayingIfNotInAllView === "function") {
+                ap.switchToNowPlayingIfNotInAllView();
+            }
+
+            const added = await this._fetchMixBatch({
+                count: 6,
+                seedTrack: seedItem,
+                extraExcludes: [fp].concat(discarded),
+                silent: true,
+            });
+            if (added.length > 0) {
+                toast(
+                    wasEnabled
+                        ? tk("localMix.toast.regenerated", { count: added.length })
+                        : tk("localMix.toast.started", { title: seedItem.title, count: added.length }),
+                    "success"
+                );
+            } else if (!wasEnabled) {
+                const profLabel = tk(`localMix.profile.${this.state.profile}`);
+                toast(
+                    disabledRepeat
+                        ? tk("localMix.toast.repeatDisabled")
+                        : tk("localMix.toast.enabled", { profile: profLabel }),
+                    "info"
+                );
+            }
+            this.syncUI();
+            return added;
+        },
+
+        requestDisableWithConfirm() {
+            const activeTrack = this.getActiveLocalAudioTrack();
+            if (!this.state.enabled) return Promise.resolve(false);
+            if (!activeTrack) return Promise.resolve(false);
+            if (this._guardPartyLock(() => this.requestDisableWithConfirm())) return Promise.resolve(false);
+
+            return this.confirmInterruptIfNeeded(() => {
+                const ap = window.AudioPlayer;
+                const cur = this.getActiveLocalAudioTrack() || activeTrack;
+                this.state.enabled = false;
+                this._mixGeneration++;
+                this._emptyCooldownUntil = 0;
+                this._exhausted = false;
+                this._savePrefs();
+                this.clearAutoTracks({ silent: true });
+                if (ap && typeof ap.reanchorPlaybackToCurrentAlbum === "function") {
+                    ap.reanchorPlaybackToCurrentAlbum(cur);
+                } else if (ap) {
+                    ap._localMixSingleSeed = false;
+                }
+                this.syncUI();
+                toast(tk("localMix.toast.disabled"), "info");
+                if (ap && ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") {
+                    ap.renderQueueDrawer();
+                }
+            }, { mode: "disable", skipPartyLockCheck: true });
         },
 
         setEnabled(enabled, opts = {}) {
@@ -443,8 +597,14 @@
         },
 
         toggleEnabled() {
+            const activeTrack = this.getActiveLocalAudioTrack();
+            if (!activeTrack) return;
             if (this._guardPartyLock(() => this.toggleEnabled())) return;
-            this.setEnabled(!this.state.enabled);
+            if (this.state.enabled) {
+                this.requestDisableWithConfirm();
+            } else {
+                this.activateOnCurrentTrackWithoutRestart({ silentSwitchView: true, track: activeTrack });
+            }
         },
 
         setProfile(profileId, opts = {}) {
@@ -622,38 +782,42 @@
             if (!opts._skipPartyLock && this._guardPartyLock(() => this.startMixFromTrack(track, album, Object.assign({}, opts, { _skipPartyLock: true })))) return [];
             const ap = window.AudioPlayer;
             if (!ap) return [];
-            const alb = album || ap.currentAlbum || {};
             const fp = track.filepath || track.path || "";
             if (!fp || VIDEO_EXT_RE.test(fp) || track.is_online || track.video_id) {
                 toast(tk("localMix.status.suspendedNoSeed"), "warning");
                 return [];
             }
 
+            // Cas 1 : la piste demandée EST déjà la piste locale en lecture / en pause → zéro redémarrage
+            if (this.isSameAsCurrentTrack(track)) {
+                if (this.state.enabled && !opts._confirmedMixInterrupt) {
+                    this.confirmInterruptIfNeeded(
+                        () => this.activateOnCurrentTrackWithoutRestart({
+                            silentSwitchView: Boolean(opts.silentSwitchView),
+                            track,
+                            album,
+                        }),
+                        { mode: "regenerate", skipPartyLockCheck: true }
+                    );
+                    return [];
+                }
+                return await this.activateOnCurrentTrackWithoutRestart({
+                    silentSwitchView: Boolean(opts.silentSwitchView),
+                    track,
+                    album,
+                });
+            }
+
+            // Cas 2 : une autre piste B pendant qu'un Mix est actif → confirmation avant remplacement
             if (!opts._confirmedMixInterrupt && this.isActiveMixSession()) {
                 this.confirmInterruptIfNeeded(
                     () => this.startMixFromTrack(track, album, Object.assign({}, opts, { _confirmedMixInterrupt: true, _skipPartyLock: true })),
-                    { isStartNewMix: true, skipPartyLockCheck: true }
+                    { mode: "replace", skipPartyLockCheck: true }
                 );
                 return [];
             }
 
-            const seedItem = {
-                title: track.title || track.filename || "Piste",
-                artist: track.artist || alb.artist || "Artiste inconnu",
-                album: track.album || alb.title || "",
-                year: track.year || alb.year || "",
-                genre: track.genre || alb.genre || "",
-                filepath: fp,
-                path: fp,
-                duration: track.duration || "--:--",
-                duration_seconds: track.duration_seconds || track.duration_sec || 0,
-                format: track.format || (fp.split(".").pop() || "M4A").toUpperCase(),
-                track_number: track.track_number || "",
-                cover_url: track.cover_url || alb.cover_url || (alb.path ? `/api/audio/cover?path=${encodeURIComponent(alb.path)}` : "/static/placeholder-cover.svg"),
-                album_path: track.album_path || alb.path || "",
-                stream_url: track.stream_url || `/api/audio/stream-local?path=${encodeURIComponent(fp)}`,
-                type: "audio",
-            };
+            const seedItem = this._buildSeedItem(track, album);
 
             // Activer le Mix local et désengager la répétition bloquante
             this.state.enabled = true;
@@ -844,49 +1008,64 @@
         },
 
         syncUI() {
+            const activeLocalTrack = this.getActiveLocalAudioTrack();
+            const isUnavailable = !activeLocalTrack;
             const susp = this.getSuspensionReason();
-            const isEffectivelyActive = this.state.enabled && !susp;
+            const isEffectivelyActive = !isUnavailable && this.state.enabled && !susp;
             const autoCount = this.getAutoTrackCount();
+            const disabledTitle = tk("localMix.disabled.noLocalTrack");
+            const normalTitle = `${tk("localMix.title")} — ${this._getStatusText()}`;
 
             // Bouton compact mini-barre
             const miniBtn = document.getElementById("mini-player-mix-btn");
             const miniDot = document.getElementById("mini-player-mix-dot");
             if (miniBtn) {
-                miniBtn.classList.toggle("active", this.state.enabled);
-                miniBtn.classList.toggle("is-suspended", this.state.enabled && Boolean(susp));
-                miniBtn.setAttribute("aria-pressed", String(this.state.enabled));
-                miniBtn.title = `${tk("localMix.title")} — ${this._getStatusText()}`;
+                miniBtn.disabled = isUnavailable;
+                miniBtn.setAttribute("aria-disabled", String(isUnavailable));
+                miniBtn.classList.toggle("is-disabled-no-track", isUnavailable);
+                miniBtn.classList.toggle("active", !isUnavailable && this.state.enabled);
+                miniBtn.classList.toggle("is-suspended", !isUnavailable && this.state.enabled && Boolean(susp));
+                miniBtn.setAttribute("aria-pressed", String(!isUnavailable && this.state.enabled));
+                miniBtn.title = isUnavailable ? disabledTitle : normalTitle;
             }
             if (miniDot) {
-                miniDot.style.display = this.state.enabled ? "block" : "none";
+                miniDot.style.display = (!isUnavailable && this.state.enabled) ? "block" : "none";
                 miniDot.classList.toggle("is-paused", Boolean(susp));
             }
 
             // Bouton compact vue « En cours d'écoute »
             const mainBtn = document.getElementById("player-btn-local-mix");
             if (mainBtn) {
-                mainBtn.classList.toggle("active", this.state.enabled);
-                mainBtn.classList.toggle("is-suspended", this.state.enabled && Boolean(susp));
-                mainBtn.setAttribute("aria-pressed", String(this.state.enabled));
-                mainBtn.title = `${tk("localMix.title")} — ${this._getStatusText()}`;
+                mainBtn.disabled = isUnavailable;
+                mainBtn.setAttribute("aria-disabled", String(isUnavailable));
+                mainBtn.classList.toggle("is-disabled-no-track", isUnavailable);
+                mainBtn.classList.toggle("active", !isUnavailable && this.state.enabled);
+                mainBtn.classList.toggle("is-suspended", !isUnavailable && this.state.enabled && Boolean(susp));
+                mainBtn.setAttribute("aria-pressed", String(!isUnavailable && this.state.enabled));
+                mainBtn.title = isUnavailable ? disabledTitle : normalTitle;
             }
 
             // Panneau dans le tiroir File d'attente
             const panel = document.getElementById("queue-local-mix-panel");
             if (panel) {
                 panel.classList.toggle("is-active", isEffectivelyActive);
-                panel.classList.toggle("is-enabled", this.state.enabled);
-                panel.classList.toggle("is-suspended", this.state.enabled && Boolean(susp));
+                panel.classList.toggle("is-enabled", !isUnavailable && this.state.enabled);
+                panel.classList.toggle("is-suspended", !isUnavailable && this.state.enabled && Boolean(susp));
+                panel.classList.toggle("is-unavailable", isUnavailable);
             }
             const toggleBtn = document.getElementById("btn-local-mix-toggle");
             if (toggleBtn) {
-                toggleBtn.classList.toggle("active", this.state.enabled);
-                toggleBtn.setAttribute("aria-pressed", String(this.state.enabled));
-                toggleBtn.textContent = this.state.enabled ? tk("localMix.on") : tk("localMix.off");
+                toggleBtn.disabled = isUnavailable;
+                toggleBtn.setAttribute("aria-disabled", String(isUnavailable));
+                toggleBtn.classList.toggle("is-disabled-no-track", isUnavailable);
+                toggleBtn.classList.toggle("active", !isUnavailable && this.state.enabled);
+                toggleBtn.setAttribute("aria-pressed", String(!isUnavailable && this.state.enabled));
+                toggleBtn.textContent = (!isUnavailable && this.state.enabled) ? tk("localMix.on") : tk("localMix.off");
+                toggleBtn.title = isUnavailable ? disabledTitle : normalTitle;
             }
             const statusEl = document.getElementById("local-mix-status-text");
             if (statusEl) {
-                statusEl.textContent = this._getStatusText();
+                statusEl.textContent = isUnavailable ? disabledTitle : this._getStatusText();
             }
             document.querySelectorAll("#queue-local-mix-panel .mix-profile-pill").forEach((pill) => {
                 const pid = pill.getAttribute("data-mix-profile");
