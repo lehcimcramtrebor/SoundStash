@@ -495,7 +495,21 @@ class DownloadManager:
             error_403_count = 0
             bot_detected = False
             cookie_expired = False
+            yt_dlp_error_lines = []
+            yt_dlp_warning_lines = []
+            js_challenge_failed = False
             _leftover = ""  # Buffer pour les lignes incomplètes entre les chunks
+
+            def _record_yt_dlp_diag(line: str, line_lower: str):
+                nonlocal js_challenge_failed
+                if line.startswith("ERROR:"):
+                    if line[:300] not in yt_dlp_error_lines and len(yt_dlp_error_lines) < 5:
+                        yt_dlp_error_lines.append(line[:300])
+                elif line.startswith("WARNING:"):
+                    if line[:300] not in yt_dlp_warning_lines and len(yt_dlp_warning_lines) < 5:
+                        yt_dlp_warning_lines.append(line[:300])
+                if any(k in line_lower for k in ("signature solving failed", "n challenge solving failed", "error solving", "[jsc]")):
+                    js_challenge_failed = True
 
             while True:
                 # Lecture par chunks : yt-dlp envoie les lignes de progression avec \r
@@ -540,6 +554,8 @@ class DownloadManager:
                     if "403" in decoded_line and "error" in line_lower:
                         error_403_count += 1
 
+                    _record_yt_dlp_diag(decoded_line, line_lower)
+
                     progress_info = self._parse_progress_line(decoded_line)
 
                     await self.broadcast("log", {
@@ -569,6 +585,7 @@ class DownloadManager:
                     bot_detected = True
                 if "403" in decoded_line and "error" in line_lower:
                     error_403_count += 1
+                _record_yt_dlp_diag(decoded_line, line_lower)
                 progress_info = self._parse_progress_line(decoded_line)
                 await self.broadcast("log", {"text": decoded_line, "progress": progress_info, "task_id": task["id"]})
 
@@ -662,10 +679,18 @@ class DownloadManager:
                         logger.error(f"Échec total du téléchargement (HTTP 403 Forbidden sur {error_403_count} tentatives) | url={url}")
                         err_reason = "http_403"
                         err_msg = f"Le téléchargement a été refusé par YouTube (Erreur HTTP 403 Forbidden sur {error_403_count} tentative(s))."
+                    elif js_challenge_failed:
+                        logger.error(f"Échec total du téléchargement : Échec de résolution du défi JS YouTube | url={url}")
+                        err_reason = "yt_dlp_outdated"
+                        err_msg = "YouTube a modifié sa protection et yt-dlp n'a pas pu résoudre le défi JS. Mettez à jour yt-dlp dans les Paramètres puis réessayez."
                     else:
                         logger.error(f"Échec total du téléchargement (code {process.returncode}) | aucun média audio récupéré | url={url}")
                         err_reason = "unknown"
                         err_msg = f"Le téléchargement a échoué (code {process.returncode}). Aucun fichier n'a pu être récupéré."
+
+                    if yt_dlp_error_lines or yt_dlp_warning_lines:
+                        diag = yt_dlp_error_lines + [w for w in yt_dlp_warning_lines if w not in yt_dlp_error_lines][:3]
+                        logger.error(f"Détails yt-dlp ({url}) : {' || '.join(diag)}")
 
                     _sweep_non_media_temp_dirs(temp_dir)
                     await self.broadcast("status", {

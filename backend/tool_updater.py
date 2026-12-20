@@ -16,6 +16,16 @@ YT_DLP_UPDATE_STATE_FILE = CONFIG_DIR / "yt_dlp_update_state.json"
 _update_lock = asyncio.Lock()
 _is_updating = False
 
+def _parse_version_tuple(version: str) -> tuple[int, ...]:
+    """Convertit une version yt-dlp (ex: '2026.12.18.232715') en tuple d'entiers comparable."""
+    if not version or version.strip().lower() == "inconnue":
+        return ()
+    parts = version.strip().split(".")
+    if not parts or not all(p.isdigit() for p in parts):
+        return ()
+    return tuple(int(p) for p in parts)
+
+
 def get_yt_dlp_version() -> str:
     """Récupère la version actuelle de yt-dlp."""
     try:
@@ -156,12 +166,20 @@ async def background_startup_check(cooldown_seconds: int = 86400):
         state = load_update_state()
         last_check = state.get("last_check_timestamp", 0)
         now = int(time.time())
-        if (now - last_check) < cooldown_seconds:
+        current_ver = get_yt_dlp_version()
+        last_ver = state.get("last_version")
+        current_tuple = _parse_version_tuple(current_ver)
+        last_tuple = _parse_version_tuple(last_ver or "")
+        is_regression = bool(current_tuple and last_tuple and current_tuple < last_tuple)
+
+        if is_regression:
+            logger.info(f"Régression yt-dlp détectée ({current_ver} < {last_ver}) — mise à jour immédiate malgré le cooldown.")
+        elif (now - last_check) < cooldown_seconds:
             logger.info(f"Vérification yt-dlp ignorée (dernier check il y a {(now - last_check) // 3600}h, cooldown {cooldown_seconds // 3600}h)")
             return
 
         logger.info("Vérification planifiée de yt-dlp en arrière-plan...")
-        res = await update_yt_dlp(force=False)
+        res = await update_yt_dlp(force=is_regression)
         if res.get("updated"):
             logger.info(f"✨ Auto-Update yt-dlp terminé : {res.get('new_version')}")
     except Exception as e:
