@@ -701,7 +701,13 @@ def uniformize_album(
                     elif effective_single_cat == "clip":
                         is_concert_dest = False
                     else:
-                        is_concert_dest = "concert" in str(final_file.parent).lower() or "[concert]" in str(final_file).lower() or is_concert
+                        is_concert_dest = "concert" in str(final_file.parent).lower() or "[concert]" in str(final_file).lower()
+                        if not is_concert_dest:
+                            # Même détection que l'éditeur (mots-clés, dossier, durée >= 10 min) via get_album_info
+                            try:
+                                is_concert_dest = bool(get_album_info(final_file).get("is_concert"))
+                            except Exception as e_concert:
+                                logger.debug(f"Détection concert indisponible pour {final_file.name}: {e_concert}")
 
                     dest_parent = v_dir / sanitize_name(final_artist) / ("Concerts" if is_concert_dest else "")
                     dest_parent.mkdir(parents=True, exist_ok=True)
