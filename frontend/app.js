@@ -56,6 +56,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setupWelcomeWizard();
     setupSleepTimerModal();
     if (window.PartyLock) window.PartyLock.init();
+    if (window.CollectionEditMode) window.CollectionEditMode.init();
     if (window.RadioManager) window.RadioManager.init();
     setupPlayerShortcutsAndWheel();
     setupSyncWatchIndicator();
@@ -308,8 +309,10 @@ function updateHeaderNowPlayingButton() {
     const isVideoBg = Boolean(window.isVideoPlayingInBackground && vPlayer && !vPlayer.paused);
 
     const ap = window.AudioPlayer;
-    const currentTrack = (ap && ap.playlist && ap.currentIndex >= 0 && ap.currentIndex < ap.playlist.length)
-        ? ap.playlist[ap.currentIndex]
+    const currentTrack = ap
+        ? (typeof ap.getEffectiveCurrentTrack === "function"
+            ? ap.getEffectiveCurrentTrack()
+            : ((ap.playlist && ap.currentIndex >= 0 && ap.currentIndex < ap.playlist.length) ? ap.playlist[ap.currentIndex] : null))
         : null;
 
     const isCurrentTrackVideo = Boolean(

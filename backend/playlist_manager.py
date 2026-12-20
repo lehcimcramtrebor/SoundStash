@@ -998,5 +998,143 @@ class PlaylistManager:
 
         return modified_playlists
 
+    def remap_file_paths(
+        self,
+        file_mapping: Dict[str, str],
+        meta_updates: Optional[Dict[str, Dict[str, Any]]] = None
+    ) -> int:
+        """Remappe les chemins de fichiers individuels et leurs métadonnées dans toutes les playlists personnalisées."""
+        if not file_mapping:
+            return 0
+
+        norm_map: Dict[str, str] = {}
+        norm_meta: Dict[str, Dict[str, Any]] = {}
+        for old_p, new_p in file_mapping.items():
+            try:
+                old_k = str(Path(old_p).resolve()).lower()
+                new_v = str(Path(new_p).resolve())
+            except Exception:
+                old_k = str(old_p).lower()
+                new_v = str(new_p)
+            norm_map[old_k] = new_v
+            if meta_updates and old_p in meta_updates:
+                norm_meta[old_k] = meta_updates[old_p]
+
+        self._ensure_dir()
+        modified_playlists = 0
+
+        for p_file in self.playlists_dir.glob("*.json"):
+            try:
+                with open(p_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+
+                items = data.get("items", [])
+                has_changed = False
+
+                for it in items:
+                    matched_key = None
+                    for field in ("path", "filepath"):
+                        val = it.get(field)
+                        if not val:
+                            continue
+                        try:
+                            vk = str(Path(val).resolve()).lower()
+                        except Exception:
+                            vk = str(val).lower()
+                        if vk in norm_map:
+                            matched_key = vk
+                            it[field] = norm_map[vk]
+                            has_changed = True
+
+                    if matched_key:
+                        new_fp = norm_map[matched_key]
+                        try:
+                            it["album_path"] = str(Path(new_fp).parent)
+                        except Exception:
+                            pass
+                        upd = norm_meta.get(matched_key)
+                        if upd:
+                            if upd.get("title"):
+                                it["title"] = upd["title"]
+                            if upd.get("artist"):
+                                it["artist"] = upd["artist"]
+                            if upd.get("album_title"):
+                                it["album_title"] = upd["album_title"]
+
+                if has_changed:
+                    data["items"] = items
+                    data["updated_at"] = int(time.time())
+                    with open(p_file, "w", encoding="utf-8") as f:
+                        json.dump(data, f, ensure_ascii=False, indent=2)
+                    modified_playlists += 1
+            except Exception as e:
+                logger.warning(f"Erreur remappage fichiers playlist {p_file.name}: {e}")
+
+        if modified_playlists > 0:
+            logger.info(f"Playlists : Chemins de fichiers remappés dans {modified_playlists} playlist(s).")
+
+        return modified_playlists
+
+    def remove_paths(self, deleted_paths: List[str | Path]) -> int:
+        """Retire de toutes les playlists personnalisées les éléments correspondant aux fichiers ou dossiers supprimés."""
+        if not deleted_paths:
+            return 0
+
+        norm_targets: List[str] = []
+        for dp in deleted_paths:
+            if not dp:
+                continue
+            try:
+                norm_targets.append(str(Path(dp).resolve()).lower().rstrip("\\/"))
+            except Exception:
+                norm_targets.append(str(dp).lower().rstrip("\\/"))
+
+        if not norm_targets:
+            return 0
+
+        def _is_deleted(val: str) -> bool:
+            if not val:
+                return False
+            try:
+                nv = str(Path(val).resolve()).lower().rstrip("\\/")
+            except Exception:
+                nv = str(val).lower().rstrip("\\/")
+            for t in norm_targets:
+                if nv == t or nv.startswith(t + os.sep) or nv.startswith(t + "/"):
+                    return True
+            return False
+
+        self._ensure_dir()
+        removed_total = 0
+
+        for p_file in self.playlists_dir.glob("*.json"):
+            try:
+                with open(p_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+
+                items = data.get("items", [])
+                kept = []
+                removed_here = 0
+                for it in items:
+                    fp = it.get("path") or it.get("filepath") or ""
+                    if fp and _is_deleted(fp):
+                        removed_here += 1
+                    else:
+                        kept.append(it)
+
+                if removed_here > 0:
+                    data["items"] = kept
+                    data["updated_at"] = int(time.time())
+                    with open(p_file, "w", encoding="utf-8") as f:
+                        json.dump(data, f, ensure_ascii=False, indent=2)
+                    removed_total += removed_here
+            except Exception as e:
+                logger.warning(f"Erreur purge chemins supprimés dans playlist {p_file.name}: {e}")
+
+        if removed_total > 0:
+            logger.info(f"Playlists : {removed_total} élément(s) retiré(s) suite à suppression disque.")
+
+        return removed_total
+
 
 playlist_manager = PlaylistManager()

@@ -183,6 +183,105 @@ class PlaybackStatsManager:
 
         return updated_count
 
+    def remap_file_paths(
+        self,
+        file_mapping: Dict[str, str],
+        meta_updates: Optional[Dict[str, Dict[str, Any]]] = None
+    ) -> int:
+        """Remappe les chemins de fichiers individuels et leurs métadonnées dans l'historique d'écoute."""
+        if not file_mapping:
+            return 0
+
+        norm_map: Dict[str, str] = {}
+        norm_meta: Dict[str, Dict[str, Any]] = {}
+        for old_p, new_p in file_mapping.items():
+            try:
+                old_k = str(Path(old_p).resolve()).lower()
+                new_v = str(Path(new_p).resolve())
+            except Exception:
+                old_k = str(old_p).lower()
+                new_v = str(new_p)
+            norm_map[old_k] = new_v
+            if meta_updates and old_p in meta_updates:
+                norm_meta[old_k] = meta_updates[old_p]
+
+        updated_count = 0
+        new_cache: Dict[str, Dict[str, Any]] = {}
+        for k, v in self._cache.items():
+            orig_p = v.get("path") or ""
+            try:
+                orig_k = str(Path(orig_p).resolve()).lower() if orig_p else k.lower()
+            except Exception:
+                orig_k = (orig_p or k).lower()
+
+            if orig_k in norm_map:
+                remapped = norm_map[orig_k]
+                v["path"] = remapped
+                upd = norm_meta.get(orig_k)
+                if upd:
+                    if upd.get("title"):
+                        v["title"] = upd["title"]
+                    if upd.get("artist"):
+                        v["artist"] = upd["artist"]
+                    if upd.get("album"):
+                        v["album"] = upd["album"]
+                    if upd.get("genre"):
+                        v["genre"] = upd["genre"]
+                try:
+                    new_k = str(Path(remapped).resolve()).lower()
+                except Exception:
+                    new_k = remapped.lower()
+                new_cache[new_k] = v
+                updated_count += 1
+            else:
+                new_cache[k] = v
+
+        if updated_count > 0:
+            self._cache = new_cache
+            self._save()
+            logger.info(f"Playback stats : {updated_count} piste(s) remappée(s) après édition.")
+
+        return updated_count
+
+    def remove_paths(self, deleted_paths: List[str | Path]) -> int:
+        """Supprime de l'historique les pistes correspondant à des fichiers ou dossiers supprimés."""
+        if not deleted_paths:
+            return 0
+
+        norm_targets: List[str] = []
+        for dp in deleted_paths:
+            if not dp:
+                continue
+            try:
+                norm_targets.append(str(Path(dp).resolve()).lower().rstrip("\\/"))
+            except Exception:
+                norm_targets.append(str(dp).lower().rstrip("\\/"))
+
+        if not norm_targets:
+            return 0
+
+        keys_to_remove = []
+        for k, v in self._cache.items():
+            orig_p = v.get("path") or ""
+            try:
+                nv = str(Path(orig_p).resolve()).lower().rstrip("\\/") if orig_p else ""
+            except Exception:
+                nv = str(orig_p).lower().rstrip("\\/")
+            if not nv:
+                continue
+            for t in norm_targets:
+                if nv == t or nv.startswith(t + os.sep) or nv.startswith(t + "/"):
+                    keys_to_remove.append(k)
+                    break
+
+        if keys_to_remove:
+            for k in keys_to_remove:
+                self._cache.pop(k, None)
+            self._save()
+            logger.info(f"Playback stats : {len(keys_to_remove)} entrée(s) purgée(s) suite à suppression disque.")
+
+        return len(keys_to_remove)
+
     def get_stats_summary(self) -> Dict[str, Any]:
         """Retourne un résumé global des écoutes."""
         total_plays = sum(t.get("play_count", 0) for t in self._cache.values())

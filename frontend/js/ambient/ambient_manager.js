@@ -820,8 +820,12 @@ const AmbientVisualizer = {
         }
 
         // Synchroniser piste actuelle
-        const cur = (player.activePlaylist && player.activePlaylist[player.currentIndex]) ||
-                    (player.playlist && player.playlist[player.currentIndex]);
+        const cur = (typeof player.getEffectiveCurrentTrack === "function")
+            ? player.getEffectiveCurrentTrack()
+            : ((player.currentTrackIsFromQueue && player.currentQueueTrack)
+                ? player.currentQueueTrack
+                : ((player.activePlaylist && player.activePlaylist[player.currentIndex]) ||
+                   (player.playlist && player.playlist[player.currentIndex])));
         if (cur) {
             player.updateCurrentTrackUI(cur);
         }

@@ -1,4 +1,4 @@
-# 🎵 SoundStash v6.1.3
+# 🎵 SoundStash v6.2.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -11,6 +11,21 @@
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v6.2.0
+
+### ✏️ Mode Édition de Collection (Activé depuis l'Atelier) & Synchronisation Tags ➔ Fichiers
+- **Mode Édition Verrouillé depuis l'Atelier** : Désactivé par défaut au démarrage (et coupé automatiquement en **Mode Soirée**), le Mode Édition s'active exclusivement via le bouton **`Mode Édition`** dans l'en-tête de l'Atelier. Une pastille **`✏️ Mode Édition actif · ✕ Quitter`** apparaît dans l'interface principale pour garder un contrôle visuel permanent.
+- **Renommage, Déplacement & Réorganisation depuis l'Interface Principale** : Renommez des **artistes**, **genres**, **albums** ou **titres**, déplacez une piste vers un autre album/artiste ou réorganisez la tracklist (glisser-déposer, flèches `▲`/`▼`, renumérotation `01..N`) directement depuis les grilles, le Détail Album, la vue `Tout`, les résultats de recherche, `En cours d'écoute` et le Hub Vidéo.
+- **Suppression Sécurisée avec Prévisualisation & Cascade** : Modale de confirmation détaillant l'emplacement, la taille, le nombre de fichiers et les nettoyages en cascade (dernier titre d'un album ou dernier album d'un artiste). Envoi vers la **Corbeille Windows** par défaut, avec option explicite de **suppression définitive**.
+- **Moteur Backend Atomique (`backend/collection_editor.py`)** : Toutes les modifications sont sérialisées avec `LibrarySync` et mettent à jour instantanément les tags `kid3-cli` (sessions batch isolées avec `select none`), les fichiers et dossiers sur disque (renommage deux phases sans collision, respect de la hiérarchie `Artiste / Album / XX - Titre.ext`), l'indexothèque, les playlists utilisateur, les statistiques d'écoute et la signature `LibraryWatcher`.
+- **Continuité de Lecture & Verrous NTFS** : Libération ciblée des handles audio avant suppression/renommage et reprise automatique au même timecode après déplacement.
+
+### 🐛 Corrections de Bugs
+- **Indicateur de lecture & égaliseur animé sur les morceaux intercalés (« Ensuite » / « + File »)** : La piste réellement jouée depuis la file prioritaire est désormais correctement surlignée et animée dans toutes les vues (`Détail Album`, `Tout`, `En cours d'écoute`, `Playlists`, `Mode Ambiance`, `MediaSession` et bouton header), avec reprise exacte de l'album d'origine à la fin de la file.
+- **Icône SVG « Tags par lot »** : Correction du chemin SVG `local_offer` tronqué dans `frontend/index.html` (`0` erreur console JavaScript).
 
 ---
 

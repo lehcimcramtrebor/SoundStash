@@ -1040,6 +1040,14 @@ function updateEditorExportUIState() {
 // =========================================================
 async function confirmDeleteCollectionItem(targetPath, itemType = "album", itemName = "") {
     if (!targetPath) return;
+    if (window.CollectionEditMode && typeof window.CollectionEditMode.confirmAndDelete === "function") {
+        return window.CollectionEditMode.confirmAndDelete({
+            path: targetPath,
+            type: itemType,
+            name: itemName,
+            bypassModeCheck: true
+        });
+    }
 
     let info = {
         path: targetPath,

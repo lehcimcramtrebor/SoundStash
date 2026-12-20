@@ -994,6 +994,7 @@ const UserPlaylists = {
                     } catch (e) {}
                 }
             }
+            tr.setAttribute("data-track-path", itemPath || "");
             let coverSrc = "";
             if (isVideo) {
                 coverSrc = item.thumbnail_url || item.cover_url || (itemPath ? `/api/videos/thumbnail?path=${encodeURIComponent(itemPath)}` : "") || "/static/placeholder-cover.svg";

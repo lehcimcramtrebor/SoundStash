@@ -244,6 +244,86 @@ const AudioPlayer = {
     endOfAlbumBehavior: "stop", // "stop" | "repeat" | "random"
     isQueueDrawerOpen: false,
 
+    _normTrackPath(p) {
+        if (!p) return "";
+        return String(p).replace(/[\\/]+/g, "/").toLowerCase().replace(/\/+$/, "");
+    },
+
+    getEffectiveCurrentTrack() {
+        if (this.currentTrackIsFromQueue && this.currentQueueTrack) {
+            return this.currentQueueTrack;
+        }
+        return (this.activePlaylist && this.activePlaylist[this.currentIndex])
+            || (this.playlist && this.playlist[this.currentIndex])
+            || null;
+    },
+
+    getEffectiveActiveAlbumPath() {
+        if (this.currentTrackIsFromQueue && this.currentQueueTrack) {
+            if (this.currentQueueTrack.album_path) {
+                return this.currentQueueTrack.album_path;
+            }
+            const rawFp = this.currentQueueTrack.filepath || this.currentQueueTrack.path || "";
+            if (rawFp) {
+                const norm = String(rawFp).replace(/\\/g, "/");
+                const lastSlash = norm.lastIndexOf("/");
+                if (lastSlash > 0) return rawFp.slice(0, lastSlash);
+            }
+            return "";
+        }
+        if (this.activeAlbumPath && (this.activeAlbumPath.startsWith("system:") || this.activeAlbumPath.startsWith("playlist:"))) {
+            const eff = this.getEffectiveCurrentTrack();
+            return (eff && eff.album_path) ? eff.album_path : this.activeAlbumPath;
+        }
+        return this.activeAlbumPath || (this.currentAlbum && this.currentAlbum.path) || "";
+    },
+
+    isAlbumCurrentlyActive(albumPath) {
+        const normAlb = this._normTrackPath(albumPath);
+        if (!normAlb) return false;
+        const normActiveAlb = this._normTrackPath(this.getEffectiveActiveAlbumPath());
+        if (normActiveAlb && normAlb === normActiveAlb) return true;
+        const curTrack = this.getEffectiveCurrentTrack();
+        const normCurFp = this._normTrackPath(curTrack && (curTrack.filepath || curTrack.path || curTrack.rel_path));
+        if (normCurFp && normCurFp.startsWith(normAlb + "/")) return true;
+        return false;
+    },
+
+    isTrackCurrentlyPlaying({ trackPath = "", albumPath = "", trackIndex = -1, title = "", streamUrl = "", inPlaylistView = false } = {}) {
+        const cur = this.getEffectiveCurrentTrack();
+        if (!cur) return false;
+        const normTrk = this._normTrackPath(trackPath);
+        const normCur = this._normTrackPath(cur.filepath || cur.path || cur.rel_path);
+
+        if (this.currentTrackIsFromQueue && this.currentQueueTrack) {
+            if (normTrk && normCur) return normTrk === normCur;
+            if (streamUrl && cur.stream_url) return streamUrl === cur.stream_url;
+            return Boolean(
+                albumPath && cur.album_path &&
+                this._normTrackPath(albumPath) === this._normTrackPath(cur.album_path) &&
+                title && cur.title &&
+                title.trim().toLowerCase() === cur.title.trim().toLowerCase()
+            );
+        }
+
+        if (inPlaylistView) return trackIndex === this.currentIndex;
+        if (normTrk && normCur) return normTrk === normCur;
+        return Boolean(
+            albumPath && this.activeAlbumPath &&
+            this._normTrackPath(albumPath) === this._normTrackPath(this.activeAlbumPath) &&
+            trackIndex === this.currentIndex
+        );
+    },
+
+    getActiveTrackScrollKey() {
+        if (this.currentTrackIsFromQueue && this.currentQueueTrack) {
+            const q = this.currentQueueTrack;
+            const norm = this._normTrackPath(q.filepath || q.path || q.rel_path);
+            return "queue:" + (norm || q.stream_url || q.title || "");
+        }
+        return "ctx:" + this._normTrackPath(this.activeAlbumPath) + ":" + String(this.currentIndex);
+    },
+
     formatTrackBadge(trk) {
         if (!trk) return "M4A";
         const fmt = (trk.format || (trk.filepath ? trk.filepath.split('.').pop() : "M4A")).toUpperCase();
@@ -2147,10 +2227,11 @@ const AudioPlayer = {
      * - N'effectue aucun scroll superflu si le morceau est déjà confortablement visible
      */
     scrollToActiveTrack(force = false) {
-        if (!force && this._lastScrolledTrackIndex === this.currentIndex) {
+        const scrollKey = this.getActiveTrackScrollKey();
+        if (!force && this._lastScrolledTrackKey === scrollKey) {
             return;
         }
-        this._lastScrolledTrackIndex = this.currentIndex;
+        this._lastScrolledTrackKey = scrollKey;
         this.cancelPendingScrolls();
 
         this._scrollRafId = requestAnimationFrame(() => {
@@ -2472,7 +2553,9 @@ const AudioPlayer = {
             }
 
             case "album": {
-                const albPath = (this.currentAlbum && this.currentAlbum.path) || o.path || this.activeAlbumPath;
+                const albPath = (this.currentTrackIsFromQueue && this.currentQueueTrack && this.currentQueueTrack.album_path)
+                    ? this.currentQueueTrack.album_path
+                    : ((this.currentAlbum && this.currentAlbum.path) || o.path || this.activeAlbumPath);
                 if (albPath && String(albPath).startsWith("online:")) {
                     if (this.currentView !== "now-playing") this.setView("now-playing");
                     this.renderPlayerTab();
@@ -3532,6 +3615,9 @@ const AudioPlayer = {
             if (typeof syncPlayerControlsHeight === "function") {
                 syncPlayerControlsHeight();
             }
+            if (window.CollectionEditMode && typeof window.CollectionEditMode.updateUI === "function") {
+                window.CollectionEditMode.updateUI();
+            }
         }
 
         if (this.currentView === "albums") {
@@ -3624,6 +3710,14 @@ const AudioPlayer = {
                 <div class="player-album-card" data-path="${escapeHtml(alb.path)}" title="${escapeHtml(alb.artist)} — ${escapeHtml(alb.title)}">
                     <div class="player-card-thumb-wrap">
                         <span class="player-card-type-badge ${badgeInfo.class}">${badgeInfo.label}</span>
+                        <div class="player-card-edit-overlay col-edit-only">
+                            <button type="button" class="btn-card-edit-action is-edit" data-action="edit-album" title="Éditer / Réorganiser cet album">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                            </button>
+                            <button type="button" class="btn-card-edit-action is-delete" data-action="delete-album" title="Supprimer cet album">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                            </button>
+                        </div>
                         <img class="player-card-thumb" src="${coverUrl}" alt="Cover" loading="lazy" onerror="window.handleCoverError(this);">
                         <div class="player-card-quick-actions">
                             <button type="button" class="btn-card-quick-action" data-action="shuffle-album" title="Lire cet album en mode aléatoire">
@@ -3710,9 +3804,26 @@ const AudioPlayer = {
                     });
                     return;
                 }
+                if (action === "edit-album") {
+                    e.stopPropagation();
+                    if (window.CollectionEditMode) window.CollectionEditMode.openEditAlbumModal(p);
+                    return;
+                }
+                if (action === "delete-album") {
+                    e.stopPropagation();
+                    const albData = (this.libraryAlbums || []).find(a => a.path === p);
+                    if (window.CollectionEditMode) {
+                        window.CollectionEditMode.confirmAndDelete({
+                            path: p,
+                            type: "album",
+                            name: albData?.title || p.split(/[\\/]/).pop()
+                        });
+                    }
+                    return;
+                }
 
                 // Clic sur la carte (hors boutons d'action) → ouvrir le détail
-                if (!e.target.closest(".btn-card-quick-action") && !e.target.closest(".player-card-play-btn")) {
+                if (!e.target.closest(".btn-card-quick-action") && !e.target.closest(".btn-card-edit-action") && !e.target.closest(".player-card-play-btn")) {
                     if (!this.savedScrollPositions) this.savedScrollPositions = {};
                     this.savedScrollPositions[this.currentView || "albums"] = window.scrollY || document.documentElement.scrollTop || 0;
                     this.openAlbumDetail(p);
@@ -3877,7 +3988,7 @@ const AudioPlayer = {
         const firstFormat = (rawTracks[0] && (rawTracks[0].format || (rawTracks[0].filepath && rawTracks[0].filepath.split('.').pop()))) || "M4A";
         const yearStr = effectiveYear ? `📅 ${escapeHtml(String(effectiveYear))} • ` : "";
         const tracksCountStr = `${rawTracks.length} titre${rawTracks.length > 1 ? "s" : ""}`;
-        const isPlayingThisAlbum = Boolean(this.activeAlbumPath && this.activeAlbumPath === albumPath);
+        const isPlayingThisAlbum = this.isAlbumCurrentlyActive(albumPath);
 
         if (this.currentAlbum && this.currentAlbum.path === albumPath) {
             if (effectiveYear) this.currentAlbum.year = effectiveYear;
@@ -3889,12 +4000,18 @@ const AudioPlayer = {
         // OPT: Array.push + join au lieu de concaténation string (évite la pression O(n²))
         const trackParts = [];
         rawTracks.forEach((trk, trkIdx) => {
-            const isThisTrackPlaying = isPlayingThisAlbum && (this.currentIndex === trkIdx);
+            const trkPath = trk.filepath || trk.path || (albumPath && trk.filename ? `${albumPath}\\${trk.filename}` : "");
+            const isThisTrackPlaying = this.isTrackCurrentlyPlaying({
+                trackPath: trkPath,
+                albumPath: albumPath,
+                trackIndex: trkIdx,
+                title: trk.title || trk.filename || ""
+            });
             const numStr = trk.track_number ? String(trk.track_number).padStart(2, '0') : String(trkIdx + 1).padStart(2, '0');
             const ext = (trk.format || (trk.filepath ? trk.filepath.split('.').pop() : "M4A")).toUpperCase();
 
             trackParts.push(`
-                <div class="player-track-item ${isThisTrackPlaying ? "active" : ""}" data-trk-idx="${trkIdx}" data-alb-path="${escapeHtml(albumPath)}">
+                <div class="player-track-item ${isThisTrackPlaying ? "active" : ""}" data-trk-idx="${trkIdx}" data-alb-path="${escapeHtml(albumPath)}" data-track-path="${escapeHtml(trkPath)}">
                     <div class="player-track-item-left">
                         <span class="player-equalizer-bars" style="display: ${isThisTrackPlaying && this.isPlaying ? "inline-flex" : "none"};">
                             <span class="player-equalizer-bar"></span>
@@ -3921,6 +4038,10 @@ const AudioPlayer = {
                             <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
                         </button>
+                        <button type="button" class="btn-track-action col-order-btn btn-detail-trk-up col-edit-only" title="Monter cette piste" ${trkIdx === 0 ? "disabled" : ""}>▲</button>
+                        <button type="button" class="btn-track-action col-order-btn btn-detail-trk-down col-edit-only" title="Descendre cette piste" ${trkIdx === rawTracks.length - 1 ? "disabled" : ""}>▼</button>
+                        <button type="button" class="btn-track-action col-edit-btn btn-detail-trk-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
+                        <button type="button" class="btn-track-action col-delete-btn btn-detail-trk-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
                     </div>
                     <span class="dense-track-format">${escapeHtml(this.formatTrackBadge(trk))}</span>
                     <span class="player-track-item-dur">${escapeHtml(trk.duration || "--:--")}</span>
@@ -3980,6 +4101,12 @@ const AudioPlayer = {
                                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                                 <span>➕ Playlist</span>
                             </button>
+                            <button type="button" class="btn-all-action is-col-edit btn-detail-alb-edit col-edit-only" title="Éditer et réorganiser cet album">
+                                <span>✏️ Éditer / Réorganiser</span>
+                            </button>
+                            <button type="button" class="btn-all-action is-col-delete btn-detail-alb-delete col-edit-only" title="Supprimer cet album du disque">
+                                <span>🗑️ Supprimer</span>
+                            </button>
                         </div>
                     </div>
 
@@ -4036,11 +4163,58 @@ const AudioPlayer = {
                         }
                         return;
                     }
+                    if (e.target.closest(".btn-detail-alb-edit")) {
+                        if (window.CollectionEditMode) window.CollectionEditMode.openEditAlbumModal(albumPath);
+                        return;
+                    }
+                    if (e.target.closest(".btn-detail-alb-delete")) {
+                        if (window.CollectionEditMode) {
+                            window.CollectionEditMode.confirmAndDelete({
+                                path: albumPath,
+                                type: "album",
+                                name: albumTitle
+                            });
+                        }
+                        return;
+                    }
 
                     // --- Boutons d'action Piste ---
                     const trackItem = e.target.closest(".player-track-item");
                     if (!trackItem) return;
                     const trkIdx = parseInt(trackItem.getAttribute("data-trk-idx"), 10);
+
+                    if (e.target.closest(".btn-detail-trk-up")) {
+                        if (window.CollectionEditMode) window.CollectionEditMode.moveTrackOrderQuick(albumPath, trkIdx, -1);
+                        return;
+                    }
+                    if (e.target.closest(".btn-detail-trk-down")) {
+                        if (window.CollectionEditMode) window.CollectionEditMode.moveTrackOrderQuick(albumPath, trkIdx, 1);
+                        return;
+                    }
+                    if (e.target.closest(".btn-detail-trk-edit")) {
+                        if (rawTracks[trkIdx] && window.CollectionEditMode) {
+                            window.CollectionEditMode.openEditTrackModal(rawTracks[trkIdx], {
+                                title: albumTitle,
+                                artist: albumArtist,
+                                year: effectiveYear,
+                                genre: albumGenre,
+                                path: albumPath
+                            });
+                        }
+                        return;
+                    }
+                    if (e.target.closest(".btn-detail-trk-delete")) {
+                        if (rawTracks[trkIdx] && window.CollectionEditMode) {
+                            const trk = rawTracks[trkIdx];
+                            const fp = trk.filepath || trk.path || (albumPath && trk.filename ? `${albumPath}\\${trk.filename}` : "");
+                            window.CollectionEditMode.confirmAndDelete({
+                                path: fp,
+                                type: "track",
+                                name: trk.title || trk.filename || "Titre"
+                            });
+                        }
+                        return;
+                    }
 
                     if (e.target.closest(".btn-detail-trk-play")) {
                         if (this.currentAlbum && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
@@ -4215,6 +4389,8 @@ const AudioPlayer = {
                             <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
                         </svg>
                     </button>
+                    <button type="button" class="btn-entity-edit btn-artist-edit col-edit-only" title="Renommer « ${escapeHtml(art.name)} »" data-artist="${escapeHtml(art.name)}">✏️</button>
+                    <button type="button" class="btn-entity-delete btn-artist-delete col-edit-only" title="Supprimer « ${escapeHtml(art.name)} » et tous ses albums" data-artist="${escapeHtml(art.name)}">🗑️</button>
 
                     </div>
                 </div>
@@ -4243,6 +4419,22 @@ const AudioPlayer = {
                     if (window.isPartyLockActive) return;
                     if (typeof window.searchArtistStrictUnowned === "function") {
                         window.searchArtistStrictUnowned(artName);
+                    }
+                    return;
+                }
+                if (e.target.closest(".btn-artist-edit")) {
+                    e.stopPropagation();
+                    if (window.CollectionEditMode) window.CollectionEditMode.openRenameArtistModal(artName);
+                    return;
+                }
+                if (e.target.closest(".btn-artist-delete")) {
+                    e.stopPropagation();
+                    if (window.CollectionEditMode) {
+                        window.CollectionEditMode.confirmAndDelete({
+                            type: "artist",
+                            artistName: artName,
+                            name: artName
+                        });
                     }
                     return;
                 }
@@ -4355,6 +4547,7 @@ const AudioPlayer = {
                             </svg>
                         </button>
                         ` : ''}
+                        <button type="button" class="btn-entity-edit btn-genre-edit col-edit-only" title="Renommer / attribuer le genre « ${escapeHtml(g.name)} »" data-genre="${escapeHtml(g.name)}">✏️</button>
                     </div>
                 </div>
             `;
@@ -4383,6 +4576,11 @@ const AudioPlayer = {
                     if (typeof window.searchGenreOnline === "function") {
                         window.searchGenreOnline(gName);
                     }
+                    return;
+                }
+                if (e.target.closest(".btn-genre-edit")) {
+                    e.stopPropagation();
+                    if (window.CollectionEditMode) window.CollectionEditMode.openRenameGenreModal(gName);
                     return;
                 }
 
@@ -4541,9 +4739,9 @@ const AudioPlayer = {
         const allContainer = document.getElementById("player-all-container");
         if (!allContainer) return;
 
-        const curTrack = (this.activePlaylist && this.activePlaylist[this.currentIndex]) || (this.playlist && this.playlist[this.currentIndex]);
-        const curTrackPath = curTrack ? (curTrack.filepath || curTrack.path || "") : "";
-        const curAlbPath = curTrack ? (curTrack.album_path || (this.activeAlbumPath && !this.activeAlbumPath.startsWith("system:") && !this.activeAlbumPath.startsWith("playlist:") ? this.activeAlbumPath : "")) : "";
+        const curTrack = this.getEffectiveCurrentTrack();
+        const curTrackPath = curTrack ? (curTrack.filepath || curTrack.path || curTrack.rel_path || "") : "";
+        const curAlbPath = this.getEffectiveActiveAlbumPath();
 
         // 1. Trouver l'élément piste cible et le bloc album cible
         let targetTrack = null;
@@ -4552,19 +4750,19 @@ const AudioPlayer = {
         // Stratégie A : Recherche directe par attribut data-track-path (100% robuste sur chemins Windows sans parsing CSS)
         if (curTrackPath) {
             const items = allContainer.querySelectorAll(".player-track-item, .dense-track-row");
-            const curNorm = curTrackPath.replace(/\\/g, "/").toLowerCase();
+            const curNorm = this._normTrackPath(curTrackPath);
             for (let i = 0; i < items.length; i++) {
                 const p = items[i].getAttribute("data-track-path");
                 if (!p) continue;
-                if (p === curTrackPath || p.replace(/\\/g, "/").toLowerCase() === curNorm) {
+                if (p === curTrackPath || this._normTrackPath(p) === curNorm) {
                     targetTrack = items[i];
                     break;
                 }
             }
         }
 
-        // Stratégie B : Recherche par chemin d'album et index de piste
-        if (!targetTrack && this.activeAlbumPath && !this.activeAlbumPath.startsWith("system:") && !this.activeAlbumPath.startsWith("playlist:")) {
+        // Stratégie B : Recherche par chemin d'album et index de piste (jamais utilisée pour un titre intercalé de la file)
+        if (!targetTrack && !this.currentTrackIsFromQueue && this.activeAlbumPath && !this.activeAlbumPath.startsWith("system:") && !this.activeAlbumPath.startsWith("playlist:")) {
             const albNorm = this.activeAlbumPath.replace(/\\/g, "/").toLowerCase();
             const items = allContainer.querySelectorAll(".player-track-item, .dense-track-row");
             for (let i = 0; i < items.length; i++) {
@@ -4675,13 +4873,7 @@ const AudioPlayer = {
     },
 
     _buildCatalogAlbumBlockHtml(alb, albIdx) {
-        const curTrack = (this.activePlaylist && this.activePlaylist[this.currentIndex]) || (this.playlist && this.playlist[this.currentIndex]);
-        const curTrackPath = curTrack ? (curTrack.filepath || curTrack.path || "") : "";
-        const curAlbPath = curTrack ? (curTrack.album_path || (this.activeAlbumPath && !this.activeAlbumPath.startsWith("system:") && !this.activeAlbumPath.startsWith("playlist:") ? this.activeAlbumPath : "")) : "";
-        const isPlayingThisAlbum = Boolean(
-            (curAlbPath && curAlbPath === alb.path) ||
-            (this.activeAlbumPath && this.activeAlbumPath === alb.path)
-        );
+        const isPlayingThisAlbum = this.isAlbumCurrentlyActive(alb.path);
         const coverUrl = alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}`;
         const yearStr = alb.year ? `📅 ${escapeHtml(String(alb.year))} • ` : "";
         const tracksCountStr = `${alb.tracks_count || (alb.tracks ? alb.tracks.length : 0)} titre(s)`;
@@ -4689,12 +4881,12 @@ const AudioPlayer = {
         let tracksHtml = "";
         (alb.tracks || []).forEach((trk, trkIdx) => {
             const trkPath = trk.filepath || trk.path || "";
-            const normCurTrackPath = curTrackPath ? curTrackPath.replace(/\\/g, "/").toLowerCase() : "";
-            const normTrkPath = trkPath ? trkPath.replace(/\\/g, "/").toLowerCase() : "";
-            const isThisTrackPlaying = Boolean(
-                (normCurTrackPath && normTrkPath && normCurTrackPath === normTrkPath) ||
-                (isPlayingThisAlbum && curTrack && curTrack.title && trk.title && curTrack.title.trim().toLowerCase() === trk.title.trim().toLowerCase())
-            );
+            const isThisTrackPlaying = this.isTrackCurrentlyPlaying({
+                trackPath: trkPath,
+                albumPath: alb.path,
+                trackIndex: trkIdx,
+                title: trk.title || ""
+            });
             const numStr = trk.track_number ? String(trk.track_number).padStart(2, '0') : String(trkIdx + 1).padStart(2, '0');
 
             tracksHtml += `
@@ -4725,6 +4917,10 @@ const AudioPlayer = {
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
                         </button>
+                        <button type="button" class="btn-track-action col-order-btn btn-cat-track-up col-edit-only" title="Monter cette piste" ${trkIdx === 0 ? "disabled" : ""}>▲</button>
+                        <button type="button" class="btn-track-action col-order-btn btn-cat-track-down col-edit-only" title="Descendre cette piste" ${trkIdx === (alb.tracks ? alb.tracks.length - 1 : 0) ? "disabled" : ""}>▼</button>
+                        <button type="button" class="btn-track-action col-edit-btn btn-cat-track-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
+                        <button type="button" class="btn-track-action col-delete-btn btn-cat-track-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
                     </div>
                     <span class="dense-track-format">${escapeHtml(this.formatTrackBadge(trk))}</span>
                     <span class="player-track-item-dur">${escapeHtml(trk.duration || "--:--")}</span>
@@ -4777,6 +4973,12 @@ const AudioPlayer = {
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
                         </button>
+                        <button type="button" class="btn-all-action is-col-edit btn-cat-alb-edit col-edit-only" title="Éditer / Réorganiser cet album">
+                            <span>✏️ Éditer</span>
+                        </button>
+                        <button type="button" class="btn-all-action is-col-delete btn-cat-alb-delete col-edit-only" title="Supprimer cet album">
+                            <span>🗑️ Supprimer</span>
+                        </button>
                     </div>
                 </div>
 
@@ -4793,12 +4995,12 @@ const AudioPlayer = {
         const alb = item.album;
         const trkIdx = item.trackIndex;
         const trkPath = trk.filepath || trk.path || "";
-        const curTrack = (this.activePlaylist && this.activePlaylist[this.currentIndex]) || (this.playlist && this.playlist[this.currentIndex]);
-        const curTrackPath = curTrack ? (curTrack.filepath || curTrack.path || "") : "";
-        const isThisTrackPlaying = Boolean(
-            (curTrackPath && trkPath && curTrackPath === trkPath) ||
-            (isCurrentAlbumActive && (this.activeAlbumPath === alb.path) && (this.currentIndex === trkIdx))
-        );
+        const isThisTrackPlaying = this.isTrackCurrentlyPlaying({
+            trackPath: trkPath,
+            albumPath: alb.path,
+            trackIndex: trkIdx,
+            title: trk.title || ""
+        });
         const numStr = trk.track_number ? String(trk.track_number).padStart(2, '0') : String(trkIdx + 1).padStart(2, '0');
 
         const highlightedTitle = this.highlightMatch(trk.title, query);
@@ -4841,6 +5043,8 @@ const AudioPlayer = {
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
                         </button>
+                        <button type="button" class="btn-track-action col-edit-btn btn-dense-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
+                        <button type="button" class="btn-track-action col-delete-btn btn-dense-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
                     </div>
                     <span class="dense-track-format">${escapeHtml(this.formatTrackBadge(trk))}</span>
                     <span class="dense-track-dur">${escapeHtml(trk.duration || "--:--")}</span>
@@ -5071,11 +5275,57 @@ const AudioPlayer = {
                     }
                     return;
                 }
+                if (e.target.closest(".btn-cat-alb-edit")) {
+                    e.stopPropagation();
+                    if (alb && window.CollectionEditMode) window.CollectionEditMode.openEditAlbumModal(alb.path);
+                    return;
+                }
+                if (e.target.closest(".btn-cat-alb-delete")) {
+                    e.stopPropagation();
+                    if (alb && window.CollectionEditMode) {
+                        window.CollectionEditMode.confirmAndDelete({
+                            path: alb.path,
+                            type: "album",
+                            name: alb.title || "Album"
+                        });
+                    }
+                    return;
+                }
 
                 // Actions Piste
                 const trkItem = e.target.closest(".player-track-item");
                 if (trkItem) {
                     const trkIdx = parseInt(trkItem.getAttribute("data-trk-idx"), 10);
+                    if (e.target.closest(".btn-cat-track-up")) {
+                        e.stopPropagation();
+                        if (alb && window.CollectionEditMode) window.CollectionEditMode.moveTrackOrderQuick(alb.path, trkIdx, -1);
+                        return;
+                    }
+                    if (e.target.closest(".btn-cat-track-down")) {
+                        e.stopPropagation();
+                        if (alb && window.CollectionEditMode) window.CollectionEditMode.moveTrackOrderQuick(alb.path, trkIdx, 1);
+                        return;
+                    }
+                    if (e.target.closest(".btn-cat-track-edit")) {
+                        e.stopPropagation();
+                        if (alb && alb.tracks && alb.tracks[trkIdx] && window.CollectionEditMode) {
+                            window.CollectionEditMode.openEditTrackModal(alb.tracks[trkIdx], alb);
+                        }
+                        return;
+                    }
+                    if (e.target.closest(".btn-cat-track-delete")) {
+                        e.stopPropagation();
+                        if (alb && alb.tracks && alb.tracks[trkIdx] && window.CollectionEditMode) {
+                            const trk = alb.tracks[trkIdx];
+                            const fp = trk.filepath || trk.path || (alb.path && trk.filename ? `${alb.path}\\${trk.filename}` : "");
+                            window.CollectionEditMode.confirmAndDelete({
+                                path: fp,
+                                type: "track",
+                                name: trk.title || trk.filename || "Titre"
+                            });
+                        }
+                        return;
+                    }
                     if (e.target.closest(".btn-cat-track-play")) {
                         e.stopPropagation();
                         this.playTrackInAllCollection(alb, trkIdx, alb.tracks ? alb.tracks[trkIdx] : null);
@@ -5160,6 +5410,27 @@ const AudioPlayer = {
                             path: trk.path || trk.filepath || (alb.path ? `${alb.path}\\${trk.filename}` : trk.filename),
                             album_title: alb.title,
                             cover_url: alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}`
+                        });
+                    }
+                    return;
+                }
+                if (e.target.closest(".btn-dense-edit")) {
+                    e.stopPropagation();
+                    if (window.CollectionEditMode) {
+                        window.CollectionEditMode.openEditTrackModal(match.track, match.album);
+                    }
+                    return;
+                }
+                if (e.target.closest(".btn-dense-delete")) {
+                    e.stopPropagation();
+                    if (window.CollectionEditMode) {
+                        const trk = match.track;
+                        const alb = match.album;
+                        const fp = trk.filepath || trk.path || (alb.path && trk.filename ? `${alb.path}\\${trk.filename}` : "");
+                        window.CollectionEditMode.confirmAndDelete({
+                            path: fp,
+                            type: "track",
+                            name: trk.title || trk.filename || "Titre"
                         });
                     }
                     return;
@@ -6196,15 +6467,16 @@ const AudioPlayer = {
         const coverUrl = alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}`;
         const durStr = trk.duration || "--:--";
 
-        const curTrk = this.playlist && this.playlist[this.currentIndex];
-        const isCurrentActive = Boolean(
-            curTrk &&
-            ((curTrk.filepath && curTrk.filepath === trk.filepath) ||
-             (this.activeAlbumPath === alb.path && this.currentIndex === trkIdx))
-        );
+        const trkPath = trk.filepath || trk.path || "";
+        const isCurrentActive = this.isTrackCurrentlyPlaying({
+            trackPath: trkPath,
+            albumPath: alb.path,
+            trackIndex: trkIdx,
+            title: trkTitle
+        });
 
         return `
-            <div class="search-track-item ${isCurrentActive ? "active" : ""}" data-action="play-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}">
+            <div class="search-track-item ${isCurrentActive ? "active" : ""}" data-action="play-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}" data-track-path="${escapeHtml(trkPath)}">
                 <div class="search-track-cover-wrap">
                     <img class="search-track-cover" src="${coverUrl}" alt="Cover" onerror="this.src='/static/placeholder-cover.svg';">
                     <span class="player-equalizer-bars" style="display: ${isCurrentActive && this.isPlaying ? "inline-flex" : "none"};">
@@ -6230,6 +6502,8 @@ const AudioPlayer = {
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                         <span>+ Playlist</span>
                     </button>
+                    <button type="button" class="btn-track-action col-edit-btn col-edit-only" data-action="edit-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}" title="Renommer / déplacer ce titre">✏️</button>
+                    <button type="button" class="btn-track-action col-delete-btn col-edit-only" data-action="delete-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}" title="Supprimer ce titre">🗑️</button>
                 </div>
                 <span class="search-track-dur">${escapeHtml(durStr)}</span>
             </div>
@@ -6250,6 +6524,14 @@ const AudioPlayer = {
             <div class="player-album-card" data-action="open-album" data-path="${escapeHtml(alb.path)}" style="cursor: pointer;">
                 <div class="player-card-thumb-wrap">
                     <span class="player-card-type-badge ${badgeInfo.class}">${badgeInfo.label}</span>
+                    <div class="player-card-edit-overlay col-edit-only">
+                        <button type="button" class="btn-card-edit-action is-edit" data-action="edit-album" data-path="${escapeHtml(alb.path)}" title="Éditer / Réorganiser cet album">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                        </button>
+                        <button type="button" class="btn-card-edit-action is-delete" data-action="delete-album" data-path="${escapeHtml(alb.path)}" title="Supprimer cet album">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                        </button>
+                    </div>
                     <img class="player-card-thumb" src="${coverUrl}" alt="Cover" onerror="window.handleCoverError(this);">
                     <button type="button" class="player-card-play-btn" data-action="play-album" data-path="${escapeHtml(alb.path)}" title="Lire l'album immédiatement">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
@@ -6302,6 +6584,8 @@ const AudioPlayer = {
                             <button type="button" class="player-video-action-btn" data-action="add-video-playlist" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Ajouter ce clip à une playlist">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             </button>
+                            <button type="button" class="player-video-action-btn btn-col-edit-inline col-edit-only" data-action="edit-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Éditer les tags dans l'Atelier">✏️</button>
+                            <button type="button" class="player-video-action-btn btn-col-delete-inline col-edit-only" data-action="delete-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Supprimer cette vidéo / ce concert">🗑️</button>
                         </div>
                     </div>
                 </div>
@@ -6409,6 +6693,58 @@ const AudioPlayer = {
                         path: trk.path || trk.filepath || (albPath ? `${albPath}\\${trk.filename}` : trk.filename),
                         album_title: alb.title,
                         cover_url: alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(albPath)}`
+                    });
+                }
+                return;
+            }
+
+            if (action === "edit-track") {
+                const albPath = actionEl.getAttribute("data-album-path");
+                const trkIdx = parseInt(actionEl.getAttribute("data-trk-idx"), 10);
+                const match = this.unifiedSearchResults?.tracks?.find(m => m.album?.path === albPath && m.trackIndex === trkIdx);
+                if (match && window.CollectionEditMode) {
+                    window.CollectionEditMode.openEditTrackModal(match.track, match.album);
+                }
+                return;
+            }
+            if (action === "delete-track") {
+                const albPath = actionEl.getAttribute("data-album-path");
+                const trkIdx = parseInt(actionEl.getAttribute("data-trk-idx"), 10);
+                const match = this.unifiedSearchResults?.tracks?.find(m => m.album?.path === albPath && m.trackIndex === trkIdx);
+                if (match && window.CollectionEditMode) {
+                    const trk = match.track;
+                    const fp = trk.filepath || trk.path || (albPath && trk.filename ? `${albPath}\\${trk.filename}` : "");
+                    window.CollectionEditMode.confirmAndDelete({ path: fp, type: "track", name: trk.title || trk.filename || "Titre" });
+                }
+                return;
+            }
+            if (action === "edit-album") {
+                const p = actionEl.getAttribute("data-path");
+                if (p && window.CollectionEditMode) window.CollectionEditMode.openEditAlbumModal(p);
+                return;
+            }
+            if (action === "delete-album") {
+                const p = actionEl.getAttribute("data-path");
+                const alb = (this.libraryAlbums || []).find(a => a.path === p);
+                if (p && window.CollectionEditMode) {
+                    window.CollectionEditMode.confirmAndDelete({ path: p, type: "album", name: alb?.title || p.split(/[\\/]/).pop() });
+                }
+                return;
+            }
+            if (action === "edit-video") {
+                const vPath = actionEl.getAttribute("data-video-path");
+                const vMatch = (this.videosCatalog || []).find(v => (v.rel_path || v.path) === vPath);
+                if (vMatch && typeof this.sendVideoToTagEditor === "function") this.sendVideoToTagEditor(vMatch);
+                return;
+            }
+            if (action === "delete-video") {
+                const vPath = actionEl.getAttribute("data-video-path");
+                const vMatch = (this.videosCatalog || []).find(v => (v.rel_path || v.path) === vPath);
+                if (vMatch && window.CollectionEditMode) {
+                    window.CollectionEditMode.confirmAndDelete({
+                        path: vMatch.filepath || vMatch.path || vMatch.rel_path,
+                        type: "video",
+                        name: vMatch.title || "Vidéo"
                     });
                 }
                 return;
@@ -6850,6 +7186,8 @@ const AudioPlayer = {
                                 <button type="button" class="player-video-action-btn btn-extract-audio" title="Extraire l'audio en M4A dans ma collection" data-video-idx="${idx}">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                                 </button>
+                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-video-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-video-idx="${idx}">✏️</button>
+                                <button type="button" class="player-video-action-btn btn-col-delete-inline btn-video-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-video-idx="${idx}">🗑️</button>
                             </div>
                         </div>
                     </div>
@@ -6929,6 +7267,29 @@ const AudioPlayer = {
         });
 
         // Écouteurs pour l'extraction audio directe depuis la carte
+        grid.querySelectorAll(".btn-video-edit-tags").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-video-idx"), 10);
+                const item = list[idx];
+                if (item && typeof this.sendVideoToTagEditor === "function") this.sendVideoToTagEditor(item);
+            });
+        });
+        grid.querySelectorAll(".btn-video-delete").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-video-idx"), 10);
+                const item = list[idx];
+                if (item && window.CollectionEditMode) {
+                    window.CollectionEditMode.confirmAndDelete({
+                        path: item.filepath || item.path || item.rel_path,
+                        type: "video",
+                        name: item.title || "Vidéo"
+                    });
+                }
+            });
+        });
+
         grid.querySelectorAll(".btn-extract-audio").forEach(btn => {
             btn.addEventListener("click", async (e) => {
                 e.stopPropagation();
@@ -7140,6 +7501,8 @@ const AudioPlayer = {
                                 <button type="button" class="player-video-action-btn btn-extract-concert-audio" title="Extraire l'audio du concert en M4A dans ma collection" data-concert-idx="${idx}">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                                 </button>
+                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-concert-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-concert-idx="${idx}">✏️</button>
+                                <button type="button" class="player-video-action-btn btn-col-delete-inline btn-concert-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-concert-idx="${idx}">🗑️</button>
                             </div>
                         </div>
                     </div>
@@ -7218,6 +7581,29 @@ const AudioPlayer = {
         });
 
         // Écouteurs pour l'extraction audio du concert
+        grid.querySelectorAll(".btn-concert-edit-tags").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-concert-idx"), 10);
+                const item = list[idx];
+                if (item && typeof this.sendVideoToTagEditor === "function") this.sendVideoToTagEditor(item);
+            });
+        });
+        grid.querySelectorAll(".btn-concert-delete").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-concert-idx"), 10);
+                const item = list[idx];
+                if (item && window.CollectionEditMode) {
+                    window.CollectionEditMode.confirmAndDelete({
+                        path: item.filepath || item.path || item.rel_path,
+                        type: "video",
+                        name: item.title || "Concert"
+                    });
+                }
+            });
+        });
+
         grid.querySelectorAll(".btn-extract-concert-audio").forEach(btn => {
             btn.addEventListener("click", async (e) => {
                 e.stopPropagation();
@@ -7651,6 +8037,7 @@ const AudioPlayer = {
         this.currentTrackIsFromQueue = true;
         this.currentQueueTrack = track;
         this.currentTrack = track;
+        this.currentTrackPlayLogged = false;
 
         const isVideo = Boolean(
             track.type === "video" ||
@@ -7727,10 +8114,27 @@ const AudioPlayer = {
         if (pArtist) pArtist.textContent = track.artist;
         if (pAlbum) pAlbum.textContent = `${track.album}${track.year ? " • " + track.year : ""}`;
 
+        // Mode Ambiance Dock
+        const ambientThumb = document.getElementById("ambient-cover-thumb");
+        const ambientTitle = document.getElementById("ambient-track-title");
+        const ambientSub = document.getElementById("ambient-track-sub");
+        if (ambientThumb) ambientThumb.src = coverUrl;
+        if (ambientTitle) {
+            ambientTitle.textContent = track.title || "";
+            ambientTitle.title = track.title || "";
+        }
+        if (ambientSub) {
+            ambientSub.textContent = `${track.artist || ""}${track.album ? " • " + track.album : ""}${track.year ? " • " + track.year : ""}`;
+            ambientSub.title = ambientSub.textContent;
+        }
+
         this.showPlayerBar();
         this.updateMiniDockVisibility();
         this.updatePlayStateUI();
         this.syncSystemMediaState();
+        if (window.AmbientVisualizer && window.AmbientVisualizer.isActive && typeof window.AmbientVisualizer.syncState === "function") {
+            window.AmbientVisualizer.syncState();
+        }
     },
 
     enqueueVideo(videoItem, playNext = false) {
@@ -9249,11 +9653,15 @@ const AudioPlayer = {
         if (typeof updateHeaderNowPlayingButton === "function") updateHeaderNowPlayingButton();
 
         // Mettre à jour les barres d'égaliseur de la piste active dans la tracklist si cet album est affiché
-        const isCurrentAlbumActive = Boolean(
-            this.activeAlbumPath && this.currentAlbum && this.activeAlbumPath === this.currentAlbum.path
-        );
         document.querySelectorAll("#player-tracklist-container .player-track-item").forEach((el, idx) => {
-            const isCur = isCurrentAlbumActive && (idx === this.currentIndex);
+            const trkObj = this.playlist && this.playlist[idx];
+            const isCur = this.isTrackCurrentlyPlaying({
+                trackPath: el.getAttribute("data-track-path") || (trkObj ? (trkObj.filepath || trkObj.path || "") : ""),
+                albumPath: (this.currentAlbum && this.currentAlbum.path) || "",
+                trackIndex: idx,
+                title: (trkObj && trkObj.title) || "",
+                streamUrl: (trkObj && trkObj.stream_url) || ""
+            });
             el.classList.toggle("active", isCur);
             const eq = el.querySelector(".player-equalizer-bars");
             if (eq) eq.style.display = (isCur && this.isPlaying) ? "inline-flex" : "none";
@@ -9268,11 +9676,18 @@ const AudioPlayer = {
         if (this.isAlbumDetailOpen && this.detailAlbumPath) {
             const detailBlock = document.querySelector("#player-album-detail-block .player-all-album-block");
             if (detailBlock) {
-                const isBlockActive = Boolean(this.activeAlbumPath && detailBlock.getAttribute("data-alb-path") === this.activeAlbumPath);
+                const detailAlbPath = detailBlock.getAttribute("data-alb-path") || this.detailAlbumPath || "";
+                const isBlockActive = this.isAlbumCurrentlyActive(detailAlbPath);
                 detailBlock.classList.toggle("is-active-album", isBlockActive);
                 detailBlock.querySelectorAll(".player-track-item").forEach(el => {
                     const trkIdx = parseInt(el.getAttribute("data-trk-idx"), 10);
-                    const isCur = isBlockActive && (trkIdx === this.currentIndex);
+                    const tTitleEl = el.querySelector(".player-track-item-title");
+                    const isCur = this.isTrackCurrentlyPlaying({
+                        trackPath: el.getAttribute("data-track-path") || "",
+                        albumPath: detailAlbPath,
+                        trackIndex: trkIdx,
+                        title: tTitleEl ? tTitleEl.textContent : ""
+                    });
                     el.classList.toggle("active", isCur);
                     const eq = el.querySelector(".player-equalizer-bars");
                     if (eq) eq.style.display = (isCur && this.isPlaying) ? "inline-flex" : "none";
@@ -9285,7 +9700,11 @@ const AudioPlayer = {
         if (plDetailBody && (this.isUserPlaylistActive || (this.currentAlbum && (this.currentAlbum.is_playlist || this.currentAlbum.is_collection)))) {
             plDetailBody.querySelectorAll("tr[data-trk-idx]").forEach(row => {
                 const trkIdx = parseInt(row.getAttribute("data-trk-idx"), 10);
-                const isCur = (trkIdx === this.currentIndex);
+                const isCur = this.isTrackCurrentlyPlaying({
+                    trackPath: row.getAttribute("data-track-path") || "",
+                    trackIndex: trkIdx,
+                    inPlaylistView: true
+                });
                 row.classList.toggle("active-track-row", isCur);
                 const numCell = row.cells[0];
                 if (numCell) {
@@ -9306,7 +9725,7 @@ const AudioPlayer = {
         // ── Auto-scroll intelligent vers la piste active quelle que soit la vue active ──────
         // (Appelé impérativement APRÈS la mise à jour des classes .active sur le DOM pour cibler instantanément le bon élément)
         if (this.currentView === "now-playing" || (this.currentView === "albums" && this.isAlbumDetailOpen) || this.currentView === "playlists" || this.currentView === "all") {
-            const trackChanged = (this._lastScrolledTrackIndex !== this.currentIndex);
+            const trackChanged = (this._lastScrolledTrackKey !== this.getActiveTrackScrollKey());
             this.scrollToActiveTrack(trackChanged);
         }
 
@@ -9367,11 +9786,11 @@ const AudioPlayer = {
                 cover = window.RadioManager.getProceduralStationCover(rad.name, rad.tags, rad.country);
             }
         } else {
-            const cur = (this.activePlaylist && this.activePlaylist[this.currentIndex]) || (this.playlist && this.playlist[this.currentIndex]);
+            const cur = this.getEffectiveCurrentTrack();
             title = cur ? (cur.title || "Titre inconnu") : "";
             artist = (cur && cur.artist) || (this.currentAlbum && this.currentAlbum.artist) || "";
-            album = (this.currentAlbum && this.currentAlbum.title) || "";
-            cover = (this.currentAlbum && this.currentAlbum.cover_url) || "";
+            album = (cur && cur.album) || (this.currentAlbum && this.currentAlbum.title) || "";
+            cover = (cur && cur.cover_url) || (this.currentAlbum && this.currentAlbum.cover_url) || "";
         }
 
         if (cover && !cover.startsWith("http") && !cover.startsWith("data:")) {
@@ -9850,18 +10269,18 @@ const AudioPlayer = {
     recordCurrentTrackPlay() {
         if (this.currentTrackPlayLogged) return;
         this.currentTrackPlayLogged = true;
-        const trk = (this.playlist && this.playlist[this.currentIndex]) || null;
+        const trk = this.getEffectiveCurrentTrack();
         if (!trk) return;
 
         fetch("/api/stats/track-played", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                path: trk.path || "",
+                path: trk.filepath || trk.path || "",
                 title: trk.title || "",
                 artist: trk.artist || "",
-                album: this.currentAlbum?.title || trk.album_title || "",
-                genre: this.currentAlbum?.genre || trk.genre || "",
+                album: trk.album || this.currentAlbum?.title || trk.album_title || "",
+                genre: trk.genre || this.currentAlbum?.genre || "",
                 duration: trk.duration_seconds || (this.audio ? this.audio.duration : 0) || 0,
                 type: trk.type || "audio"
             })
@@ -10553,14 +10972,19 @@ const AudioPlayer = {
             if (wrapper) wrapper.scrollTop = 0;
         } catch (_) {}
 
-        const isCurrentAlbumActive = Boolean(
-            this.activeAlbumPath && this.currentAlbum && this.activeAlbumPath === this.currentAlbum.path
-        );
-
         this.playlist.forEach((trk, idx) => {
             const item = document.createElement("div");
-            const isCur = isCurrentAlbumActive && (idx === this.currentIndex);
+            const trkPath = trk.filepath || trk.path || "";
+            const isCur = this.isTrackCurrentlyPlaying({
+                trackPath: trkPath,
+                albumPath: (this.currentAlbum && this.currentAlbum.path) || "",
+                trackIndex: idx,
+                title: trk.title || "",
+                streamUrl: trk.stream_url || ""
+            });
             item.className = `player-track-item ${isCur ? "active" : ""}`;
+            item.setAttribute("data-track-path", trkPath);
+            item.setAttribute("data-trk-idx", String(idx));
             const numStr = trk.track_number ? String(trk.track_number).padStart(2, '0') : String(idx + 1).padStart(2, '0');
 
             item.innerHTML = `
@@ -10596,6 +11020,10 @@ const AudioPlayer = {
                         <span>${trk.is_concert ? "Concert" : "Vidéo"}</span>
                     </button>
                     ` : ""}
+                    ${(this.currentAlbum && this.currentAlbum.is_collection && !trk.is_online && !trk.video_id) ? `
+                    <button type="button" class="btn-track-action col-edit-btn btn-track-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
+                    <button type="button" class="btn-track-action col-delete-btn btn-track-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
+                    ` : ""}
                     ${(trk.is_online || trk.video_id) ? `
                     <button type="button" class="btn-track-action btn-track-download-single" title="Télécharger ce morceau seul">
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
@@ -10612,6 +11040,8 @@ const AudioPlayer = {
             const btnNext = item.querySelector(".btn-track-play-next");
             const btnEnqueue = item.querySelector(".btn-track-enqueue");
             const btnAddPlay = item.querySelector(".btn-track-add-playlist");
+            const btnTrackEdit = item.querySelector(".btn-track-edit");
+            const btnTrackDelete = item.querySelector(".btn-track-delete");
             const btnDownloadSingle = item.querySelector(".btn-track-download-single");
 
             if (btnPlay) {
@@ -10665,6 +11095,29 @@ const AudioPlayer = {
                 btnDownloadSingle.addEventListener("click", (e) => {
                     e.stopPropagation();
                     this.downloadOnlineTrackItem(trk, btnDownloadSingle);
+                });
+            }
+
+            if (btnTrackEdit) {
+                btnTrackEdit.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    if (window.CollectionEditMode) {
+                        window.CollectionEditMode.openEditTrackModal(trk, this.currentAlbum);
+                    }
+                });
+            }
+
+            if (btnTrackDelete) {
+                btnTrackDelete.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    if (window.CollectionEditMode) {
+                        const fp = trk.filepath || trk.path || "";
+                        window.CollectionEditMode.confirmAndDelete({
+                            path: fp,
+                            type: "track",
+                            name: trk.title || trk.filename || "Titre"
+                        });
+                    }
                 });
             }
 
@@ -10946,13 +11399,35 @@ const AudioPlayer = {
         }
     },
 
+    _matchesPathPrefix(candidatePath, targetPath) {
+        const cand = this._normTrackPath(candidatePath);
+        const tgt = this._normTrackPath(targetPath);
+        if (!cand || !tgt) return false;
+        return cand === tgt || cand.startsWith(tgt + "/");
+    },
+
     releaseAlbumHandle(albumPath) {
         if (!albumPath) return;
-        const normTarget = String(albumPath).replace(/\\/g, "/").toLowerCase();
-        const currentPath = (this.currentAlbum && this.currentAlbum.path) ? String(this.currentAlbum.path).replace(/\\/g, "/").toLowerCase() : "";
-        const audioSrc = this.audio && this.audio.src ? decodeURIComponent(this.audio.src).replace(/\\/g, "/").toLowerCase() : "";
+        const normTarget = this._normTrackPath(albumPath);
+        if (!normTarget) return;
 
-        if (currentPath.includes(normTarget) || normTarget.includes(currentPath) || audioSrc.includes(normTarget)) {
+        let audioMatches = false;
+        if (this.audio && this.audio.src) {
+            try {
+                const decoded = decodeURIComponent(this.audio.src);
+                const m = decoded.match(/[?&]path=([^&]+)/i);
+                const mediaPath = m && m[1] ? m[1] : decoded;
+                audioMatches = this._matchesPathPrefix(mediaPath, normTarget);
+            } catch (_) {
+                audioMatches = false;
+            }
+        }
+        const curTrk = this.getEffectiveCurrentTrack ? this.getEffectiveCurrentTrack() : this.currentTrack;
+        const curTrkPath = curTrk ? (curTrk.filepath || curTrk.path || "") : "";
+        const curAlbPath = (this.currentAlbum && this.currentAlbum.path) ? this.currentAlbum.path : "";
+        const curMatches = this._matchesPathPrefix(curTrkPath, normTarget) || this._matchesPathPrefix(curAlbPath, normTarget);
+
+        if (audioMatches || curMatches) {
             if (this.audio) {
                 this.audio.pause();
                 this.audio.removeAttribute("src");
@@ -10961,8 +11436,267 @@ const AudioPlayer = {
             this.isPlaying = false;
             this.currentAlbum = null;
             this.currentTrack = null;
+            this.currentQueueTrack = null;
+            this.currentTrackIsFromQueue = false;
+            this.activeAlbumPath = null;
             this.playlist = [];
+            this.activePlaylist = [];
+            this.playbackContext = null;
             this.updatePlayStateUI();
+        }
+    },
+
+    suspendPlaybackIfMatching(targetPath) {
+        if (!targetPath) return { suspended: false };
+        const normTarget = this._normTrackPath(targetPath);
+        if (!normTarget) return { suspended: false };
+
+        let mediaPath = "";
+        if (this.audio && this.audio.src) {
+            try {
+                const decoded = decodeURIComponent(this.audio.src);
+                const m = decoded.match(/[?&]path=([^&]+)/i);
+                if (m && m[1]) mediaPath = m[1];
+            } catch (_) {}
+        }
+        const curTrk = this.getEffectiveCurrentTrack ? this.getEffectiveCurrentTrack() : this.currentTrack;
+        const curTrkPath = curTrk ? (curTrk.filepath || curTrk.path || "") : "";
+        const matches = this._matchesPathPrefix(mediaPath, normTarget) || this._matchesPathPrefix(curTrkPath, normTarget);
+        if (!matches) return { suspended: false };
+
+        const snapshot = {
+            suspended: true,
+            wasPlaying: Boolean(this.isPlaying && this.audio && !this.audio.paused),
+            currentTime: (this.audio && !isNaN(this.audio.currentTime)) ? this.audio.currentTime : 0,
+            trackPath: mediaPath || curTrkPath,
+            wasFromQueue: Boolean(this.currentTrackIsFromQueue)
+        };
+        if (this.audio) {
+            this.audio.pause();
+            this.audio.removeAttribute("src");
+            this.audio.load();
+        }
+        return snapshot;
+    },
+
+    resumeAfterPathRemap(snapshot, fileMappings = {}, albumMappings = {}, newMeta = null) {
+        const normFileMap = new Map();
+        Object.entries(fileMappings || {}).forEach(([oldP, newP]) => {
+            if (oldP && newP) normFileMap.set(this._normTrackPath(oldP), newP);
+        });
+        const normAlbMap = new Map();
+        Object.entries(albumMappings || {}).forEach(([oldA, newA]) => {
+            if (oldA && newA) normAlbMap.set(this._normTrackPath(oldA), newA);
+        });
+
+        const remapOnePath = (rawP) => {
+            if (!rawP) return rawP;
+            const np = this._normTrackPath(rawP);
+            if (normFileMap.has(np)) return normFileMap.get(np);
+            for (const [oldA, newA] of normAlbMap.entries()) {
+                if (np === oldA) return newA;
+                if (np.startsWith(oldA + "/")) {
+                    const sub = String(rawP).replace(/[\\/]+/g, "/").slice(oldA.length).replace(/^\/+/, "");
+                    const sep = newA.includes("\\") ? "\\" : "/";
+                    return `${newA.replace(/[\\/]+$/, "")}${sep}${sub.replace(/\//g, sep)}`;
+                }
+            }
+            return rawP;
+        };
+
+        const remapTrackObj = (t) => {
+            if (!t) return;
+            const origP = t.filepath || t.path || "";
+            if (origP) {
+                const updated = remapOnePath(origP);
+                if (updated !== origP) {
+                    t.filepath = updated;
+                    t.path = updated;
+                    t.stream_url = `/api/audio/stream-local?path=${encodeURIComponent(updated)}`;
+                }
+                if (t.album_path) {
+                    t.album_path = remapOnePath(t.album_path);
+                }
+                if (newMeta && normFileMap.has(this._normTrackPath(origP))) {
+                    if (newMeta.title) t.title = newMeta.title;
+                    if (newMeta.artist) t.artist = newMeta.artist;
+                    if (newMeta.album) t.album = newMeta.album;
+                    if (newMeta.genre) t.genre = newMeta.genre;
+                    if (newMeta.year) t.year = newMeta.year;
+                }
+            }
+        };
+
+        const remapAlbumObj = (alb) => {
+            if (!alb || !alb.path) return;
+            const origA = alb.path;
+            const nextA = remapOnePath(origA);
+            if (nextA !== origA) {
+                alb.path = nextA;
+                alb.cover_url = `/api/audio/cover?path=${encodeURIComponent(nextA)}&t=${Date.now()}`;
+            }
+            if (newMeta && normAlbMap.has(this._normTrackPath(origA))) {
+                if (newMeta.artist) alb.artist = newMeta.artist;
+                if (newMeta.title || newMeta.album) alb.title = newMeta.title || newMeta.album;
+                if (newMeta.genre) alb.genre = newMeta.genre;
+                if (newMeta.year) alb.year = newMeta.year;
+            }
+        };
+
+        remapAlbumObj(this.currentAlbum);
+        if (this.activeAlbumPath) this.activeAlbumPath = remapOnePath(this.activeAlbumPath);
+        if (this.detailAlbumPath) this.detailAlbumPath = remapOnePath(this.detailAlbumPath);
+        if (this.playbackContext && this.playbackContext.album) remapAlbumObj(this.playbackContext.album);
+        if (Array.isArray(this.playlist)) this.playlist.forEach(remapTrackObj);
+        if (Array.isArray(this.activePlaylist)) this.activePlaylist.forEach(remapTrackObj);
+        if (this.playbackContext && Array.isArray(this.playbackContext.playlist)) this.playbackContext.playlist.forEach(remapTrackObj);
+        if (Array.isArray(this.userQueue)) this.userQueue.forEach(item => remapTrackObj(item && (item.track || item)));
+        if (this.currentQueueTrack) remapTrackObj(this.currentQueueTrack);
+        if (this.currentTrack) remapTrackObj(this.currentTrack);
+
+        if (this.albumInfoCache) this.albumInfoCache.clear();
+
+        if (snapshot && snapshot.suspended && this.audio) {
+            const nextPath = remapOnePath(snapshot.trackPath);
+            if (nextPath) {
+                this.audio.src = `/api/audio/stream-local?path=${encodeURIComponent(nextPath)}`;
+                this.audio.load();
+                const seekTo = snapshot.currentTime || 0;
+                const onLoaded = () => {
+                    try {
+                        if (seekTo > 0) this.audio.currentTime = seekTo;
+                    } catch (_) {}
+                    if (snapshot.wasPlaying) {
+                        this.audio.play().catch(() => {});
+                        this.isPlaying = true;
+                        this.updatePlayStateUI();
+                    }
+                };
+                this.audio.addEventListener("loadedmetadata", onLoaded, { once: true });
+            }
+        }
+        const curEff = this.getEffectiveCurrentTrack();
+        if (curEff) this.updateCurrentTrackUI(curEff);
+        this.updatePlayStateUI();
+    },
+
+    cleanupAfterPathDelete(deletedPaths = [], cleanedAlbums = []) {
+        const allDeleted = [...(deletedPaths || []), ...(cleanedAlbums || [])].filter(Boolean);
+        if (allDeleted.length === 0) return;
+
+        const isDel = (rawP) => {
+            if (!rawP) return false;
+            return allDeleted.some(dp => this._matchesPathPrefix(rawP, dp));
+        };
+
+        if (Array.isArray(this.userQueue)) {
+            this.userQueue = this.userQueue.filter(item => {
+                const t = item && (item.track || item);
+                const fp = t ? (t.filepath || t.path || "") : "";
+                return !isDel(fp) && !isDel(t && t.album_path);
+            });
+            this.updateQueueBadges();
+        }
+
+        const wasCurrentDeleted = Boolean(
+            (this.currentQueueTrack && isDel(this.currentQueueTrack.filepath || this.currentQueueTrack.path)) ||
+            (this.currentTrack && isDel(this.currentTrack.filepath || this.currentTrack.path)) ||
+            (this.currentAlbum && isDel(this.currentAlbum.path))
+        );
+
+        if (Array.isArray(this.playlist)) {
+            this.playlist = this.playlist.filter(t => !isDel(t && (t.filepath || t.path)));
+        }
+        if (Array.isArray(this.activePlaylist)) {
+            this.activePlaylist = this.activePlaylist.filter(t => !isDel(t && (t.filepath || t.path)));
+        }
+        if (this.playbackContext && Array.isArray(this.playbackContext.playlist)) {
+            this.playbackContext.playlist = this.playbackContext.playlist.filter(t => !isDel(t && (t.filepath || t.path)));
+        }
+
+        if (this.isAlbumDetailOpen && this.detailAlbumPath && isDel(this.detailAlbumPath)) {
+            this.closeAlbumDetail(false);
+        }
+
+        if (wasCurrentDeleted) {
+            if (this.playlist && this.playlist.length > 0 && !(this.currentAlbum && isDel(this.currentAlbum.path))) {
+                const nextIdx = Math.min(Math.max(0, this.currentIndex), this.playlist.length - 1);
+                this.currentTrackIsFromQueue = false;
+                this.currentQueueTrack = null;
+                this.playTrackAtIndex(nextIdx);
+            } else {
+                this.stopAndHide();
+            }
+        }
+        if (this.albumInfoCache) this.albumInfoCache.clear();
+        this.allCatalog = null;
+        if (this.isQueueDrawerOpen) this.renderQueueDrawer();
+    },
+
+    async refreshAfterCollectionMutation({ forceAllRebuild = true } = {}) {
+        const savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        if (this.albumInfoCache) this.albumInfoCache.clear();
+        this.allCatalog = null;
+        this.isCatalogReady = false;
+
+        try {
+            const res = await fetch(`/api/library/albums?source=${encodeURIComponent(this.librarySource)}`);
+            if (res.ok) {
+                const data = await res.json();
+                this.libraryAlbums = data.albums || [];
+                const colBadge = document.getElementById("player-source-col-badge");
+                if (colBadge && data.library_albums_count !== undefined) {
+                    colBadge.textContent = data.library_albums_count;
+                }
+            }
+        } catch (err) {
+            console.warn("Erreur rafraîchissement albums post-édition:", err);
+        }
+
+        if (this.currentView === "all" && forceAllRebuild) {
+            await this.prefetchAllCatalog(true);
+            this.renderAllView(true);
+            this.restoreScrollPosition(savedScrollY);
+        } else if (this.currentView === "albums" && this.isAlbumDetailOpen && this.detailAlbumPath) {
+            this.renderAlbumsGrid();
+            await this.openAlbumDetail(this.detailAlbumPath, true, true);
+            this.restoreScrollPosition(savedScrollY);
+        } else if (this.currentView === "now-playing" && this.currentAlbum && this.currentAlbum.path) {
+            const refreshed = await fetch(`/api/album/info?path=${encodeURIComponent(this.currentAlbum.path)}&force=true`).then(r => r.ok ? r.json() : null).catch(() => null);
+            if (refreshed && Array.isArray(refreshed.tracks)) {
+                this.albumInfoCache.set(this.currentAlbum.path, refreshed);
+                this.currentAlbum.title = refreshed.album_name || this.currentAlbum.title;
+                this.currentAlbum.artist = refreshed.album_artist || this.currentAlbum.artist;
+                this.currentAlbum.year = refreshed.year || this.currentAlbum.year;
+                this.currentAlbum.genre = refreshed.genre || this.currentAlbum.genre;
+                this.playlist = refreshed.tracks.map(t => {
+                    const fp = t.filepath || t.path || "";
+                    const ext = fp.substring(fp.lastIndexOf(".")).toUpperCase().replace(".", "");
+                    return {
+                        title: t.title || t.filename || "Piste",
+                        artist: t.artist || refreshed.album_artist || "Artiste inconnu",
+                        track_number: t.track_number || "",
+                        duration: t.duration || "--:--",
+                        filepath: fp,
+                        path: fp,
+                        format: ext || "M4A",
+                        type: "audio",
+                        is_video: false,
+                        is_concert: false,
+                        stream_url: `/api/audio/stream-local?path=${encodeURIComponent(fp)}`
+                    };
+                });
+                this.activePlaylist = this.playlist.slice();
+                this.renderPlayerTab();
+                this.updateDisplayedAlbumUI();
+            }
+        } else {
+            this.renderCurrentView();
+            this.restoreScrollPosition(savedScrollY);
+            this.prefetchAllCatalog(true);
+        }
+        if (window.CollectionEditMode && typeof window.CollectionEditMode.updateUI === "function") {
+            window.CollectionEditMode.updateUI();
         }
     },
 

@@ -40,4 +40,7 @@
 @import url("css/export.css");
 
 /* 13. Radios Web & Contrôle du Direct (Timeshifting) v6.1.1 */
-@import url("css/radios.css?v=6.1.3");
+@import url("css/radios.css?v=6.2.0");
+
+/* 14. Mode Édition de Collection (Atelier-Gated) */
+@import url("css/collection_edit.css?v=6.2.0");

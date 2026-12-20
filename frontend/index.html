@@ -11,7 +11,7 @@
             document.documentElement.setAttribute("data-theme", savedTheme);
         })();
     </script>
-    <link rel="stylesheet" href="/static/style.css?v=6.1.3">
+    <link rel="stylesheet" href="/static/style.css?v=6.2.0">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -185,6 +185,11 @@
                         <span class="tab-badge" id="export-cart-badge" style="display: none;">0</span>
                     </button>
                 </nav>
+
+                <button type="button" id="btn-workshop-edit-mode" class="btn-workshop-edit-mode" title="Activer / désactiver le Mode Édition sur l'interface principale (renommer, réorganiser, supprimer)">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+                    <span id="btn-workshop-edit-mode-label">Mode Édition</span>
+                </button>
 
                 <button type="button" id="btn-close-workshop-drawer" class="btn-close-workshop-drawer" title="Fermer l'Atelier (Échap)">
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
@@ -627,7 +632,7 @@
                                     <span>Album individuel</span>
                                 </button>
                                 <button type="button" id="editor-workmode-batch-btn" class="workmode-toggle-btn" title="Éditer et uniformiser les tags par lot (Artiste, Année, Genre)">
-                                    <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 7z"/></svg>
+                                    <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg>
                                     <span>Tags par lot (<span id="editor-genres-count-badge">0</span>)</span>
                                 </button>
                             </div>
@@ -1611,6 +1616,10 @@
                             </button>
                         </div>
                         <div class="player-nav-tabs-right">
+                            <div id="player-edit-mode-pill" class="player-edit-mode-pill" style="display: none;">
+                                <span>✏️ Mode Édition actif</span>
+                                <button type="button" id="btn-exit-collection-edit-mode" class="btn-exit-edit-mode-pill" title="Désactiver le Mode Édition">✕ Quitter</button>
+                            </div>
                             <button type="button" class="btn-player-sync-main" id="player-btn-refresh-library" title="Synchroniser et réindexer la collection musicale (ajouts, suppressions, modifications Explorer)" aria-label="Synchroniser la collection">
                                 <svg class="sync-icon" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
                                 <span>Synchroniser</span>
@@ -1674,6 +1683,12 @@
                             <button type="button" id="player-filter-shuffle-btn" class="btn btn-sm btn-secondary" title="Lire tous les morceaux de ce filtre en aléatoire" style="display: inline-flex; align-items: center; gap: 6px;">
                                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
                                 <span>Aléatoire</span>
+                            </button>
+                            <button type="button" id="player-filter-edit-entity-btn" class="btn btn-sm btn-col-edit-inline col-edit-only" title="Renommer cet artiste ou genre dans toute la collection" style="display: inline-flex; align-items: center; gap: 5px;">
+                                ✏️ Renommer
+                            </button>
+                            <button type="button" id="player-filter-delete-entity-btn" class="btn btn-sm btn-col-delete-inline col-edit-only" title="Supprimer cet artiste et ses albums" style="display: inline-flex; align-items: center; gap: 5px;">
+                                🗑️ Supprimer
                             </button>
                             <button type="button" id="player-clear-filter-btn" class="btn btn-sm btn-secondary" title="Supprimer le filtre et rester dans les Albums">✕ Tout réafficher</button>
                         </div>
@@ -2676,7 +2691,7 @@
                                         Mise à Jour de l'Application SoundStash
                                     </h3>
                                     <p class="text-muted" style="font-size: 0.82rem; margin: 0;">
-                                        Version installée : <strong id="app-installed-version" style="color: var(--accent, #89b4fa);">v6.1.3</strong> &bull; Dépôt : <span class="text-muted">lehcimcramtrebor/SoundStash</span>
+                                        Version installée : <strong id="app-installed-version" style="color: var(--accent, #89b4fa);">v6.2.0</strong> &bull; Dépôt : <span class="text-muted">lehcimcramtrebor/SoundStash</span>
                                     </p>
                                 </div>
                                 <button type="button" id="btn-check-app-update" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; padding: 7px 16px;">
@@ -4988,53 +5003,118 @@
         </div>
     </div>
 
+    <!-- Modale Confirmation de Suppression Collection (Mode Édition / Corbeille / Définitif) -->
+    <div id="collection-delete-modal-backdrop" class="modal-backdrop" style="display: none; z-index: 260000;">
+        <div class="modal-card col-edit-modal-card is-compact" role="dialog" aria-modal="true" aria-labelledby="col-del-modal-title">
+            <div class="modal-header">
+                <h3 id="col-del-modal-title" style="margin: 0; font-size: 1.08rem;">Confirmer la suppression</h3>
+                <button type="button" class="btn-close-modal" id="col-del-modal-close-btn" title="Fermer (Échap)">&times;</button>
+            </div>
+            <div class="col-edit-modal-body">
+                <div class="col-del-summary-box">
+                    <div class="col-del-target-header">
+                        <span id="col-del-icon">💿</span>
+                        <span id="col-del-name">Élément</span>
+                        <span id="col-del-type-badge" class="badge badge-sm badge-warning" style="margin-left: auto;">Album</span>
+                    </div>
+                    <div class="col-del-meta-row">
+                        <strong>Emplacement :</strong>
+                        <span id="col-del-path">—</span>
+                    </div>
+                    <div class="col-del-meta-row">
+                        <strong>Détails :</strong>
+                        <span id="col-del-stats">—</span>
+                    </div>
+                </div>
+                <div id="col-del-cascade-alert" class="col-del-cascade-alert" style="display: none;"></div>
+                <label class="col-del-permanent-label" for="col-del-permanent-checkbox">
+                    <input type="checkbox" id="col-del-permanent-checkbox">
+                    <span>Supprimer définitivement du disque (sans passer par la Corbeille Windows)</span>
+                </label>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px;">
+                <button type="button" class="btn btn-secondary" id="col-del-cancel-btn">Annuler</button>
+                <button type="button" class="btn btn-danger" id="col-del-confirm-btn">Mettre à la corbeille</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modale Édition & Réorganisation Collection (Artiste / Genre / Album / Titre) -->
+    <div id="collection-edit-modal-backdrop" class="modal-backdrop" style="display: none; z-index: 255000;">
+        <div class="modal-card col-edit-modal-card" id="col-edit-modal-card" role="dialog" aria-modal="true" aria-labelledby="col-edit-modal-title">
+            <div class="modal-header">
+                <h3 id="col-edit-modal-title" style="margin: 0; font-size: 1.08rem;">Éditer la collection</h3>
+                <button type="button" class="btn-close-modal" id="col-edit-modal-close-btn" title="Fermer (Échap)">&times;</button>
+            </div>
+            <div class="col-edit-modal-body" id="col-edit-modal-body">
+                <div class="col-edit-form-grid" id="col-edit-form-grid"></div>
+                <div id="col-edit-path-preview" class="col-edit-path-preview" style="display: none;"></div>
+                <div id="col-edit-tracks-section" class="col-edit-tracks-section" style="display: none;">
+                    <div class="col-edit-tracks-toolbar">
+                        <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-main);">Pistes de l'album (glisser-déposer ou flèches)</span>
+                        <button type="button" class="btn btn-sm btn-secondary" id="col-edit-renumber-btn">🔢 Renuméroter 01..N</button>
+                    </div>
+                    <div id="col-edit-tracks-list" class="col-edit-tracks-list"></div>
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px;">
+                <button type="button" class="btn btn-secondary" id="col-edit-cancel-btn">Annuler</button>
+                <button type="button" class="btn btn-primary" id="col-edit-save-btn">Enregistrer &amp; Synchroniser</button>
+            </div>
+        </div>
+        <datalist id="col-edit-artists-datalist"></datalist>
+        <datalist id="col-edit-albums-datalist"></datalist>
+        <datalist id="col-edit-genres-datalist"></datalist>
+    </div>
+
     <!-- Conteneur Toast Notifications (Premier Plan Absolu Z-Index 350000 via CSS) -->
     <div id="toast-container" class="toast-container"></div>
 
     <!-- Socle JavaScript Modulaire Core -->
-    <script src="/static/js/core/i18n.js?v=6.1.3"></script>
+    <script src="/static/js/core/i18n.js?v=6.2.0"></script>
 
-    <script src="/static/js/core/icons.js?v=6.1.3"></script>
-    <script src="/static/js/core/utils.js?v=6.1.3"></script>
-    <script src="/static/js/core/modals.js?v=6.1.3"></script>
-    <script src="/static/js/core/websocket.js?v=6.1.3"></script>
-    <script src="/static/js/core/app_updater.js?v=6.1.3"></script>
+    <script src="/static/js/core/icons.js?v=6.2.0"></script>
+    <script src="/static/js/core/utils.js?v=6.2.0"></script>
+    <script src="/static/js/core/modals.js?v=6.2.0"></script>
+    <script src="/static/js/core/websocket.js?v=6.2.0"></script>
+    <script src="/static/js/core/app_updater.js?v=6.2.0"></script>
 
     <!-- Modules Autonomes : Mode Ambiance & Synthwave -->
-    <script src="/static/js/ambient/synthwave_canvas.js?v=6.1.3"></script>
-    <script src="/static/js/ambient/ambient_manager.js?v=6.1.3"></script>
+    <script src="/static/js/ambient/synthwave_canvas.js?v=6.2.0"></script>
+    <script src="/static/js/ambient/ambient_manager.js?v=6.2.0"></script>
 
     <!-- Modules Autonomes : Playlists Utilisateur -->
-    <script src="/static/js/playlists/user_playlists.js?v=6.1.3"></script>
+    <script src="/static/js/playlists/user_playlists.js?v=6.2.0"></script>
 
     <!-- Modules Autonomes : Configuration, Veille & Sécurité -->
-    <script src="/static/js/extras/settings.js?v=6.1.3"></script>
-    <script src="/static/js/extras/sleep_timer.js?v=6.1.3"></script>
-    <script src="/static/js/extras/party_lock.js?v=6.1.3"></script>
-    <script src="/static/js/extras/user_guide.js?v=6.1.3"></script>
+    <script src="/static/js/extras/settings.js?v=6.2.0"></script>
+    <script src="/static/js/extras/sleep_timer.js?v=6.2.0"></script>
+    <script src="/static/js/extras/party_lock.js?v=6.2.0"></script>
+    <script src="/static/js/extras/user_guide.js?v=6.2.0"></script>
 
     <!-- Modules Métier : Atelier de Recherche, Téléchargement & Exportation -->
-    <script src="/static/js/workshop/workbench.js?v=6.1.3"></script>
-    <script src="/static/js/workshop/search.js?v=6.1.3"></script>
-    <script src="/static/js/workshop/download.js?v=6.1.3"></script>
-    <script src="/static/js/workshop/exporter.js?v=6.1.3"></script>
+    <script src="/static/js/workshop/workbench.js?v=6.2.0"></script>
+    <script src="/static/js/workshop/search.js?v=6.2.0"></script>
+    <script src="/static/js/workshop/download.js?v=6.2.0"></script>
+    <script src="/static/js/workshop/exporter.js?v=6.2.0"></script>
 
     <!-- Modules Métier : Éditeur de Tags & Reconstitution -->
-    <script src="/static/js/editor/reconstitute.js?v=6.1.3"></script>
-    <script src="/static/js/editor/tag_editor.js?v=6.1.3"></script>
+    <script src="/static/js/editor/reconstitute.js?v=6.2.0"></script>
+    <script src="/static/js/editor/tag_editor.js?v=6.2.0"></script>
+    <script src="/static/js/editor/collection_edit_mode.js?v=6.2.0"></script>
 
     <!-- Modules Métier : Discothèque & Corbeille -->
-    <script src="/static/js/library/library_manager.js?v=6.1.3"></script>
+    <script src="/static/js/library/library_manager.js?v=6.2.0"></script>
 
     <!-- Modules Métier : Lecteur Audio, Égaliseur & Raccourcis -->
-    <script src="/static/js/player/radio_manager.js?v=6.1.3"></script>
-    <script src="/static/js/player/audio_player.js?v=6.1.3"></script>
-    <script src="/static/js/player/shortcuts.js?v=6.1.3"></script>
+    <script src="/static/js/player/radio_manager.js?v=6.2.0"></script>
+    <script src="/static/js/player/audio_player.js?v=6.2.0"></script>
+    <script src="/static/js/player/shortcuts.js?v=6.2.0"></script>
 
     <!-- Modules Métier : Lecteur Vidéo Clip & Moteur Audio Vidéo -->
-    <script src="/static/js/video/video_player.js?v=6.1.3"></script>
+    <script src="/static/js/video/video_player.js?v=6.2.0"></script>
 
     <!-- Orchestrateur Principal -->
-    <script src="/static/app.js?v=6.1.3"></script>
+    <script src="/static/app.js?v=6.2.0"></script>
 </body>
 </html>

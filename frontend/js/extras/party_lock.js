@@ -125,9 +125,12 @@ const PartyLock = {
             if (typeof enterPlayerMode === "function") enterPlayerMode();
         }
 
-        // Fermer impérativement le tiroir Atelier si ouvert
+        // Fermer impérativement le tiroir Atelier si ouvert et désactiver le Mode Édition
         if (typeof closeWorkshopDrawer === "function") {
             closeWorkshopDrawer();
+        }
+        if (window.CollectionEditMode && window.CollectionEditMode.isActive) {
+            window.CollectionEditMode.disable(false);
         }
 
         // Verrouiller la source du lecteur sur Ma Collection

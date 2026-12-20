@@ -1,0 +1,572 @@
+/* ==========================================================================
+   SOUNDSTASH — MODE ÉDITION DE COLLECTION (ACTIVÉ DEPUIS L'ATELIER)
+   Tous les éléments .col-edit-only sont strictement masqués hors Mode Édition
+   et lorsque le Mode Soirée (Party Lock) est actif.
+   ========================================================================== */
+
+body:not(.collection-edit-mode-active) .col-edit-only,
+body.party-lock-active .col-edit-only {
+    display: none !important;
+}
+
+/* ── Bouton Bascule dans le Header de l'Atelier ───────────────────────── */
+.btn-workshop-edit-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+    background: var(--bg-surface-elevated, rgba(255, 255, 255, 0.05));
+    color: var(--text-main, #f4f4f8);
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+    margin-right: 8px;
+}
+
+.btn-workshop-edit-mode:hover {
+    border-color: rgba(245, 158, 11, 0.65);
+    background: rgba(245, 158, 11, 0.14);
+    color: #fbbf24;
+}
+
+.btn-workshop-edit-mode.is-active {
+    border-color: #f59e0b;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.26), rgba(234, 88, 12, 0.22));
+    color: #fbbf24;
+    box-shadow: 0 0 14px rgba(245, 158, 11, 0.35);
+}
+
+[data-theme="light"] .btn-workshop-edit-mode.is-active {
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.18);
+    border-color: #d97706;
+}
+
+/* ── Pilule d'État Active sur l'Interface Principale ──────────────────── */
+.player-edit-mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px 4px 12px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    color: #fbbf24;
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.22);
+    margin-right: 8px;
+}
+
+[data-theme="light"] .player-edit-mode-pill {
+    background: rgba(245, 158, 11, 0.14);
+    border-color: #d97706;
+    color: #92400e;
+}
+
+.btn-exit-edit-mode-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    background: rgba(0, 0, 0, 0.22);
+    color: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.btn-exit-edit-mode-pill:hover {
+    background: rgba(245, 158, 11, 0.28);
+    border-color: #f59e0b;
+}
+
+/* ── Repères Visuels Subtils en Mode Édition ──────────────────────────── */
+body.collection-edit-mode-active .player-album-card:hover,
+body.collection-edit-mode-active .player-artist-card:hover,
+body.collection-edit-mode-active .player-genre-card:hover,
+body.collection-edit-mode-active .player-video-card:hover,
+body.collection-edit-mode-active .player-all-album-block:hover {
+    border-color: rgba(245, 158, 11, 0.48) !important;
+    box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.18), 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+
+/* ── Barre d'Actions Édition sur les Cartes d'Albums ──────────────────── */
+.player-card-edit-overlay {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: flex;
+    gap: 4px;
+    z-index: 6;
+}
+
+.btn-card-edit-action {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(15, 18, 28, 0.86);
+    backdrop-filter: blur(8px);
+    color: #f4f4f8;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    padding: 0;
+}
+
+.btn-card-edit-action:hover {
+    transform: translateY(-1px) scale(1.06);
+}
+
+.btn-card-edit-action.is-edit:hover {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.88);
+    color: #111827;
+}
+
+.btn-card-edit-action.is-delete:hover {
+    border-color: #ef4444;
+    background: rgba(239, 68, 68, 0.92);
+    color: #ffffff;
+}
+
+/* ── Boutons d'Édition dans Tracklists & Artistes/Genres/Vidéos ───────── */
+.btn-col-edit-inline {
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    background: rgba(245, 158, 11, 0.12);
+    color: #fbbf24;
+}
+
+.btn-col-edit-inline:hover {
+    background: rgba(245, 158, 11, 0.28);
+    border-color: #f59e0b;
+    color: #fef3c7;
+}
+
+[data-theme="light"] .btn-col-edit-inline {
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.14);
+}
+
+.btn-col-delete-inline {
+    border: 1px solid rgba(239, 68, 68, 0.38);
+    background: rgba(239, 68, 68, 0.12);
+    color: #f87171;
+}
+
+.btn-col-delete-inline:hover {
+    background: rgba(239, 68, 68, 0.28);
+    border-color: #ef4444;
+    color: #fee2e2;
+}
+
+[data-theme="light"] .btn-col-delete-inline {
+    color: #b91c1c;
+    background: rgba(239, 68, 68, 0.12);
+}
+
+.btn-all-action.is-col-edit {
+    border-color: rgba(245, 158, 11, 0.45);
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.11);
+}
+
+.btn-all-action.is-col-edit:hover {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.24);
+}
+
+.btn-all-action.is-col-delete {
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #f87171;
+    background: rgba(239, 68, 68, 0.11);
+}
+
+.btn-all-action.is-col-delete:hover {
+    border-color: #ef4444;
+    background: rgba(239, 68, 68, 0.24);
+}
+
+[data-theme="light"] .btn-all-action.is-col-edit {
+    color: #b45309;
+}
+
+[data-theme="light"] .btn-all-action.is-col-delete {
+    color: #b91c1c;
+}
+
+/* Règles pour garder les boutons d'édition visibles même sans survol sur piste en Mode Édition */
+body.collection-edit-mode-active .player-track-item .player-track-actions,
+body.collection-edit-mode-active .dense-track-row .dense-track-actions,
+body.collection-edit-mode-active .search-track-item .search-track-actions {
+    opacity: 1;
+}
+
+.btn-track-action.col-edit-btn {
+    padding: 3px 6px;
+    font-size: 0.72rem;
+    border-color: rgba(245, 158, 11, 0.32);
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.1);
+}
+
+.btn-track-action.col-edit-btn:hover {
+    background: rgba(245, 158, 11, 0.28);
+    border-color: #f59e0b;
+}
+
+.btn-track-action.col-delete-btn {
+    padding: 3px 6px;
+    font-size: 0.72rem;
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #f87171;
+    background: rgba(239, 68, 68, 0.1);
+}
+
+.btn-track-action.col-delete-btn:hover {
+    background: rgba(239, 68, 68, 0.28);
+    border-color: #ef4444;
+}
+
+.btn-track-action.col-order-btn {
+    padding: 3px 5px;
+    font-size: 0.68rem;
+    border-color: var(--border-subtle, rgba(255, 255, 255, 0.16));
+    color: var(--text-muted, #a1a1aa);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.btn-track-action.col-order-btn:hover:not(:disabled) {
+    color: var(--text-main, #fff);
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.18);
+}
+
+.btn-track-action.col-order-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+/* Boutons sur cartes Artistes / Genres */
+.btn-entity-edit,
+.btn-entity-delete {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    padding: 0;
+}
+
+.btn-entity-edit {
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    background: rgba(245, 158, 11, 0.12);
+    color: #fbbf24;
+}
+
+.btn-entity-edit:hover {
+    background: rgba(245, 158, 11, 0.28);
+    border-color: #f59e0b;
+}
+
+.btn-entity-delete {
+    border: 1px solid rgba(239, 68, 68, 0.42);
+    background: rgba(239, 68, 68, 0.12);
+    color: #f87171;
+}
+
+.btn-entity-delete:hover {
+    background: rgba(239, 68, 68, 0.28);
+    border-color: #ef4444;
+}
+
+/* ── Modales Suppression & Édition de Collection ───────────────────────── */
+.col-edit-modal-card {
+    width: min(760px, 94vw);
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.col-edit-modal-card.is-compact {
+    width: min(540px, 92vw);
+}
+
+.col-edit-modal-body {
+    padding: 18px 22px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.col-del-summary-box {
+    background: var(--bg-surface-elevated, rgba(255, 255, 255, 0.04));
+    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1));
+    border-radius: 10px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 0.88rem;
+}
+
+.col-del-target-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 1rem;
+    color: var(--text-main, #fff);
+}
+
+.col-del-meta-row {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    color: var(--text-muted, #a1a1aa);
+    font-size: 0.82rem;
+    word-break: break-all;
+}
+
+.col-del-meta-row strong {
+    color: var(--text-main, #e4e4e7);
+    white-space: nowrap;
+}
+
+.col-del-cascade-alert {
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fbbf24;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.82rem;
+    line-height: 1.45;
+}
+
+[data-theme="light"] .col-del-cascade-alert {
+    color: #92400e;
+    background: rgba(245, 158, 11, 0.14);
+}
+
+.col-del-permanent-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(239, 68, 68, 0.08);
+    border: 1px solid rgba(239, 68, 68, 0.28);
+    font-size: 0.83rem;
+    cursor: pointer;
+    color: var(--text-main, #f4f4f8);
+}
+
+.col-del-permanent-label input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    accent-color: #ef4444;
+    cursor: pointer;
+}
+
+.col-edit-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.col-edit-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.col-edit-field.full-width {
+    grid-column: 1 / -1;
+}
+
+.col-edit-field label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-muted, #a1a1aa);
+}
+
+.col-edit-field input,
+.col-edit-field select {
+    padding: 8px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.16));
+    background: var(--bg-input, rgba(0, 0, 0, 0.25));
+    color: var(--text-main, #f4f4f8);
+    font-size: 0.88rem;
+    outline: none;
+    transition: border-color 0.16s ease;
+}
+
+.col-edit-field input:focus,
+.col-edit-field select:focus {
+    border-color: #f59e0b;
+}
+
+[data-theme="light"] .col-edit-field input,
+[data-theme="light"] .col-edit-field select {
+    background: #ffffff;
+    color: #18181b;
+    border-color: rgba(0, 0, 0, 0.18);
+}
+
+.col-edit-path-preview {
+    background: rgba(59, 130, 246, 0.08);
+    border: 1px solid rgba(59, 130, 246, 0.28);
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.76rem;
+    color: var(--text-main, #e4e4e7);
+    word-break: break-all;
+    line-height: 1.45;
+}
+
+.col-edit-path-preview.is-moving {
+    background: rgba(245, 158, 11, 0.1);
+    border-color: rgba(245, 158, 11, 0.42);
+}
+
+.col-edit-tracks-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.col-edit-tracks-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.col-edit-tracks-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 290px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.col-edit-track-row {
+    display: grid;
+    grid-template-columns: 22px 42px 1fr 0.75fr auto;
+    gap: 6px;
+    align-items: center;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: var(--bg-surface-elevated, rgba(255, 255, 255, 0.04));
+    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.col-edit-track-row.is-dragging {
+    opacity: 0.45;
+    border-color: #f59e0b;
+}
+
+.col-edit-track-row.drag-over {
+    border-color: #f59e0b;
+    background: rgba(245, 158, 11, 0.12);
+}
+
+.col-edit-drag-handle {
+    cursor: grab;
+    color: var(--text-muted, #a1a1aa);
+    text-align: center;
+    user-select: none;
+    font-size: 0.95rem;
+}
+
+.col-edit-track-row input {
+    padding: 5px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+    background: var(--bg-input, rgba(0, 0, 0, 0.2));
+    color: var(--text-main, #f4f4f8);
+    font-size: 0.82rem;
+    min-width: 0;
+}
+
+[data-theme="light"] .col-edit-track-row input {
+    background: #ffffff;
+    color: #18181b;
+    border-color: rgba(0, 0, 0, 0.16);
+}
+
+.col-edit-track-row input.col-edit-trk-num {
+    text-align: center;
+    font-family: var(--font-mono, monospace);
+    padding: 5px 4px;
+}
+
+.col-edit-row-btns {
+    display: inline-flex;
+    gap: 3px;
+}
+
+.col-edit-row-btns button {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14));
+    background: transparent;
+    color: var(--text-muted, #a1a1aa);
+    cursor: pointer;
+    padding: 0;
+    font-size: 0.7rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.col-edit-row-btns button:hover:not(:disabled) {
+    color: var(--text-main, #fff);
+    border-color: rgba(245, 158, 11, 0.6);
+    background: rgba(245, 158, 11, 0.16);
+}
+
+.col-edit-row-btns button.is-del:hover {
+    color: #fff;
+    border-color: #ef4444;
+    background: rgba(239, 68, 68, 0.75);
+}
+
+.col-edit-row-btns button:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+@media (max-width: 680px) {
+    .col-edit-form-grid {
+        grid-template-columns: 1fr;
+    }
+    .col-edit-track-row {
+        grid-template-columns: 18px 36px 1fr auto;
+    }
+    .col-edit-track-row input.col-edit-trk-artist {
+        display: none;
+    }
+}

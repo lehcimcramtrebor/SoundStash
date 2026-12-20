@@ -321,6 +321,51 @@ class SetAlbumTypeRequest(BaseModel):
     album_dir: str
     album_type: str
 
+class TrashItemRequest(BaseModel):
+    path: str
+    type: Optional[str] = None
+    permanent: bool = False
+    already_trashed: bool = False
+
+class CollectionDeleteRequest(BaseModel):
+    path: Optional[str] = None
+    type: str = "album"
+    artist_name: Optional[str] = None
+    permanent: bool = False
+    already_trashed: bool = False
+
+class CollectionRenameArtistRequest(BaseModel):
+    old_artist: str
+    new_artist: str
+
+class CollectionUpdateAlbumRequest(BaseModel):
+    album_dir: str
+    title: str
+    artist: str
+    year: Optional[str] = None
+    genre: Optional[str] = None
+    album_type: Optional[str] = None
+    tracks: Optional[List[dict]] = None
+    allow_merge: bool = False
+
+class CollectionReorderTracksRequest(BaseModel):
+    album_dir: str
+    ordered_filepaths: List[str]
+
+class CollectionUpdateTrackRequest(BaseModel):
+    track_path: str
+    title: str
+    artist: Optional[str] = None
+    album_artist: Optional[str] = None
+    album: Optional[str] = None
+    track_number: Optional[int] = None
+    year: Optional[str] = None
+    genre: Optional[str] = None
+
+class CollectionRenameGenreRequest(BaseModel):
+    old_genre: str
+    new_genre: str
+
 class ExportRequest(BaseModel):
     album_dir: str
     target_base_dir: Optional[str] = None
@@ -489,10 +534,6 @@ class AddPlaylistItemsRequest(BaseModel):
 
 class ReorderPlaylistRequest(BaseModel):
     item_ids: List[str]
-
-class TrashItemRequest(BaseModel):
-    path: str
-    type: Optional[str] = "auto"
 
 class BatchGenreRequest(BaseModel):
     albums: List[str]
@@ -4447,119 +4488,199 @@ def move_to_recycle_bin(target_path: Path) -> bool:
 @app.get("/api/library/item-info")
 async def get_library_item_info_endpoint(path: str = Query(...)):
     """Retourne la taille, le nombre de fichiers et les informations détaillées d'un élément pour la boîte de dialogue de suppression."""
-    p = Path(path).resolve()
-    if not p.exists():
-        raise HTTPException(status_code=404, detail="Élément introuvable sur le disque.")
-
-    total_bytes = 0
-    file_count = 0
-    item_type = "file"
-    if p.is_dir():
-        item_type = "album"
-        try:
-            for root, dirs, files in os.walk(p):
-                for f in files:
-                    fp = Path(root) / f
-                    try:
-                        total_bytes += fp.stat().st_size
-                        file_count += 1
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-    else:
-        try:
-            total_bytes = p.stat().st_size
-            file_count = 1
-            if p.suffix.lower() in VIDEO_EXTENSIONS:
-                item_type = "video"
-            elif p.suffix.lower() in AUDIO_EXTENSIONS:
-                item_type = "track"
-        except Exception:
-            pass
-
-    if total_bytes < 1024 * 1024:
-        size_str = f"{total_bytes / 1024:.1f} Ko"
-    elif total_bytes < 1024 * 1024 * 1024:
-        size_str = f"{total_bytes / (1024 * 1024):.1f} Mo"
-    else:
-        size_str = f"{total_bytes / (1024 * 1024 * 1024):.2f} Go"
-
-    return {
-        "name": p.name,
-        "path": str(p),
-        "exists": True,
-        "is_dir": p.is_dir(),
-        "type": item_type,
-        "file_count": file_count,
-        "size_bytes": total_bytes,
-        "size_formatted": size_str
-    }
+    from backend.collection_editor import get_delete_preview
+    try:
+        return get_delete_preview(target_path=path, item_type="album")
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 @app.post("/api/library/trash")
 async def trash_library_item_endpoint(req: TrashItemRequest):
     """
     Suppression sécurisée : déplace l'élément spécifié (album, piste ou vidéo)
-    vers la Corbeille Windows (sans suppression définitive) et met à jour instantanément (0 ms)
-    l'indexothèque en mémoire et son cache disque.
+    vers la Corbeille Windows (ou suppression définitive si demandée) avec cascade complète,
+    mise à jour immédiate de l'indexothèque, des playlists et des statistiques d'écoute.
     """
     if not req.path or not req.path.strip():
         raise HTTPException(status_code=400, detail="Chemin requis.")
 
+    from backend.collection_editor import CollectionEditBusyError, delete_collection_entity
+
     p = Path(req.path).resolve()
-    allowed_roots = _get_allowed_media_roots(include_video=True)
-    if not _is_safe_audio_path(p, include_video=True) or p in allowed_roots:
-        raise HTTPException(status_code=403, detail="Suppression refusée pour ce chemin.")
-    if not p.exists():
-        # Si le fichier a déjà été recyclé par Electron shell.trashItem avant l'appel API
-        library_indexer.remove_album_by_path(p)
-        video_indexer.remove_video_by_path(p)
-        return {"success": True, "already_removed": True, "message": "Élément retiré de l'index."}
-
-    total_bytes = 0
-    if p.is_dir():
-        for root, dirs, files in os.walk(p):
-            for f in files:
-                try:
-                    total_bytes += (Path(root) / f).stat().st_size
-                except Exception:
-                    pass
-    else:
-        total_bytes = p.stat().st_size
-
-    ok = move_to_recycle_bin(p)
-    if not ok and p.exists():
-        raise HTTPException(status_code=500, detail="Impossible de déplacer l'élément vers la Corbeille Windows.")
-
-    # Mise à jour 0ms des index
-    library_indexer.remove_album_by_path(p)
-    video_indexer.remove_video_by_path(p)
-
-    # Nettoyage du dossier parent artiste si désormais complètement vide (sans jamais toucher aux dossiers racines)
-    try:
-        parent = p.parent.resolve()
-        if parent not in allowed_roots and parent.exists() and parent.is_dir() and not any(parent.iterdir()):
-            move_to_recycle_bin(parent)
-    except Exception:
-        pass
+    item_type = (req.type or "").strip().lower()
+    if not item_type or item_type == "auto":
+        if p.is_dir():
+            item_type = "album"
+        elif p.suffix.lower() in VIDEO_EXTENSIONS:
+            item_type = "video"
+        elif p.suffix.lower() in AUDIO_EXTENSIONS:
+            item_type = "track"
+        else:
+            item_type = "album"
 
     try:
-        playback_stats.prune_missing_files()
-    except Exception:
-        pass
+        return delete_collection_entity(
+            target_path=req.path,
+            item_type=item_type,
+            permanent=bool(req.permanent),
+            already_trashed=bool(req.already_trashed or not p.exists()),
+        )
+    except CollectionEditBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
 
+# =========================================================
+# Mode Édition Collection (Renommage, Déplacement, Réorganisation, Suppression)
+# =========================================================
+@app.get("/api/collection/edit/delete-preview")
+async def collection_delete_preview_endpoint(
+    path: Optional[str] = Query(None),
+    type: str = Query("album"),
+    artist_name: Optional[str] = Query(None),
+):
+    from backend.collection_editor import get_delete_preview
     try:
-        dispatch_library_updated()
-    except Exception:
-        pass
+        return get_delete_preview(target_path=path, item_type=type, artist_name=artist_name)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
-    logger.info(f"Élément envoyé dans la Corbeille Windows : {p} (Taille : {total_bytes} octets)")
-    return {
-        "success": True,
-        "path": str(p),
-        "freed_bytes": total_bytes,
-        "message": f"'{p.name}' a été déplacé vers la Corbeille Windows."
-    }
+@app.post("/api/collection/edit/delete")
+async def collection_delete_endpoint(req: CollectionDeleteRequest):
+    from backend.collection_editor import CollectionEditBusyError, delete_collection_entity
+    try:
+        return delete_collection_entity(
+            target_path=req.path,
+            item_type=req.type,
+            artist_name=req.artist_name,
+            permanent=req.permanent,
+            already_trashed=req.already_trashed,
+        )
+    except CollectionEditBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail=str(exc))
+
+@app.post("/api/collection/edit/rename-artist")
+async def collection_rename_artist_endpoint(req: CollectionRenameArtistRequest):
+    from backend.collection_editor import CollectionEditBusyError, rename_collection_artist
+    try:
+        return rename_collection_artist(req.old_artist, req.new_artist)
+    except CollectionEditBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Erreur rename-artist: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+@app.post("/api/collection/edit/update-album")
+async def collection_update_album_endpoint(req: CollectionUpdateAlbumRequest):
+    from backend.collection_editor import CollectionEditBusyError, update_and_reorganize_album
+    try:
+        return update_and_reorganize_album(
+            album_dir=req.album_dir,
+            title=req.title,
+            artist=req.artist,
+            year=req.year,
+            genre=req.genre,
+            album_type=req.album_type,
+            tracks=req.tracks,
+            allow_merge=req.allow_merge,
+        )
+    except CollectionEditBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Erreur update-album: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+@app.post("/api/collection/edit/reorder-tracks")
+async def collection_reorder_tracks_endpoint(req: CollectionReorderTracksRequest):
+    from backend.collection_editor import CollectionEditBusyError, reorder_album_tracks_quick
+    try:
+        return reorder_album_tracks_quick(req.album_dir, req.ordered_filepaths)
+    except CollectionEditBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Erreur reorder-tracks: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+@app.post("/api/collection/edit/update-track")
+async def collection_update_track_endpoint(req: CollectionUpdateTrackRequest):
+    from backend.collection_editor import CollectionEditBusyError, update_or_move_track
+    try:
+        return update_or_move_track(
+            track_path=req.track_path,
+            title=req.title,
+            artist=req.artist,
+            album_artist=req.album_artist,
+            album=req.album,
+            track_number=req.track_number,
+            year=req.year,
+            genre=req.genre,
+        )
+    except CollectionEditBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Erreur update-track: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
+
+@app.post("/api/collection/edit/rename-genre")
+async def collection_rename_genre_endpoint(req: CollectionRenameGenreRequest):
+    from backend.collection_editor import CollectionEditBusyError, rename_collection_genre
+    try:
+        return rename_collection_genre(req.old_genre, req.new_genre)
+    except CollectionEditBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.error(f"Erreur rename-genre: {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(exc))
 
 @app.get("/api/library/tree")
 async def get_library_tree_endpoint():
