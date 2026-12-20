@@ -2,7 +2,7 @@
  * SoundStash — Authentification YouTube intégrée Electron (partition isolée)
  *
  * - Partition dédiée `persist:youtube_auth` (ne touche jamais `session.defaultSession`).
- * - User-Agent Chrome propre + nettoyage `Sec-CH-UA` pour contourner le blocage Google sur Electron.
+ * - User-Agent Firefox Desktop Windows + suppression complète des en-têtes Chromium Client Hints (`Sec-CH-UA*`, `X-Client-Data`) pour contourner le blocage Google sur Electron.
  * - Export strict au format Netscape 7 colonnes compatible `http.cookiejar.MozillaCookieJar` et `yt-dlp`.
  * - Fenêtre de connexion unique, rafraîchissement discret en arrière-plan (avec timeout garanti) et déconnexion complète.
  */
@@ -10,6 +10,20 @@
 const YT_AUTH_PARTITION = 'persist:youtube_auth';
 const YTM_URL = 'https://music.youtube.com';
 const YT_LOGIN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F';
+const FIREFOX_DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:134.0) Gecko/20100101 Firefox/134.0';
+
+const CHROMIUM_CLIENT_HINT_HEADERS = new Set([
+    'sec-ch-ua',
+    'sec-ch-ua-mobile',
+    'sec-ch-ua-platform',
+    'sec-ch-ua-full-version',
+    'sec-ch-ua-full-version-list',
+    'sec-ch-ua-arch',
+    'sec-ch-ua-bitness',
+    'sec-ch-ua-model',
+    'sec-ch-ua-platform-version',
+    'x-client-data'
+]);
 
 const ALLOWED_COOKIE_DOMAINS = [
     'youtube.com',
@@ -33,31 +47,28 @@ const _configuredSessions = new WeakSet();
 let _activeLoginWindow = null;
 
 /**
- * Construit un User-Agent Chrome desktop propre à partir de la version Chromium d'Electron
- * (sans aucun jeton Electron/... ni SoundStash/...).
+ * Retourne un User-Agent Firefox Desktop Windows cohérent (contourne la détection Chromium/Electron de Google).
  */
-function buildCleanChromeUserAgent(chromeVersion, platform) {
-    const rawVer = String(chromeVersion || (process && process.versions && process.versions.chrome) || '130.0.0.0');
-    const cleanVer = rawVer.replace(/[^0-9.]/g, '') || '130.0.0.0';
-    const plat = platform || (typeof process !== 'undefined' ? process.platform : 'win32');
-
-    let osToken = 'Windows NT 10.0; Win64; x64';
-    if (plat === 'darwin') {
-        osToken = 'Macintosh; Intel Mac OS X 10_15_7';
-    } else if (plat === 'linux') {
-        osToken = 'X11; Linux x86_64';
-    }
-
-    return `Mozilla/5.0 (${osToken}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${cleanVer} Safari/537.36`;
+function buildFirefoxUserAgent() {
+    return FIREFOX_DESKTOP_UA;
 }
 
 /**
- * Construit un en-tête Sec-CH-UA standard Chrome sans exposer Electron.
+ * Nettoie les en-têtes HTTP sortants pour la session d'authentification :
+ * - Remplace `User-Agent` par Firefox Desktop Windows.
+ * - Supprime intégralement tous les en-têtes Chromium Client Hints (`sec-ch-ua*`, `x-client-data`)
+ *   car Firefox ne les émet pas.
  */
-function buildCleanSecChUa(chromeVersion) {
-    const rawVer = String(chromeVersion || (process && process.versions && process.versions.chrome) || '130.0.0.0');
-    const major = (rawVer.split('.')[0] || '130').replace(/[^0-9]/g, '') || '130';
-    return `"Chromium";v="${major}", "Google Chrome";v="${major}", "Not?A_Brand";v="99"`;
+function sanitizeAuthRequestHeaders(requestHeaders) {
+    const headers = Object.assign({}, requestHeaders || {});
+    for (const key of Object.keys(headers)) {
+        const low = key.toLowerCase();
+        if (low === 'user-agent' || CHROMIUM_CLIENT_HINT_HEADERS.has(low)) {
+            delete headers[key];
+        }
+    }
+    headers['User-Agent'] = buildFirefoxUserAgent();
+    return headers;
 }
 
 /**
@@ -187,44 +198,25 @@ function formatNetscapeCookies(cookies, nowEpochSec) {
 }
 
 /**
- * Configure la session isolée `persist:youtube_auth` avec un UA Chrome propre et des en-têtes Sec-CH-UA nettoyés.
+ * Configure la session isolée `persist:youtube_auth` avec un UA Firefox Desktop Windows
+ * et la suppression complète des en-têtes Chromium Client Hints.
  * Ne modifie jamais `session.defaultSession`.
  */
 function configureYouTubeAuthSession(authSession) {
     if (!authSession || _configuredSessions.has(authSession)) return;
     _configuredSessions.add(authSession);
 
-    const cleanUA = buildCleanChromeUserAgent();
-    const cleanSecChUa = buildCleanSecChUa();
+    const firefoxUA = buildFirefoxUserAgent();
 
     try {
-        authSession.setUserAgent(cleanUA);
+        authSession.setUserAgent(firefoxUA);
     } catch (e) {
         console.warn('[YouTubeAuth] setUserAgent warning:', e);
     }
 
     try {
         authSession.webRequest.onBeforeSendHeaders((details, callback) => {
-            const headers = Object.assign({}, details.requestHeaders || {});
-
-            // Remplacer User-Agent (insensible à la casse)
-            for (const key of Object.keys(headers)) {
-                const low = key.toLowerCase();
-                if (low === 'user-agent') {
-                    delete headers[key];
-                } else if (low === 'sec-ch-ua') {
-                    delete headers[key];
-                } else if (low === 'sec-ch-ua-full-version-list') {
-                    const val = String(headers[key] || '');
-                    if (/electron|soundstash/i.test(val)) {
-                        delete headers[key];
-                    }
-                }
-            }
-            headers['User-Agent'] = cleanUA;
-            headers['Sec-CH-UA'] = cleanSecChUa;
-
-            callback({ requestHeaders: headers });
+            callback({ requestHeaders: sanitizeAuthRequestHeaders(details.requestHeaders) });
         });
     } catch (e) {
         console.warn('[YouTubeAuth] onBeforeSendHeaders warning:', e);
@@ -292,7 +284,7 @@ async function openYouTubeLogin({ electron, parentWindow, iconPath, lang }) {
 
     const authSession = session.fromPartition(YT_AUTH_PARTITION);
     configureYouTubeAuthSession(authSession);
-    const cleanUA = buildCleanChromeUserAgent();
+    const firefoxUA = buildFirefoxUserAgent();
 
     // Déterminer l'URL de départ : si déjà connecté dans la partition, charger music.youtube.com, sinon page login Google -> YTM
     let initiallyAuthenticated = false;
@@ -325,6 +317,9 @@ async function openYouTubeLogin({ electron, parentWindow, iconPath, lang }) {
     });
 
     _activeLoginWindow = win;
+    try {
+        win.webContents.setUserAgent(firefoxUA);
+    } catch (_) {}
 
     // Autoriser les popups Google/YouTube dans la même partition sécurisée (ex: OAuth / 2FA)
     win.webContents.setWindowOpenHandler(({ url }) => {
@@ -446,7 +441,7 @@ async function openYouTubeLogin({ electron, parentWindow, iconPath, lang }) {
         });
 
         const startUrl = initiallyAuthenticated ? YTM_URL : YT_LOGIN_URL;
-        win.loadURL(startUrl, { userAgent: cleanUA }).catch((err) => {
+        win.loadURL(startUrl, { userAgent: firefoxUA }).catch((err) => {
             console.warn('[YouTubeAuth] Erreur chargement fenêtre de connexion:', err);
         });
     });
@@ -486,7 +481,7 @@ async function refreshYouTubeCookies({ electron, timeoutMs = 15000 }) {
         };
     }
 
-    const cleanUA = buildCleanChromeUserAgent();
+    const firefoxUA = buildFirefoxUserAgent();
     let hiddenWin = null;
     let safetyTimer = null;
     let settleDelayTimer = null;
@@ -506,6 +501,7 @@ async function refreshYouTubeCookies({ electron, timeoutMs = 15000 }) {
 
         try {
             hiddenWin.webContents.setAudioMuted(true);
+            hiddenWin.webContents.setUserAgent(firefoxUA);
         } catch (_) {}
 
         let redirectedToSignIn = false;
@@ -550,7 +546,7 @@ async function refreshYouTubeCookies({ electron, timeoutMs = 15000 }) {
                 finish();
             });
 
-            hiddenWin.loadURL(YTM_URL, { userAgent: cleanUA }).catch(() => {
+            hiddenWin.loadURL(YTM_URL, { userAgent: firefoxUA }).catch(() => {
                 finish();
             });
         });
@@ -648,9 +644,11 @@ async function clearYouTubeSession({ electron }) {
 
 module.exports = {
     YT_AUTH_PARTITION,
+    FIREFOX_DESKTOP_UA,
+    CHROMIUM_CLIENT_HINT_HEADERS,
     ALLOWED_COOKIE_DOMAINS,
-    buildCleanChromeUserAgent,
-    buildCleanSecChUa,
+    buildFirefoxUserAgent,
+    sanitizeAuthRequestHeaders,
     isAllowedYouTubeDomain,
     isAuthenticatedCookies,
     formatNetscapeCookies,
