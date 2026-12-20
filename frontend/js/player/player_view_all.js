@@ -325,6 +325,7 @@ Object.assign(window.AudioPlayer, {
                             <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                             <span>+ File</span>
                         </button>
+                        ${(window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(Object.assign({}, trk, { filepath: trkPath, path: trkPath }))) ? window.LocalMixManager.buildStartMixButtonHtml("btn-cat-track-mix", "", 12) : ""}
                         <button type="button" class="btn-track-action btn-cat-track-playlist" title="Ajouter ce titre à une playlist">
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
@@ -451,6 +452,7 @@ Object.assign(window.AudioPlayer, {
                             <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                             <span>+ File</span>
                         </button>
+                        ${(window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(Object.assign({}, trk, { filepath: trkPath, path: trkPath }))) ? window.LocalMixManager.buildStartMixButtonHtml("btn-dense-mix", "", 12) : ""}
                         <button type="button" class="btn-track-action btn-dense-playlist" title="Ajouter ce titre à une playlist">
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
@@ -757,6 +759,15 @@ Object.assign(window.AudioPlayer, {
                         }
                         return;
                     }
+                    if (e.target.closest(".btn-cat-track-mix")) {
+                        e.stopPropagation();
+                        if (alb.tracks && alb.tracks[trkIdx] && window.LocalMixManager) {
+                            const trk = alb.tracks[trkIdx];
+                            const fp = trk.filepath || trk.path || (alb.path && trk.filename ? `${alb.path}\\${trk.filename}` : "");
+                            window.LocalMixManager.startMixFromTrack(Object.assign({}, trk, { filepath: fp, path: fp }), alb);
+                        }
+                        return;
+                    }
                     if (e.target.closest(".btn-cat-track-playlist")) {
                         e.stopPropagation();
                         if (alb.tracks && alb.tracks[trkIdx] && typeof openAddToPlaylistModal === "function") {
@@ -807,6 +818,16 @@ Object.assign(window.AudioPlayer, {
                 if (e.target.closest(".btn-dense-enqueue")) {
                     e.stopPropagation();
                     this.enqueueTrack(match.track, match.album, false);
+                    return;
+                }
+                if (e.target.closest(".btn-dense-mix")) {
+                    e.stopPropagation();
+                    if (window.LocalMixManager) {
+                        const trk = match.track;
+                        const alb = match.album;
+                        const fp = trk.filepath || trk.path || (alb.path && trk.filename ? `${alb.path}\\${trk.filename}` : "");
+                        window.LocalMixManager.startMixFromTrack(Object.assign({}, trk, { filepath: fp, path: fp }), alb);
+                    }
                     return;
                 }
                 if (e.target.closest(".btn-dense-playlist")) {

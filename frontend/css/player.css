@@ -3150,45 +3150,27 @@ body.player-mode-active .nav-tabs {
     border-color: var(--primary);
 }
 
-.local-mix-context-menu {
-    position: fixed;
-    z-index: var(--z-modal-base);
-    min-width: 230px;
-    max-width: 300px;
-    background: var(--bg-surface-sticky);
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius-md);
-    box-shadow: var(--modal-shadow);
-    padding: 5px;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+.btn-track-action.btn-track-icon-only {
+    padding: 3px 6px;
+    min-width: 26px;
 }
 
-.local-mix-ctx-item {
-    width: 100%;
-    text-align: left;
-    padding: 7px 10px;
-    border-radius: var(--radius-sm);
-    border: none;
-    background: transparent;
-    color: var(--text-main);
-    font-size: 0.82rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: var(--transition-fast);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.local-mix-ctx-item:hover {
+.btn-track-action.btn-track-start-mix:hover,
+.btn-pl-item-mix:hover,
+.btn-queue-current-mix:hover:not(:disabled) {
+    color: var(--primary);
+    border-color: var(--primary);
     background: var(--hover-overlay);
 }
 
-.local-mix-ctx-item.is-primary {
-    color: var(--primary);
-    font-weight: 600;
+.btn-pl-item-mix {
+    color: var(--text-muted);
+    padding: 4px 6px;
+}
+
+/* Mode Soirée (Party Lock) : masquer les déclencheurs de mix sur les lignes de pistes */
+body.party-lock-active .btn-track-start-mix {
+    display: none !important;
 }
 
 /* =========================================================

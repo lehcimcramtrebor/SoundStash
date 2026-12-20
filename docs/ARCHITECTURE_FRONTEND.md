@@ -98,7 +98,7 @@ frontend/
     │   ├── player_unified_search.js        # (1 149 lignes) Recherche globale unifiée multi-onglets & Top Match
     │   ├── player_videos_hub.js            # (850 lignes)   Hub Vidéo & Concerts 16:9, badges & passerelle éditeur
     │   ├── player_now_playing_and_sources.js # (1 835 lignes) Grand Écran « En cours », hooks NTFS & sources/playlists
-    │   ├── player_local_mix.js     # (642 lignes)   Mode « Mix local » hors-ligne (auto-queue, profils, menu contextuel, motifs i18n)
+    │   ├── player_local_mix.js     # Mode « Mix local » hors-ligne (auto-queue, profils, boutons icônes inline, garde PartyLock, motifs i18n)
     │   ├── radio_manager.js        # (1 833 lignes) RadioManager, annuaire, favoris, bouquets, timeshift 30 min
     │   └── shortcuts.js            # (330 lignes)   setupPlayerShortcutsAndWheel, suspension GPU
     └── video/                      # Lecteur vidéo clip

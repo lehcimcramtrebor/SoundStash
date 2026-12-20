@@ -780,6 +780,7 @@ Object.assign(window.AudioPlayer, {
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                         <span>+ File</span>
                     </button>
+                    ${(window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(Object.assign({}, trk, { filepath: trkPath, path: trkPath }))) ? window.LocalMixManager.buildStartMixButtonHtml("", `data-action="start-mix-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}"`, 12) : ""}
                     <button type="button" class="btn-track-action" data-action="playlist-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}" title="Ajouter à une playlist">
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                         <span>+ Playlist</span>
@@ -954,6 +955,19 @@ Object.assign(window.AudioPlayer, {
                         artist: match.album.artist,
                         path: match.album.path
                     }, false);
+                }
+                return;
+            }
+
+            // 3.5. Démarrer un mix local depuis ce titre
+            if (action === "start-mix-track") {
+                const albPath = actionEl.getAttribute("data-album-path");
+                const trkIdx = parseInt(actionEl.getAttribute("data-trk-idx"), 10);
+                const match = this.unifiedSearchResults?.tracks?.find(m => m.album?.path === albPath && m.trackIndex === trkIdx);
+                if (match && window.LocalMixManager) {
+                    const trk = match.track;
+                    const fp = trk.filepath || trk.path || (albPath && trk.filename ? `${albPath}\\${trk.filename}` : "");
+                    window.LocalMixManager.startMixFromTrack(Object.assign({}, trk, { filepath: fp, path: fp }), match.album);
                 }
                 return;
             }

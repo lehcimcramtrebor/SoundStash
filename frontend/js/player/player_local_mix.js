@@ -45,7 +45,6 @@
         _exhausted: false,
         _lastStatusKey: "",
         _recentHistory: [],   // Array<{ id: string, artist: string, ts: number }>
-        _contextMenuEl: null,
 
         init() {
             if (this._initialized) {
@@ -55,7 +54,6 @@
             this._initialized = true;
             this._loadPrefs();
             this._bindControls();
-            this._bindContextMenu();
             window.addEventListener("soundstash-language-changed", () => {
                 this.syncUI();
                 if (window.AudioPlayer && window.AudioPlayer.isQueueDrawerOpen && typeof window.AudioPlayer.renderQueueDrawer === "function") {
@@ -63,6 +61,29 @@
                 }
             });
             this.syncUI();
+        },
+
+        _guardPartyLock(onAllowed) {
+            if (!window.isPartyLockActive) return false;
+            if (window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+                window.PartyLock.requestUnlock(tk("localMix.partyLock.prompt"), onAllowed);
+            }
+            return true;
+        },
+
+        getStartMixIconSvg(size = 13) {
+            return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="currentColor" aria-hidden="true"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z"/></svg>`;
+        },
+
+        getStartMixTitle() {
+            return tk("localMix.action.startFromTrack");
+        },
+
+        buildStartMixButtonHtml(extraClasses = "", extraAttrs = "", iconSize = 13) {
+            const title = escapeHtml(this.getStartMixTitle());
+            const cls = extraClasses ? ` ${extraClasses}` : "";
+            const attrs = extraAttrs ? ` ${extraAttrs}` : "";
+            return `<button type="button" class="btn-track-action btn-track-icon-only btn-track-start-mix${cls}" data-i18n-title="localMix.action.startFromTrack" data-i18n-aria-label="localMix.action.startFromTrack" title="${title}" aria-label="${title}"${attrs}>${this.getStartMixIconSvg(iconSize)}</button>`;
         },
 
         _loadPrefs() {
@@ -303,6 +324,9 @@
         },
 
         setEnabled(enabled, opts = {}) {
+            if (!opts.silent && !opts.bypassPartyLock && this._guardPartyLock(() => this.setEnabled(enabled, opts))) {
+                return;
+            }
             const next = Boolean(enabled);
             this.state.enabled = next;
             this._emptyCooldownUntil = 0;
@@ -338,11 +362,15 @@
         },
 
         toggleEnabled() {
+            if (this._guardPartyLock(() => this.toggleEnabled())) return;
             this.setEnabled(!this.state.enabled);
         },
 
         setProfile(profileId, opts = {}) {
             if (!VALID_PROFILES.includes(profileId)) return;
+            if (!opts.skipBackend && !opts.bypassPartyLock && this._guardPartyLock(() => this.setProfile(profileId, opts))) {
+                return;
+            }
             if (this.state.profile === profileId && !opts.force) return;
             this.state.profile = profileId;
             this._emptyCooldownUntil = 0;
@@ -360,6 +388,9 @@
         },
 
         setOptions({ prefetchThreshold, sameDecadeOnly, allowSameAlbum }, persistBackend = true) {
+            if (persistBackend && this._guardPartyLock(() => this.setOptions({ prefetchThreshold, sameDecadeOnly, allowSameAlbum }, persistBackend))) {
+                return;
+            }
             if (prefetchThreshold !== undefined) {
                 const thr = parseInt(prefetchThreshold, 10);
                 if (!isNaN(thr) && thr >= 1 && thr <= 5) this.state.prefetchThreshold = thr;
@@ -404,6 +435,7 @@
         },
 
         promoteToManual(queueIndex) {
+            if (this._guardPartyLock(() => this.promoteToManual(queueIndex))) return false;
             const ap = window.AudioPlayer;
             if (!ap || !Array.isArray(ap.userQueue)) return false;
             const item = ap.userQueue[queueIndex];
@@ -420,6 +452,7 @@
         },
 
         clearAutoTracks(opts = {}) {
+            if (!opts.silent && this._guardPartyLock(() => this.clearAutoTracks(opts))) return 0;
             const ap = window.AudioPlayer;
             if (!ap || !Array.isArray(ap.userQueue)) return 0;
             const before = ap.userQueue.length;
@@ -468,6 +501,7 @@
         },
 
         async regenerateAutoMix() {
+            if (this._guardPartyLock(() => this.regenerateAutoMix())) return [];
             const ap = window.AudioPlayer;
             if (!ap || !Array.isArray(ap.userQueue)) return [];
             const discarded = [];
@@ -503,6 +537,7 @@
 
         async startMixFromTrack(track, album = null) {
             if (!track) return [];
+            if (this._guardPartyLock(() => this.startMixFromTrack(track, album))) return [];
             const ap = window.AudioPlayer;
             if (!ap) return [];
             const alb = album || ap.currentAlbum || {};
@@ -820,120 +855,6 @@
                 pill.addEventListener("click", () => {
                     const pid = pill.getAttribute("data-mix-profile");
                     if (pid) this.setProfile(pid);
-                });
-            });
-        },
-
-        _resolveTrackFromRow(rowEl) {
-            const ap = window.AudioPlayer;
-            if (!ap || !rowEl) return null;
-            const trackPath = rowEl.getAttribute("data-track-path") || "";
-            if (!trackPath || VIDEO_EXT_RE.test(trackPath)) return null;
-            const albPath = rowEl.getAttribute("data-alb-path") || rowEl.getAttribute("data-album-path") || "";
-            const normFp = normPath(trackPath);
-
-            // 1. Piste de la vue « En cours d'écoute »
-            if (ap.currentAlbum && Array.isArray(ap.playlist)) {
-                const found = ap.playlist.find((t) => normPath(t.filepath || t.path) === normFp);
-                if (found && this.isLocalAudioTrack(found)) {
-                    return { track: found, album: ap.currentAlbum };
-                }
-            }
-            // 2. Catalogue complet en mémoire
-            const albums = (ap.allCatalog && Array.isArray(ap.allCatalog.albums))
-                ? ap.allCatalog.albums
-                : (ap.libraryAlbums || []);
-            for (const alb of albums) {
-                if (albPath && normPath(alb.path) !== normPath(albPath)) continue;
-                const found = (alb.tracks || []).find((t) => normPath(t.filepath || t.path) === normFp);
-                if (found && this.isLocalAudioTrack(found)) {
-                    return { track: found, album: alb };
-                }
-            }
-            // 3. Repli minimal depuis les attributs DOM
-            const titleEl = rowEl.querySelector(".player-track-item-title, .dense-track-title, .search-track-title");
-            const artistEl = rowEl.querySelector(".dense-artist, .search-track-sub");
-            return {
-                track: {
-                    title: titleEl ? titleEl.textContent.trim() : "",
-                    artist: artistEl ? artistEl.textContent.split("•")[0].trim() : "",
-                    filepath: trackPath,
-                    path: trackPath,
-                    album_path: albPath,
-                    type: "audio",
-                },
-                album: { path: albPath },
-            };
-        },
-
-        _hideContextMenu() {
-            if (this._contextMenuEl) {
-                this._contextMenuEl.style.display = "none";
-            }
-        },
-
-        _ensureContextMenu() {
-            if (this._contextMenuEl) return this._contextMenuEl;
-            const menu = document.createElement("div");
-            menu.id = "local-mix-context-menu";
-            menu.className = "local-mix-context-menu";
-            menu.style.display = "none";
-            document.body.appendChild(menu);
-            this._contextMenuEl = menu;
-
-            document.addEventListener("click", (e) => {
-                if (!e.target.closest("#local-mix-context-menu")) this._hideContextMenu();
-            });
-            document.addEventListener("keydown", (e) => {
-                if (e.key === "Escape") this._hideContextMenu();
-            });
-            window.addEventListener("scroll", () => this._hideContextMenu(), true);
-            window.addEventListener("resize", () => this._hideContextMenu());
-            return menu;
-        },
-
-        _bindContextMenu() {
-            const panel = document.getElementById("player-panel");
-            if (!panel || panel._mixCtxBound) return;
-            panel._mixCtxBound = true;
-
-            panel.addEventListener("contextmenu", (e) => {
-                const row = e.target.closest(".player-track-item[data-track-path], .dense-track-row[data-track-path], .search-track-item[data-track-path]");
-                if (!row) return;
-                const resolved = this._resolveTrackFromRow(row);
-                if (!resolved || !resolved.track || !this.isLocalAudioTrack(resolved.track)) return;
-
-                e.preventDefault();
-                const menu = this._ensureContextMenu();
-                menu.innerHTML = `
-                    <button type="button" class="local-mix-ctx-item is-primary" data-ctx-action="start-mix">
-                        <span>✨ ${escapeHtml(tk("localMix.action.startFromTrack"))}</span>
-                    </button>
-                    <button type="button" class="local-mix-ctx-item" data-ctx-action="play-next">
-                        <span>⏭️ ${escapeHtml(tk("localMix.action.playNext"))}</span>
-                    </button>
-                    <button type="button" class="local-mix-ctx-item" data-ctx-action="enqueue">
-                        <span>➕ ${escapeHtml(tk("localMix.action.enqueue"))}</span>
-                    </button>
-                `;
-                menu.style.display = "flex";
-                const x = Math.min(e.clientX, window.innerWidth - 260);
-                const y = Math.min(e.clientY, window.innerHeight - 150);
-                menu.style.left = `${Math.max(8, x)}px`;
-                menu.style.top = `${Math.max(8, y)}px`;
-
-                menu.querySelectorAll("[data-ctx-action]").forEach((btn) => {
-                    btn.onclick = () => {
-                        const act = btn.getAttribute("data-ctx-action");
-                        this._hideContextMenu();
-                        if (act === "start-mix") {
-                            this.startMixFromTrack(resolved.track, resolved.album);
-                        } else if (act === "play-next" && window.AudioPlayer) {
-                            window.AudioPlayer.enqueueTrack(resolved.track, resolved.album, true);
-                        } else if (act === "enqueue" && window.AudioPlayer) {
-                            window.AudioPlayer.enqueueTrack(resolved.track, resolved.album, false);
-                        }
-                    };
                 });
             });
         },

@@ -408,6 +408,57 @@
             window.AudioPlayer.userQueue[1].autoMix = true;
             const removed = window.LocalMixManager.clearAutoTracks({ silent: true });
             assert("LocalMix purge auto préserve les pistes manuelles", removed === 1 && window.AudioPlayer.userQueue.length === 1 && window.AudioPlayer.userQueue[0].title === "Manual Track");
+
+            // Vérification absence totale du menu contextuel clic droit
+            assert("LocalMix sans menu contextuel DOM", !document.getElementById("local-mix-context-menu"));
+            assert("LocalMix sans _bindContextMenu", typeof window.LocalMixManager._bindContextMenu === "undefined");
+            const btnHtml = window.LocalMixManager.buildStartMixButtonHtml("test-cls");
+            assert("LocalMix buildStartMixButtonHtml icône SVG", btnHtml.includes("btn-track-start-mix") && btnHtml.includes("<svg") && btnHtml.includes("Démarrer un mix depuis ce titre"), btnHtml);
+
+            // Vérification bouton icône dans la carte En cours du tiroir de file
+            const prevCurTrack = window.AudioPlayer.currentQueueTrack;
+            const prevFromQueue = window.AudioPlayer.currentTrackIsFromQueue;
+            window.AudioPlayer.currentTrackIsFromQueue = true;
+            window.AudioPlayer.currentQueueTrack = { title: "Local Seed", artist: "Seed Artist", album: "Seed Album", filepath: "C:\\M\\seed.mp3", type: "audio" };
+            window.AudioPlayer.renderQueueDrawer();
+            assert("LocalMix bouton icône sur #queue-current-card", Boolean(document.querySelector("#queue-current-card .btn-queue-current-mix.btn-track-start-mix")));
+            window.AudioPlayer.currentQueueTrack = prevCurTrack;
+            window.AudioPlayer.currentTrackIsFromQueue = prevFromQueue;
+
+            // Vérification respect strict de PartyLock (Mode Soirée)
+            const prevLock = window.isPartyLockActive;
+            const prevRequestUnlock = window.PartyLock ? window.PartyLock.requestUnlock : null;
+            let lockPrompts = 0;
+            try {
+                window.isPartyLockActive = true;
+                if (window.PartyLock) {
+                    window.PartyLock.requestUnlock = () => { lockPrompts++; };
+                }
+                const enabledBefore = window.LocalMixManager.state.enabled;
+                const profileBefore = window.LocalMixManager.state.profile;
+                window.AudioPlayer.userQueue = [
+                    { title: "Auto Locked", artist: "Art", album: "Alb", filepath: "C:\\M\\al.mp3", autoMix: true }
+                ];
+                window.LocalMixManager.toggleEnabled();
+                window.LocalMixManager.setProfile("faithful");
+                window.LocalMixManager.clearAutoTracks();
+                window.LocalMixManager.promoteToManual(0);
+                await window.LocalMixManager.startMixFromTrack({ title: "Seed", artist: "A", filepath: "C:\\M\\s.mp3" });
+                assert(
+                    "LocalMix bloqué sous PartyLock",
+                    lockPrompts === 5
+                        && window.LocalMixManager.state.enabled === enabledBefore
+                        && window.LocalMixManager.state.profile === profileBefore
+                        && window.AudioPlayer.userQueue.length === 1
+                        && window.AudioPlayer.userQueue[0].autoMix === true,
+                    `prompts=${lockPrompts}`
+                );
+            } finally {
+                window.isPartyLockActive = prevLock;
+                if (window.PartyLock && prevRequestUnlock) {
+                    window.PartyLock.requestUnlock = prevRequestUnlock;
+                }
+            }
         } finally {
             window.AudioPlayer.userQueue = savedQueue;
             window.AudioPlayer.repeatMode = savedRepeat;

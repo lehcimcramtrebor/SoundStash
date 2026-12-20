@@ -3326,10 +3326,6 @@
     "localMix.action.keepManual": "Keep",
     "localMix.action.keepManualTitle": "Convert to manual queue track (won't be cleared by mix)",
     "localMix.action.startFromTrack": "Start mix from this track",
-    "localMix.action.startFromTrackShort": "Mix",
-    "localMix.action.startFromTrackTitle": "Enable Local Mix and continue from this track",
-    "localMix.action.playNext": "Play next",
-    "localMix.action.enqueue": "Add to queue",
     "localMix.badge.auto": "Mix",
     "localMix.toast.enabled": "Local Mix enabled ({profile})",
     "localMix.toast.disabled": "Local Mix disabled",
@@ -3371,6 +3367,7 @@
     "localMix.settings.threshold": "Prefetch threshold:",
     "localMix.settings.thresholdUnit": "tracks remaining",
     "localMix.settings.sameDecade": "Stay within the same decade as the seed track",
-    "localMix.settings.allowSameAlbum": "Allow other tracks from the same album"
+    "localMix.settings.allowSameAlbum": "Allow other tracks from the same album",
+    "localMix.partyLock.prompt": "Party Mode is active: enter your PIN code to modify Local Mix."
   }
 }

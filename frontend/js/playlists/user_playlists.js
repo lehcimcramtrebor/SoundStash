@@ -1028,6 +1028,7 @@ const UserPlaylists = {
                         <button type="button" class="btn btn-ghost btn-sm btn-pl-item-play" title="Lire à partir d'ici">
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                         </button>
+                        ${(!isVideo && itemPath && window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(Object.assign({}, item, { filepath: itemPath, path: itemPath }))) ? `<button type="button" class="btn btn-ghost btn-sm btn-pl-item-mix btn-track-start-mix" data-i18n-title="localMix.action.startFromTrack" data-i18n-aria-label="localMix.action.startFromTrack" title="${escapeHtml(window.LocalMixManager.getStartMixTitle())}" aria-label="${escapeHtml(window.LocalMixManager.getStartMixTitle())}">${window.LocalMixManager.getStartMixIconSvg(13)}</button>` : ""}
                         ${pl.is_system ? "" : `
                         <button type="button" class="btn btn-ghost btn-sm btn-pl-item-delete" title="Retirer de la playlist" style="color: var(--danger, #ef4444);">
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
@@ -1067,6 +1068,19 @@ const UserPlaylists = {
             const btnPlay = tr.querySelector(".btn-pl-item-play");
             if (btnPlay) {
                 btnPlay.addEventListener("click", handleTrackPlay);
+            }
+
+            const btnMix = tr.querySelector(".btn-pl-item-mix");
+            if (btnMix) {
+                btnMix.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    if (window.LocalMixManager) {
+                        window.LocalMixManager.startMixFromTrack(
+                            Object.assign({}, item, { filepath: itemPath, path: itemPath }),
+                            { title: item.album_title || pl.name, cover_url: coverSrc }
+                        );
+                    }
+                });
             }
 
             const btnDel = tr.querySelector(".btn-pl-item-delete");

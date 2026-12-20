@@ -814,6 +814,7 @@ Object.assign(window.AudioPlayer, {
                             <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                             <span>+ File</span>
                         </button>
+                        ${(window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(Object.assign({}, trk, { filepath: trkPath, path: trkPath }))) ? window.LocalMixManager.buildStartMixButtonHtml("btn-detail-trk-mix", "", 12) : ""}
                         <button type="button" class="btn-track-action btn-detail-trk-playlist" title="Ajouter ce morceau à une playlist">
                             <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
@@ -1013,6 +1014,18 @@ Object.assign(window.AudioPlayer, {
                     if (e.target.closest(".btn-detail-trk-enqueue")) {
                         if (rawTracks[trkIdx]) {
                             this.enqueueTrack(rawTracks[trkIdx], { title: albumTitle, artist: albumArtist, path: albumPath }, false);
+                        }
+                        return;
+                    }
+                    if (e.target.closest(".btn-detail-trk-mix")) {
+                        e.stopPropagation();
+                        if (rawTracks[trkIdx] && window.LocalMixManager) {
+                            const trk = rawTracks[trkIdx];
+                            const fp = trk.filepath || trk.path || (albumPath && trk.filename ? `${albumPath}\\${trk.filename}` : "");
+                            window.LocalMixManager.startMixFromTrack(
+                                Object.assign({}, trk, { filepath: fp, path: fp }),
+                                { title: albumTitle, artist: albumArtist, year: effectiveYear, genre: albumGenre, path: albumPath, cover_url: coverUrl }
+                            );
                         }
                         return;
                     }

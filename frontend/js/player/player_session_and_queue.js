@@ -865,13 +865,24 @@ Object.assign(window.AudioPlayer, {
                                 ${isQueueTrack ? "★ Titre intercalé en priorité" : `💿 Album : ${escapeHtml(albumTitle)}`}
                             </div>
                         </div>
+                        ${(window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(currentTrack)) ? `<button type="button" class="btn-queue-order btn-queue-current-mix btn-track-start-mix" data-i18n-title="localMix.action.startFromTrack" data-i18n-aria-label="localMix.action.startFromTrack" title="${escapeHtml(window.LocalMixManager.getStartMixTitle())}" aria-label="${escapeHtml(window.LocalMixManager.getStartMixTitle())}">${window.LocalMixManager.getStartMixIconSvg(13)}</button>` : ""}
                         <span class="player-equalizer-bars" style="display: ${this.isPlaying ? "inline-flex" : "none"};">
                             <span class="player-equalizer-bar"></span>
                             <span class="player-equalizer-bar"></span>
                             <span class="player-equalizer-bar"></span>
                         </span>
                     `;
-                    curCard.onclick = () => {
+                    const curMixBtn = curCard.querySelector(".btn-queue-current-mix");
+                    if (curMixBtn) {
+                        curMixBtn.onclick = (e) => {
+                            e.stopPropagation();
+                            if (window.LocalMixManager) {
+                                window.LocalMixManager.startMixFromTrack(currentTrack, this.currentAlbum);
+                            }
+                        };
+                    }
+                    curCard.onclick = (e) => {
+                        if (e && e.target && e.target.closest("button")) return;
                         if (typeof this.closeQueueDrawer === "function") {
                             this.closeQueueDrawer();
                         }

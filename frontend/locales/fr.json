@@ -36,10 +36,6 @@
     "localMix.action.keepManual": "Conserver",
     "localMix.action.keepManualTitle": "Convertir en piste manuelle (ne sera plus purgée par le mix)",
     "localMix.action.startFromTrack": "Démarrer un mix depuis ce titre",
-    "localMix.action.startFromTrackShort": "Mix",
-    "localMix.action.startFromTrackTitle": "Activer le Mix local et enchaîner depuis ce morceau",
-    "localMix.action.playNext": "Lire ensuite",
-    "localMix.action.enqueue": "Ajouter à la file",
     "localMix.badge.auto": "Mix",
     "localMix.toast.enabled": "Mix local activé ({profile})",
     "localMix.toast.disabled": "Mix local désactivé",
@@ -81,6 +77,7 @@
     "localMix.settings.threshold": "Seuil d'anticipation :",
     "localMix.settings.thresholdUnit": "pistes restantes",
     "localMix.settings.sameDecade": "Rester dans la même décennie que le titre de départ",
-    "localMix.settings.allowSameAlbum": "Autoriser d'autres pistes du même album"
+    "localMix.settings.allowSameAlbum": "Autoriser d'autres pistes du même album",
+    "localMix.partyLock.prompt": "Le Mode Soirée est activé : saisissez votre code PIN pour modifier le Mix local."
   }
 }

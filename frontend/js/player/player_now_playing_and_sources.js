@@ -604,6 +604,7 @@ Object.assign(window.AudioPlayer, {
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                         <span>+ File</span>
                     </button>
+                    ${(window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(trk)) ? window.LocalMixManager.buildStartMixButtonHtml("btn-np-track-mix", "", 13) : ""}
                     <button type="button" class="btn-track-action btn-track-add-playlist" title="Ajouter ce titre à une playlist">
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                         <span>+ Playlist</span>
@@ -633,6 +634,7 @@ Object.assign(window.AudioPlayer, {
             const btnWatchVid = item.querySelector(".btn-track-watch-video");
             const btnNext = item.querySelector(".btn-track-play-next");
             const btnEnqueue = item.querySelector(".btn-track-enqueue");
+            const btnTrackMix = item.querySelector(".btn-np-track-mix");
             const btnAddPlay = item.querySelector(".btn-track-add-playlist");
             const btnTrackEdit = item.querySelector(".btn-track-edit");
             const btnTrackDelete = item.querySelector(".btn-track-delete");
@@ -667,6 +669,15 @@ Object.assign(window.AudioPlayer, {
                 btnEnqueue.addEventListener("click", (e) => {
                     e.stopPropagation();
                     this.enqueueTrack(trk, this.currentAlbum, false);
+                });
+            }
+
+            if (btnTrackMix) {
+                btnTrackMix.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    if (window.LocalMixManager) {
+                        window.LocalMixManager.startMixFromTrack(trk, this.currentAlbum);
+                    }
                 });
             }
 

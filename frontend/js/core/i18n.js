@@ -255,6 +255,7 @@
         const isForeign = getEffectiveLang() !== NATIVE_LANG;
         for (let i = 0; i < ATTRS_TO_TRANSLATE.length; i++) {
             const [attr, dataKey] = ATTRS_TO_TRANSLATE[i];
+            if (el.hasAttribute("data-i18n-" + attr)) continue;
             if (!el.hasAttribute(attr)) continue;
             const cur = el.getAttribute(attr) || "";
             if (!cur.trim()) continue;
