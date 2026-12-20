@@ -1,0 +1,69 @@
+from fastapi import APIRouter
+import os
+import sys
+import subprocess
+from pathlib import Path
+from fastapi import HTTPException
+from backend.exporter import export_manager, get_default_desktop_export_dir
+from backend.schemas import ExportEstimateRequest, ExportOpenFolderRequest, ExportStartRequest
+
+router = APIRouter()
+
+
+@router.get("/api/export/default-dest")
+def get_export_default_destination(name: str = ""):
+    dest_path = get_default_desktop_export_dir(name)
+    folder_name = dest_path.name
+    desktop_dir = dest_path.parent
+    music_dir = Path.home() / "Music"
+    downloads_dir = Path.home() / "Downloads"
+    return {
+        "desktop": str(desktop_dir / folder_name),
+        "music": str(music_dir / folder_name),
+        "downloads": str(downloads_dir / folder_name),
+        "default_folder_name": folder_name,
+        "default_full_path": str(dest_path)
+    }
+
+
+@router.post("/api/export/estimate")
+def estimate_export(req: ExportEstimateRequest):
+    return export_manager.estimate_selection(
+        items=req.items,
+        export_all_library=req.export_all_library,
+        destination_dir=req.destination_dir
+    )
+
+
+@router.post("/api/export/start")
+def start_export_job(req: ExportStartRequest):
+    res = export_manager.start_export(req.dict())
+    if not res.get("success"):
+        raise HTTPException(status_code=400, detail=res.get("detail", "Erreur lors du lancement de l'exportation"))
+    return res
+
+
+@router.get("/api/export/status")
+def get_export_status():
+    return export_manager.get_status()
+
+
+@router.post("/api/export/cancel")
+def cancel_export_job():
+    cancelled = export_manager.cancel_export()
+    return {"success": cancelled}
+
+
+@router.post("/api/export/open-folder")
+def open_export_folder(req: ExportOpenFolderRequest):
+    p = Path(req.folder_path)
+    if not p.exists():
+        raise HTTPException(status_code=404, detail="Dossier d'exportation introuvable sur le disque.")
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(p))
+        else:
+            subprocess.Popen(["xdg-open", str(p)])
+        return {"success": True}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Erreur d'ouverture du dossier : {e}")

@@ -23,11 +23,13 @@ files_to_sync = [
     ("backend/version.json", "backend/version.json"),
 ]
 
-# Ajouter dynamiquement tous les modules Python du backend
+# Ajouter dynamiquement tous les modules Python du backend (y compris sous-dossiers routers/)
 backend_dir = ROOT / "backend"
 if backend_dir.exists():
-    for f in sorted(backend_dir.glob("*.py")):
-        files_to_sync.append((f"backend/{f.name}", f"backend/{f.name}"))
+    for f in sorted(backend_dir.rglob("*.py")):
+        if "__pycache__" not in f.parts:
+            rel = f.relative_to(ROOT).as_posix()
+            files_to_sync.append((rel, rel))
 
 # Ajouter dynamiquement toutes les pochettes vectorielles
 covers_dir = ROOT / "frontend" / "playlist_covers"

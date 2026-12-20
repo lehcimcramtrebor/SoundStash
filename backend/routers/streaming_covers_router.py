@@ -1,0 +1,967 @@
+from fastapi import APIRouter
+from backend.logger import get_logger
+import asyncio
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Optional
+import httpx
+from fastapi import HTTPException, Query, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from concurrent.futures import ThreadPoolExecutor
+from starlette.responses import Response
+from backend.config import config, FRONTEND_DIR, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, PREVIEW_CACHE_DIR
+from backend.tagger import AUDIO_EXTENSIONS, extract_embedded_cover, consolidate_album_cover, invalidate_album_cache, embed_cover_with_kid3
+from backend.ytm_client import search_ytm_innertube
+from backend.library_indexer import library_indexer
+from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS, generate_rip_audio_cover
+from backend.ws_manager import ws_manager, dispatch_library_updated
+from backend.schemas import ApplyCoverRequest
+from backend.deps import AUDIO_MIME_TYPES, _is_safe_audio_path, _validate_public_http_url, _serve_cover_file, _build_cover_url, RESERVED_TEMP_SCAN_EXCLUDES, _collect_album_media_files
+
+logger = get_logger(__name__)
+router = APIRouter()
+
+
+_audio_stream_url_cache = {}
+
+
+@router.get("/api/stream")
+async def stream_track_endpoint(request: Request, id: str = Query(..., min_length=1)):
+    """
+    Diffuse le flux audio direct d'un morceau YouTube Music pour la pré-écoute dans le lecteur intégré.
+    Proxifie le flux vers 127.0.0.1 pour éliminer la censure CORS du Web Audio API (égaliseur / visualiseur).
+    """
+    video_id = id.strip()
+    if not re.match(r'^[a-zA-Z0-9_-]{11}$', video_id):
+        raise HTTPException(status_code=400, detail="Identifiant média invalide.")
+
+    # 1. Vérifier si le morceau ou clip est déjà présent dans le cache disque
+    preview_dir = Path(PREVIEW_CACHE_DIR)
+    if preview_dir.exists():
+        for ext, mtype in [(".webm", "audio/webm"), (".opus", "audio/ogg"), (".m4a", "audio/mp4")]:
+            cached = preview_dir / f"{video_id}{ext}"
+            if cached.exists() and cached.stat().st_size > 50000:
+                return FileResponse(path=str(cached), media_type=mtype, filename=f"{video_id}{ext}")
+
+    # 2. Récupérer l'URL directe du flux audio (mise en cache mémoire de 1 heure)
+    now = time.time()
+    stream_url = None
+    if video_id in _audio_stream_url_cache:
+        cached_url, exp = _audio_stream_url_cache[video_id]
+        if now < exp:
+            stream_url = cached_url
+        else:
+            del _audio_stream_url_cache[video_id]
+
+    if not stream_url:
+        cmd = [
+            YT_DLP_PATH,
+            "-4",
+            "--no-warnings",
+            "--quiet",
+            "-g",
+            "-f", "ba/251/140/b",
+            f"https://www.youtube.com/watch?v={video_id}"
+        ]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
+            raw = stdout.decode("utf-8", errors="ignore").strip()
+            stream_url = next((line.strip() for line in raw.splitlines() if line.strip().startswith("http")), None)
+            if stream_url:
+                _audio_stream_url_cache[video_id] = (stream_url, now + 3600)
+            else:
+                err_msg = stderr.decode("utf-8", errors="ignore").strip()
+                logger.warning(f"Flux audio introuvable pour {video_id}: {err_msg}")
+                raise HTTPException(status_code=404, detail="Flux audio introuvable.")
+        except asyncio.TimeoutError:
+            logger.error(f"Timeout (25s) lors de l'extraction audio de {video_id}")
+            raise HTTPException(status_code=504, detail="Délai d'attente dépassé pour l'extraction audio.")
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.error(f"Erreur d'extraction audio {video_id}: {e}")
+            raise HTTPException(status_code=500, detail=f"Erreur d'extraction audio : {str(e)}")
+
+    # 3. Proxification locale HTTP avec transmission transparente des plages d'octets (Range/Seeking)
+    upstream_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    }
+    range_header = request.headers.get("range")
+    if range_header:
+        upstream_headers["Range"] = range_header
+    else:
+        # Crucial pour Google Video : sans Range, les flux audio YouTube retournent 403 Forbidden
+        upstream_headers["Range"] = "bytes=0-"
+
+    client = httpx.AsyncClient(timeout=20.0, follow_redirects=True)
+    resp = None
+    try:
+        req = client.build_request("GET", stream_url, headers=upstream_headers)
+        resp = await client.send(req, stream=True)
+
+        # Si le flux mis en cache a expiré ou a été rejeté (ex: 403 Forbidden), invalider et renouveler
+        if resp.status_code >= 400 and video_id in _audio_stream_url_cache:
+            logger.warning(f"URL de flux audio expirée/rejetée ({resp.status_code}) pour {video_id}, renouvellement...")
+            del _audio_stream_url_cache[video_id]
+            await resp.aclose()
+            resp = None
+            cmd = [
+                YT_DLP_PATH,
+                "-4",
+                "--no-warnings",
+                "--quiet",
+                "-g",
+                "-f", "ba/251/140/b",
+                f"https://www.youtube.com/watch?v={video_id}"
+            ]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL
+            )
+            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=25.0)
+            raw = stdout.decode("utf-8", errors="ignore").strip()
+            fresh_url = next((line.strip() for line in raw.splitlines() if line.strip().startswith("http")), None)
+            if fresh_url:
+                _audio_stream_url_cache[video_id] = (fresh_url, time.time() + 3600)
+                req = client.build_request("GET", fresh_url, headers=upstream_headers)
+                resp = await client.send(req, stream=True)
+
+        # Repli ultime infaillible : si le flux direct Google Video échoue (code >= 400), diffuser directement via le pipe stdout de yt-dlp
+        if resp is None or resp.status_code >= 400:
+            code = resp.status_code if resp is not None else "unavailable"
+            logger.warning(f"Repli sur streaming yt-dlp direct pour {video_id} (code {code})")
+            if resp is not None:
+                await resp.aclose()
+                resp = None
+            await client.aclose()
+            dlp_cmd = [
+                YT_DLP_PATH,
+                "-4",
+                "--no-warnings",
+                "--quiet",
+                "-f", "ba/251/140/b",
+                "-o", "-",
+                f"https://www.youtube.com/watch?v={video_id}"
+            ]
+            dlp_proc = await asyncio.create_subprocess_exec(
+                *dlp_cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL
+            )
+            async def aiter_dlp_stream():
+                try:
+                    while True:
+                        chunk = await dlp_proc.stdout.read(32 * 1024)
+                        if not chunk:
+                            break
+                        yield chunk
+                finally:
+                    try:
+                        dlp_proc.kill()
+                    except Exception:
+                        pass
+                    try:
+                        await dlp_proc.wait()
+                    except Exception:
+                        pass
+
+            dlp_headers = {
+                "Accept-Ranges": "bytes",
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
+                "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+                "Pragma": "no-cache",
+                "Expires": "0"
+            }
+            return StreamingResponse(
+                aiter_dlp_stream(),
+                status_code=200,
+                media_type="audio/webm",
+                headers=dlp_headers
+            )
+
+        resp_headers = {
+            "Accept-Ranges": "bytes",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
+            "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0"
+        }
+        for h in ["content-range", "content-length", "content-type"]:
+            if h in resp.headers:
+                resp_headers[h.title()] = resp.headers[h]
+
+        media_type = resp.headers.get("content-type", "audio/webm")
+
+        async def aiter_stream():
+            try:
+                async for chunk in resp.aiter_bytes(chunk_size=32 * 1024):
+                    yield chunk
+            finally:
+                await resp.aclose()
+                await client.aclose()
+
+        return StreamingResponse(
+            aiter_stream(),
+            status_code=resp.status_code,
+            media_type=media_type,
+            headers=resp_headers
+        )
+    except Exception as e:
+        if resp is not None:
+            try:
+                await resp.aclose()
+            except Exception:
+                pass
+        try:
+            await client.aclose()
+        except Exception:
+            pass
+        logger.error(f"Erreur proxy streaming audio {video_id}: {e}")
+        raise HTTPException(status_code=502, detail=f"Erreur passerelle audio : {str(e)}")
+
+
+@router.get("/api/video/stream")
+async def stream_video_endpoint(id: str = Query(..., min_length=1)):
+    """
+    Récupère ou diffuse le flux vidéo/audio d'un clip en format WebM haute qualité
+    pour le lecteur vidéo natif HTML5 intégré (évite les blocages YouTube Error 150).
+    """
+    video_id = id.strip()
+    if not re.match(r'^[a-zA-Z0-9_-]{11}$', video_id):
+        raise HTTPException(status_code=400, detail="Identifiant média invalide.")
+    preview_dir = Path(PREVIEW_CACHE_DIR)
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    cache_file = preview_dir / f"{video_id}.webm"
+    part_file = preview_dir / f"{video_id}.{os.getpid()}_{time.time_ns()}.webm.part"
+
+    # 1. Si le clip a déjà été entièrement téléchargé et mis en cache
+    if cache_file.exists() and cache_file.stat().st_size > 50000:
+        return FileResponse(
+            path=str(cache_file),
+            media_type="video/webm",
+            filename=f"{video_id}.webm"
+        )
+
+    # 2. Diffusion à la volée avec yt-dlp + ffmpeg
+    cmd = [
+        YT_DLP_PATH,
+        "-4",
+        "--no-warnings",
+        "-f", "bv*[height<=720]+ba/b",
+        "-o", "-",
+        "--quiet",
+        f"https://www.youtube.com/watch?v={video_id}"
+    ]
+    if Path(FFMPEG_PATH).exists():
+        cmd.insert(2, "--ffmpeg-location")
+        cmd.insert(3, str(FFMPEG_PATH))
+
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL
+        )
+
+        async def iter_video_stream():
+            completed = False
+            try:
+                with open(part_file, "wb") as f_out:
+                    while True:
+                        chunk = await proc.stdout.read(64 * 1024)
+                        if not chunk:
+                            break
+                        f_out.write(chunk)
+                        yield chunk
+                completed = True
+            except (asyncio.CancelledError, GeneratorExit):
+                pass
+            finally:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    await proc.wait()
+                except Exception:
+                    pass
+                if completed and part_file.exists() and part_file.stat().st_size > 50000:
+                    try:
+                        if not cache_file.exists():
+                            part_file.replace(cache_file)
+                        else:
+                            part_file.unlink(missing_ok=True)
+                    except Exception:
+                        try:
+                            part_file.unlink(missing_ok=True)
+                        except Exception:
+                            pass
+                elif part_file.exists():
+                    try:
+                        part_file.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+
+        return StreamingResponse(
+            iter_video_stream(),
+            media_type="video/webm",
+            headers={
+                "Accept-Ranges": "none",
+                "Cache-Control": "no-cache"
+            }
+        )
+    except Exception as e:
+        logger.error(f"Erreur streaming vidéo : {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/api/audio/stream-local")
+async def stream_local_audio_endpoint(request: Request, path: str = Query(..., min_length=1)):
+    """
+    Diffuse un fichier audio local (collection ou temporaire) avec support natif
+    du saut temporel (HTTP Range bytes) pour le lecteur audio intégré.
+    """
+    clean_p = path.strip()
+    if not clean_p:
+        raise HTTPException(status_code=400, detail="Chemin de fichier audio requis.")
+
+    p = Path(clean_p)
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="Fichier audio introuvable.")
+
+    if not _is_safe_audio_path(p):
+        raise HTTPException(status_code=403, detail="Accès non autorisé en dehors des dossiers musicaux configurés.")
+
+    ext = p.suffix.lower()
+    media_type = AUDIO_MIME_TYPES.get(ext, "audio/mp4")
+    file_size = p.stat().st_size
+
+    range_header = request.headers.get("Range")
+    if range_header:
+        range_match = re.match(r"^bytes=(\d+)-(\d*)$", range_header.strip())
+        if range_match:
+            start = int(range_match.group(1))
+            end_str = range_match.group(2)
+            end = int(end_str) if end_str else file_size - 1
+            if start >= file_size or end >= file_size or start > end:
+                raise HTTPException(
+                    status_code=416,
+                    detail="Requested range not satisfiable",
+                    headers={"Content-Range": f"bytes */{file_size}"}
+                )
+
+            chunk_size = end - start + 1
+
+            def iter_file_chunk():
+                with open(p, "rb") as f:
+                    f.seek(start)
+                    remaining = chunk_size
+                    buf_size = 64 * 1024
+                    while remaining > 0:
+                        chunk = f.read(min(remaining, buf_size))
+                        if not chunk:
+                            break
+                        remaining -= len(chunk)
+                        yield chunk
+
+            headers = {
+                "Content-Range": f"bytes {start}-{end}/{file_size}",
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(chunk_size),
+                "Content-Type": media_type
+            }
+            return StreamingResponse(iter_file_chunk(), status_code=206, headers=headers)
+
+    return FileResponse(
+        path=str(p),
+        media_type=media_type,
+        filename=p.name,
+        headers={"Accept-Ranges": "bytes", "Content-Length": str(file_size)}
+    )
+
+
+@router.get("/api/audio/stream")
+async def stream_audio_universal_endpoint(
+    request: Request,
+    path: Optional[str] = Query(None),
+    video_id: Optional[str] = Query(None),
+    id: Optional[str] = Query(None)
+):
+    """
+    Point d'entrée universel de streaming audio pour SoundStash.
+    - Si 'path' est spécifié : diffuse le fichier audio local (collection ou temporaire).
+    - Si 'video_id' ou 'id' est spécifié : diffuse le flux audio en ligne YouTube Music.
+    """
+    if path and path.strip():
+        return await stream_local_audio_endpoint(request, path=path.strip())
+    vid = (video_id or id or "").strip()
+    if vid:
+        return await stream_track_endpoint(request, id=vid)
+    raise HTTPException(status_code=400, detail="Paramètre 'path' ou 'id'/'video_id' requis pour la diffusion audio.")
+
+
+@router.get("/api/audio/cover")
+async def get_local_album_cover_endpoint(request: Request, path: str = Query(..., min_length=1)):
+    """
+    Renvoie la pochette d'un album local (cover.jpg, folder.jpg, etc.)
+    ou le placeholder SVG si aucune image n'est présente.
+    Revalidation HTTP temps réel pour affichage instantané sans cache périmé.
+    """
+    clean_p = path.strip()
+    if not clean_p:
+        raise HTTPException(status_code=400, detail="Chemin d'album requis.")
+
+    p = Path(clean_p)
+    if not p.is_dir() and p.is_file():
+        p = p.parent
+
+    if not _is_safe_audio_path(p):
+        raise HTTPException(status_code=403, detail="Accès non autorisé.")
+
+    placeholder = FRONTEND_DIR / "placeholder-cover.svg"
+    if not placeholder.is_file():
+        placeholder = FRONTEND_DIR / "placeholder-cover.png"
+
+    placeholder_headers = {"Cache-Control": "no-cache, must-revalidate", "Pragma": "no-cache"}
+
+    if not p.is_dir():
+        if placeholder.is_file():
+            return FileResponse(path=str(placeholder), media_type="image/svg+xml" if placeholder.suffix == ".svg" else "image/png", headers=placeholder_headers)
+        raise HTTPException(status_code=404, detail="Dossier d'album introuvable.")
+
+    for cover_name in ("cover.jpg", "cover.png", "cover.jpeg", "folder.jpg", "folder.png", "front.jpg", "front.png"):
+        candidate = p / cover_name
+        if candidate.is_file() and candidate.stat().st_size > 0:
+            m_type = "image/png" if candidate.suffix.lower() == ".png" else "image/jpeg"
+            return _serve_cover_file(request, candidate, m_type)
+
+    # Vérifier s'il existe une autre image dans le dossier
+    try:
+        loose_images = [f for f in p.iterdir() if f.is_file() and f.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}]
+        if loose_images:
+            best_img = loose_images[0]
+            m_type = "image/png" if best_img.suffix.lower() == ".png" else "image/jpeg"
+            return _serve_cover_file(request, best_img, m_type)
+    except Exception:
+        pass
+
+    # Si aucun fichier image n'est présent, tenter d'extraire la pochette intégrée depuis un fichier audio
+    try:
+        audio_files = _collect_album_media_files(p, AUDIO_EXTENSIONS)
+        if audio_files:
+            target_cover = p / "cover.jpg"
+            for af in audio_files:
+                if extract_embedded_cover(af, target_cover):
+                    # Actualiser le statut has_cover dans library_indexer
+                    p_str = str(p.resolve())
+                    for alb in library_indexer.albums:
+                        if alb.path == str(p) or str(Path(alb.path).resolve()) == p_str:
+                            alb.cover_file = str(target_cover)
+                    return _serve_cover_file(request, target_cover, "image/jpeg")
+    except Exception as e:
+        logger.warning(f"Erreur extraction à la volée pochette intégrée pour {p}: {e}")
+
+    # Si toujours aucune image, vérifier s'il existe une vidéo correspondante pour cet album / single
+    try:
+        audio_files = [f for f in p.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+        target_cover = p / "cover.jpg"
+        matched_video: Optional[Path] = None
+
+        # 1. Vérifier si une vidéo est présente directement dans le dossier
+        local_vids = [f for f in p.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS]
+        if local_vids:
+            matched_video = local_vids[0]
+
+        # 2. Chercher dans la vidéothèque locale (Mes Vidéos)
+        if not matched_video:
+            v_dir = video_indexer.get_video_dir()
+            candidate_artists = [p.parent.name, p.name]
+            for cand_art in candidate_artists:
+                cand_v_dir = v_dir / cand_art
+                if cand_v_dir.exists() and cand_v_dir.is_dir():
+                    v_files = [f for f in cand_v_dir.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS]
+                    if v_files:
+                        # Chercher d'abord une correspondance avec le nom d'un des fichiers audio
+                        for af in audio_files:
+                            stem_lower = af.stem.lower()
+                            for vf in v_files:
+                                vf_stem_lower = vf.stem.lower()
+                                if vf_stem_lower in stem_lower or stem_lower in vf_stem_lower:
+                                    matched_video = vf
+                                    break
+                            if matched_video:
+                                break
+                        # Sinon prendre la première vidéo de cet artiste
+                        if not matched_video:
+                            matched_video = v_files[0]
+                if matched_video:
+                    break
+
+        if matched_video:
+            thumb = video_indexer.get_thumbnail_path(matched_video)
+            if thumb and thumb.exists() and thumb.suffix.lower() != ".svg":
+                # Génération de la pochette collector 1:1 avec le macaron 'Hype Sticker'
+                target_artist = p.parent.name if p.name.lower() in {"singles & rips", "singles", "singles and rips"} else p.name
+                generate_rip_audio_cover(thumb, target_cover, artist_name=target_artist, subtitle="Single Vidéo")
+
+                # Intégrer également la pochette dans les fichiers audio sans image avec Kid3
+                if target_cover.exists():
+                    audio_for_embed = _collect_album_media_files(p, AUDIO_EXTENSIONS)
+                    embed_cover_with_kid3(audio_for_embed, target_cover, timeout=15)
+                # Actualiser library_indexer
+                p_str = str(p.resolve())
+                for alb in library_indexer.albums:
+                    if alb.path == str(p) or str(Path(alb.path).resolve()) == p_str:
+                        alb.cover_file = str(target_cover)
+                return _serve_cover_file(request, target_cover, "image/jpeg")
+    except Exception as e:
+        logger.warning(f"Erreur recherche vidéo pour pochette audio {p}: {e}")
+
+    if placeholder.is_file():
+        return FileResponse(path=str(placeholder), media_type="image/svg+xml" if placeholder.suffix == ".svg" else "image/png", headers=placeholder_headers)
+    raise HTTPException(status_code=404, detail="Pochette introuvable.")
+
+
+@router.get("/api/cover")
+async def get_cover_image(request: Request, path: str = Query(...)):
+    if not path.strip():
+        raise HTTPException(status_code=400, detail="Chemin requis.")
+    target = Path(path).resolve()
+    if not _is_safe_audio_path(target):
+        raise HTTPException(status_code=403, detail="Accès refusé.")
+        
+    if target.exists() and target.is_file():
+        m_type = "image/png" if target.suffix.lower() == ".png" else "image/jpeg"
+        return _serve_cover_file(request, target, m_type)
+    if target.exists() and target.is_dir():
+        return await get_local_album_cover_endpoint(request, path=str(target))
+    raise HTTPException(status_code=404, detail="Image de couverture introuvable")
+
+
+_COVER_CACHE = {}
+
+
+_COVER_CACHE_MAX = 300
+
+
+@router.get("/api/proxy-cover")
+async def proxy_cover_image(url: str = Query(...)):
+    """
+    Relais mandataire sécurisé pour les miniatures Google CDN/YouTube Music.
+    Permet de contourner les blocages de Referer ou les erreurs 429 du CDN Google.
+    """
+    parsed = urllib.parse.urlparse((url or "").strip())
+    host = (parsed.hostname or "").lower()
+    allowed_domains = ("googleusercontent.com", "ytimg.com", "ggpht.com", "youtube.com")
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or not host
+        or not any(host == d or host.endswith(f".{d}") for d in allowed_domains)
+    ):
+        raise HTTPException(status_code=400, detail="URL d'image non autorisée")
+
+    if url in _COVER_CACHE:
+        content_bytes, content_type = _COVER_CACHE[url]
+        return Response(
+            content=content_bytes,
+            media_type=content_type,
+            headers={"Cache-Control": "public, max-age=86400"}
+        )
+
+    try:
+        clean_headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+            "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+        }
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+            resp = await client.get(url, headers=clean_headers)
+            if resp.status_code == 200:
+                content_type = resp.headers.get("content-type", "image/jpeg")
+                content = resp.content
+                if len(_COVER_CACHE) >= _COVER_CACHE_MAX:
+                    first_key = next(iter(_COVER_CACHE))
+                    del _COVER_CACHE[first_key]
+                _COVER_CACHE[url] = (content, content_type)
+                return Response(
+                    content=content,
+                    media_type=content_type,
+                    headers={"Cache-Control": "public, max-age=86400"}
+                )
+            else:
+                if "=w544-h544-" in url:
+                    fallback_url = url.replace("=w544-h544-", "=w226-h226-")
+                    resp_fb = await client.get(fallback_url, headers=clean_headers)
+                    if resp_fb.status_code == 200:
+                        content_type = resp_fb.headers.get("content-type", "image/jpeg")
+                        content = resp_fb.content
+                        if len(_COVER_CACHE) >= _COVER_CACHE_MAX:
+                            first_key = next(iter(_COVER_CACHE))
+                            del _COVER_CACHE[first_key]
+                        _COVER_CACHE[url] = (content, content_type)
+                        return Response(
+                            content=content,
+                            media_type=content_type,
+                            headers={"Cache-Control": "public, max-age=86400"}
+                        )
+                raise HTTPException(status_code=resp.status_code, detail="Erreur chargement image CDN")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Échec du relais d'image : {str(e)}")
+
+
+@router.get("/api/album/search-covers")
+async def search_album_covers_endpoint(
+    artist: Optional[str] = Query(None),
+    album: Optional[str] = Query(None),
+    query: Optional[str] = Query(None)
+):
+    """
+    Recherche multi-sources de pochettes d'albums officielles HD :
+    1. Apple Music / iTunes (haute résolution studio 1200x1200bb)
+    2. Deezer API (haute résolution studio 1000x1000)
+    3. YouTube Music (Innertube HD)
+    """
+    search_q = (query or "").strip()
+    if not search_q:
+        art = (artist or "").strip()
+        alb = (album or "").strip()
+        search_q = f"{art} {alb}".strip()
+    if not search_q:
+        raise HTTPException(status_code=400, detail="Terme de recherche d'album requis.")
+
+    candidates = []
+    seen_urls = set()
+
+    clean_headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+        "Accept": "application/json, text/plain, */*",
+    }
+
+    async def _fetch_itunes():
+        res_list = []
+        for country in ["FR", "US"]:
+            try:
+                url = f"https://itunes.apple.com/search?term={urllib.parse.quote(search_q)}&entity=album&country={country}&limit=5"
+                async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+                    resp = await client.get(url, headers=clean_headers)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        for r in data.get("results", []):
+                            thumb = (r.get("artworkUrl100") or "").replace("100x100bb", "1200x1200bb")
+                            if thumb and thumb not in seen_urls:
+                                seen_urls.add(thumb)
+                                res_list.append({
+                                    "title": r.get("collectionName", ""),
+                                    "artist": r.get("artistName", ""),
+                                    "year": (r.get("releaseDate") or "")[:4],
+                                    "track_count": r.get("trackCount"),
+                                    "thumbnail": thumb,
+                                    "source": "Apple Music",
+                                    "badge": "Apple Music (1200×1200)"
+                                })
+            except Exception as e:
+                logger.debug(f"Erreur recherche iTunes ({country}) : {e}")
+        return res_list
+
+    async def _fetch_deezer():
+        res_list = []
+        try:
+            url = f"https://api.deezer.com/search/album?q={urllib.parse.quote(search_q)}&limit=5"
+            async with httpx.AsyncClient(timeout=6.0, follow_redirects=True) as client:
+                resp = await client.get(url, headers=clean_headers)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    for r in data.get("data", []):
+                        thumb = r.get("cover_xl") or r.get("cover_big")
+                        if thumb and thumb not in seen_urls:
+                            seen_urls.add(thumb)
+                            res_list.append({
+                                "title": r.get("title", ""),
+                                "artist": r.get("artist", {}).get("name", ""),
+                                "year": (r.get("release_date") or "")[:4] if r.get("release_date") else "",
+                                "track_count": r.get("nb_tracks"),
+                                "thumbnail": thumb,
+                                "source": "Deezer",
+                                "badge": "Deezer HD (1000×1000)"
+                            })
+        except Exception as e:
+            logger.debug(f"Erreur recherche Deezer : {e}")
+        return res_list
+
+    async def _fetch_ytm():
+        res_list = []
+        try:
+            raw_results = await search_ytm_innertube(query=search_q, filter_type="album")
+            items = raw_results.get("results", []) or raw_results.get("items", [])
+            for item in items:
+                thumb = item.get("thumbnail") or item.get("cover_url") or ""
+                if thumb and "googleusercontent.com" in thumb:
+                    hi_res_thumb = re.sub(r'=w\d+-h\d+[^=]*$', '=w800-h800-l90-rj', thumb)
+                    if not hi_res_thumb.endswith("=w800-h800-l90-rj"):
+                        hi_res_thumb = f"{thumb}=w800-h800-l90-rj" if "=" not in thumb else re.sub(r'=[^=]+$', '=w800-h800-l90-rj', thumb)
+                else:
+                    hi_res_thumb = thumb
+
+                if hi_res_thumb and hi_res_thumb not in seen_urls:
+                    seen_urls.add(hi_res_thumb)
+                    res_list.append({
+                        "title": item.get("title", ""),
+                        "artist": item.get("artist", ""),
+                        "year": item.get("year", ""),
+                        "track_count": item.get("track_count"),
+                        "thumbnail": hi_res_thumb,
+                        "source": "YouTube Music",
+                        "badge": "YouTube Music"
+                    })
+        except Exception as e:
+            logger.debug(f"Erreur recherche YTM : {e}")
+        return res_list
+
+    # Lancement parallèle ultra-rapide des 3 sources
+    results = await asyncio.gather(_fetch_itunes(), _fetch_deezer(), _fetch_ytm(), return_exceptions=True)
+
+    for r in results:
+        if isinstance(r, list):
+            candidates.extend(r)
+
+    return {"query": search_q, "candidates": candidates, "total": len(candidates)}
+
+
+@router.post("/api/album/apply-cover")
+async def apply_album_cover_endpoint(req: ApplyCoverRequest):
+    """
+    Applique une pochette d'album (depuis une URL ou un fichier local/base64),
+    en appliquant strictement la Règle d'Or (Hauteur 100% intégrale, zéro rognage vertical),
+    l'enregistre sous 'cover.jpg' en haute qualité 95,
+    et l'injecte dans les tags audio de toutes les pistes via Kid3-CLI.
+    """
+    clean_path = req.album_path.strip()
+    if not clean_path:
+        raise HTTPException(status_code=400, detail="Chemin d'album requis.")
+    p = Path(clean_path).resolve()
+    if not p.is_dir():
+        raise HTTPException(status_code=404, detail="Dossier d'album introuvable.")
+    if not _is_safe_audio_path(p):
+        raise HTTPException(status_code=403, detail="Accès non autorisé hors des répertoires configurés.")
+
+    img_bytes = None
+
+    # Option A : Image transmise en Base64 (Glisser-Déposer ou Fichier local sélectionné)
+    if req.cover_base64:
+        try:
+            b64_data = req.cover_base64
+            if "," in b64_data:
+                b64_data = b64_data.split(",", 1)[1]
+            import base64
+            img_bytes = base64.b64decode(b64_data)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Données d'image base64 invalides : {e}")
+
+    # Option B : Image à télécharger depuis une URL officielle (iTunes, Deezer, YTM)
+    elif req.cover_url:
+        try:
+            cover_url = _validate_public_http_url(req.cover_url)
+        except ValueError as ve:
+            raise HTTPException(status_code=400, detail=f"URL de pochette invalide : {ve}")
+        try:
+            clean_headers = {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+                "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            }
+            async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+                resp = await client.get(cover_url, headers=clean_headers)
+                if resp.status_code != 200 or len(resp.content) < 500:
+                    raise HTTPException(status_code=400, detail="Impossible de télécharger l'image depuis l'URL fournie.")
+                img_bytes = resp.content
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.warning(f"Erreur téléchargement pochette : {e}")
+            raise HTTPException(status_code=500, detail=f"Erreur lors du téléchargement de la pochette : {e}")
+    else:
+        raise HTTPException(status_code=400, detail="Veuillez fournir une URL ou un fichier image.")
+
+    if not img_bytes:
+        raise HTTPException(status_code=400, detail="Aucune donnée d'image reçue.")
+
+    target_cover = p / "cover.jpg"
+    try:
+        import io
+        from PIL import Image
+
+        with Image.open(io.BytesIO(img_bytes)) as im:
+            im = im.convert("RGB")
+            w, h = im.size
+            if w > h:
+                # 16:9 ou paysage -> carré centré sans couper la hauteur (y: 0 -> h)
+                cx = (w - h) // 2
+                sq = im.crop((cx, 0, cx + h, h))
+            elif h > w:
+                # Portrait -> redimensionner en largeur vers h sans couper la hauteur
+                sq = im.resize((h, h), Image.Resampling.LANCZOS)
+            else:
+                sq = im.copy()
+
+            # Sauvegarde en haute qualité JPEG 95
+            sq.save(target_cover, "JPEG", quality=95)
+
+        logger.info(f"Pochette sauvegardée avec succès (Règle d'Or 100% hauteur) : {target_cover} ({target_cover.stat().st_size} octets)")
+    except Exception as e:
+        logger.error(f"Impossible de traiter/écrire cover.jpg dans {p} : {e}")
+        raise HTTPException(status_code=500, detail=f"Erreur traitement de l'image : {e}")
+
+    # Injection dans les tags audio si demandé via Kid3-CLI
+    audio_files = _collect_album_media_files(p, AUDIO_EXTENSIONS)
+
+    if req.embed_in_tags and audio_files and Path(KID3_CLI_PATH).exists():
+        loop = asyncio.get_event_loop()
+        embedded = await loop.run_in_executor(None, lambda: embed_cover_with_kid3(audio_files, target_cover, timeout=30))
+        if embedded:
+            logger.info(f"Pochette injectée dans les tags de {len(audio_files)} fichier(s) via Kid3.")
+
+    # Marquer la jaquette comme normalisée (Règle d'or)
+    marker = p / ".cover_normalized"
+    try:
+        marker.touch()
+    except Exception:
+        pass
+
+    # Mettre à jour l'indexothèque en mémoire et cache
+    cov_mtime = target_cover.stat().st_mtime if target_cover.exists() else time.time()
+    for alb in library_indexer.albums:
+        if alb.path == str(p) or Path(alb.path).resolve() == p:
+            alb.cover_file = str(target_cover)
+            alb.mtime = cov_mtime
+    library_indexer._save_to_cache()
+    invalidate_album_cache(p)
+
+    try:
+        dispatch_library_updated()
+    except Exception:
+        pass
+
+    return {
+        "success": True,
+        "album_path": str(p),
+        "cover_url": _build_cover_url(p, str(target_cover), cov_mtime)
+    }
+
+
+@router.post("/api/library/extract-embedded-covers")
+async def extract_embedded_covers_endpoint(source: str = Query("library")):
+    """
+    Parcourt l'ensemble des albums indexés (ou temporaires) qui n'ont pas de jaquette disque
+    et extrait leur pochette intégrée en multi-threading avec notifications temps réel.
+    """
+    cover_names_set = {"cover.jpg", "cover.png", "cover.jpeg", "folder.jpg", "folder.png", "front.jpg", "front.png"}
+    target_albums = []
+
+    if source == "library":
+        for alb in list(library_indexer.albums):
+            alb_p = Path(alb.path)
+            if not alb_p.is_dir():
+                continue
+            has_cov = any((alb_p / cname).is_file() for cname in cover_names_set)
+            if not has_cov:
+                target_albums.append((alb, alb_p))
+    else:
+        temp_dirs = []
+        if config.temp_download_dir and os.path.isdir(config.temp_download_dir):
+            temp_dirs.append(Path(config.temp_download_dir))
+        if Path(TEMP_DOWNLOAD_DIR).exists() and Path(TEMP_DOWNLOAD_DIR).resolve() not in [d.resolve() for d in temp_dirs]:
+            temp_dirs.append(Path(TEMP_DOWNLOAD_DIR))
+        seen = set()
+        for t_dir in temp_dirs:
+            for item in t_dir.iterdir():
+                if item.is_dir() and not item.name.startswith(".") and item.name.lower() not in RESERVED_TEMP_SCAN_EXCLUDES:
+                    p_str = str(item.resolve())
+                    if p_str in seen:
+                        continue
+                    seen.add(p_str)
+                    has_cov = any((item / cname).is_file() for cname in cover_names_set)
+                    if not has_cov:
+                        target_albums.append((None, item))
+
+    total = len(target_albums)
+    if total == 0:
+        if source == "library":
+            try:
+                library_indexer._save_to_cache()
+            except Exception:
+                pass
+        await ws_manager.broadcast({
+            "type": "cover_extraction_completed",
+            "extracted_count": 0,
+            "total": 0
+        })
+        return {
+            "success": True,
+            "total": 0,
+            "total_without_cover_file": 0,
+            "extracted_count": 0,
+            "remaining": 0,
+            "message": "Toutes les jaquettes sont déjà présentes."
+        }
+
+    extracted_count = 0
+    completed_count = 0
+    loop = asyncio.get_event_loop()
+    executor = ThreadPoolExecutor(max_workers=4)
+
+    async def _extract_one(alb_obj, album_dir):
+        res_cov = await loop.run_in_executor(executor, consolidate_album_cover, album_dir)
+        return alb_obj, album_dir, res_cov
+
+    try:
+        tasks = [asyncio.create_task(_extract_one(alb_obj, album_dir)) for alb_obj, album_dir in target_albums]
+        for coro in asyncio.as_completed(tasks):
+            alb_obj, album_dir, res_cov = await coro
+            completed_count += 1
+            if res_cov and Path(res_cov).is_file():
+                extracted_count += 1
+                if alb_obj:
+                    alb_obj.cover_file = str(res_cov)
+
+            album_label = (alb_obj.album or alb_obj.title) if alb_obj else album_dir.name
+            await ws_manager.broadcast({
+                "type": "cover_extraction_progress",
+                "extracted": completed_count,
+                "total": total,
+                "album": album_label
+            })
+    finally:
+        executor.shutdown(wait=False)
+
+    if source == "library" and extracted_count > 0:
+        try:
+            library_indexer._save_to_cache()
+        except Exception as e:
+            logger.warning(f"Erreur sauvegarde cache indexothèque après extraction jaquettes: {e}")
+
+    await ws_manager.broadcast({
+        "type": "cover_extraction_completed",
+        "extracted_count": extracted_count,
+        "total": total
+    })
+
+    return {
+        "success": True,
+        "total": total,
+        "total_without_cover_file": total,
+        "extracted_count": extracted_count,
+        "remaining": total - extracted_count
+    }

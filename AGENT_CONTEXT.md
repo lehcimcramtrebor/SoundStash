@@ -1,5 +1,5 @@
 # SoundStash — Contexte Agent IA (Index Compact)
-**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 3.1 (`i18n.js` modularisé vers `frontend/locales/{fr,en}.json`)
+**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 3.2 (`backend/app.py` découpé en 9 routeurs `APIRouter` + socle `ws_manager`/`schemas`/`deps`)
 
 > **Point d'entrée unique pour tout agent IA** reprenant le travail sur SoundStash.
 > Ce fichier est volontairement maintenu **court (< 250 lignes)**. Les détails d'architecture et l'historique complet vivent dans `docs/` et `.gemini/rules/`.
@@ -96,8 +96,10 @@ SoundStash/
 ├── package.json               # Version centrale (6.2.0) & scripts npm
 ├── electron-builder.json      # Config packaging portable / NSIS
 ├── Build_Environment.bat      # Bootstrap, tests & menu build
-├── backend/                   # 22 modules Python (voir docs/ARCHITECTURE_BACKEND.md)
-│   ├── app.py                 # FastAPI (107 routes HTTP + /ws/logs)
+├── backend/                   # 25 modules Python + 9 routeurs APIRouter (voir docs/ARCHITECTURE_BACKEND.md)
+│   ├── app.py                 # Point d'entrée FastAPI épuré (147 l., startup/shutdown, /ws/logs, /static)
+│   ├── ws_manager.py / schemas.py / deps.py  # Socle WebSocket, 55 modèles Pydantic & helpers partagés
+│   ├── routers/               # 9 routeurs métier (system, search_download, streaming_covers, workshop_albums, library_collection, videos, playlists_stats, radio, exporter)
 │   ├── config.py / logger.py  # Config portable & logging rotatif
 │   ├── downloader.py / tagger.py / ytm_client.py / genre_service.py
 │   ├── library_indexer.py / library_sync.py / library_curator.py / library_migrator.py
