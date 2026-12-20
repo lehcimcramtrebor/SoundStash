@@ -1,5 +1,5 @@
 # SoundStash — Contexte Agent IA (Index Compact)
-**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 3.5 (`audio_player.js` découpé en 10 modules — Phase 3 terminée)
+**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique — `backend/tagger.py` découpé en façade + package `backend/tagger_pkg/` (11 modules)
 
 > **Point d'entrée unique pour tout agent IA** reprenant le travail sur SoundStash.
 > Ce fichier est volontairement maintenu **court (< 250 lignes)**. Les détails d'architecture et l'historique complet vivent dans `docs/` et `.gemini/rules/`.
@@ -101,7 +101,8 @@ SoundStash/
 │   ├── ws_manager.py / schemas.py / deps.py  # Socle WebSocket, 55 modèles Pydantic & helpers partagés
 │   ├── routers/               # 9 routeurs métier (system, search_download, streaming_covers, workshop_albums, library_collection, videos, playlists_stats, radio, exporter)
 │   ├── config.py / logger.py  # Config portable & logging rotatif
-│   ├── downloader.py / tagger.py / ytm_client.py / genre_service.py
+│   ├── tagger.py              # Façade (98 l.) ré-exportant backend/tagger_pkg/ (11 modules : text_utils, musicbrainz, covers, album_info, uniformize, export…)
+│   ├── downloader.py / ytm_client.py / genre_service.py
 │   ├── library_indexer.py / library_sync.py / library_curator.py / library_migrator.py
 │   ├── collection_editor.py / cover_restorer.py / video_indexer.py / video_sync.py
 │   ├── playlist_manager.py / playback_stats.py / radio_manager.py / exporter.py

@@ -52,7 +52,7 @@ main.js (Electron) → spawn python_runtime/python.exe -m uvicorn backend.app:ap
 | `backend/schemas.py` | 327 | 55 modèles Pydantic `BaseModel` partagés entre les routeurs. |
 | `backend/deps.py` | 219 | Helpers et constantes transverses (`AUDIO_MIME_TYPES`, `_is_safe_audio_path`, `_validate_public_http_url`, `_serve_cover_file`, `_build_cover_url`, `_scan_albums_in_dir`, `_is_tag_valid`). |
 | `backend/routers/*.py` | 4 638 | 9 routeurs métier : `system_router.py` (619 l.), `search_download_router.py` (382 l.), `streaming_covers_router.py` (967 l.), `workshop_albums_router.py` (1 000 l.), `library_collection_router.py` (1 038 l.), `videos_router.py` (231 l.), `playlists_stats_router.py` (160 l.), `radio_router.py` (171 l.), `exporter_router.py` (69 l.). |
-| `backend/tagger.py` | 3 392 | Retaggage batch Kid3-CLI (`stdin`), déduplication 3 niveaux, lookup MusicBrainz, reconstitution (`integrate_substitute_track`), brouillons & export album. |
+| `backend/tagger.py` | 98 | **Façade de compatibilité** : ré-exporte les 62 symboles historiques depuis le package `backend/tagger_pkg/` (11 modules, voir §3.3). Les appelants gardent `from backend.tagger import ...`. |
 | `backend/library_indexer.py` | 2 061 | Indexation disque et cache `.library_cache.json`, agrégation multi-CDs, suggestions de tags, recherche catalogue. |
 | `backend/ytm_client.py` | 1 660 | Client YouTube Music Innertube (`WEB_REMIX`), recherche, pagination, discographie officielle, inspection albums/playlists. |
 | `backend/collection_editor.py` | 1 608 | Moteur atomique d'édition/déplacement/réordonnancement/suppression cascade de la collection sous `_sync_mutation_guard()`. |
@@ -101,7 +101,25 @@ main.js (Electron) → spawn python_runtime/python.exe -m uvicorn backend.app:ap
 - **Diagnostics défis JS YouTube** : `_record_yt_dlp_diag()` capture jusqu'à 5 lignes `ERROR:`/`WARNING:` et détecte les échecs `[jsc]` / `signature solving failed` / `n challenge solving failed` / `error solving` → raison d'erreur `yt_dlp_outdated`.
 - **Anti-régression `tool_updater.py`** : `_parse_version_tuple()` compare la version du binaire embarqué (`bin/yt-dlp.exe`, actuellement `nightly@2026.12.18.232715`) avec `last_version` dans `yt_dlp_update_state.json`. Si `current_tuple < last_tuple`, `background_startup_check()` force immédiatement `update_yt_dlp(force=True)` malgré le cooldown de 24h.
 
-### 3.3 Taggage Kid3-CLI, Déduplication, MusicBrainz & Reconstitution (`backend/tagger.py`)
+### 3.3 Taggage Kid3-CLI, Déduplication, MusicBrainz & Reconstitution (`backend/tagger.py` → `backend/tagger_pkg/`)
+- **Façade + package** : `backend/tagger.py` (98 l.) ne contient plus que des ré-exports et un `__getattr__` (accès vivant à `_ALBUM_INFO_CACHE` et `_LAST_MB_REQUEST_TIME`). Le code vit dans `backend/tagger_pkg/` (couches sans import circulaire : `common` → `fs_utils`/`text_utils` → `musicbrainz`/`audio_metadata`/`covers` → `album_info` → `substitutes`/`tag_writer`/`uniformize` → `export`). **Ne jamais importer `backend.tagger` depuis `tagger_pkg/`.** Le logger reste nommé `tagger` (`get_logger("backend.tagger")`).
+
+| Module `backend/tagger_pkg/` | Lignes | Rôle |
+| :--- | ---: | :--- |
+| `common.py` | 7 | `logger`, `AUDIO_EXTENSIONS`. |
+| `fs_utils.py` | 104 | `safe_rmtree`, `_rename_dir_case_safe`, `sanitize_path`, `open_in_explorer`. |
+| `text_utils.py` | 430 | Nettoyage artistes/titres, `sanitize_folder_name`, `classify_album_type`, échappement Lucene, `format_title_with_origin`. |
+| `musicbrainz.py` | 300 | Caches MB, rate-limit 1 req/s (`_LAST_MB_REQUEST_TIME`), crédits par piste, `detect_original_release_year`. |
+| `audio_metadata.py` | 281 | ffprobe, lecture Kid3 unitaire/batch, `_kid3_escape`. |
+| `covers.py` | 248 | Extraction, consolidation, normalisation, intégration Kid3 des pochettes. |
+| `album_info.py` | 421 | `get_album_info`, cache `_ALBUM_INFO_CACHE`, trous de numérotation, brouillons éditeur. |
+| `substitutes.py` | 311 | Pistes manquantes, substituts en attente, `integrate_substitute_track`. |
+| `tag_writer.py` | 125 | `apply_tags_to_album`, `apply_genre_to_album`. |
+| `uniformize.py` | 914 | `uniformize_album`. |
+| `export.py` | 396 | `export_album`, `export_all_temp_albums`, `delete_temp_album`. |
+
+> Les états globaux rebindables (`_LAST_MB_REQUEST_TIME`, `_ALBUM_INFO_CACHE`) restent confinés à leur module propriétaire (`musicbrainz.py`, `album_info.py`).
+
 - **Kid3-CLI batch `stdin`** : session groupée avec **`select none` obligatoire avant chaque `select`**, guillemets échappés, timeout 30s, protection anti-collision sur renommage.
 - **Déduplication automatique (3 niveaux)** :
   1. titre normalisé identique (minuscules, sans accents ni ponctuation) ;
