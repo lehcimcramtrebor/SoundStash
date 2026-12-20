@@ -155,6 +155,10 @@ class CookiesUploadRequest(BaseModel):
     content: Optional[str] = None
     file_path: Optional[str] = None
 
+class CookieRefreshResultRequest(BaseModel):
+    refreshed: bool
+    reason: Optional[str] = ""
+
 class MatchSearchItem(BaseModel):
     title: str
     artist: Optional[str] = ""

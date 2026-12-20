@@ -732,6 +732,133 @@ function setupQuickDestButtons() {
     };
     window.handleYouTubeElectronRefresh = handleYouTubeElectronRefresh;
 
+    // Rafraîchissement automatique single-flight déclenché sur expiration pendant un téléchargement yt-dlp
+    const AUTO_REFRESH_COOLDOWN_MS = 120000;
+    let _autoRefreshPromise = null;
+    let _autoRefreshLastFailedAt = 0;
+
+    const notifyBackendCookieRefreshResult = async (refreshed, reason = "") => {
+        try {
+            await fetch("/api/cookies/refresh-result", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ refreshed: Boolean(refreshed), reason: String(reason || "") })
+            });
+        } catch (err) {
+            console.warn("[Cookies Auto-Refresh] Erreur notification backend:", err);
+        }
+    };
+
+    const triggerAutoRefreshYouTubeCookies = (detail = {}) => {
+        const authBridge = (detail && Object.prototype.hasOwnProperty.call(detail, "_authBridge"))
+            ? detail._authBridge
+            : window.soundstashAuth;
+
+        // Hors Electron (mode navigateur) : ne rien tenter, réveiller immédiatement le backend pour garder le comportement historique
+        if (!authBridge || typeof authBridge.refreshYouTubeCookies !== "function") {
+            notifyBackendCookieRefreshResult(false, "no_electron_bridge");
+            return Promise.resolve({ ok: false, refreshed: false, reason: "no_electron_bridge" });
+        }
+
+        // Single-flight mutex : plusieurs signaux simultanés partagent la même promesse (1 seule instance Chrome)
+        if (_autoRefreshPromise) {
+            return _autoRefreshPromise;
+        }
+
+        // Cooldown global anti-boucle (2 minutes après un échec récent)
+        const now = Date.now();
+        if (_autoRefreshLastFailedAt > 0 && (now - _autoRefreshLastFailedAt) < AUTO_REFRESH_COOLDOWN_MS) {
+            notifyBackendCookieRefreshResult(false, "cooldown");
+            return Promise.resolve({ ok: false, refreshed: false, reason: "cooldown" });
+        }
+
+        _autoRefreshPromise = (async () => {
+            if (typeof showToast === "function") {
+                showToast(
+                    ytTk("ytAuth.toastAutoRefreshStart", null, "⏳ Session YouTube expirée : renouvellement automatique en cours..."),
+                    "info",
+                    3500
+                );
+            }
+
+            try {
+                const refRes = await authBridge.refreshYouTubeCookies();
+                if (refRes && refRes.ok && refRes.authenticated && refRes.netscapeContent) {
+                    const uploadData = await uploadNetscapeCookiesContent(refRes.netscapeContent);
+                    await verifyCookiesSession(false, false);
+
+                    const verifiedStatus =
+                        (window.youtubeSessionState && window.youtubeSessionState.status) ||
+                        (uploadData && uploadData.verification && uploadData.verification.status);
+
+                    if (verifiedStatus === "valid" || verifiedStatus === "unknown") {
+                        _autoRefreshLastFailedAt = 0;
+                        await notifyBackendCookieRefreshResult(true, "ok");
+                        if (typeof showToast === "function") {
+                            showToast(
+                                ytTk("ytAuth.toastAutoRefreshSuccess", null, "✓ Session YouTube renouvelée automatiquement. Reprise du téléchargement..."),
+                                "success",
+                                3500
+                            );
+                        }
+                        return { ok: true, refreshed: true, cookieCount: refRes.cookieCount || 0 };
+                    }
+
+                    // Les cookies récupérés restent rejetés par YouTube
+                    _autoRefreshLastFailedAt = Date.now();
+                    localStorage.setItem("soundstash_yt_session_status", "expired");
+                    updateSessionBadgesUI("expired");
+                    await notifyBackendCookieRefreshResult(false, "still_expired");
+                    if (typeof showToast === "function") {
+                        showToast(
+                            ytTk("ytAuth.toastAutoRefreshFailed", null, "⚠️ Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
+                            "warning",
+                            6000
+                        );
+                    }
+                    return { ok: false, refreshed: false, reason: "still_expired" };
+                }
+
+                // Échec côté Electron (not_logged_in, no_supported_browser, timeout, etc.)
+                _autoRefreshLastFailedAt = Date.now();
+                localStorage.setItem("soundstash_yt_session_status", "expired");
+                updateSessionBadgesUI("expired");
+                const failReason = (refRes && refRes.reason) || "refresh_failed";
+                await notifyBackendCookieRefreshResult(false, failReason);
+                if (typeof showToast === "function") {
+                    showToast(
+                        ytTk("ytAuth.toastAutoRefreshFailed", null, "⚠️ Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
+                        "warning",
+                        6000
+                    );
+                }
+                return { ok: false, refreshed: false, reason: failReason };
+            } catch (err) {
+                _autoRefreshLastFailedAt = Date.now();
+                localStorage.setItem("soundstash_yt_session_status", "expired");
+                updateSessionBadgesUI("expired");
+                await notifyBackendCookieRefreshResult(false, (err && err.message) || "refresh_error");
+                if (typeof showToast === "function") {
+                    showToast(
+                        ytTk("ytAuth.toastAutoRefreshFailed", null, "⚠️ Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
+                        "warning",
+                        6000
+                    );
+                }
+                return { ok: false, refreshed: false, reason: (err && err.message) || "refresh_error" };
+            } finally {
+                _autoRefreshPromise = null;
+            }
+        })();
+
+        return _autoRefreshPromise;
+    };
+    window.triggerAutoRefreshYouTubeCookies = triggerAutoRefreshYouTubeCookies;
+    window._resetAutoRefreshYouTubeCookiesState = () => {
+        _autoRefreshPromise = null;
+        _autoRefreshLastFailedAt = 0;
+    };
+
     if (btnYtLogin && !btnYtLogin._hasClickListener) {
         btnYtLogin._hasClickListener = true;
         btnYtLogin.addEventListener("click", () => handleYouTubeElectronLogin());

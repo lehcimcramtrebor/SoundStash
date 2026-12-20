@@ -1232,6 +1232,120 @@
             );
         }
 
+        // 25. Vérification Auto-Refresh silencieux des cookies YouTube sur cookie_expired (4 cas critiques)
+        assert("window.triggerAutoRefreshYouTubeCookies exposé", typeof window.triggerAutoRefreshYouTubeCookies === "function");
+        if (typeof window.triggerAutoRefreshYouTubeCookies === "function" && typeof window._resetAutoRefreshYouTubeCookiesState === "function") {
+            const origFetch = window.fetch;
+            const origVerify = window.verifyCookiesSession;
+            const origSessionState = window.youtubeSessionState;
+            const origStoredStatus = localStorage.getItem("soundstash_yt_session_status");
+
+            try {
+                // Cas 1 : Succès (cookie_refresh_request -> 1 refresh -> upload -> refresh-result:true)
+                window._resetAutoRefreshYouTubeCookiesState();
+                let refreshCalls = 0;
+                let uploadCalls = 0;
+                let resultPayloads = [];
+                const mockAuthOk = {
+                    openYouTubeLogin: async () => ({ ok: false, cancelled: true }),
+                    clearYouTubeSession: async () => ({ ok: true }),
+                    refreshYouTubeCookies: async () => {
+                        refreshCalls++;
+                        await new Promise((r) => setTimeout(r, 30));
+                        return {
+                            ok: true,
+                            authenticated: true,
+                            cookieCount: 5,
+                            netscapeContent: "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1999999999\tSID\tmock_sid\n"
+                        };
+                    }
+                };
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/cookies/upload")) {
+                        uploadCalls++;
+                        return { ok: true, status: 200, json: async () => ({ success: true, verification: { status: "valid", valid: true } }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/verify")) {
+                        return { ok: true, status: 200, json: async () => ({ status: "valid", valid: true }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/status")) {
+                        return { ok: true, status: 200, json: async () => ({ exists: true, verified_status: "valid", formatted_size: "120 o" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/refresh-result")) {
+                        try { resultPayloads.push(JSON.parse(init.body)); } catch (_) {}
+                        return { ok: true, status: 200, json: async () => ({ success: true }) };
+                    }
+                    return origFetch(url, init);
+                };
+
+                const rOk = await window.triggerAutoRefreshYouTubeCookies({ task_id: "t_ok", _authBridge: mockAuthOk });
+                assert(
+                    "Auto-refresh Cas 1 (Succès) : 1 refresh + upload + refresh-result:true",
+                    rOk?.ok === true && rOk?.refreshed === true && refreshCalls === 1 && uploadCalls === 1
+                        && resultPayloads.some((p) => p.refreshed === true),
+                    `rOk=${JSON.stringify(rOk)}, refreshCalls=${refreshCalls}, uploadCalls=${uploadCalls}, payloads=${JSON.stringify(resultPayloads)}`
+                );
+
+                // Cas 2 : Mutex single-flight (2 signaux simultanés -> 1 seul appel refreshYouTubeCookies)
+                window._resetAutoRefreshYouTubeCookiesState();
+                refreshCalls = 0;
+                uploadCalls = 0;
+                resultPayloads = [];
+                const [rA, rB] = await Promise.all([
+                    window.triggerAutoRefreshYouTubeCookies({ task_id: "t_m1", _authBridge: mockAuthOk }),
+                    window.triggerAutoRefreshYouTubeCookies({ task_id: "t_m2", _authBridge: mockAuthOk })
+                ]);
+                assert(
+                    "Auto-refresh Cas 2 (Mutex) : 2 signaux simultanés -> 1 seul appel refreshYouTubeCookies",
+                    refreshCalls === 1 && rA?.refreshed === true && rB?.refreshed === true,
+                    `refreshCalls=${refreshCalls}, rA=${JSON.stringify(rA)}, rB=${JSON.stringify(rB)}`
+                );
+
+                // Cas 3 : Anti-boucle & cooldown (échec not_logged_in -> statut expired + 2e appel bloqué sans Chrome)
+                window._resetAutoRefreshYouTubeCookiesState();
+                refreshCalls = 0;
+                resultPayloads = [];
+                const mockAuthFail = {
+                    refreshYouTubeCookies: async () => {
+                        refreshCalls++;
+                        return { ok: false, authenticated: false, reason: "not_logged_in", netscapeContent: "", cookieCount: 0 };
+                    }
+                };
+                const rFail1 = await window.triggerAutoRefreshYouTubeCookies({ task_id: "t_f1", _authBridge: mockAuthFail });
+                const rFail2 = await window.triggerAutoRefreshYouTubeCookies({ task_id: "t_f2", _authBridge: mockAuthFail });
+                assert(
+                    "Auto-refresh Cas 3 (Anti-boucle) : échec not_logged_in -> expired + 2e appel bloqué par cooldown",
+                    rFail1?.refreshed === false && rFail1?.reason === "not_logged_in"
+                        && rFail2?.refreshed === false && rFail2?.reason === "cooldown"
+                        && refreshCalls === 1
+                        && window.youtubeSessionState?.status === "expired"
+                        && resultPayloads.some((p) => p.refreshed === false && p.reason === "not_logged_in"),
+                    `refreshCalls=${refreshCalls}, rFail1=${JSON.stringify(rFail1)}, rFail2=${JSON.stringify(rFail2)}`
+                );
+
+                // Cas 4 : Hors Electron (window.soundstashAuth absent) -> aucune erreur JS, repli propre
+                window._resetAutoRefreshYouTubeCookiesState();
+                resultPayloads = [];
+                const rNoEl = await window.triggerAutoRefreshYouTubeCookies({ task_id: "t_browser", _authBridge: null });
+                assert(
+                    "Auto-refresh Cas 4 (Hors Electron) : repli propre sans erreur JS",
+                    rNoEl?.ok === false && rNoEl?.reason === "no_electron_bridge"
+                        && resultPayloads.some((p) => p.refreshed === false && p.reason === "no_electron_bridge"),
+                    `rNoEl=${JSON.stringify(rNoEl)}, payloads=${JSON.stringify(resultPayloads)}`
+                );
+            } finally {
+                window._resetAutoRefreshYouTubeCookiesState();
+                window.fetch = origFetch;
+                window.verifyCookiesSession = origVerify;
+                window.youtubeSessionState = origSessionState;
+                if (origStoredStatus === null) localStorage.removeItem("soundstash_yt_session_status");
+                else localStorage.setItem("soundstash_yt_session_status", origStoredStatus);
+                if (typeof window.updateSessionBadgesUI === "function") {
+                    window.updateSessionBadgesUI("no_cookies", {});
+                }
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

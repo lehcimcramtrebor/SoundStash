@@ -91,6 +91,79 @@ class DownloadManager:
         self.queue: list[dict] = []
         self.current_task: Optional[dict] = None
         self.worker_task: Optional[asyncio.Task] = None
+        # Coordination du rafraîchissement automatique des cookies YouTube (Option A : pause courte)
+        self._cookie_refresh_event: Optional[asyncio.Event] = None
+        self._cookie_refresh_result: Optional[dict] = None
+        self._cookie_refresh_in_flight: bool = False
+        self._cookie_refresh_last_failed_at: float = 0.0
+        self._cookie_refresh_timeout: float = 25.0
+        self._cookie_refresh_cooldown: float = 120.0
+
+    def notify_cookie_refresh_result(self, refreshed: bool, reason: str = "") -> None:
+        """Réveille une tâche en pause suite au résultat du rafraîchissement automatique côté Electron."""
+        self._cookie_refresh_result = {
+            "refreshed": bool(refreshed),
+            "reason": str(reason or "")
+        }
+        if not refreshed and reason not in ("no_electron_bridge", "cancelled"):
+            self._cookie_refresh_last_failed_at = time.monotonic()
+        elif refreshed:
+            self._cookie_refresh_last_failed_at = 0.0
+        if self._cookie_refresh_event is not None:
+            self._cookie_refresh_event.set()
+
+    async def _request_client_cookie_refresh(self, task: dict, album_display_title: str = "") -> bool:
+        """
+        Met brièvement en pause la tâche courante et demande au client Electron de rafraîchir
+        silencieusement les cookies YouTube. Protégé par verrou single-flight, limite 1/tâche et cooldown global.
+        """
+        if task.get("_cookie_auto_refreshed"):
+            return False
+
+        now = time.monotonic()
+        if self._cookie_refresh_last_failed_at > 0 and (now - self._cookie_refresh_last_failed_at) < self._cookie_refresh_cooldown:
+            logger.info("[Cookies Auto-Refresh] Cooldown global actif — aucune nouvelle tentative automatique.")
+            return False
+
+        task["_cookie_auto_refreshed"] = True
+
+        # Single-flight : si un rafraîchissement est déjà en cours, attendre le même signal
+        if self._cookie_refresh_in_flight and self._cookie_refresh_event is not None:
+            try:
+                await asyncio.wait_for(self._cookie_refresh_event.wait(), timeout=self._cookie_refresh_timeout)
+                res = self._cookie_refresh_result or {}
+                return bool(res.get("refreshed"))
+            except asyncio.TimeoutError:
+                return False
+
+        self._cookie_refresh_event = asyncio.Event()
+        self._cookie_refresh_result = None
+        self._cookie_refresh_in_flight = True
+        try:
+            logger.info(f"[Cookies Auto-Refresh] Demande de renouvellement automatique au client Electron (task={task.get('id')})")
+            await self.broadcast("log", {
+                "text": "[SoundStash] ⏳ Session YouTube expirée : tentative de renouvellement automatique des cookies...",
+                "progress": None,
+                "task_id": task.get("id")
+            })
+            await self.broadcast("cookie_refresh_request", {
+                "task_id": task.get("id"),
+                "album_title": album_display_title,
+                "reason": "cookies_expired"
+            })
+            await asyncio.wait_for(self._cookie_refresh_event.wait(), timeout=self._cookie_refresh_timeout)
+            res = self._cookie_refresh_result or {}
+            refreshed = bool(res.get("refreshed"))
+            if not refreshed and res.get("reason") not in ("no_electron_bridge", "cancelled"):
+                self._cookie_refresh_last_failed_at = time.monotonic()
+            return refreshed
+        except asyncio.TimeoutError:
+            logger.warning("[Cookies Auto-Refresh] Timeout en attente de la réponse du client (25 s).")
+            self._cookie_refresh_last_failed_at = time.monotonic()
+            return False
+        finally:
+            self._cookie_refresh_in_flight = False
+            self._cookie_refresh_event = None
 
     def set_log_callback(self, callback: Callable[[dict], None]):
         self.log_callback = callback
@@ -616,6 +689,22 @@ class DownloadManager:
                     # Échec total sans aucun fichier téléchargé
                     album_display_title = task.get("title") or task.get("custom_album") or ""
                     if cookie_expired:
+                        if effective_cookies:
+                            if not task.get("_cookie_auto_refreshed"):
+                                refreshed = await self._request_client_cookie_refresh(task, album_display_title)
+                                if refreshed:
+                                    logger.info(f"[Cookies Auto-Refresh] Reprise automatique du téléchargement avec cookies neufs : {url}")
+                                    await self.broadcast("log", {
+                                        "text": "[SoundStash] ✓ Session YouTube renouvelée automatiquement. Reprise du téléchargement en qualité maximale...",
+                                        "progress": None,
+                                        "task_id": task["id"]
+                                    })
+                                    _sweep_non_media_temp_dirs(temp_dir)
+                                    return await self._execute_download(task)
+                            else:
+                                # Déjà rafraîchi une fois sur cette tâche et toujours expiré : activer cooldown global anti-boucle
+                                self._cookie_refresh_last_failed_at = time.monotonic()
+
                         if not task.get("_cookies_fallback_tried") and effective_cookies:
                             task["_cookies_fallback_tried"] = True
                             task["_skip_cookies"] = True
@@ -971,6 +1060,8 @@ class DownloadManager:
         return info
 
     def cancel_current(self) -> bool:
+        if self._cookie_refresh_in_flight and self._cookie_refresh_event is not None:
+            self.notify_cookie_refresh_result(False, "cancelled")
         if self.current_process and self.is_downloading:
             try:
                 import subprocess

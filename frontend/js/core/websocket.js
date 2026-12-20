@@ -140,6 +140,21 @@ function handleWsEvent(data) {
         return;
     }
 
+    if (data.type === "cookie_refresh_request") {
+        if (typeof window.triggerAutoRefreshYouTubeCookies === "function") {
+            window.triggerAutoRefreshYouTubeCookies(data).catch((err) => {
+                console.warn("[Cookies Auto-Refresh] Erreur inattendue:", err);
+            });
+        } else {
+            fetch("/api/cookies/refresh-result", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ refreshed: false, reason: "handler_missing" })
+            }).catch(() => {});
+        }
+        return;
+    }
+
     if (data.type === "covers_restore_progress" || data.type === "covers_restore_completed") {
         window.dispatchEvent(new CustomEvent("covers_restore_event", { detail: data }));
         return;

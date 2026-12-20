@@ -23,7 +23,7 @@ from backend.app_updater import check_app_update, start_download_update, get_dow
 from backend.exporter import export_manager
 from backend.cover_restorer import get_restoration_status
 from backend.ws_manager import dispatch_library_updated
-from backend.schemas import BrowseFolderRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, OpenBrowserRequest, UpdateConfigRequest
+from backend.schemas import BrowseFolderRequest, CookieRefreshResultRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, OpenBrowserRequest, UpdateConfigRequest
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -316,6 +316,12 @@ async def upload_cookies_endpoint(req: CookiesUploadRequest):
         # Vérification immédiate du nouveau fichier téléversé
         verify_res = check_youtube_session_validity(COOKIES_FILE)
 
+        if verify_res.get("status") == "valid":
+            try:
+                download_manager.notify_cookie_refresh_result(True, "uploaded")
+            except Exception:
+                pass
+
         logger.info(f"Fichier cookies.txt enregistré avec succès dans {COOKIES_FILE} ({len(text_content)} car.) - Statut: {verify_res.get('status')}")
         return {
             "success": True,
@@ -328,6 +334,13 @@ async def upload_cookies_endpoint(req: CookiesUploadRequest):
     except Exception as e:
         logger.error(f"Erreur enregistrement cookies : {e}")
         raise HTTPException(status_code=500, detail=f"Erreur enregistrement cookies : {e}")
+
+
+@router.post("/api/cookies/refresh-result")
+async def cookie_refresh_result_endpoint(req: CookieRefreshResultRequest):
+    """Notifie le gestionnaire de téléchargement du résultat d'un rafraîchissement automatique Electron."""
+    download_manager.notify_cookie_refresh_result(req.refreshed, req.reason or "")
+    return {"success": True, "refreshed": bool(req.refreshed)}
 
 
 @router.delete("/api/cookies")
