@@ -67,7 +67,7 @@ frontend/
     │   ├── synthwave_canvas.js     # (1 781 lignes) AmbientThemeManager, canvas 2D, presets visuels (4 thèmes)
     │   └── ambient_manager.js      # (892 lignes)   ScreenWakeLockManager, AmbientVisualizer, idle auto-hide, popover radio
     ├── playlists/                  # Playlists personnalisées
-    │   └── user_playlists.js       # (1 982 lignes) UserPlaylists, mosaïques dynamiques, critères intelligents
+    │   └── user_playlists.js       # (2 015 lignes) UserPlaylists, mosaïques dynamiques, critères intelligents, bouton direct Exporter (#btn-export-playlist)
     ├── extras/                     # Fonctionnalités avancées & sécurité
     │   ├── settings.js             # (2 493 lignes) openSettingsModal, configuration, cookies, maintenance, Kid3 audit
     │   ├── sleep_timer.js          # (220 lignes)   SleepTimer (minuteur fade-out & mode fin d'album)
@@ -77,7 +77,7 @@ frontend/
     │   ├── workbench.js            # (480 lignes)   Tiroir escamotable canopy, switchWorkflowTab, setupTabs
     │   ├── search.js               # (2 340 lignes) setupSearch, filtres, tri, setupAlbumPreview, openAlbumPreview
     │   ├── download.js             # (493 lignes)   setupDownloadForm, downloadItemFromSearch, isYouTubeUrl
-    │   └── exporter.js             # (918 lignes)   Moteur d'exportation UI (panier persistant, options FFmpeg, modales)
+    │   └── exporter.js             # (1 178 lignes) Moteur d'exportation UI (panier persistant, sources Playlists/Albums/Vidéos, window.Exporter.addPlaylistToExport, options FFmpeg, modales)
     ├── editor/                     # Édition, reconstitution & édition collection
     │   ├── editor_state_and_suggest.js # (1 106 lignes) État global éditeur, navigation, brouillons, dirty state & suggestions
     │   ├── editor_mb_and_export.js     # (1 121 lignes) Modale MusicBrainz, détection genre iTunes/MB & export unitaire/groupé

@@ -188,14 +188,20 @@
         <div class="modal-dialog export-selector-modal" style="max-width: 760px; width: 92%; max-height: 85vh; display: flex; flex-direction: column;">
             <div class="modal-header">
                 <div>
-                    <h3 class="modal-title" style="margin-bottom: 2px;">Ajouter du contenu au panier d'export</h3>
-                    <p class="modal-subtitle" style="margin: 0; font-size: 0.8rem; color: var(--text-muted);">Sélectionnez les albums, pistes ou vidéos à exporter</p>
+                    <h3 class="modal-title" style="margin-bottom: 2px;" data-i18n="exportPlaylist.pickerTitle">Ajouter du contenu au panier d'export</h3>
+                    <p class="modal-subtitle" style="margin: 0; font-size: 0.8rem; color: var(--text-muted);" data-i18n="exportPlaylist.pickerSubtitle">Sélectionnez les playlists, albums, pistes ou vidéos à exporter</p>
                 </div>
                 <button type="button" id="export-picker-modal-close-btn" class="modal-close-icon-btn" title="Fermer (Échap)">&times;</button>
             </div>
             <div class="modal-body" style="padding: 16px 20px; overflow-y: auto; flex: 1;">
+                <div class="export-picker-source-tabs" id="export-picker-source-tabs" role="tablist">
+                    <button type="button" class="export-picker-source-tab active" data-source="all" data-i18n="exportPlaylist.tabAll">Tout</button>
+                    <button type="button" class="export-picker-source-tab" data-source="playlists" data-i18n="exportPlaylist.tabPlaylists">📑 Playlists</button>
+                    <button type="button" class="export-picker-source-tab" data-source="albums" data-i18n="exportPlaylist.tabAlbums">💿 Albums</button>
+                    <button type="button" class="export-picker-source-tab" data-source="videos" data-i18n="exportPlaylist.tabVideos">🎬 Vidéos</button>
+                </div>
                 <div style="margin-bottom: 12px;">
-                    <input type="text" id="export-picker-search-input" class="form-control" placeholder="🔍 Filtrer par titre, artiste ou album..." style="width: 100%; font-size: 0.88rem; padding: 7px 12px; border-radius: 6px;">
+                    <input type="text" id="export-picker-search-input" class="form-control" data-i18n-placeholder="exportPlaylist.searchPlaceholder" placeholder="🔍 Filtrer par playlist, titre, artiste ou album..." style="width: 100%; font-size: 0.88rem; padding: 7px 12px; border-radius: 6px;">
                 </div>
                 <div class="export-selector-list" id="export-picker-modal-list"></div>
             </div>

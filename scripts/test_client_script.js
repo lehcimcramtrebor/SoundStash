@@ -999,7 +999,7 @@
         }
 
         // ===================================================
-        // 23. ISOLATION DES PLAYLISTS & SUPPRESSION API PROPRE
+        // 23. ISOLATION DES PLAYLISTS, EXPORT PLAYLIST & SUPPRESSION API PROPRE
         // ===================================================
         let tempPlId = null;
         try {
@@ -1011,6 +1011,136 @@
             const createPlData = await createPlRes.json();
             tempPlId = createPlData?.playlist?.id || createPlData?.id || null;
             assert("API POST /api/playlists (sandbox) crée une playlist", Boolean(createPlRes.ok && tempPlId), JSON.stringify(createPlData));
+
+            // 23.b — Source Playlists dans « Ajouter du contenu » (modale d'export) + API resolve-playlist
+            assert("window.Exporter.addPlaylistToExport exposé", Boolean(window.Exporter && typeof window.Exporter.addPlaylistToExport === "function"));
+            const plTabBtn = document.querySelector('#export-picker-source-tabs .export-picker-source-tab[data-source="playlists"]');
+            assert("Onglet source Playlists présent dans la modale Export", Boolean(plTabBtn));
+
+            if (tempPlId) {
+                const resolveRes = await fetch(`/api/export/resolve-playlist/${encodeURIComponent(tempPlId)}`);
+                const resolveData = await resolveRes.json();
+                assert(
+                    "API GET /api/export/resolve-playlist/{id} répond proprement pour playlist vide",
+                    resolveRes.ok && resolveData.playlist_id === tempPlId && resolveData.total_items === 0
+                );
+
+                // Ouvrir le picker et vérifier la présence de la playlist dans l'onglet Playlists
+                await window.openExportItemPicker();
+                plTabBtn.click();
+                const plCard = document.querySelector(`#export-picker-modal-list .export-picker-playlist-card[data-playlist-id="${tempPlId}"]`);
+                const plCardBtn = plCard ? plCard.querySelector(".btn-add-playlist") : null;
+                assert("Playlist visible dans le sélecteur Export (désactivée si vide)", Boolean(plCard && plCardBtn && plCardBtn.disabled === true));
+                const pickerClose = document.getElementById("export-picker-modal-close-btn");
+                if (pickerClose) pickerClose.click();
+                await new Promise(r => setTimeout(r, 220));
+            }
+
+            // 23.c — Bouton « Exporter » dans la fiche détail d'une playlist (vide vs non vide + PartyLock)
+            const exportDetailBtn = document.getElementById("btn-export-playlist");
+            assert("Bouton #btn-export-playlist présent dans la fiche détail playlist", Boolean(exportDetailBtn));
+
+            if (window.UserPlaylists && exportDetailBtn) {
+                const savedDetailPl = window.UserPlaylists.currentDetailPlaylist;
+                const savedCart = window.Exporter.getCart();
+                try {
+                    // Cas 1 : Playlist vide -> bouton désactivé
+                    window.UserPlaylists.renderDetail({
+                        id: tempPlId || "pl_empty",
+                        name: "Playlist Vide",
+                        description: "",
+                        items: [],
+                        items_count: 0,
+                        audio_count: 0,
+                        video_count: 0,
+                        total_duration_str: "0:00",
+                        is_smart: false
+                    });
+                    assert("Bouton Exporter désactivé sur playlist vide", exportDetailBtn.disabled === true);
+
+                    // Cas 2 : Playlist non vide -> bouton actif
+                    window.UserPlaylists.renderDetail({
+                        id: tempPlId || "pl_nonempty",
+                        name: "Playlist Exportable",
+                        description: "",
+                        items: [{ id: "i1", type: "audio", title: "Track 1", artist: "Artist 1", path: "C:\\Fake\\01.m4a", duration_str: "3:00" }],
+                        items_count: 1,
+                        audio_count: 1,
+                        video_count: 0,
+                        total_duration_str: "3:00",
+                        is_smart: false
+                    });
+                    assert("Bouton Exporter actif sur playlist non vide", exportDetailBtn.disabled === false);
+
+                    // Cas 3 : Respect strict de PartyLock lors de addPlaylistToExport
+                    const prevPLock = window.isPartyLockActive;
+                    const prevUnlockFn = window.PartyLock ? window.PartyLock.requestUnlock : null;
+                    let exportLockPrompts = 0;
+                    try {
+                        window.isPartyLockActive = true;
+                        if (window.PartyLock) window.PartyLock.requestUnlock = () => { exportLockPrompts++; };
+                        const lockRes = await window.Exporter.addPlaylistToExport(tempPlId || "pl_nonempty", { openExportTab: true });
+                        assert("addPlaylistToExport bloqué sous PartyLock", lockRes?.blockedByPartyLock === true && exportLockPrompts === 1);
+                    } finally {
+                        window.isPartyLockActive = prevPLock;
+                        if (window.PartyLock && prevUnlockFn) window.PartyLock.requestUnlock = prevUnlockFn;
+                    }
+
+                    // Cas 4 : Ajout au panier + bascule vers l'onglet Exportation (via mock fetch resolve-playlist)
+                    const origFetch = window.fetch;
+                    const origOpenWorkshop = window.openWorkshopDrawer;
+                    let openedTab = null;
+                    window.openWorkshopDrawer = (tabId) => { openedTab = tabId; };
+                    window.fetch = async (url, init) => {
+                        if (typeof url === "string" && url.includes("/api/export/resolve-playlist/mock_pl_export")) {
+                            return {
+                                ok: true,
+                                status: 200,
+                                json: async () => ({
+                                    playlist_id: "mock_pl_export",
+                                    name: "Playlist Hybride",
+                                    is_smart: false,
+                                    cover_url: "",
+                                    total_items: 3,
+                                    audio_count: 2,
+                                    video_count: 1,
+                                    missing_count: 0,
+                                    duplicates_skipped: 0,
+                                    estimated_size_bytes: 123456,
+                                    estimated_size_mb: 0.1,
+                                    items: []
+                                })
+                            };
+                        }
+                        return origFetch(url, init);
+                    };
+                    try {
+                        window.clearExportCart();
+                        const addRes = await window.Exporter.addPlaylistToExport("mock_pl_export", { openExportTab: true });
+                        const cartNow = window.Exporter.getCart();
+                        assert(
+                            "addPlaylistToExport ajoute la playlist au panier et bascule vers tab-export",
+                            addRes?.success === true
+                                && addRes?.added === true
+                                && openedTab === "tab-export"
+                                && cartNow.length === 1
+                                && cartNow[0].type === "playlist"
+                                && cartNow[0].playlist_id === "mock_pl_export",
+                            `res=${JSON.stringify(addRes)}, tab=${openedTab}, cartLen=${cartNow.length}`
+                        );
+                        // Dédoublonnage panier : deuxième appel n'ajoute pas de doublon
+                        const addRes2 = await window.Exporter.addPlaylistToExport("mock_pl_export", { openExportTab: false });
+                        assert("addPlaylistToExport dédoublonne si playlist déjà dans le panier", addRes2?.success === true && addRes2?.added === false && window.Exporter.getCart().length === 1);
+                    } finally {
+                        window.fetch = origFetch;
+                        window.openWorkshopDrawer = origOpenWorkshop;
+                        window.clearExportCart();
+                        if (savedCart.length > 0) window.addToExportCart(savedCart, { silent: true });
+                    }
+                } finally {
+                    window.UserPlaylists.currentDetailPlaylist = savedDetailPl;
+                }
+            }
         } finally {
             if (tempPlId) {
                 const delRes = await fetch(`/api/playlists/${encodeURIComponent(tempPlId)}`, { method: "DELETE" });

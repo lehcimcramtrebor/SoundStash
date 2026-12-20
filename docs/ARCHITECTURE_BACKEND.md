@@ -60,7 +60,7 @@ main.js (Electron) → spawn python_runtime/python.exe -m uvicorn backend.app:ap
 | `backend/library_sync.py` | 1 372 | Vérité Tag-First, réconciliation disque ↔ tags (`_sync_lock`), `LibraryWatcher` temps réel, `.sync_fingerprint.json`. |
 | `backend/playlist_manager.py` | 1 140 | Playlists utilisateur mixtes (audio + vidéo), Smart Playlists, pochettes vectorielles, `remap_file_paths` / `remove_paths`. |
 | `backend/downloader.py` | 1 018 | File d'attente `DownloadManager`, appel direct `yt-dlp`, lecture chunks 4096 o, détection dossier 5 étapes, diagnostics défis JS. |
-| `backend/exporter.py` | 741 | Exporteur multimédia multi-thread (`ThreadPoolExecutor`, 12 workers), transcodage FFmpeg, estimation d'espace. |
+| `backend/exporter.py` | ~890 | Exporteur multimédia multi-thread (`ThreadPoolExecutor`, 12 workers), transcodage FFmpeg, estimation d'espace, résolution playlists hybrides (audio + vidéo) & dédoublonnage par chemin normalisé. |
 | `backend/library_curator.py` | 514 | Audit de santé collection (Topic, jaquettes, graphies), Gap Finder discographique, harmonisation. |
 | `backend/video_indexer.py` | 507 | Indexation des clips 16:9 et concerts (`video_library_dir` / `video_export_dir`), miniatures anti-écran noir. |
 | `backend/cover_restorer.py` | 463 | Restauration asynchrone par lot des pochettes manquantes. |
@@ -159,6 +159,7 @@ Toutes les mutations de `collection_editor.py` sont sérialisées sous `LibraryS
 
 ### Exporteur Multimédia Externe (`backend/exporter.py`)
 - `ThreadPoolExecutor` à **12 workers**, transcodage FFmpeg multi-formats, estimation d'espace disque, annulation propre et progression temps réel via WebSocket (`export_progress`).
+- Supporte nativement les sources `album`, `video`, `track` (pistes individuelles enrichies via `library_indexer`) et `playlist` (playlists hybrides audio + vidéo résolues avec dédoublonnage inter-sources et comptage non bloquant des fichiers manquants).
 
 ---
 
@@ -188,7 +189,7 @@ logger = get_logger(__name__)
 | **`videos_router.py`** *(Vidéos & Concerts)* | `GET /api/videos/catalog`, `GET /api/videos/thumbnail`, `GET /api/videos/stream`, `POST /api/videos/extract-audio`, `POST /api/videos/synchronize` |
 | **`playlists_stats_router.py`** *(Playlists Mixtes & Stats)* | `GET /api/playlists`, `GET /api/playlists/preset-covers` *(avant `{playlist_id}`)*, `GET /api/playlists/{playlist_id}`, `POST /api/playlists`, `POST /api/playlists/smart-generate` *(avant `{playlist_id}`)*, `PUT /api/playlists/{playlist_id}/cover`, `PUT /api/playlists/{playlist_id}`, `DELETE /api/playlists/{playlist_id}`, `POST /api/playlists/{playlist_id}/items`, `DELETE /api/playlists/{playlist_id}/items/{item_id}`, `PUT /api/playlists/{playlist_id}/reorder`, `POST /api/playlists/{playlist_id}/refresh`, `POST /api/stats/track-played`, `GET /api/stats/top-tracks`, `GET /api/stats/summary` |
 | **`radio_router.py`** *(Radios Web — handlers `def` synchrones)* | `GET /api/radio/list`, `POST /api/radio/favorite/toggle`, `POST /api/radio/custom/add`, `DELETE /api/radio/custom/{radio_id}`, `GET /api/radio/browser/search`, `GET /api/radio/pills-counts`, `GET /api/radio/bouquet`, `POST /api/radio/test`, `POST /api/radio/play`, `POST /api/radio/stop`, `GET /api/radio/status`, `GET /api/radio/stream`, `GET /api/radio/countries`, `POST /api/radio/countries` |
-| **`exporter_router.py`** *(Exporteur Externe — handlers `def` synchrones)* | `GET /api/export/default-dest`, `POST /api/export/estimate`, `POST /api/export/start`, `GET /api/export/status`, `POST /api/export/cancel`, `POST /api/export/open-folder` |
+| **`exporter_router.py`** *(Exporteur Externe — handlers `def` synchrones)* | `GET /api/export/default-dest`, `GET /api/export/resolve-playlist/{playlist_id}`, `POST /api/export/estimate`, `POST /api/export/start`, `GET /api/export/status`, `POST /api/export/cancel`, `POST /api/export/open-folder` |
 | **`backend/app.py`** *(Racine, WebSocket & Static)* | `GET /`, `GET /favicon.ico`, `GET /.well-known/appspecific/com.chrome.devtools.json`, `WS /ws/logs`, `MOUNT /static` |
 
 > **Notes critiques de routage** :

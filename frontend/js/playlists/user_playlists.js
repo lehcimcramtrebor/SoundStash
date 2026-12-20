@@ -944,7 +944,22 @@ const UserPlaylists = {
         if (mixedBadge) mixedBadge.style.display = (pl.audio_count > 0 && pl.video_count > 0) ? "inline-block" : "none";
 
         const refreshBtn = document.getElementById("btn-refresh-smart-playlist");
+        const exportBtn = document.getElementById("btn-export-playlist");
         const smartBadge = document.getElementById("playlist-hero-smart-badge");
+        const isAllCollectionPseudo = Boolean(pl.id === "system:all-collection" || (typeof pl.id === "string" && pl.id.includes("all-collection")));
+        if (exportBtn) {
+            if (isAllCollectionPseudo) {
+                exportBtn.style.display = "none";
+            } else {
+                exportBtn.style.display = "inline-flex";
+                const isEmptyPl = !pl.items || pl.items.length === 0;
+                exportBtn.disabled = isEmptyPl;
+                exportBtn.setAttribute("aria-disabled", String(isEmptyPl));
+                const tipKey = isEmptyPl ? "exportPlaylist.emptyTooltip" : "exportPlaylist.btnTooltip";
+                exportBtn.setAttribute("data-i18n-title", tipKey);
+                exportBtn.title = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk(tipKey) : exportBtn.title;
+            }
+        }
         if (pl.is_smart) {
             if (refreshBtn) refreshBtn.style.display = "inline-flex";
             if (smartBadge) {
@@ -1759,6 +1774,17 @@ function setupUserPlaylists() {
 
     const deleteBtn = document.getElementById("btn-delete-playlist");
     if (deleteBtn) deleteBtn.addEventListener("click", () => UserPlaylists.deleteActivePlaylist());
+
+    const exportPlBtn = document.getElementById("btn-export-playlist");
+    if (exportPlBtn) {
+        exportPlBtn.addEventListener("click", () => {
+            const pl = UserPlaylists.currentDetailPlaylist;
+            if (!pl || !pl.id || exportPlBtn.disabled) return;
+            if (window.Exporter && typeof window.Exporter.addPlaylistToExport === "function") {
+                window.Exporter.addPlaylistToExport(pl.id, { openExportTab: true });
+            }
+        });
+    }
 
     const refreshSmartBtn = document.getElementById("btn-refresh-smart-playlist");
     if (refreshSmartBtn) {

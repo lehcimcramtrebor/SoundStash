@@ -457,3 +457,85 @@
     border-color: rgba(239, 68, 68, 0.6) !important;
     color: #fca5a5 !important;
 }
+
+/* Onglets de source dans la modale « Ajouter du contenu » (Playlists / Albums / Vidéos) */
+.export-picker-source-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.export-picker-source-tab {
+    padding: 5px 12px;
+    border-radius: var(--radius-full, 999px);
+    border: 1px solid var(--border-color);
+    background: var(--bg-input);
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition-fast, 0.15s ease);
+}
+
+.export-picker-source-tab:hover {
+    color: var(--text-main);
+    border-color: var(--accent);
+}
+
+.export-picker-source-tab.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+.export-picker-playlist-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.export-picker-playlist-card:hover {
+    border-color: rgba(var(--accent-rgb, 255, 42, 75), 0.45);
+}
+
+.export-picker-playlist-cover {
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: var(--bg-input);
+    border: 1px solid var(--border-subtle);
+}
+
+.export-picker-playlist-smart {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    margin-left: 6px;
+    border-radius: var(--radius-full, 999px);
+    font-size: 0.68rem;
+    font-weight: 700;
+    background: rgba(var(--accent-rgb, 255, 42, 75), 0.15);
+    color: var(--accent);
+    vertical-align: middle;
+}
+
+[data-theme="light"] .export-picker-playlist-card {
+    background: var(--bg-surface);
+}
+
+#btn-export-playlist:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    filter: grayscale(0.5);
+}

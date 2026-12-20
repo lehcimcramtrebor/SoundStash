@@ -142,9 +142,176 @@ class ExportManager:
         self._notify_progress()
         return True
 
+    @staticmethod
+    def _norm_path_key(raw_path: Any) -> str:
+        """Normalise un chemin pour un dédoublonnage fiable (Windows/POSIX, casse, séparateurs)."""
+        if not raw_path:
+            return ""
+        try:
+            return os.path.normcase(os.path.normpath(str(Path(raw_path).resolve())))
+        except Exception:
+            return os.path.normcase(os.path.normpath(str(raw_path)))
+
+    @staticmethod
+    def _extract_item_path(item: Dict[str, Any]) -> str:
+        """Extrait le chemin disque d'un élément de playlist (audio ou vidéo)."""
+        if not isinstance(item, dict):
+            return ""
+        p = item.get("path") or item.get("filepath") or item.get("rel_path") or ""
+        if not p and (item.get("thumbnail_url") or item.get("cover_url")):
+            import urllib.parse
+            target = item.get("thumbnail_url") or item.get("cover_url") or ""
+            if "path=" in target:
+                try:
+                    p = urllib.parse.unquote(target.split("path=")[1].split("&")[0])
+                except Exception:
+                    p = ""
+        if not p and item.get("album_path") and item.get("filename"):
+            p = str(Path(item["album_path"]) / item["filename"])
+        return str(p or "").strip()
+
+    def _build_library_lookups(self) -> Tuple[Dict[str, Any], Dict[str, Tuple[Any, Any, int]]]:
+        """Construit des index de recherche rapide par dossier album et par chemin de piste."""
+        albums_by_path: Dict[str, Any] = {}
+        tracks_by_path: Dict[str, Tuple[Any, Any, int]] = {}
+        try:
+            for alb in library_indexer.get_all_albums():
+                alb_key = self._norm_path_key(getattr(alb, "path", ""))
+                if alb_key:
+                    albums_by_path[alb_key] = alb
+                for idx, trk in enumerate(getattr(alb, "tracks", None) or [], start=1):
+                    t_fp = getattr(trk, "filepath", None) or getattr(trk, "path", None)
+                    if not t_fp and getattr(alb, "path", None) and getattr(trk, "filename", None):
+                        t_fp = str(Path(alb.path) / trk.filename)
+                    if t_fp:
+                        t_key = self._norm_path_key(t_fp)
+                        if t_key:
+                            tracks_by_path[t_key] = (alb, trk, idx)
+        except Exception as e:
+            logger.debug(f"Index lookup export indisponible: {e}")
+        return albums_by_path, tracks_by_path
+
+    def _resolve_single_track(
+        self,
+        path_obj: Path,
+        raw: Dict[str, Any],
+        albums_by_path: Dict[str, Any],
+        tracks_by_path: Dict[str, Tuple[Any, Any, int]],
+    ) -> Dict[str, Any]:
+        """Résout une piste audio individuelle avec exactement les mêmes métadonnées qu'une piste d'album."""
+        t_str = str(path_obj)
+        t_key = self._norm_path_key(path_obj)
+        parent_dir = path_obj.parent
+
+        alb_meta = None
+        t_meta = None
+        indexed_idx = None
+        if t_key in tracks_by_path:
+            alb_meta, t_meta, indexed_idx = tracks_by_path[t_key]
+        else:
+            p_key = self._norm_path_key(parent_dir)
+            if p_key in albums_by_path:
+                alb_meta = albums_by_path[p_key]
+            elif parent_dir.parent:
+                gp_key = self._norm_path_key(parent_dir.parent)
+                if gp_key in albums_by_path:
+                    alb_meta = albums_by_path[gp_key]
+
+        title = (
+            (getattr(t_meta, "title", None) if t_meta else None)
+            or raw.get("title")
+            or path_obj.stem
+        )
+        artist = (
+            (getattr(alb_meta, "artist", None) if alb_meta else None)
+            or raw.get("artist")
+            or (parent_dir.parent.name if parent_dir and parent_dir.parent else "Artiste Inconnu")
+        )
+        album = (
+            (getattr(alb_meta, "album", None) or getattr(alb_meta, "title", None) if alb_meta else None)
+            or raw.get("album")
+            or raw.get("album_title")
+            or (parent_dir.name if parent_dir else "Album Inconnu")
+        )
+        year = str((getattr(alb_meta, "year", "") if alb_meta else "") or raw.get("year") or "")
+        genre = (getattr(alb_meta, "genre", "") if alb_meta else "") or raw.get("genre") or ""
+
+        track_num = None
+        if t_meta is not None:
+            track_num = getattr(t_meta, "track_number", None) or indexed_idx
+        if not track_num:
+            track_num = raw.get("track_num") or raw.get("track_number")
+        if not track_num:
+            m = re.match(r"^\s*(\d{1,3})[\s.\-_]+", path_obj.stem)
+            if m:
+                track_num = int(m.group(1))
+        if not track_num:
+            track_num = 1
+
+        album_path = (
+            str(getattr(alb_meta, "path", "")) if (alb_meta and getattr(alb_meta, "path", None))
+            else (str(parent_dir) if parent_dir.is_dir() else None)
+        )
+
+        return {
+            "source_path": t_str,
+            "item_type": "track",
+            "title": title,
+            "artist": artist,
+            "album": album,
+            "year": year,
+            "genre": genre,
+            "track_num": track_num,
+            "album_path": album_path,
+        }
+
+    def resolve_playlist_for_export(self, playlist_id: str) -> Optional[Dict[str, Any]]:
+        """Résout une playlist utilisateur (hybride audio + vidéo) en éléments exportables avec taille estimée."""
+        from backend.playlist_manager import playlist_manager
+
+        pl = playlist_manager.get_playlist(playlist_id)
+        if not pl:
+            return None
+
+        stats: Dict[str, Any] = {"missing_count": 0, "missing_files": [], "duplicates_skipped": 0}
+        resolved_items = self._resolve_items(
+            [{"type": "playlist", "id": playlist_id, "playlist_id": playlist_id, "path": f"playlist:{playlist_id}"}],
+            export_all_library=False,
+            stats_out=stats,
+        )
+
+        audio_count = sum(1 for it in resolved_items if it.get("item_type") == "track")
+        video_count = sum(1 for it in resolved_items if it.get("item_type") == "video")
+        total_bytes = 0
+        for it in resolved_items:
+            try:
+                src = Path(it.get("source_path", ""))
+                if src.is_file():
+                    total_bytes += src.stat().st_size
+            except Exception:
+                pass
+
+        return {
+            "playlist_id": pl.get("id", playlist_id),
+            "name": pl.get("name", "Playlist"),
+            "description": pl.get("description", ""),
+            "is_smart": bool(pl.get("is_smart", False)),
+            "cover_url": pl.get("cover_url") or pl.get("cover_collage") or "",
+            "total_items": len(resolved_items),
+            "audio_count": audio_count,
+            "video_count": video_count,
+            "missing_count": stats["missing_count"],
+            "missing_files": stats["missing_files"],
+            "duplicates_skipped": stats["duplicates_skipped"],
+            "estimated_size_bytes": total_bytes,
+            "estimated_size_mb": round(total_bytes / (1024 * 1024), 1),
+            "items": resolved_items,
+        }
+
     def estimate_selection(self, items: List[Dict[str, Any]], export_all_library: bool = False, destination_dir: str = "") -> Dict[str, Any]:
         """Calcule le nombre d'éléments, la taille estimée et l'espace libre sur la destination."""
-        resolved_items = self._resolve_items(items, export_all_library)
+        stats: Dict[str, Any] = {"missing_count": 0, "missing_files": [], "duplicates_skipped": 0}
+        resolved_items = self._resolve_items(items, export_all_library, stats_out=stats)
         total_items = len(resolved_items)
         audio_count = sum(1 for it in resolved_items if it.get("item_type") == "track")
         video_count = sum(1 for it in resolved_items if it.get("item_type") == "video")
@@ -181,6 +348,8 @@ class ExportManager:
             "total_items": total_items,
             "audio_count": audio_count,
             "video_count": video_count,
+            "missing_count": stats["missing_count"],
+            "duplicates_skipped": stats["duplicates_skipped"],
             "estimated_size_bytes": total_bytes,
             "estimated_size_mb": round(total_bytes / (1024 * 1024), 1),
             "estimated_size_gb": round(total_bytes / (1024 * 1024 * 1024), 2),
@@ -190,10 +359,25 @@ class ExportManager:
             "resolved_destination": str(dest_path)
         }
 
-    def _resolve_items(self, items: List[Dict[str, Any]], export_all_library: bool) -> List[Dict[str, Any]]:
-        """Résout la liste complète des pistes et vidéos à partir des sélections (albums, morceaux, etc.)."""
+    def _resolve_items(
+        self,
+        items: List[Dict[str, Any]],
+        export_all_library: bool,
+        stats_out: Optional[Dict[str, Any]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Résout la liste complète des pistes et vidéos à partir des sélections (albums, morceaux, vidéos, playlists)."""
         resolved: List[Dict[str, Any]] = []
         seen_paths = set()
+
+        def _record_missing(label: str):
+            if stats_out is not None:
+                stats_out["missing_count"] = stats_out.get("missing_count", 0) + 1
+                if isinstance(stats_out.get("missing_files"), list) and len(stats_out["missing_files"]) < 50:
+                    stats_out["missing_files"].append(label)
+
+        def _record_dup():
+            if stats_out is not None:
+                stats_out["duplicates_skipped"] = stats_out.get("duplicates_skipped", 0) + 1
 
         if export_all_library:
             # Exporter tous les albums indexés de la bibliothèque (avec support multi-disques et indexation paresseuse)
@@ -218,8 +402,9 @@ class ExportManager:
 
                     for idx, track_file in enumerate(audio_files, start=1):
                         f_str = str(track_file)
-                        if f_str not in seen_paths:
-                            seen_paths.add(f_str)
+                        f_key = self._norm_path_key(track_file)
+                        if f_key not in seen_paths:
+                            seen_paths.add(f_key)
                             t_meta = tracks_meta_map.get(track_file.name.lower())
                             t_title = (getattr(t_meta, "title", None) if t_meta else None) or track_file.stem
                             resolved.append({
@@ -233,35 +418,39 @@ class ExportManager:
                                 "track_num": idx,
                                 "album_path": str(alb_path)
                             })
+                        else:
+                            _record_dup()
             except Exception as e:
                 logger.error(f"Erreur lors de la résolution de toute la bibliothèque pour export: {e}")
             return resolved
 
-        for raw in items:
-            raw_type = raw.get("type", "track")  # "album" | "track" | "video"
-            raw_path = raw.get("path")
+        albums_by_path, tracks_by_path = self._build_library_lookups()
+
+        def _append_resolved_entry(raw_entry: Dict[str, Any]):
+            raw_type = (raw_entry.get("type") or "track").lower()
+            raw_path = self._extract_item_path(raw_entry)
             if not raw_path:
-                continue
+                _record_missing(raw_entry.get("title") or "Élément sans chemin")
+                return
 
             path_obj = Path(raw_path)
             if not path_obj.exists():
-                continue
+                logger.warning(f"[Export] Fichier introuvable ignoré : {raw_path}")
+                _record_missing(raw_entry.get("title") or path_obj.name)
+                return
 
             if raw_type == "album":
-                # Album entier : explorer tous les fichiers audio du dossier
                 try:
-                    # Récupérer les métadonnées de l'album depuis l'indexeur si possible
-                    alb_meta = next((a for a in library_indexer.get_all_albums() if Path(a.path).resolve() == path_obj.resolve()), None)
-                    alb_title = (getattr(alb_meta, "album", None) or getattr(alb_meta, "title", None) or raw.get("title") or path_obj.name) if alb_meta else (raw.get("title") or path_obj.name)
-                    alb_artist = getattr(alb_meta, "artist", None) or raw.get("artist") or "Artiste Inconnu"
-                    alb_year = str(getattr(alb_meta, "year", "") or raw.get("year") or "")
-                    alb_genre = getattr(alb_meta, "genre", "") or raw.get("genre") or ""
+                    alb_key = self._norm_path_key(path_obj)
+                    alb_meta = albums_by_path.get(alb_key)
+                    alb_title = (getattr(alb_meta, "album", None) or getattr(alb_meta, "title", None) or raw_entry.get("title") or path_obj.name) if alb_meta else (raw_entry.get("title") or path_obj.name)
+                    alb_artist = getattr(alb_meta, "artist", None) or raw_entry.get("artist") or "Artiste Inconnu"
+                    alb_year = str(getattr(alb_meta, "year", "") or raw_entry.get("year") or "")
+                    alb_genre = getattr(alb_meta, "genre", "") or raw_entry.get("genre") or ""
 
-                    # Explorer tous les fichiers audio du dossier et sous-dossiers (multi-disques)
                     audio_files = [f for f in path_obj.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
                     audio_files.sort(key=lambda x: str(x).lower())
 
-                    # Map des titres de pistes indexées par nom de fichier
                     tracks_meta_map = {}
                     if alb_meta and alb_meta.tracks:
                         for t in alb_meta.tracks:
@@ -270,8 +459,9 @@ class ExportManager:
 
                     for idx, f in enumerate(audio_files, start=1):
                         f_str = str(f)
-                        if f_str not in seen_paths:
-                            seen_paths.add(f_str)
+                        f_key = self._norm_path_key(f)
+                        if f_key not in seen_paths:
+                            seen_paths.add(f_key)
                             t_meta = tracks_meta_map.get(f.name.lower())
                             t_title = getattr(t_meta, "title", "") if t_meta else ""
                             if not t_title:
@@ -288,41 +478,76 @@ class ExportManager:
                                 "track_num": idx,
                                 "album_path": str(path_obj)
                             })
+                        else:
+                            _record_dup()
                 except Exception as e:
                     logger.warning(f"Impossible de lire l'album {path_obj} pour export: {e}")
+                return
 
-            elif raw_type == "video":
+            is_video_file = raw_type == "video" or path_obj.suffix.lower() in VIDEO_EXTENSIONS
+            if is_video_file:
                 v_str = str(path_obj)
-                if v_str not in seen_paths:
-                    seen_paths.add(v_str)
+                v_key = self._norm_path_key(path_obj)
+                if v_key not in seen_paths:
+                    seen_paths.add(v_key)
                     resolved.append({
                         "source_path": v_str,
                         "item_type": "video",
-                        "title": raw.get("title") or path_obj.stem,
-                        "artist": raw.get("artist") or "Artiste Inconnu",
+                        "title": raw_entry.get("title") or path_obj.stem,
+                        "artist": raw_entry.get("artist") or "Artiste Inconnu",
                         "album": "Vidéothèque",
                         "year": "",
                         "genre": "",
                         "track_num": 1,
                         "album_path": None
                     })
+                else:
+                    _record_dup()
+            else:  # "track" / "audio"
+                t_key = self._norm_path_key(path_obj)
+                if t_key not in seen_paths:
+                    seen_paths.add(t_key)
+                    resolved.append(self._resolve_single_track(path_obj, raw_entry, albums_by_path, tracks_by_path))
+                else:
+                    _record_dup()
 
-            else:  # "track"
-                t_str = str(path_obj)
-                if t_str not in seen_paths:
-                    seen_paths.add(t_str)
-                    parent_dir = path_obj.parent
-                    resolved.append({
-                        "source_path": t_str,
-                        "item_type": "track",
-                        "title": raw.get("title") or path_obj.stem,
-                        "artist": raw.get("artist") or (parent_dir.parent.name if parent_dir else "Artiste Inconnu"),
-                        "album": raw.get("album") or (parent_dir.name if parent_dir else "Album Inconnu"),
-                        "year": str(raw.get("year") or ""),
-                        "genre": raw.get("genre") or "",
-                        "track_num": raw.get("track_num") or 1,
-                        "album_path": str(parent_dir) if parent_dir.is_dir() else None
+        for raw in items:
+            if not isinstance(raw, dict):
+                continue
+            raw_type = (raw.get("type") or "track").lower()
+            if raw_type == "playlist":
+                pl_id = str(raw.get("playlist_id") or raw.get("id") or "").strip()
+                if not pl_id:
+                    raw_p = str(raw.get("path") or "").strip()
+                    if raw_p.startswith("playlist:"):
+                        pl_id = raw_p[len("playlist:"):]
+                if not pl_id:
+                    continue
+                try:
+                    from backend.playlist_manager import playlist_manager
+                    pl_data = playlist_manager.get_playlist(pl_id)
+                except Exception as e:
+                    logger.warning(f"[Export] Impossible de charger la playlist {pl_id} : {e}")
+                    continue
+                if not pl_data:
+                    logger.warning(f"[Export] Playlist introuvable ignorée : {pl_id}")
+                    continue
+                for pl_item in (pl_data.get("items") or []):
+                    if not isinstance(pl_item, dict):
+                        continue
+                    pl_item_type = (pl_item.get("type") or "audio").lower()
+                    _append_resolved_entry({
+                        "type": "video" if pl_item_type == "video" else "track",
+                        "path": self._extract_item_path(pl_item),
+                        "title": pl_item.get("title"),
+                        "artist": pl_item.get("artist"),
+                        "album": pl_item.get("album") or pl_item.get("album_title"),
+                        "year": pl_item.get("year"),
+                        "genre": pl_item.get("genre"),
+                        "track_num": pl_item.get("track_num") or pl_item.get("track_number"),
                     })
+            else:
+                _append_resolved_entry(raw)
 
         return resolved
 
@@ -386,7 +611,10 @@ class ExportManager:
         raw_items = config_payload.get("items", [])
         export_all_library = bool(config_payload.get("export_all_library", False))
 
-        resolved_items = self._resolve_items(raw_items, export_all_library)
+        resolve_stats: Dict[str, Any] = {"missing_count": 0, "missing_files": [], "duplicates_skipped": 0}
+        resolved_items = self._resolve_items(raw_items, export_all_library, stats_out=resolve_stats)
+        if resolve_stats["missing_count"] > 0:
+            logger.warning(f"[Export] {resolve_stats['missing_count']} fichier(s) introuvable(s) ignoré(s) lors de la résolution.")
         with self.lock:
             self.total_items = len(resolved_items)
 

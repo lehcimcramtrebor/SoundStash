@@ -26,6 +26,14 @@ def get_export_default_destination(name: str = ""):
     }
 
 
+@router.get("/api/export/resolve-playlist/{playlist_id}")
+def resolve_playlist_for_export(playlist_id: str):
+    res = export_manager.resolve_playlist_for_export(playlist_id)
+    if res is None:
+        raise HTTPException(status_code=404, detail="Playlist introuvable.")
+    return res
+
+
 @router.post("/api/export/estimate")
 def estimate_export(req: ExportEstimateRequest):
     return export_manager.estimate_selection(
