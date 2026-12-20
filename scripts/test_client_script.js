@@ -301,6 +301,24 @@
             window.I18n.applyLanguageToDOM();
         }
 
+        // ==========================================
+        // 21. Tests DOM: Fragments HTML Partials Assemblés
+        // ==========================================
+        const partialWitnessIds = [
+            "tab-search",
+            "tab-editor",
+            "settings-modal-backdrop",
+            "video-modal-backdrop",
+            "player-equalizer-modal",
+            "ambient-mode-overlay",
+            "user-guide-modal-backdrop",
+            "collection-edit-modal-backdrop"
+        ];
+        partialWitnessIds.forEach((id) => {
+            assert(`DOM partial #${id} présent`, Boolean(document.getElementById(id)));
+        });
+        assert("Aucun @include résiduel dans le HTML", !document.documentElement.innerHTML.includes("@include partials/"));
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

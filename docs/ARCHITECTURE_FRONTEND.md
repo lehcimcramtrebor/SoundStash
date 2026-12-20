@@ -39,7 +39,18 @@ Le fichier racine `frontend/style.css` (46 lignes) sert uniquement de chef d'orc
 
 ## ⚡ 3. Cartographie des Modules JavaScript (`frontend/js/`)
 
-L'arborescence JS regroupe **28 modules autonomes** et un orchestrateur ultra-léger :
+L'arborescence JS regroupe **28 modules autonomes** et un orchestrateur ultra-léger, adossés au squelette **`frontend/index.html`** (1 173 lignes) et aux **8 fragments HTML `frontend/partials/*.html`** assemblés côté serveur par `render_index_html()` dans `backend/app.py` (`GET /`) :
+
+| Fragment HTML (`frontend/partials/`) | Lignes | Contenu |
+| :--- | ---: | :--- |
+| `workshop_search_download.html` | 404 | Onglets Atelier `#tab-search` et `#tab-download`. |
+| `workshop_editor_library_export.html` | 766 | Onglets Atelier `#tab-editor`, `#tab-library` et `#tab-export`. |
+| `settings_and_migration_modals.html` | 680 | Modale Paramètres (4 sous-onglets) et modale Migration. |
+| `radios_export_workshop_modals.html` | 493 | Modales Radios, App Updater, Export, Aperçu, Reconstitution, MusicBrainz & Théâtre Vidéo. |
+| `library_queue_playlist_eq_modals.html` | 713 | Modales Gap Finder, Audit, Jaquettes, Tiroir File d'attente, Playlists & Égaliseur DSP. |
+| `system_and_ambient_overlays.html` | 298 | Modales Systray, Party Lock (PIN), Fermeture & Overlay Mode Ambiance. |
+| `wizard_and_user_guide_modals.html` | 461 | Assistant d'accueil & Grand Guide Utilisateur (10 chapitres). |
+| `sleep_audio_collection_modals.html` | 143 | Minuteur de veille, Flyout sortie son & modales Édition/Suppression Collection. |
 
 ```
 frontend/

@@ -1,0 +1,298 @@
+    <!-- Modale d'information : Réduction dans la zone de notification (Première fermeture) -->
+    <div id="tray-notice-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-dialog" style="max-width: 520px; text-align: center;">
+            <div class="modal-header" style="justify-content: center; border-bottom: none; padding-bottom: 0;">
+                <div class="logo-icon" style="width: 56px; height: 56px; border-radius: 16px; margin: 0 auto; background: linear-gradient(135deg, #ff2a4b, #e02443); display: flex; align-items: center; justify-content: center; box-shadow: 0 8px 24px rgba(255, 42, 75, 0.35);">
+                    <svg viewBox="0 0 512 512" width="34" height="34" fill="none">
+                        <circle cx="256" cy="256" r="168" stroke="#ffffff" stroke-opacity="0.28" stroke-width="20"/>
+                        <path d="M 144 190 A 136 136 0 0 0 144 322" stroke="#ffffff" stroke-width="36" stroke-linecap="round"/>
+                        <path d="M 368 190 A 136 136 0 0 1 368 322" stroke="#ffffff" stroke-width="36" stroke-linecap="round"/>
+                        <circle cx="256" cy="256" r="95" stroke="#ffffff" stroke-width="28"/>
+                        <circle cx="256" cy="256" r="34" fill="#ffffff"/>
+                    </svg>
+                </div>
+            </div>
+            <div class="modal-body" style="padding: 16px 24px 20px;">
+                <h3 style="margin: 8px 0 12px; font-size: 1.25rem; font-weight: 700; color: var(--text);">SoundStash reste actif en arrière-plan</h3>
+                <p style="font-size: 0.92rem; line-height: 1.55; color: var(--text-muted); margin-bottom: 14px;">
+                    L'application ne s'est pas arrêtée : elle est désormais réduite dans la <strong>zone de notification (près de l'horloge Windows)</strong>.
+                </p>
+                <div style="background: var(--bg-hover, #1e2029); border: 1px solid var(--border, #333); border-radius: 10px; padding: 12px 16px; text-align: left; font-size: 0.85rem; line-height: 1.5; color: var(--text); margin-bottom: 16px;">
+                    <div style="display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px;">
+                        <span>🎵</span>
+                        <span><strong>Musique et téléchargements :</strong> Ils se poursuivent sans coupure.</span>
+                    </div>
+                    <div style="display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px;">
+                        <span>🖱️</span>
+                        <span><strong>Clic gauche sur l'icône :</strong> Affiche ou masque la fenêtre principale.</span>
+                    </div>
+                    <div style="display: flex; gap: 10px; align-items: flex-start;">
+                        <span>⚙️</span>
+                        <span><strong>Clic droit sur l'icône :</strong> Contrôles audio (play, pause, suivant...), accès rapide et option pour <strong>Quitter</strong> l'application.</span>
+                    </div>
+                </div>
+                <p style="font-size: 0.78rem; color: var(--text-muted); margin: 0;">
+                    Vous pouvez modifier ce comportement à tout moment dans les <em>Paramètres</em>.
+                </p>
+            </div>
+            <div class="modal-footer" style="padding: 14px 24px; border-top: 1px solid var(--border-color); justify-content: center;">
+                <button type="button" id="tray-notice-confirm-btn" class="btn btn-primary" style="min-width: 160px; font-weight: 600;">
+                    J'ai compris
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modale de Déverrouillage Mode Soirée (Code PIN) -->
+    <div id="party-lock-unlock-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-dialog" style="max-width: 440px; text-align: center; border-radius: 18px; padding: 26px 24px; background: rgba(18, 20, 29, 0.96); backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 20px 50px rgba(0,0,0,0.6);">
+            <div style="width: 56px; height: 56px; border-radius: 16px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px auto; color: #ef4444;">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+                    <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+                </svg>
+            </div>
+            <h3 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 8px;">Mode Soirée Verrouillé</h3>
+            <p id="party-lock-unlock-msg" class="text-muted" style="font-size: 0.88rem; line-height: 1.45; margin: 0 0 16px 0;">
+                Entrez votre code PIN à 4 chiffres pour déverrouiller l'accès :
+            </p>
+            <div class="party-pin-inputs" id="party-unlock-pin-container">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-unlock-digit-1" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-unlock-digit-2" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-unlock-digit-3" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-unlock-digit-4" autocomplete="off">
+            </div>
+            <div id="party-unlock-error-msg" style="display: none; color: #ef4444; font-size: 0.85rem; font-weight: 600; margin-bottom: 14px;">
+                Code PIN incorrect. Veuillez réessayer.
+            </div>
+            <div style="display: flex; gap: 10px; justify-content: center; margin-top: 10px;">
+                <button type="button" id="btn-party-unlock-submit" class="btn btn-primary" style="flex: 1; padding: 10px; font-weight: 600;">
+                    🔓 Déverrouiller
+                </button>
+                <button type="button" id="btn-party-unlock-cancel" class="btn btn-secondary" style="padding: 10px 18px;">
+                    Annuler
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modale de Configuration du Code PIN Soirée -->
+    <div id="party-lock-setup-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-dialog" style="max-width: 440px; text-align: center; border-radius: 18px; padding: 26px 24px; background: rgba(18, 20, 29, 0.96); backdrop-filter: blur(20px); border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 20px 50px rgba(0,0,0,0.6);">
+            <div style="width: 56px; height: 56px; border-radius: 16px; background: rgba(96, 165, 250, 0.15); border: 1px solid rgba(96, 165, 250, 0.4); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px auto; color: #60a5fa;">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+                    <path d="M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/>
+                </svg>
+            </div>
+            <h3 id="party-setup-title" style="font-size: 1.25rem; font-weight: 700; margin-bottom: 8px;">Configurer le Code PIN Soirée</h3>
+            <p class="text-muted" style="font-size: 0.88rem; line-height: 1.45; margin: 0 0 16px 0;">
+                Définissez un code PIN à 4 chiffres qui sera demandé pour déverrouiller l'application :
+            </p>
+            <div style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Nouveau Code PIN (4 chiffres) :</div>
+            <div class="party-pin-inputs" id="party-setup-pin-container">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-setup-digit-1" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-setup-digit-2" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-setup-digit-3" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-setup-digit-4" autocomplete="off">
+            </div>
+            <div style="font-size: 0.82rem; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">Confirmez le Code PIN :</div>
+            <div class="party-pin-inputs" id="party-setup-confirm-container">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-confirm-digit-1" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-confirm-digit-2" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-confirm-digit-3" autocomplete="off">
+                <input type="password" maxlength="1" inputmode="numeric" pattern="[0-9]*" class="party-pin-box" id="party-confirm-digit-4" autocomplete="off">
+            </div>
+            <div id="party-setup-error-msg" style="display: none; color: #ef4444; font-size: 0.85rem; font-weight: 600; margin-bottom: 14px;"></div>
+            <div style="display: flex; gap: 10px; justify-content: center; margin-top: 10px;">
+                <button type="button" id="btn-party-setup-submit" class="btn btn-primary" style="flex: 1; padding: 10px; font-weight: 600;">
+                    Enregistrer le PIN
+                </button>
+                <button type="button" id="btn-party-setup-cancel" class="btn btn-secondary" style="padding: 10px 18px;">
+                    Annuler
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modale de Confirmation de Fermeture : Fermer vs Réduire en zone de notification -->
+    <div id="close-confirm-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-dialog close-confirm-dialog" style="max-width: 500px;">
+            <div class="modal-header" style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--border-color);">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <div style="width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, var(--accent, #ff2a4b), #e02443); display: flex; align-items: center; justify-content: center; color: white;">
+                        <svg viewBox="0 0 512 512" width="22" height="22" fill="none">
+                            <circle cx="256" cy="256" r="168" stroke="#ffffff" stroke-opacity="0.28" stroke-width="20"/>
+                            <path d="M 144 190 A 136 136 0 0 0 144 322" stroke="#ffffff" stroke-width="36" stroke-linecap="round"/>
+                            <path d="M 368 190 A 136 136 0 0 1 368 322" stroke="#ffffff" stroke-width="36" stroke-linecap="round"/>
+                            <circle cx="256" cy="256" r="95" stroke="#ffffff" stroke-width="28"/>
+                            <circle cx="256" cy="256" r="34" fill="#ffffff"/>
+                        </svg>
+                    </div>
+                    <h3 class="modal-title" style="margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--text);">Quitter SoundStash ?</h3>
+                </div>
+                <button type="button" id="close-confirm-modal-close-btn" class="modal-close-icon-btn" title="Annuler">&times;</button>
+            </div>
+            <div class="modal-body" style="padding: 18px 4px 18px;">
+                <!-- ALERTE OPÉRATIONS EN COURS (DYNAMIQUE) -->
+                <div id="close-confirm-busy-box" style="display: none; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.5); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;">
+                    <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; color: #ef4444; font-size: 0.92rem; margin-bottom: 5px;">
+                        <span>⚠️ Traitement de fichiers en cours !</span>
+                    </div>
+                    <div id="close-confirm-busy-details" style="font-size: 0.84rem; color: var(--text, #cdd6f4); line-height: 1.45; margin-bottom: 6px;"></div>
+                    <div id="close-confirm-busy-advice" style="font-size: 0.79rem; color: #f87171; line-height: 1.4;">
+                        Le bouton ci-dessous interrompra proprement les opérations au prochain fichier pour fermer sans risque de corruption. Il reste vivement conseillé de réduire près de l'horloge ou de patienter.
+                    </div>
+                </div>
+
+                <p id="close-confirm-default-text" style="font-size: 0.95rem; line-height: 1.5; color: var(--text); margin: 0 0 12px 0;">
+                    Voulez-vous vraiment fermer complètement l'application, ou la réduire en arrière-plan près de l'horloge ?
+                </p>
+                <div style="background: var(--bg-hover, #1e2029); border: 1px solid var(--border-card, #333); border-radius: 8px; padding: 12px 14px; font-size: 0.82rem; color: var(--text-muted); line-height: 1.45;">
+                    💡 <em>En réduisant dans la barre des tâches, votre musique et vos téléchargements continuent sans interruption.</em>
+                </div>
+            </div>
+            <div class="modal-footer close-confirm-footer">
+                <button type="button" id="close-confirm-cancel-btn" class="btn btn-secondary btn-sm" style="min-width: 100px; order: 1; margin-right: auto;">
+                    <span id="close-confirm-cancel-text">Annuler</span>
+                </button>
+                <button type="button" id="close-confirm-minimize-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; order: 2;" title="Masquer la fenêtre dans la zone de notification">
+                    <span>🔕</span>
+                    <span>Réduire près de l'horloge</span>
+                </button>
+                <button type="button" id="close-confirm-quit-btn" class="btn btn-danger btn-sm" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; order: 3;" title="Arrêter complètement l'application et les serveurs">
+                    <svg id="close-confirm-quit-icon" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                    <span id="close-confirm-quit-text">✕ Fermer l'application</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- OVERLAY MODE AMBIANCE PLEIN ÉCRAN (Visualiseur Soirée / Immersion Synthwave) -->
+    <div id="ambient-mode-overlay" class="ambient-mode-overlay" style="display: none;">
+        <!-- Barre Supérieure Délicate : Titre & Bouton Quitter -->
+        <div class="ambient-top-bar">
+            <button type="button" id="ambient-theme-pill" class="ambient-theme-pill" title="Changer de thème visuel (Raccourci: Maj+T ou Clic)">
+                <span class="ambient-pulse-dot"></span>
+                <span id="ambient-theme-icon" class="ambient-theme-icon">🌴</span>
+                <span id="ambient-theme-name" class="ambient-theme-name">Synthwave 80s</span>
+                <span class="ambient-theme-switch-hint">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                    <kbd class="ambient-kbd">Maj+T</kbd>
+                </span>
+            </button>
+            <button type="button" id="ambient-exit-btn" class="ambient-exit-btn" title="Quitter le mode ambiance (Échap)">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                    <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+                </svg>
+                <span>Quitter</span>
+                <kbd class="ambient-kbd">Échap</kbd>
+            </button>
+        </div>
+
+        <!-- Centre Aérien : Laisser le soleil, la grille 3D et l'onde sonore réactive respirer pleinement ! -->
+        <div class="ambient-center-spacer"></div>
+
+        <!-- Dock Flottant Inférieur : Contrôles Essentiels Haut de Gamme -->
+        <div class="ambient-dock-container">
+            <div id="ambient-controls-bar" class="ambient-controls-bar">
+                <!-- Popover Flottant des Déclinaisons Radio (Mode Ambiance) ancré au-dessus du centre de commandes -->
+                <div id="ambient-radio-variants-popover" class="ambient-variants-popover" style="display: none;">
+                    <div class="ambient-variants-popover-header">
+                        <div class="ambient-variants-popover-title">
+                            <span>✨ Déclinaisons</span>
+                            <span id="ambient-variants-count-badge" class="badge-tab-count count-positive">0</span>
+                        </div>
+                        <button type="button" id="ambient-variants-close-btn" class="ambient-variants-close-btn" title="Fermer">&times;</button>
+                    </div>
+                    <div id="ambient-variants-popover-list" class="ambient-variants-popover-list"></div>
+                </div>
+                <!-- Piste & Jaquette -->
+                <div class="ambient-track-info">
+                    <div class="ambient-cover-wrapper">
+                        <img id="ambient-cover-thumb" src="/static/placeholder-cover.svg" class="ambient-cover-thumb" alt="Pochette" onerror="window.handleCoverError ? window.handleCoverError(this) : (this.src='/static/placeholder-cover.svg');">
+                        <div class="ambient-cover-glow"></div>
+                    </div>
+                    <div class="ambient-text-group">
+                        <div class="ambient-title-row">
+                            <div id="ambient-track-title" class="ambient-track-title" title="Titre du morceau">Titre du morceau</div>
+                            <!-- Bouton Déclinaisons Radio dans le centre de commandes (Mode Ambiance) -->
+                            <button type="button" id="ambient-radio-variants-btn" class="ambient-radio-variants-pill" style="display: none;" title="Changer de déclinaison radio">
+                                <span class="ambient-variants-icon">✨</span>
+                                <span id="ambient-radio-variants-label" class="ambient-variants-label">Déclinaisons</span>
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg>
+                            </button>
+                        </div>
+                        <div id="ambient-track-sub" class="ambient-track-sub">Artiste &bull; Album</div>
+                    </div>
+                </div>
+
+                <!-- Centre : Commandes Transport & Scrubber -->
+                <div class="ambient-playback-center">
+                    <div class="ambient-transport-btns">
+                        <button type="button" id="ambient-shuffle-btn" class="ambient-btn ambient-btn-subtle" title="Lecture aléatoire">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+                        </button>
+                        <button type="button" id="ambient-prev-btn" class="ambient-btn" title="Piste précédente">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                        </button>
+                        <button type="button" id="ambient-play-btn" class="ambient-btn ambient-play-btn" title="Lecture / Pause">
+                            <svg id="ambient-icon-play" viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                            <svg id="ambient-icon-pause" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" style="display: none;"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                        </button>
+                        <button type="button" id="ambient-next-btn" class="ambient-btn" title="Piste suivante">
+                            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                        </button>
+                        <button type="button" id="ambient-repeat-btn" class="ambient-btn ambient-btn-subtle active" title="Mode répétition (Tout l'album)" aria-label="Mode répétition (Tout l'album)">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+                        </button>
+                    </div>
+                    <div class="ambient-scrubber-row">
+                        <span id="ambient-time-current" class="ambient-time">0:00</span>
+                        <div class="ambient-slider-wrapper">
+                            <input type="range" id="ambient-seek-bar" class="ambient-seek-bar" value="0" min="0" max="100" step="0.1">
+                        </div>
+                        <span id="ambient-time-total" class="ambient-time">0:00</span>
+                    </div>
+                </div>
+
+                <!-- Droite : Volume & Utilitaires (Égaliseur, Plein écran) -->
+                <div class="ambient-actions-right">
+                    <button type="button" id="ambient-volume-btn" class="ambient-btn" title="Couper / Rétablir le son">
+                        <svg id="ambient-icon-vol-on" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>
+                        <svg id="ambient-icon-vol-off" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="display: none;"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27l4.73 4.73H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+                    </button>
+                    <input type="range" id="ambient-volume-slider" class="ambient-volume-slider" min="0" max="1" step="0.01" value="0.85">
+                    <button type="button" id="ambient-audio-output-btn" class="ambient-btn" title="Sortie son Windows (Périphérique de lecture)" aria-label="Sortie son Windows" style="position: relative;">
+                        <svg id="ambient-audio-output-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                            <path d="M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1a7 7 0 0 1 14 0v1h-4v8h4c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="ambient-eq-btn" class="ambient-btn" title="Égaliseur audio DSP (Raccourci: E)" style="position: relative;">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+                        <span class="eq-active-dot" id="ambient-eq-dot" style="display: none;"></span>
+                    </button>
+                    <button type="button" id="ambient-theme-dock-btn" class="ambient-btn" title="Changer d'univers visuel (Raccourci: Maj+T)">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19.4c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0l1.9-1.9C9.36 19.64 10.63 20 12 20c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 15c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/><circle cx="12" cy="12" r="3"/></svg>
+                    </button>
+                    <button type="button" id="ambient-theme-mode-btn" class="ambient-btn" title="Basculer entre Mode Sombre et Clair (Raccourci: Maj+D ou Clic)">
+                        <svg id="ambient-theme-icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
+                            <path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58c-.39-.39-1.03-.39-1.41 0s-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37c-.39-.39-1.03-.39-1.41 0s-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96c.39-.39.39-1.03 0-1.41s-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06c.39-.39.39-1.03 0-1.41s-1.03-.39-1.41 0z"/>
+                        </svg>
+                        <svg id="ambient-theme-icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" style="display: none;">
+                            <path d="M12.3 2a10 10 0 0 0-1.9 19.8 10 10 0 0 0 11.5-11.5A10 10 0 0 0 12.3 2zm0 18A8 8 0 0 1 12 4a8.2 8.2 0 0 1 1.7.2 8 8 0 0 1-9.5 9.5A8 8 0 0 1 12.3 20z"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="ambient-video-toggle-btn" class="ambient-btn ambient-btn-video-toggle" title="Afficher / Masquer la vidéo (Raccourci: V)">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12zm-11-2.5l6-4.5-6-4.5v9z"/></svg>
+                    </button>
+                    <button type="button" id="ambient-lock-btn" class="ambient-btn ambient-lock-btn locked" title="Centre de commande verrouillé (maintenu affiché) - Cliquer pour masquer automatiquement">
+                        <svg id="ambient-icon-locked" viewBox="0 0 24 24" width="17" height="17" fill="currentColor">
+                            <path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/>
+                        </svg>
+                        <svg id="ambient-icon-unlocked" viewBox="0 0 24 24" width="17" height="17" fill="currentColor" style="display: none;">
+                            <path d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"/>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>

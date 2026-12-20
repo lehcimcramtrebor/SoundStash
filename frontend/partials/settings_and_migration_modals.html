@@ -1,0 +1,680 @@
+    <!-- MODALE DES PARAMÈTRES (Roue Crantée Universelle & Navigation par Sous-Onglets) -->
+    <div id="settings-modal-backdrop" class="modal-backdrop settings-modal-backdrop" style="display: none;">
+        <div class="modal-dialog settings-modal-dialog">
+            <!-- En-tête de la modale -->
+            <div class="settings-modal-header">
+                <div class="settings-modal-title-group">
+                    <div class="settings-modal-icon-badge">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                            <path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <h2 class="settings-modal-title">Paramètres de l'Application</h2>
+                        <p class="settings-modal-subtitle">Gérez votre collection musicale, vos clips, vos réglages système et la maintenance</p>
+                    </div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <button type="button" id="btn-settings-header-manual" class="btn-settings-manual-action" title="Consulter le Manuel d'Utilisation complet (90% Écran)">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 16h-2v-2h2v2zm1.07-7.75l-.9.92C12.45 11.9 12 12.5 12 14h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 .88-.36 1.68-.93 2.25z"/></svg>
+                        <span>📖 Manuel</span>
+                    </button>
+                    <button type="button" id="settings-modal-close-btn" class="modal-close-icon-btn" title="Fermer (Échap)">&times;</button>
+                </div>
+            </div>
+
+            <!-- Barre de navigation des 4 Sous-Onglets -->
+            <div class="settings-subtabs-nav" id="settings-subtabs-nav">
+                <button type="button" class="settings-subtab-btn active" data-subtab="subtab-music">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                    <span>Collection Musique</span>
+                </button>
+                <button type="button" class="settings-subtab-btn" data-subtab="subtab-video">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+                    <span>Hub Vidéos</span>
+                </button>
+                <button type="button" class="settings-subtab-btn" data-subtab="subtab-system">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+                    <span>Système &amp; Préférences</span>
+                </button>
+                <button type="button" class="settings-subtab-btn" data-subtab="subtab-maintenance">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg>
+                    <span>Diagnostic &amp; Maintenance</span>
+                </button>
+            </div>
+
+            <!-- Formulaire englobant -->
+            <form id="settings-form" class="settings-modal-form">
+                <div class="settings-modal-body">
+                    <!-- SOUS-ONGLET 1 : MUSIQUE -->
+                    <div class="settings-subtab-pane active" id="pane-subtab-music">
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                                Dossier Maître de Collection Musicale
+                            </h3>
+                            <div class="form-group" style="margin-bottom: 8px;">
+                                <div class="input-with-button">
+                                    <input type="text" id="cfg-library-dir" placeholder="Ex: D:\GoogleDrive\Musique\Mes Albums">
+                                    <button type="button" id="browse-settings-library-btn" class="btn btn-secondary">Parcourir...</button>
+                                    <button type="button" id="scan-library-btn" class="btn btn-primary" title="Scanner et indexer la collection">
+                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                                        Indexer
+                                    </button>
+                                </div>
+                                <p class="text-muted" id="library-status-text" style="font-size: 0.82rem; margin-top: 6px;">
+                                    Permet de marquer les albums déjà possédés avec le badge <code>💿 Dans ma collection</code> et de détecter les albums manquants.
+                                </p>
+                            </div>
+
+                            <!-- Accordéon pliable Tag-First (discret et propre) -->
+                            <details class="settings-info-accordion" id="library-auto-sync-notice">
+                                <summary>
+                                    <span class="settings-acc-badge">⚡ Surveillance Continue</span>
+                                    <span class="settings-acc-title">En savoir plus sur l'Auto-Organisation Permanente (Tag-First)</span>
+                                    <span class="badge badge-sync-status" id="library-sync-status-badge">Actif</span>
+                                </summary>
+                                <div class="settings-acc-content">
+                                    <ul class="sync-notice-list">
+                                        <li><strong>Rangement automatique en vrac :</strong> Tout morceau copié ou déposé à la racine est rangé dans <code>Artiste / Album / XX Titre.ext</code> selon ses tags.</li>
+                                        <li><strong>Réalignement des albums :</strong> Si un album est déplacé sous un mauvais artiste depuis l'Explorateur Windows, il est automatiquement replacé sous son véritable artiste.</li>
+                                        <li><strong>Harmonisation des dossiers :</strong> Les dossiers sont harmonisés d'après les tags officiels. Chaque action est tracée dans les logs.</li>
+                                    </ul>
+                                </div>
+                            </details>
+                        </div>
+
+                        <!-- Export Intelligent -->
+                        <div class="settings-section-card" id="smart-export-settings-group">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                Exportation &amp; Intégration Directe
+                            </h3>
+                            <label class="checkbox-label" style="font-weight: 600; color: var(--accent, #89b4fa); font-size: 0.95rem; margin-bottom: 8px;">
+                                <input type="checkbox" id="cfg-smart-export" checked>
+                                <span>Activer l'Export Intelligent vers ma collection musicale</span>
+                            </label>
+                            <p class="text-muted" style="font-size: 0.82rem; margin: 4px 0 10px 24px;">
+                                Vos albums téléchargés sont directement intégrés et classés au bon endroit dans votre collection, sous le dossier existant de l'artiste.
+                            </p>
+                            <div class="form-row" id="smart-export-policy-wrap" style="margin-left: 24px; gap: 12px; align-items: center; flex-wrap: wrap;">
+                                <label for="cfg-smart-conflict-policy" style="font-size: 0.85rem; margin-bottom: 0;">En cas d'album existant :</label>
+                                <select id="cfg-smart-conflict-policy" style="font-size: 0.85rem; padding: 5px 10px; width: auto; max-width: 540px;">
+                                    <option value="merge">Fusionner (Ajouter les pistes sans altérer vos fichiers)</option>
+                                    <option value="distinct">Créer une version distincte (ex: [Album] (Web))</option>
+                                    <option value="overwrite">Remplacer entièrement (Écraser)</option>
+                                </select>
+                            </div>
+                            <p id="smart-export-req-hint" style="display: none; font-size: 0.82rem; margin: 8px 0 0 24px; color: var(--warning, #f9e2af);">
+                                ⚠️ <em>Indiquez d'abord votre dossier de collection ci-dessus pour activer l'Export Intelligent.</em>
+                            </p>
+
+                            <!-- Dossier d'export de secours si export intelligent désactivé -->
+                            <div class="form-group" id="group-cfg-export-dir" style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border, #333);">
+                                <label for="cfg-export-dir" style="font-size: 0.88rem;">Dossier d'exportation de secours (si Export Intelligent inactif) :</label>
+                                <div class="input-with-button">
+                                    <input type="text" id="cfg-export-dir">
+                                    <button type="button" id="browse-settings-export-btn" class="btn btn-secondary">Parcourir...</button>
+                                </div>
+                                <div class="quick-dest-group" id="music-export-quick-dests">
+                                    <span class="quick-label">Raccourcis :</span>
+                                    <button type="button" class="btn quick-dest-btn" data-target="cfg-export-dir" data-dest="desktop" title="Bureau\Musique">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/></svg>
+                                        Bureau
+                                    </button>
+                                    <button type="button" class="btn quick-dest-btn" data-target="cfg-export-dir" data-dest="downloads" title="Téléchargements\Musique">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                        Téléchargements
+                                    </button>
+                                    <button type="button" class="btn quick-dest-btn" data-target="cfg-export-dir" data-dest="music" title="Dossier Musique Windows standard">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                                        Musique
+                                    </button>
+                                </div>
+                                <p class="text-muted" id="cfg-export-dir-hint" style="display: none; font-size: 0.8rem; margin-top: 6px; color: var(--accent, #89b4fa);">
+                                    🔒 <em>Export Intelligent actif : vos albums sont classés directement dans votre collection maître.</em>
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- Nommage des fichiers -->
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+                                Modèle de Nommage Audio
+                            </h3>
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="cfg-naming-pattern" style="font-size: 0.85rem;">Format appliqué lors de l'exportation des pistes :</label>
+                                <select id="cfg-naming-pattern" style="max-width: 380px;">
+                                    <option value="{track:02d} {title}">01 Titre.ext (Numéro Titre)</option>
+                                    <option value="{track:02d} - {title}">01 - Titre.ext (Avec tiret)</option>
+                                    <option value="{track:02d}. {title}">01. Titre.ext (Avec point)</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SOUS-ONGLET 2 : VIDÉOS -->
+                    <div class="settings-subtab-pane" id="pane-subtab-video">
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+                                Dossier Unique des Clips Vidéo (Bibliothèque &amp; Téléchargements)
+                            </h3>
+                            <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 10px;">
+                                Un seul dossier centralisé pour stocker, télécharger et lire vos clips musicaux dans le Hub Vidéo.
+                            </p>
+                            <div class="form-group" id="group-cfg-video-library-dir" style="margin-bottom: 8px;">
+                                <div class="input-with-button">
+                                    <input type="text" id="cfg-video-library-dir" placeholder="Ex: D:\GoogleDrive\Musique\Mes Vidéos">
+                                    <button type="button" id="browse-settings-video-library-btn" class="btn btn-secondary">Parcourir...</button>
+                                    <button type="button" id="scan-video-library-btn" class="btn btn-primary" title="Scanner et indexer les clips vidéo">
+                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                                        Indexer
+                                    </button>
+                                </div>
+                                <!-- Champ caché synchronisé pour compatibilité legacy -->
+                                <input type="hidden" id="cfg-video-export-dir">
+                                <button type="button" id="browse-settings-video-export-btn" style="display: none;"></button>
+
+                                <div class="quick-dest-group" id="video-library-quick-dests">
+                                    <span class="quick-label">Raccourcis :</span>
+                                    <button type="button" class="btn quick-dest-btn" data-target="cfg-video-library-dir" data-dest="video_desktop" title="Bureau\Vidéos">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/></svg>
+                                        Bureau
+                                    </button>
+                                    <button type="button" class="btn quick-dest-btn" data-target="cfg-video-library-dir" data-dest="video_downloads" title="Téléchargements\Vidéos">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                        Téléchargements
+                                    </button>
+                                    <button type="button" class="btn quick-dest-btn" data-target="cfg-video-library-dir" data-dest="video_system" title="Dossier Vidéos Windows standard">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+                                        Vidéos Windows
+                                    </button>
+                                </div>
+                                <p class="text-muted" id="video-library-status-text" style="font-size: 0.82rem; margin-top: 6px;">
+                                    Alimente l'onglet <strong>🎬 Clips</strong> du lecteur audio et classe vos vidéos par artiste.
+                                </p>
+                            </div>
+
+                            <!-- Accordéon pliable VideoSync (discret et propre) -->
+                            <details class="settings-info-accordion" id="video-auto-sync-notice">
+                                <summary>
+                                    <span class="settings-acc-badge">🎬 VideoSync</span>
+                                    <span class="settings-acc-title">En savoir plus sur la normalisation continue des clips</span>
+                                    <span class="badge badge-sync-status" id="video-sync-status-badge">Actif</span>
+                                </summary>
+                                <div class="settings-acc-content">
+                                    <ul class="sync-notice-list">
+                                        <li><strong>Nettoyage des suffixes parasites :</strong> Suppression automatique des mentions <code>(Official Music Video)</code>, <code>(Clip Officiel 4K)</code>, etc.</li>
+                                        <li><strong>Classement par artiste :</strong> Tout clip déposé à la racine est rangé dans son sous-dossier <code>[Artiste] / [Titre].mp4</code>.</li>
+                                        <li><strong>Vignettes &amp; Métadonnées :</strong> Génération automatique de miniatures 16:9 haute fidélité et taguage Kid3-CLI intégré.</li>
+                                    </ul>
+                                </div>
+                            </details>
+                        </div>
+
+                        <!-- Options Vidéo -->
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 4H5c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.89-2-2-2zm0 14H5V8h14v10z"/></svg>
+                                Qualité &amp; Automatisation Vidéo
+                            </h3>
+                            <div class="form-row" style="gap: 16px; margin-bottom: 14px; flex-wrap: wrap;">
+                                <div class="form-group col" style="min-width: 260px;">
+                                    <label for="cfg-default-video-quality">Qualité vidéo par défaut lors des téléchargements :</label>
+                                    <select id="cfg-default-video-quality">
+                                        <option value="1080p">1080p (Full HD - Recommandé)</option>
+                                        <option value="2160p">2160p (4K Ultra HD)</option>
+                                        <option value="1440p">1440p (2K Quad HD)</option>
+                                        <option value="720p">720p (HD)</option>
+                                        <option value="best">Meilleure qualité brute disponible</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="form-options">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="cfg-auto-sync-videos" checked>
+                                    <span>Activer la surveillance et l'auto-normalisation en continu de la bibliothèque vidéo (VideoSync)</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SOUS-ONGLET 3 : SYSTÈME & PRÉFÉRENCES -->
+                    <div class="settings-subtab-pane" id="pane-subtab-system">
+
+                        <div class="settings-section-card">
+
+                            <h3 class="settings-card-title">
+
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95c-.32-1.25-.78-2.45-1.38-3.56 1.84.63 3.37 1.91 4.33 3.56zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2 0 .68.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56-1.84-.63-3.37-1.9-4.33-3.56zm2.95-8H5.08c.96-1.66 2.49-2.93 4.33-3.56C8.81 5.55 8.35 6.75 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2 0-.68.07-1.35.16-2h4.68c.09.65.16 1.32.16 2 0 .68-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95c-.96 1.65-2.49 2.93-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2 0-.68-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z"/></svg>
+
+                                Langue de l'Interface / Interface Language
+
+                            </h3>
+
+                            <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 12px;">
+
+                                Détection automatique transparente selon votre système, ou sélection manuelle immédiate (Français / English).
+
+                            </p>
+
+                            <div class="form-row" style="gap: 16px; align-items: center; flex-wrap: wrap;">
+
+                                <div class="form-group col" style="max-width: 360px;">
+
+                                    <label for="cfg-language">Langue d'affichage :</label>
+
+                                    <select id="cfg-language" class="select-input">
+
+                                        <option value="auto">🌍 Automatique (selon l'environnement système)</option>
+
+                                        <option value="fr">🇫🇷 Français</option>
+
+                                        <option value="en">🇬🇧 English</option>
+
+                                    </select>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z"/></svg>
+                                Pauses de Sécurité Anti Rate-Limit
+                            </h3>
+                            <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 12px;">
+                                Délais d'attente automatisés entre les téléchargements pour prévenir tout blocage réseau ou limitation de débit.
+                            </p>
+                            <div class="form-row" style="gap: 20px; flex-wrap: wrap;">
+                                <div class="form-group col" style="max-width: 220px;">
+                                    <label for="cfg-cooldown-album">Après un album / playlist :</label>
+                                    <div class="input-with-unit">
+                                        <input type="number" id="cfg-cooldown-album" min="0" max="300" value="30">
+                                        <span class="input-unit-badge">sec</span>
+                                    </div>
+                                </div>
+                                <div class="form-group col" style="max-width: 220px;">
+                                    <label for="cfg-cooldown-single">Après un titre seul :</label>
+                                    <div class="input-with-unit">
+                                        <input type="number" id="cfg-cooldown-single" min="0" max="120" value="10">
+                                        <span class="input-unit-badge">sec</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Session YouTube & Anti-Bot Cookies -->
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm0 10.99h7c-.53 4.12-3.28 7.79-7 8.94V12H5V6.3l7-3.11v8.8z"/></svg>
+                                Session YouTube &amp; Contournement Anti-Bot (Cookies)
+                            </h3>
+                            <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 14px;">
+                                Permet à SoundStash de signer ses requêtes avec votre session YouTube pour contourner définitivement les blocages <em>« Sign in to confirm you're not a bot »</em> lors de téléchargements soutenus.
+                            </p>
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px;">
+                                <div>
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <span style="font-weight: 600; font-size: 0.92rem;">État de la session :</span>
+                                        <span id="cfg-cookies-status-badge" class="badge badge-idle">Mode Anonyme (Aucun cookie)</span>
+                                    </div>
+                                    <p id="cfg-cookies-status-details" class="text-muted" style="font-size: 0.8rem; margin: 4px 0 0 0;">
+                                        Aucun fichier de session actif. SoundStash télécharge en visiteur anonyme.
+                                    </p>
+                                </div>
+                                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                    <input type="file" id="cfg-cookies-file-input" accept=".txt" style="display: none;">
+                                    <button type="button" id="btn-cfg-cookies-import" class="btn btn-sm btn-primary" title="Sélectionner et importer votre fichier cookies.txt">
+                                        📥 Importer cookies.txt
+                                    </button>
+                                    <button type="button" id="btn-cfg-cookies-test" class="btn btn-sm btn-secondary" style="display: none;" title="Vérifier en direct auprès de YouTube si votre session est toujours active et valide">
+                                        🔄 Tester la session
+                                    </button>
+                                    <button type="button" id="btn-cfg-cookies-open-folder" class="btn btn-sm btn-secondary" title="Ouvrir le dossier de configuration dans l'explorateur Windows">
+                                        📁 Dossier
+                                    </button>
+                                    <button type="button" id="btn-cfg-cookies-remove" class="btn btn-sm btn-secondary" style="display: none; color: #ef4444;" title="Supprimer le fichier de cookies et revenir au mode anonyme">
+                                        🗑️ Supprimer
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-subtle, #333);">
+                                <label class="checkbox-label" style="font-weight: 600; color: var(--accent, #89b4fa); font-size: 0.92rem;">
+                                    <input type="checkbox" id="cfg-max-audio-quality-signed" checked>
+                                    <span>Qualité audio maximale automatique (256 kbps / Haute Fidélité)</span>
+                                </label>
+                                <p class="text-muted" style="font-size: 0.8rem; margin: 4px 0 0 24px; line-height: 1.45;">
+                                    Si votre session YouTube est active, SoundStash bascule automatiquement sur les flux audio source de qualité maximale (256 kbps AAC / YouTube Premium) sans ré-échantillonnage compressé.
+                                </p>
+                            </div>
+
+                            <details class="settings-info-accordion" style="margin-top: 14px;">
+                                <summary>
+                                    <span class="settings-acc-badge">ℹ️</span>
+                                    <span class="settings-acc-title">Comment générer mon fichier cookies.txt en 1 minute ?</span>
+                                </summary>
+                                <div class="settings-acc-content" style="padding: 12px 14px; font-size: 0.82rem; line-height: 1.6; color: var(--text-muted); border-top: 1px solid var(--border-subtle);">
+                                    1. Installez l'extension open-source <strong>Get cookies.txt LOCALLY</strong> (100% locale, zéro fuite de données) :<br>
+                                    <div style="display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap;">
+                                        <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbngbenkjcffliehddfaccca" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🌐 Chrome / Brave</a>
+                                        <a href="https://microsoftedge.microsoft.com/addons/detail/get-cookiestxt-locally/bpeioeeomhpimchmdflipcljhknblhnb" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🌐 Microsoft Edge</a>
+                                        <a href="https://addons.mozilla.org/fr/firefox/addon/get-cookies-txt-locally/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🦊 Mozilla Firefox</a>
+                                    </div>
+                                    2. Ouvrez <a href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 500;">youtube.com</a> dans votre navigateur en étant connecté (un compte dédié/secondaire est idéal).<br>
+                                    3. Cliquez sur l'icône de l'extension en haut à droite du navigateur, puis cliquez sur <strong>Export</strong> (le fichier est téléchargé dans vos Téléchargements).<br>
+                                    4. Cliquez sur <strong>📥 Importer cookies.txt</strong> ci-dessus et sélectionnez ce fichier. SoundStash s'occupe du reste !
+                                </div>
+                            </details>
+                        </div>
+
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21 2H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h7l-2 3v1h8v-1l-2-3h7c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 12H3V4h18v10z"/></svg>
+                                Comportement de la Fenêtre &amp; Zone de Notification (Systray)
+                            </h3>
+                            <div class="form-options">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="cfg-minimize-to-tray" checked>
+                                    <span>Réduire dans la zone de notification (près de l'horloge) lors de la fermeture (✕)</span>
+                                </label>
+                                <label class="checkbox-label" style="margin-top: 10px;">
+                                    <input type="checkbox" id="cfg-minimize-on-minimize" checked>
+                                    <span>Réduire dans la zone de notification lors de la réduction (-)</span>
+                                </label>
+                                <label class="checkbox-label" style="margin-top: 10px;">
+                                    <input type="checkbox" id="cfg-start-fullscreen" checked>
+                                    <span>Démarrer l'application directement en plein écran (F11)</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
+                                Sécurité &amp; Mode Soirée (Verrouillage PIN)
+                            </h3>
+                            <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 12px;">
+                                Protège votre application pendant vos soirées : les invités peuvent naviguer dans votre collection et écouter de la musique, mais ne peuvent ni quitter le Mode Lecteur, ni modifier vos fichiers, ni accéder aux Paramètres.
+                            </p>
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px;">
+                                <div>
+                                    <div style="display: flex; align-items: center; gap: 8px;">
+                                        <span style="font-weight: 600; font-size: 0.92rem;">Code PIN Soirée :</span>
+                                        <span id="cfg-party-pin-status-badge" class="badge badge-warning">Non configuré</span>
+                                    </div>
+                                    <p class="text-muted" style="font-size: 0.8rem; margin: 4px 0 0 0;">
+                                        Code à 4 chiffres demandé pour déverrouiller l'application et restaurer les accès d'administration.
+                                    </p>
+                                </div>
+                                <div style="display: flex; gap: 8px;">
+                                    <button type="button" id="btn-cfg-party-pin-setup" class="btn btn-sm btn-primary">
+                                        Définir un code PIN
+                                    </button>
+                                    <button type="button" id="btn-cfg-party-pin-remove" class="btn btn-sm btn-secondary" style="display: none; color: #ef4444;">
+                                        Supprimer le PIN
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                                Expérience Audio &amp; Transitions Douces
+                            </h3>
+                            <div class="form-options">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="cfg-audio-crossfade" checked>
+                                    <span>Fondu audio progressif de 0.5s (Fade-in &amp; Fade-out)</span>
+                                </label>
+                                <p class="settings-field-hint" style="margin-top: 6px; margin-left: 26px;">
+                                    Adoucit les transitions lors de la lecture, pause, changement de piste ou de clip vidéo pour éliminer les ruptures sèches.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+                                Ambiance Visuelle &amp; Arrière-Plan
+                            </h3>
+                            <div class="form-options">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="cfg-static-backdrop-enabled" checked>
+                                    <span>Arrière-plan d'ambiance visuel flouté (associé au thème actif en mode clair et sombre, 0% GPU)</span>
+                                </label>
+                                <p class="settings-field-hint" style="margin-top: 6px; margin-left: 26px;">
+                                    Affiche un arrière-plan thématique statique flouté et tamisé sans impact sur les performances, synchronisé avec votre thème visuel actif.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 4H4c-1.11 0-2 .9-2 2v12c0 1.1.89 2 2 2h15c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h15v10z"/></svg>
+                                Gestion du Disque &amp; Stockage Temporaire
+                            </h3>
+                            <div class="form-options">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="cfg-delete-temp">
+                                    <span>Supprimer automatiquement le dossier temporaire après export réussi</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SOUS-ONGLET 4 : DIAGNOSTIC & MAINTENANCE -->
+                    <div class="settings-subtab-pane" id="pane-subtab-maintenance">
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg>
+                                Outils &amp; Moteurs Système Détectés
+                            </h3>
+                            <div class="tools-status-list" id="tools-list"></div>
+                        </div>
+
+                        <!-- Mise à Jour yt-dlp -->
+                        <div class="settings-section-card" id="card-yt-dlp-updater">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
+                                <div>
+                                    <h3 class="settings-card-title" style="margin-bottom: 4px;">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                                        Mise à Jour du Moteur d'Extraction (yt-dlp)
+                                    </h3>
+                                    <p class="text-muted" style="font-size: 0.82rem; margin: 0;">
+                                        Version installée : <strong id="yt-dlp-installed-version" style="color: var(--accent, #89b4fa);">Chargement...</strong> &bull; Dernier contrôle : <span id="yt-dlp-last-check-text">Jamais</span>
+                                    </p>
+                                </div>
+                                <button type="button" id="btn-update-yt-dlp" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; padding: 7px 16px;">
+                                    <svg id="icon-update-yt-dlp" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                                    <span id="label-update-yt-dlp">Vérifier / Mettre à jour yt-dlp</span>
+                                </button>
+                            </div>
+                            <div class="form-options">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="cfg-auto-update-yt-dlp" checked>
+                                    <span>Vérifier automatiquement les mises à jour de yt-dlp au démarrage en tâche de fond (toutes les 24h)</span>
+                                </label>
+                            </div>
+                            <div id="yt-dlp-update-result-alert" style="display: none; margin-top: 10px; padding: 8px 12px; border-radius: 6px; font-size: 0.85rem;"></div>
+                        </div>
+
+                        <!-- Mise à Jour SoundStash Application -->
+                        <div class="settings-section-card" id="card-app-updater">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 12px;">
+                                <div>
+                                    <h3 class="settings-card-title" style="margin-bottom: 4px;">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                                        Mise à Jour de l'Application SoundStash
+                                    </h3>
+                                    <p class="text-muted" style="font-size: 0.82rem; margin: 0;">
+                                        Version installée : <strong id="app-installed-version" style="color: var(--accent, #89b4fa);">v6.2.0</strong> &bull; Dépôt : <span class="text-muted">lehcimcramtrebor/SoundStash</span>
+                                    </p>
+                                </div>
+                                <button type="button" id="btn-check-app-update" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; padding: 7px 16px;">
+                                    <svg id="icon-check-app-update" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                                    <span id="label-check-app-update">Rechercher une mise à jour</span>
+                                </button>
+                            </div>
+                            <div class="form-options">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="cfg-auto-check-app-updates" checked>
+                                    <span>Vérifier automatiquement les mises à jour de SoundStash au démarrage</span>
+                                </label>
+                            </div>
+                            <div id="app-update-result-alert" style="display: none; margin-top: 10px; padding: 8px 12px; border-radius: 6px; font-size: 0.85rem;"></div>
+                        </div>
+
+
+
+                        <div class="settings-section-card">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
+                                <h3 class="settings-card-title" style="margin-bottom: 0;">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+                                    Curation &amp; Santé de la Collection
+                                </h3>
+                                <button type="button" id="audit-collection-btn" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; padding: 6px 14px;">
+                                    <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>
+                                    Lancer un diagnostic de santé
+                                </button>
+                            </div>
+                            <p class="text-muted" style="font-size: 0.82rem; margin-top: 6px; margin-bottom: 12px;">
+                                Analyse vos dossiers pour repérer les résidus de tags superflus, les variations de typographie d'artistes et les pochettes manquantes (Dry-run).
+                            </p>
+                            <div id="audit-summary-container" style="display: none; margin-bottom: 8px;"></div>
+                        </div>
+
+                        <div class="settings-section-card">
+                            <h3 class="settings-card-title">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+                                Journal d'Activité &amp; Fichiers de Logs
+                            </h3>
+                            <div style="background: var(--bg-hover, #2a2a3e); border: 1px solid var(--border, #333); border-radius: 8px; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                                <div>
+                                    <div style="font-weight: 600; font-size: 0.92rem; display: flex; align-items: center; gap: 8px;">
+                                        <span>Fichier de log principal :</span>
+                                        <span id="log-file-size-badge" class="badge" style="background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); font-family: var(--font-mono); font-size: 0.82rem; padding: 3px 8px; border-radius: 6px;">0 Ko</span>
+                                    </div>
+                                    <p id="log-file-path-hint" class="text-muted" style="margin: 4px 0 0 0; font-size: 0.78rem; font-family: var(--font-mono); word-break: break-all;">logs/soundstash.log</p>
+                                </div>
+                                <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
+                                    <button type="button" id="btn-open-logs-folder" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;" title="Ouvrir le dossier logs dans l'explorateur Windows">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                                        Ouvrir le dossier
+                                    </button>
+                                    <button type="button" id="btn-clear-logs" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; color: #f87171;" title="Vider le contenu des fichiers de log">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                                        Vider les logs
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-card" style="border-color: rgba(0, 240, 255, 0.35); background: rgba(0, 240, 255, 0.04);">
+                            <h3 class="settings-card-title" style="color: #00f0ff;">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 16h-2v-2h2v2zm1.07-7.75l-.9.92C12.45 11.9 12 12.5 12 14h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 .88-.36 1.68-.93 2.25z"/></svg>
+                                Documentation &amp; Assistant de Démarrage
+                            </h3>
+                            <p style="margin: 0 0 14px 0; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5;">
+                                Accédez au manuel d'utilisation complet (format grand écran 90%) ou relancez l'assistant d'accueil pour reconfigurer rapidement vos dossiers.
+                            </p>
+                            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                                <button type="button" id="btn-settings-open-manual" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 8px; color: #00f0ff; border-color: rgba(0, 240, 255, 0.4);">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z"/></svg>
+                                    <span>Consulter le Manuel d'Utilisation</span>
+                                </button>
+                                <button type="button" id="btn-settings-open-wizard" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 8px; color: #ff6ec7; border-color: rgba(255, 110, 199, 0.4);">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5z"/></svg>
+                                    <span>Relancer l'Assistant d'Accueil</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-card" style="border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.05);">
+                            <h3 class="settings-card-title" style="color: var(--danger, #ef4444);">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+                                Zone de Danger &amp; Réinitialisation
+                            </h3>
+                            <p style="margin: 0 0 12px 0; font-size: 0.85rem; color: var(--text-secondary); line-height: 1.45;">
+                                Réinitialise l'ensemble des réglages de l'application aux valeurs d'usine, efface toutes les persistances locales et purge les caches temporaires.
+                            </p>
+                            <button type="button" id="reset-app-btn" class="btn btn-danger" style="display: inline-flex; align-items: center; gap: 8px;">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+                                Réinitialiser l'application et toutes les données
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pied de page fixe de la modale avec bouton Enregistrer -->
+                <div class="settings-modal-footer">
+                    <button type="button" id="settings-modal-cancel-btn" class="btn btn-secondary">Fermer</button>
+                    <button type="submit" id="settings-save-btn" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 8px;">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg>
+                        <span>Enregistrer les paramètres</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODALE DE MIGRATION & RAPATRIEMENT DE BIBLIOTHÈQUE (2 Options Claires) -->
+    <div id="migration-modal-backdrop" class="modal-backdrop migration-modal-backdrop" style="display: none;">
+        <div class="modal-dialog migration-modal-dialog" style="max-width: 580px;">
+            <div class="modal-header">
+                <div class="modal-icon-box" style="background: linear-gradient(135deg, #10b981, #059669); color: white;">
+                    <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
+                        <path d="M20 8h-3V4H3c-1.1 0-2 .9-2 2v11h2c0 1.66 1.34 3 3 3s3-1.34 3-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3h2v-5l-3-4zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm13.5-9l1.96 2.5H17V9.5h2.5zm-1.5 9c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h3 id="migration-modal-title" class="modal-title">Fichiers Détectés dans l'Ancien Emplacement</h3>
+                    <p class="modal-subtitle" style="margin: 2px 0 0 0; font-size: 0.8rem; color: var(--text-muted);">Assistant de rapatriement et d'organisation de bibliothèque</p>
+                </div>
+                <button type="button" id="migration-modal-close-btn" class="modal-close-icon-btn" title="Fermer">&times;</button>
+            </div>
+            <div class="modal-body" style="display: flex; flex-direction: column; gap: 14px; padding: 18px 0 6px 0;">
+                <p id="migration-modal-intro" style="margin: 0; font-size: 0.92rem; line-height: 1.5; color: var(--text-main);">
+                    Des fichiers ont été trouvés dans votre précédent dossier.
+                </p>
+
+                <div class="migration-paths-container" style="border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;">
+                    <div>
+                        <span style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700; color: var(--text-muted);">Source (Ancien dossier) :</span>
+                        <div id="migration-source-path" style="font-family: var(--font-mono); font-size: 0.82rem; color: #f87171; word-break: break-all; margin-top: 2px;">C:\Users\...\Ancienne Musique</div>
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: center; color: var(--accent); margin: -2px 0;">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
+                    </div>
+                    <div>
+                        <span style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 700; color: var(--text-muted);">Destination (Nouvelle bibliothèque) :</span>
+                        <div id="migration-target-path" style="font-family: var(--font-mono); font-size: 0.82rem; color: #34d399; word-break: break-all; margin-top: 2px;">D:\Ma Musique</div>
+                    </div>
+                </div>
+
+                <div class="migration-info-notice" style="background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.25); border-radius: 8px; padding: 10px 14px; font-size: 0.84rem; color: var(--text-secondary); line-height: 1.45;">
+                    <strong style="color: #34d399;">Organisation automatique :</strong> En déplaçant vos fichiers, l'application les classe et les harmonise directement selon ses standards (par Artiste/Album pour la musique, par Artiste pour les clips), puis nettoie l'ancien dossier s'il devient vide.
+                </div>
+
+                <div id="migration-progress-indicator" style="display: none; align-items: center; gap: 12px; padding: 12px; background: rgba(59, 130, 246, 0.1); border: 1px solid rgba(59, 130, 246, 0.3); border-radius: 8px;">
+                    <span class="spinner" style="width: 20px; height: 20px; border-width: 2px; flex-shrink: 0;"></span>
+                    <span id="migration-progress-text" style="font-size: 0.88rem; color: #60a5fa; font-weight: 600;">Déplacement et organisation en cours...</span>
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; border-top: 1px solid var(--border-color); padding-top: 14px;">
+                <button type="button" id="migration-btn-skip" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 6px;">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 6h12v12H6z"/></svg>
+                    <span>Ne rien faire (Conserver en l'état)</span>
+                </button>
+                <button type="button" id="migration-btn-move" class="btn btn-success" style="display: inline-flex; align-items: center; gap: 8px; background: #10b981; border-color: #059669; color: white;">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20 8h-3V4H3c-1.1 0-2 .9-2 2v11h2c0 1.66 1.34 3 3 3s3-1.34 3-3h6c0 1.66 1.34 3 3 3s3-1.34 3-3h2v-5l-3-4zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm13.5-9l1.96 2.5H17V9.5h2.5zm-1.5 9c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5z"/></svg>
+                    <span>Déplacer et organiser (Recommandé)</span>
+                </button>
+            </div>
+        </div>
+    </div>

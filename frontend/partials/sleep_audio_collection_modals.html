@@ -1,0 +1,143 @@
+    <!-- Modale Minuteur de Veille (Sleep Timer) -->
+    <div id="sleep-timer-modal-backdrop" class="modal-backdrop" style="display: none;">
+        <div class="modal-dialog sleep-timer-dialog">
+            <div class="modal-header">
+                <div style="display: flex; align-items: center; gap: 10px;">
+                    <div class="sleep-timer-icon-badge">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12.3 2a10 10 0 0 0-1.9 19.8 10 10 0 0 0 11.6-11.6A10 10 0 0 0 12.3 2zm-1.8 17.8A8 8 0 1 1 18.5 5.5a8.1 8.1 0 0 1-8 14.3zM12 6a1 1 0 0 0-1 1v5a1 1 0 0 0 .5.9l4 2.3a1 1 0 0 0 1-1.7l-3.5-2V7a1 1 0 0 0-1-1z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="modal-title" style="margin: 0; font-size: 1.15rem;">Minuteur de Veille</h3>
+                        <p class="modal-subtitle" style="margin: 0; font-size: 0.8rem; opacity: 0.7;">Arrêt automatique de la musique en douceur avec fondu feutré</p>
+                    </div>
+                </div>
+                <button type="button" class="modal-close-btn" id="sleep-timer-modal-close-btn" title="Fermer (Échap)">✕</button>
+            </div>
+            <div class="modal-body" style="padding: 16px 20px;">
+                <div id="sleep-timer-status-banner" class="sleep-timer-status-banner" style="display: none;">
+                    <div style="display: flex; align-items: center; justify-content: space-between;">
+                        <span style="font-weight: 500;">⏳ Minuteur actif :</span>
+                        <span id="sleep-timer-countdown-display" style="font-family: monospace; font-size: 1.1rem; font-weight: 700; color: #38bdf8;">--:--</span>
+                    </div>
+                </div>
+
+                <div class="sleep-timer-grid">
+                    <button type="button" class="sleep-timer-opt-btn" data-sleep-minutes="15">
+                        <span class="sleep-timer-opt-time">15 min</span>
+                        <span class="sleep-timer-opt-desc">Courte sieste</span>
+                    </button>
+                    <button type="button" class="sleep-timer-opt-btn" data-sleep-minutes="30">
+                        <span class="sleep-timer-opt-time">30 min</span>
+                        <span class="sleep-timer-opt-desc">Dormir paisiblement</span>
+                    </button>
+                    <button type="button" class="sleep-timer-opt-btn" data-sleep-minutes="45">
+                        <span class="sleep-timer-opt-time">45 min</span>
+                        <span class="sleep-timer-opt-desc">Écoute détendue</span>
+                    </button>
+                    <button type="button" class="sleep-timer-opt-btn" data-sleep-minutes="60">
+                        <span class="sleep-timer-opt-time">1 heure</span>
+                        <span class="sleep-timer-opt-desc">Session complète</span>
+                    </button>
+                    <button type="button" class="sleep-timer-opt-btn sleep-timer-opt-album" data-sleep-mode="end_of_album">
+                        <span class="sleep-timer-opt-time">Fin de l'album</span>
+                        <span class="sleep-timer-opt-desc">S'arrête après la dernière piste</span>
+                    </button>
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center; padding: 12px 20px;">
+                <button type="button" class="btn btn-secondary" id="sleep-timer-cancel-btn" style="display: none; border-color: rgba(239, 68, 68, 0.4); color: #ef4444;">
+                    Désactiver le minuteur
+                </button>
+                <div style="flex: 1;"></div>
+                <button type="button" class="btn btn-secondary" id="sleep-timer-close-btn">Fermer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Volet Volant Sélecteur de Sortie Son Windows (Style Windows 11 / SoundStash Néon) -->
+    <div id="audio-output-flyout" class="audio-output-flyout" style="display: none;" role="dialog" aria-label="Sélection de la sortie son">
+        <div class="audio-output-flyout-header">
+            <div class="audio-output-flyout-title-box">
+                <div class="audio-output-flyout-icon-badge">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
+                        <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="audio-output-flyout-title">Sortie son</div>
+                    <div class="audio-output-flyout-subtitle">Périphérique de sortie</div>
+                </div>
+            </div>
+            <button type="button" class="audio-output-flyout-close" id="audio-output-flyout-close-btn" title="Fermer (Échap)">&times;</button>
+        </div>
+        <div class="audio-output-device-list" id="audio-output-device-list">
+            <!-- Rendu dynamique des périphériques audiooutput -->
+        </div>
+        <div class="audio-output-flyout-footer">
+            <span class="audio-output-footer-hint">Bascule instantanée sans interruption</span>
+        </div>
+    </div>
+
+    <!-- Modale Confirmation de Suppression Collection (Mode Édition / Corbeille / Définitif) -->
+    <div id="collection-delete-modal-backdrop" class="modal-backdrop" style="display: none; z-index: 260000;">
+        <div class="modal-card col-edit-modal-card is-compact" role="dialog" aria-modal="true" aria-labelledby="col-del-modal-title">
+            <div class="modal-header">
+                <h3 id="col-del-modal-title" style="margin: 0; font-size: 1.08rem;">Confirmer la suppression</h3>
+                <button type="button" class="btn-close-modal" id="col-del-modal-close-btn" title="Fermer (Échap)">&times;</button>
+            </div>
+            <div class="col-edit-modal-body">
+                <div class="col-del-summary-box">
+                    <div class="col-del-target-header">
+                        <span id="col-del-icon">💿</span>
+                        <span id="col-del-name">Élément</span>
+                        <span id="col-del-type-badge" class="badge badge-sm badge-warning" style="margin-left: auto;">Album</span>
+                    </div>
+                    <div class="col-del-meta-row">
+                        <strong>Emplacement :</strong>
+                        <span id="col-del-path">—</span>
+                    </div>
+                    <div class="col-del-meta-row">
+                        <strong>Détails :</strong>
+                        <span id="col-del-stats">—</span>
+                    </div>
+                </div>
+                <div id="col-del-cascade-alert" class="col-del-cascade-alert" style="display: none;"></div>
+                <label class="col-del-permanent-label" for="col-del-permanent-checkbox">
+                    <input type="checkbox" id="col-del-permanent-checkbox">
+                    <span>Supprimer définitivement du disque (sans passer par la Corbeille Windows)</span>
+                </label>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px;">
+                <button type="button" class="btn btn-secondary" id="col-del-cancel-btn">Annuler</button>
+                <button type="button" class="btn btn-danger" id="col-del-confirm-btn">Mettre à la corbeille</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modale Édition & Réorganisation Collection (Artiste / Genre / Album / Titre) -->
+    <div id="collection-edit-modal-backdrop" class="modal-backdrop" style="display: none; z-index: 255000;">
+        <div class="modal-card col-edit-modal-card" id="col-edit-modal-card" role="dialog" aria-modal="true" aria-labelledby="col-edit-modal-title">
+            <div class="modal-header">
+                <h3 id="col-edit-modal-title" style="margin: 0; font-size: 1.08rem;">Éditer la collection</h3>
+                <button type="button" class="btn-close-modal" id="col-edit-modal-close-btn" title="Fermer (Échap)">&times;</button>
+            </div>
+            <div class="col-edit-modal-body" id="col-edit-modal-body">
+                <div class="col-edit-form-grid" id="col-edit-form-grid"></div>
+                <div id="col-edit-path-preview" class="col-edit-path-preview" style="display: none;"></div>
+                <div id="col-edit-tracks-section" class="col-edit-tracks-section" style="display: none;">
+                    <div class="col-edit-tracks-toolbar">
+                        <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-main);">Pistes de l'album (glisser-déposer ou flèches)</span>
+                        <button type="button" class="btn btn-sm btn-secondary" id="col-edit-renumber-btn">🔢 Renuméroter 01..N</button>
+                    </div>
+                    <div id="col-edit-tracks-list" class="col-edit-tracks-list"></div>
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 14px 20px;">
+                <button type="button" class="btn btn-secondary" id="col-edit-cancel-btn">Annuler</button>
+                <button type="button" class="btn btn-primary" id="col-edit-save-btn">Enregistrer &amp; Synchroniser</button>
+            </div>
+        </div>
+        <datalist id="col-edit-artists-datalist"></datalist>
+        <datalist id="col-edit-albums-datalist"></datalist>
+        <datalist id="col-edit-genres-datalist"></datalist>
+    </div>

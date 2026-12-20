@@ -1,0 +1,461 @@
+    <!-- MODALE ASSISTANT D'ACCUEIL & DÉMARRAGE RAPIDE -->
+    <div id="welcome-wizard-backdrop" class="modal-backdrop welcome-wizard-backdrop" style="display: none;">
+        <div class="modal-dialog welcome-wizard-dialog">
+            <div class="welcome-wizard-header">
+                <div class="welcome-wizard-title-box">
+                    <div class="welcome-wizard-icon-badge">
+                        <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+                    </div>
+                    <div>
+                        <h2 class="welcome-wizard-title">Bienvenue dans SoundStash</h2>
+                        <p class="welcome-wizard-subtitle">Votre studio d'organisation musicale &amp; vidéo haute fidélité</p>
+                    </div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px;">
+
+                    <select id="wizard-language-select" class="select-input" style="padding: 4px 10px; font-size: 0.8rem; width: auto; min-width: 130px;" title="Langue de l'Interface / Interface Language">
+
+                        <option value="auto">🌍 Auto</option>
+
+                        <option value="fr">🇫🇷 Français</option>
+
+                        <option value="en">🇬🇧 English</option>
+
+                    </select>
+
+                </div>
+
+                <button type="button" class="modal-close-icon-btn" id="close-welcome-wizard-btn" title="Fermer (Échap)">&times;</button>
+            </div>
+            <div class="welcome-wizard-body">
+                <!-- Section 1 : Les 3 Piliers Clés en 30s -->
+                <div class="welcome-wizard-card">
+                    <h3 class="welcome-card-heading">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+                        L'Essentiel en 30 Secondes
+                    </h3>
+                    <div class="welcome-pillars-grid">
+                        <div class="welcome-pillar-item">
+                            <div class="pillar-icon">🏷️</div>
+                            <div class="pillar-content">
+                                <strong>Vérité par les Tags</strong>
+                                <p>Vos dossiers sont automatiquement rangés (Artiste / Album / XX Titre) selon les métadonnées internes des pistes.</p>
+                            </div>
+                        </div>
+                        <div class="welcome-pillar-item">
+                            <div class="pillar-icon">📁</div>
+                            <div class="pillar-content">
+                                <strong>Séparation Musique &amp; Vidéo</strong>
+                                <p>Vos albums studio et vos clips 16:9 sont conservés dans deux dossiers distincts pour éviter toute pollution.</p>
+                            </div>
+                        </div>
+                        <div class="welcome-pillar-item">
+                            <div class="pillar-icon">🛡️</div>
+                            <div class="pillar-content">
+                                <strong>Corbeille Windows Sécurisée</strong>
+                                <p>Aucune suppression n'est définitive : tout élément supprimé est déplacé dans la Corbeille Windows réversible.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 2 : Configuration des Dossiers -->
+                <div class="welcome-wizard-card">
+                    <h3 class="welcome-card-heading">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                        Configuration Rapide de Vos Dossiers
+                    </h3>
+                    <p class="welcome-card-desc">Indiquez où vous souhaitez stocker votre musique et vos clips vidéo :</p>
+                    <div class="welcome-folders-form">
+                        <div class="form-group" style="margin-bottom: 12px;">
+                            <label class="form-label" for="wizard-music-dir" style="display: flex; align-items: center; justify-content: space-between;">
+                                <span>🎵 Dossier Collection Musique</span>
+                                <span class="badge" id="wizard-music-status-badge" style="font-size: 0.72rem; padding: 2px 6px;">Prêt</span>
+                            </label>
+                            <div style="display: flex; gap: 8px;">
+                                <input type="text" id="wizard-music-dir" class="form-input" placeholder="Ex: C:\Ma Musique\Collection" style="flex: 1;">
+                                <button type="button" id="btn-wizard-browse-music" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                                    Parcourir
+                                </button>
+                            </div>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 14px;">
+                            <label class="form-label" for="wizard-video-dir" style="display: flex; align-items: center; justify-content: space-between;">
+                                <span>🎬 Dossier Hub Vidéos (Clips 16:9)</span>
+                                <span class="badge" id="wizard-video-status-badge" style="font-size: 0.72rem; padding: 2px 6px;">Prêt</span>
+                            </label>
+                            <div style="display: flex; gap: 8px;">
+                                <input type="text" id="wizard-video-dir" class="form-input" placeholder="Ex: C:\Mes Vidéos\Vidéos SoundStash" style="flex: 1;">
+                                <button type="button" id="btn-wizard-browse-video" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                                    Parcourir
+                                </button>
+                            </div>
+                        </div>
+                        <div style="display: flex; justify-content: flex-end;">
+                            <button type="button" id="btn-wizard-save-dirs" class="btn btn-secondary btn-sm" style="color: #00f0ff; border-color: rgba(0, 240, 255, 0.4);">
+                                💾 Enregistrer ces dossiers
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Section 3 : Accès au Manuel -->
+                <div class="welcome-wizard-card" style="border-color: rgba(255, 110, 199, 0.3); background: rgba(255, 110, 199, 0.04);">
+                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                        <div>
+                            <h4 style="margin: 0; font-size: 0.95rem; font-weight: 600; color: #ff6ec7; display: flex; align-items: center; gap: 6px;">
+                                📖 Besoin de documentation détaillée ?
+                            </h4>
+                            <p style="margin: 3px 0 0 0; font-size: 0.82rem; color: var(--text-secondary);">Le manuel grand écran (90%) explique tout en profondeur avec des exemples concrets.</p>
+                        </div>
+                        <button type="button" id="btn-wizard-open-manual" class="btn btn-secondary btn-sm" style="color: #ff6ec7; border-color: rgba(255, 110, 199, 0.5);">
+                            Ouvrir le Manuel
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="welcome-wizard-footer">
+                <label class="welcome-wizard-checkbox-label">
+                    <input type="checkbox" id="wizard-dont-show-again">
+                    <span>Ne plus ouvrir la prochaine fois</span>
+                </label>
+                <button type="button" id="btn-wizard-finish" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 8px;">
+                    <span>🚀 C'est parti !</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODALE DU GRAND GUIDE & MANUEL D'UTILISATION (90vw x 88vh) -->
+    <div id="user-guide-modal-backdrop" class="modal-backdrop" style="display: none;">
+        <div class="modal-dialog user-guide-dialog">
+            <div class="user-guide-header">
+                <div class="user-guide-title-box">
+                    <div class="user-guide-icon-badge">
+                        <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 16h-2v-2h2v2zm1.07-7.75l-.9.92C12.45 11.9 12 12.5 12 14h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 .88-.36 1.68-.93 2.25z"/></svg>
+                    </div>
+                    <div>
+                        <h2 class="user-guide-title">Manuel d'Utilisation &amp; Architecture SoundStash</h2>
+                        <p class="user-guide-subtitle">Guide officiel des fonctionnalités, de l'auto-organisation permanente et des principes de fonctionnement</p>
+                    </div>
+                </div>
+                <button type="button" class="modal-close-icon-btn" id="close-user-guide-btn" title="Fermer le manuel (Échap)">&times;</button>
+            </div>
+            <div class="user-guide-body">
+                <nav class="user-guide-sidebar">
+                    <button type="button" class="guide-nav-item active" data-guide-target="guide-sec-principles">
+                        <span>🏛️</span>
+                        <span>Grands Principes</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-sync">
+                        <span>📁</span>
+                        <span>Auto-Organisation</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-downloads">
+                        <span>⬇️</span>
+                        <span>Téléchargements &amp; Vidéos</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-workshop">
+                        <span>✏️</span>
+                        <span>Atelier vs Lecteur</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-reconstitution">
+                        <span>🧩</span>
+                        <span>Reconstitution d'Album</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-partylock">
+                        <span>🎉</span>
+                        <span>Mode Soirée &amp; PIN</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-ambient">
+                        <span>🌆</span>
+                        <span>Mode Ambiance &amp; Périphériques</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-playlists">
+                        <span>📑</span>
+                        <span>Playlists &amp; Smart Playlists</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-navigation">
+                        <span>🖱️</span>
+                        <span>Navigation &amp; Ergonomie</span>
+                    </button>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-shortcuts">
+                        <span>⌨️</span>
+                        <span>Raccourcis &amp; Astuces</span>
+                    </button>
+                </nav>
+                <main class="user-guide-content" id="user-guide-content">
+                    <!-- SECTION 1 -->
+                    <section class="guide-section" id="guide-sec-principles">
+                        <h2>🏛️ 1. Grands Principes &amp; Philosophie</h2>
+                        <p><strong>SoundStash</strong> est conçu comme un <em>univers musical 100% autonome</em>, sans aucune dépendance envers un cloud propriétaire pour profiter de votre bibliothèque musicale.</p>
+                        
+                        <div class="guide-callout guide-callout-info">
+                            <strong>La Vérité Issue des Tags (Tag-First Truth) :</strong> Dans SoundStash, les métadonnées intégrées dans vos fichiers audio (ID3 / MP4 tags) sont la source absolue et souveraine de vérité. Les dossiers sur votre disque dur sont automatiquement le reflet exact des tags.
+                        </div>
+
+                        <h3>Structure Standardisée</h3>
+                        <p>L'application s'appuie sur une hiérarchie stricte et propre :</p>
+                        <ul>
+                            <li><strong>Albums Studio :</strong> rangés sous <code>Artiste / Nom Album / 01 Titre.ext</code> (les titres restent purs et intacts).</li>
+                            <li><strong>Singles &amp; Rips :</strong> regroupés sous <code>Artiste / Singles &amp; Rips / (Nom Album) 01 Titre.ext</code>.</li>
+                            <li><strong>Playlists :</strong> stockées sous <code>Nom Playlist [Playlist] / ...</code>.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 2 -->
+                    <section class="guide-section" id="guide-sec-sync">
+                        <h2>📁 2. Surveillance Permanente &amp; Auto-Organisation</h2>
+                        <p>Le module de surveillance silencieuse <code>LibraryWatcher</code> veille sur votre dossier musical en tâche de fond (0% de CPU au repos) :</p>
+
+                        <div class="guide-grid-2">
+                            <div class="guide-card">
+                                <div class="guide-card-title">🗂️ Rangement des Pistes en Vrac</div>
+                                <p style="font-size:0.85rem; color:#94a3b8;">Si vous glissez des fichiers audio à la racine ou dans un sous-dossier, l'application lit leurs tags Kid3, crée automatiquement le dossier <code>Artiste / Album</code> et renomme les pistes au format conforme.</p>
+                            </div>
+                            <div class="guide-card">
+                                <div class="guide-card-title">🔄 Réalignement des Dossiers</div>
+                                <p style="font-size:0.85rem; color:#94a3b8;">Si un album est déplacé sous un mauvais artiste depuis l'Explorateur Windows, la discordance est immédiatement réparée et les anciens dossiers vides sont nettoyés.</p>
+                            </div>
+                        </div>
+
+                        <div class="guide-callout guide-callout-warning">
+                            <strong>Sécurité Corbeille Windows Réversible :</strong> Chaque suppression effectuée depuis l'application (suppression de piste, d'album ou de clip) utilise la corbeille native Windows via <code>shell.trashItem</code>. Aucun média n'est supprimé de manière brute ou irréversible.
+                        </div>
+
+                        <h3>Gestion Multi-CDs (Double/Triple Albums)</h3>
+                        <p>Les albums divisés en sous-dossiers (<code>CD 1</code>, <code>Disc 2</code>) sont agrégés virtuellement en un seul bloc continu pour le lecteur, avec numérotation transparente 1..N. Un outil d'harmonisation physique dans l'Atelier permet de les fusionner proprement en un seul dossier racine si souhaité.</p>
+                    </section>
+
+                    <!-- SECTION 3 -->
+                    <section class="guide-section" id="guide-sec-downloads">
+                        <h2>⬇️ 3. Téléchargements Studio &amp; Recherche Avancée</h2>
+                        <p>Le moteur de téléchargement utilise <code>yt-dlp</code> optimisé avec conversion audio native et extraction de métadonnées haute fidélité :</p>
+                        
+                        <h3>Filtres de Recherche &amp; Découverte Intelligente</h3>
+                        <ul>
+                            <li><strong>Sélecteurs Monolignes (Type &amp; Genre) :</strong> filtrez en un clic vos recherches par type (Albums, Singles, Clips vidéo, Vidéos longues) et affinez selon le style musical désiré.</li>
+                            <li><strong>🎯 Artiste strict :</strong> cible exclusivement le nom exact de l'artiste recherché pour éliminer les collaborations croisées et les compilations homonymes parasites.</li>
+                            <li><strong>🙈 Masquer déjà possédés :</strong> compare automatiquement chaque résultat avec votre bibliothèque locale et masque les albums et pistes déjà présents sur votre disque. Cette option dispose d'une <em>auto-pagination continue</em> qui télécharge les pages suivantes jusqu'à remplir l'écran de résultats inédits.</li>
+                            <li><strong>🔎 Recherche 1-Clic depuis le Lecteur :</strong> dans la vue Artistes du lecteur, un bouton direct permet de rechercher instantanément la discographie manquante d'un artiste en mode strict et non possédés.</li>
+                        </ul>
+
+                        <h3>Téléchargement Audio &amp; Hub Vidéo</h3>
+                        <ul>
+                            <li><strong>Retagging Automatique :</strong> vérification croisée avec MusicBrainz et iTunes/Apple Music pour récupérer l'année exacte, le genre et les crédits.</li>
+                            <li><strong>Pochettes Haute Définition :</strong> extraction en résolution 800x800 ou injection de la pochette officielle <code>cover.jpg</code>.</li>
+                            <li><strong>Hub Vidéo &amp; Clips Musicaux :</strong> écosystème vidéo distinct (MP4 H.264 / AAC jusqu'à 4K) avec vignettes dynamiques 16:9 via <code>ffmpeg</code> et bouton <code>[ 🎵 Extraire l'audio vers la collection ]</code> pour isoler la bande-son d'un live en 1 clic.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 4 -->
+                    <section class="guide-section" id="guide-sec-workshop">
+                        <h2>✏️ 4. Séparation Nette : Atelier vs Lecteur</h2>
+                        <p>Pour garantir une ergonomie irréprochable, l'application distingue rigoureusement deux univers :</p>
+
+                        <div class="guide-grid-2">
+                            <div class="guide-card" style="border-color: rgba(0, 240, 255, 0.35);">
+                                <div class="guide-card-title" style="color: #00f0ff;">🛠️ L'Atelier de Travail</div>
+                                <p style="font-size:0.85rem; color:#94a3b8;">Dédié à l'organisation, au retag Kid3-CLI, à la recherche de jaquettes HD, au réglage des pistes manquantes et à l'export propre vers votre dossier maître. Dispose de la Corbeille Windows et d'un sélecteur direct d'albums.</p>
+                            </div>
+                            <div class="guide-card" style="border-color: rgba(255, 42, 75, 0.35);">
+                                <div class="guide-card-title" style="color: #ff2a4b;">🎧 Le Mode Lecteur Dédié</div>
+                                <p style="font-size:0.85rem; color:#94a3b8;">Sanctuaire d'écoute 100% passif. Aucun risque d'altérer par erreur vos fichiers. Navigation fluide par <strong>Albums</strong>, <strong>Tout</strong>, <strong>Artistes</strong>, <strong>Genres</strong> et <strong>Playlists</strong>. Bouton d'accès direct <strong>« 🎧 En cours » / « 🎬 Vidéo »</strong> dans le header (raccourci <code>N</code>).</p>
+                            </div>
+                        </div>
+
+                        <h3>Égaliseur Audio 10 Bandes (DSP Haute Fidélité)</h3>
+                        <p>Accessible via l'icône d'égaliseur sur la barre flottante, le lecteur focus ou le Mode Ambiance (raccourci <code>E</code>). Propose 10 presets d'élite (Bass Boost, Rock, Électro, Vocal, etc.) et un mode Personnalisé avec mémorisation instantanée.</p>
+                    </section>
+
+                    <!-- SECTION 5 : RECONSTITUTION D'ALBUM -->
+                    <section class="guide-section" id="guide-sec-reconstitution">
+                        <h2>🧩 5. Reconstitution d'Album Complète &amp; Détection OST / BO</h2>
+                        <p>SoundStash analyse automatiquement la cohérence de vos albums et repère les pistes manquantes, pistes orphelines ou indexations incomplètes :</p>
+
+                        <div class="guide-grid-2">
+                            <div class="guide-card" style="border-color: rgba(137, 180, 250, 0.35);">
+                                <div class="guide-card-title" style="color: var(--accent, #89b4fa);">🔍 Modale Dédiée (960px)</div>
+                                <p style="font-size:0.85rem; color:#94a3b8;">Affiche la comparaison directe entre les pistes présentes sur votre disque et la discographie officielle issue de l'API. Chaque piste manquante dispose d'un bouton de recherche et téléchargement direct.</p>
+                            </div>
+                            <div class="guide-card" style="border-color: rgba(16, 185, 129, 0.35);">
+                                <div class="guide-card-title" style="color: #10b981;">🎬 Moteur Titre OST / Soundtrack</div>
+                                <p style="font-size:0.85rem; color:#94a3b8;">Pour les bandes originales de films et jeux vidéo, le moteur extrait automatiquement le cœur du titre d'album (en nettoyant les suffixes <em>Original Soundtrack</em>, <em>OST</em>, <em>Score</em>) pour interroger le web avec une précision chirurgicale.</p>
+                            </div>
+                        </div>
+
+                        <h3>Remplacement &amp; Retag Automatique</h3>
+                        <ul>
+                            <li><strong>Remplacement ciblé :</strong> si une piste d'album est introuvable ou de mauvaise qualité, recherchez un substitut YouTube officiel en 1 clic.</li>
+                            <li><strong>Conservation des tags :</strong> le fichier téléchargé hérite automatiquement du numéro de piste, de l'artiste officiel et du nom de l'album d'origine.</li>
+                            <li><strong>Régénération instantanée :</strong> après complétion, l'album est automatiquement consolidé dans votre collection ou dans l'atelier sans redémarrage.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 6 -->
+                    <section class="guide-section" id="guide-sec-partylock">
+                        <h2>🎉 6. Mode Soirée &amp; Protection par Code PIN</h2>
+                        <p>Le <strong>Mode Soirée (Party Lock)</strong> transforme SoundStash en véritable juke-box interactif et sécurisé pour vos fêtes, soirées entre amis ou environnements publics :</p>
+
+                        <div class="guide-callout guide-callout-warning">
+                            <strong>Sanctuaire Anti-Accident :</strong> Dès que le Mode Soirée est activé, l'Atelier, les Paramètres, la suppression de fichiers, l'édition de tags et la fermeture de l'application sont verrouillés par un <strong>code PIN à 4 chiffres</strong> défini dans les Réglages.
+                        </div>
+
+                        <h3>Liberté Totale pour vos Invités</h3>
+                        <ul>
+                            <li><strong>Navigation Libre dans le Lecteur :</strong> vos convives peuvent explorer librement la discographie par albums, artistes ou genres et lancer un morceau.</li>
+                            <li><strong>File d'Attente Interactive :</strong> les boutons <code>+ File</code> et <code>Ensuite</code> restent 100% accessibles pour que chacun puisse ajouter ses titres préférés sans couper la musique en cours.</li>
+                            <li><strong>Playlists Protégées :</strong> pour éviter toute modification ou altération accidentelle de vos sélections musicales préparées avec soin, l'ajout et le retrait de morceaux dans les playlists enregistrées sont désactivés en Mode Soirée.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 7 -->
+                    <section class="guide-section" id="guide-sec-ambient">
+                        <h2>🌆 7. Mode Ambiance &amp; Périphériques Audio Windows 11</h2>
+                        <p>Le <strong>Mode Ambiance</strong> (raccourci <code>T</code>) transforme votre écran en un visualiseur audio et vidéo spectaculaire au look rétro-futuriste :</p>
+                        
+                        <h3>4 Univers Rétro d'Élite</h3>
+                        <p>Basculez d'un univers à l'autre via le sélecteur d'ambiance ou le raccourci <code>Shift + T</code> :</p>
+                        <ul>
+                            <li>🌴 <strong>Synthwave 80s :</strong> coucher de soleil rétro palpitant et grille de néons violets réactive aux basses.</li>
+                            <li>🏙️ <strong>Night City Filaire :</strong> métropole cyberpunk 3D filaire cyan avec gratte-ciels pulsant au rythme des fréquences audio.</li>
+                            <li>📡 <strong>Radar CRT Phosphore :</strong> balayage radar militaire vert phosphore avec grille polaire et ondulation analogique.</li>
+                            <li>🧱 <strong>Puits Tetris Rétro :</strong> puits matriciel rétro avec briques lumineuses et réactivité sonore dynamique.</li>
+                        </ul>
+
+                        <h3>🎧 Sélecteur de Sortie Son Windows 11 en Direct</h3>
+                        <p>Basculez instantanément votre son entre votre casque, vos enceintes Hi-Fi ou votre téléviseur sans couper la lecture :</p>
+                        <ul>
+                            <li>Accessible depuis la barre de lecture principale (icône casque/enceinte) et depuis le dock du Mode Ambiance.</li>
+                            <li>Menu flottant affichant les icônes de périphériques reconnus avec détection automatique du matériel par défaut.</li>
+                            <li>Zéro micro-coupure : le flux audio bascule de manière continue sur le nouveau récepteur.</li>
+                        </ul>
+
+                        <h3>Centre de Commande &amp; Cadenas de Maintien (Dock Pin)</h3>
+                        <ul>
+                            <li><strong>🔒 Cadenas de Maintien :</strong> sur le centre de commande en bas, un cadenas cliquable (verrouillé par défaut) permet de <strong>maintenir le centre de commande affiché en permanence</strong> sans aucune disparition. Cliquez dessus pour le déverrouiller et réactiver la veille cinématique.</li>
+                            <li><strong>Veille Cinématique (Idle 3.5s) :</strong> lorsque le cadenas est déverrouillé, l'interface s'estompe automatiquement en l'absence de mouvement de souris pour laisser toute la place au visuel 3D.</li>
+                            <li><strong>Flou Cinématique (Depth of Field) :</strong> réglez le niveau de flou de profondeur de champ (Désactivé, Faible, Moyen, Fort) pour faire ressortir les commandes et les vidéos au premier plan.</li>
+                            <li><strong>Déplacement Dynamique de la Vidéo :</strong> flèches néon interactives au survol pour déplacer la vignette (Centre-Bas, Gauche, Droite, ou Plein Centre avec agrandissement).</li>
+                            <li><strong>Continuité Audio en Arrière-Plan :</strong> fermer la vignette vidéo avec <code>✕</code> maintient la lecture audio sans coupure.</li>
+                            <li><strong>⚡ Anti-Veille d'Écran Intelligente :</strong> dès que le Mode Ambiance est activé et qu'un morceau ou une vidéo est en cours de lecture, la mise en veille de l'écran du système d'exploitation est automatiquement bloquée pour maintenir le spectacle visuel ininterrompu. Dès que la lecture est mise en pause ou que vous quittez le Mode Ambiance, la veille normale de l'écran est instantanément réautorisée.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 8 -->
+                    <section class="guide-section" id="guide-sec-playlists">
+                        <h2>📑 8. Playlists Mixtes &amp; Smart Playlists Intelligentes</h2>
+                        <p>Créez des playlists personnalisées mélangeant indifféremment des morceaux audio et des clips vidéo :</p>
+                        <ul>
+                            <li><strong>Ajout omniprésent :</strong> via les boutons <code>[ ➕ Playlist ]</code> (sur les pistes, les albums entiers ou le Hub Vidéo).</li>
+                            <li><strong>Enchaînement fluide :</strong> la fin d'un clip vidéo déclenche automatiquement le morceau audio ou clip suivant de la liste.</li>
+                            <li><strong>Smart Playlists Illimitées :</strong> générez des listes intelligentes basées sur un genre ou une décennie sans bridage artificiel (sélection jusqu'à toutes les pistes disponibles).</li>
+                            <li><strong>Filtrage strict multi-genres :</strong> seuls les tags de genre réellement présents dans votre collection sont suggérés, évitant les listes vides.</li>
+                            <li><strong>Auto-guérison en direct :</strong> suppression automatique des références de fichiers déplacés ou effacés lors des synchronisations disque.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 9 -->
+                    <section class="guide-section" id="guide-sec-navigation">
+                        <h2>🖱️ 9. Navigation Hiérarchique &amp; Ergonomie Souris</h2>
+                        <p>SoundStash intègre un système de pile de navigation intelligente pour des allers-retours naturels :</p>
+                        <ul>
+                            <li><strong>Bouton Retour Contextuel :</strong> lorsque vous consultez un album depuis un filtre Artiste ou Genre, le bouton de retour indique précisément sa destination : <code>← Revenir aux albums (Artiste)</code>.</li>
+                            <li><strong>Bouton Précédent Souris (Bouton 4 / X1) :</strong> permet de remonter l'historique de consultation (revenir de l'album vers la liste, ou fermer le tiroir d'atelier / file d'attente / égaliseur).</li>
+                            <li><strong>Bouton « 🎧 En cours » Sanctuarisé :</strong> mémorise précisément votre vue d'origine. Consulter la lecture en cours puis cliquer sur Retour vous ramène exactement là où vous étiez sans réinitialiser vos filtres.</li>
+                            <li><strong>Synchronisation Windows Explorer en Temps Réel :</strong> déposer, renommer ou supprimer un album directement dans Windows met à jour l'interface instantanément via WebSocket sans avoir à recharger l'application (F5).</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 10 -->
+                    <section class="guide-section" id="guide-sec-shortcuts">
+                        <h2>⌨️ 10. Raccourcis Clavier &amp; Astuces</h2>
+                        <table style="width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 10px;">
+                            <tr style="border-bottom: 1px solid var(--border-card); text-align: left;">
+                                <th style="padding: 8px 12px; color: var(--text-muted);">Touche</th>
+                                <th style="padding: 8px 12px; color: var(--text-muted);">Action</th>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Souris Précédent</span> <span class="guide-pill">Backspace</span></td>
+                                <td style="padding: 8px 12px;">Revenir de l'album en cours vers le dernier onglet de contenu précédent (Albums, Tout, Artistes...)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">N</span></td>
+                                <td style="padding: 8px 12px;">Accès direct 1-clic au Lecteur « En cours / Vidéo »</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Shift + W</span></td>
+                                <td style="padding: 8px 12px;">Ouvrir / Replier le tiroir escamotable descendant de l'Atelier</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">T</span></td>
+                                <td style="padding: 8px 12px;">Activer / Quitter le Mode Ambiance (si musique ou vidéo en cours)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Shift + T</span></td>
+                                <td style="padding: 8px 12px;">Changer d'univers visuel d'ambiance (cycle parmi les 4 thèmes d'élite)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Shift + D</span></td>
+                                <td style="padding: 8px 12px;">Basculer entre thème Sombre et Clair (adaptation temps réel des visuels d'ambiance)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">E</span></td>
+                                <td style="padding: 8px 12px;">Ouvrir / Fermer l'Égaliseur 10 Bandes DSP</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">L</span></td>
+                                <td style="padding: 8px 12px;">Afficher / Masquer la File d'attente (Queue Drawer)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">P</span></td>
+                                <td style="padding: 8px 12px;">Activer / Désactiver le Mode Soirée (Party Lock avec PIN)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Espace</span></td>
+                                <td style="padding: 8px 12px;">Lecture / Pause universelle (Audio ou Vidéo)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">← / →</span></td>
+                                <td style="padding: 8px 12px;">Reculer / Avancer de 5 secondes</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Shift + ← / →</span></td>
+                                <td style="padding: 8px 12px;">Piste précédente / Piste suivante</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">↑ / ↓</span></td>
+                                <td style="padding: 8px 12px;">Ajuster le volume (±5%)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">M</span></td>
+                                <td style="padding: 8px 12px;">Couper / Rétablir le son (Mute)</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Molette Souris</span></td>
+                                <td style="padding: 8px 12px;">Survol de la barre de volume = réglage direct du son</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Échap</span></td>
+                                <td style="padding: 8px 12px;">Fermer tiroir Atelier / modale active / file d'attente / quitter Mode Ambiance</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">F11</span></td>
+                                <td style="padding: 8px 12px;">Basculer en Plein Écran Universel</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">F12</span></td>
+                                <td style="padding: 8px 12px;">Minimiser l'application dans la barre des tâches</td>
+                            </tr>
+                            <tr style="border-bottom: 1px solid rgba(255,255,255,0.04);">
+                                <td style="padding: 8px 12px;"><span class="guide-pill">Systray</span></td>
+                                <td style="padding: 8px 12px;">Clic gauche sur l'icône près de l'horloge Windows = Afficher / Masquer instantanément</td>
+                            </tr>
+                        </table>
+                    </section>
+                </main>
+            </div>
+        </div>
+    </div>

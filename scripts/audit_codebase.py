@@ -92,8 +92,15 @@ def run_audit():
     print("\n--- 2. DOM ELEMENT IDS AUDIT (JS References vs index.html) ---")
     index_html_path = Path("frontend/index.html")
     index_html = index_html_path.read_text(encoding="utf-8")
-    
-    html_ids = set(re.findall(r'id=["\']([a-zA-Z0-9_\-]+)["\']', index_html))
+    partials_dir = Path("frontend/partials")
+    if partials_dir.exists():
+        all_html_text = index_html + "\n" + "\n".join(
+            p.read_text(encoding="utf-8") for p in sorted(partials_dir.rglob("*.html"))
+        )
+    else:
+        all_html_text = index_html
+
+    html_ids = set(re.findall(r'id=["\']([a-zA-Z0-9_\-]+)["\']', all_html_text))
     print(f"Unique HTML IDs in frontend/index.html: {len(html_ids)}")
 
     js_id_refs = []

@@ -1,4 +1,5 @@
 import asyncio
+import re
 import sys
 from pathlib import Path
 
@@ -81,11 +82,34 @@ async def app_shutdown_sync_watcher():
         pass
 
 
+_HTML_INCLUDE_RE = re.compile(
+    r"^[ \t]*<!--\s*@include\s+partials/([a-zA-Z0-9_]+(?:/[a-zA-Z0-9_]+)*\.html)\s*-->[ \t]*$",
+    re.MULTILINE,
+)
+
+
+def render_index_html(frontend_dir: Path) -> str:
+    index_path = frontend_dir / "index.html"
+    content = index_path.read_text(encoding="utf-8")
+    partials_root = (frontend_dir / "partials").resolve()
+
+    def _replace_include(match: re.Match) -> str:
+        rel_name = match.group(1)
+        part_path = (partials_root / rel_name).resolve()
+        if not part_path.is_relative_to(partials_root) or not part_path.is_file():
+            logger.error(f"Fragment HTML introuvable ou non autorisé : partials/{rel_name}")
+            return ""
+        part_text = part_path.read_text(encoding="utf-8")
+        return part_text[:-1] if part_text.endswith("\n") else part_text
+
+    return _HTML_INCLUDE_RE.sub(_replace_include, content)
+
+
 @app.get("/")
 async def get_index():
     index_path = FRONTEND_DIR / "index.html"
     if index_path.exists():
-        content = index_path.read_text(encoding="utf-8")
+        content = render_index_html(FRONTEND_DIR)
         return HTMLResponse(content=content, headers={"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"})
     return HTMLResponse("<h1>SoundStash Frontend introuvable</h1>", status_code=404)
 

@@ -1,0 +1,766 @@
+            <!-- ONGLET 2: UNIFORMISER & ÉDITER -->
+            <section id="tab-editor" class="tab-pane">
+                <div class="card editor-card">
+                    <!-- Sélecteur de source : Dossier Temporaire vs Collection Musicale -->
+                    <div class="editor-source-selector-bar" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap;">
+                        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                            <!-- Sources principales -->
+                            <div class="source-toggle-group">
+                                <button type="button" id="editor-source-temp-btn" class="source-toggle-btn active" title="Éditer les albums téléchargés dans le dossier temporaire">
+                                    📁 Dossier Temporaire (<span id="editor-temp-count-badge">0</span>)
+                                </button>
+                                <button type="button" id="editor-source-collection-btn" class="source-toggle-btn" title="Gérer et éditer les albums de votre collection">
+                                    💿 Ma Collection (<span id="editor-collection-count-badge">0</span>)
+                                </button>
+                                <button type="button" id="editor-source-videos-btn" class="source-toggle-btn" title="Gérer et modifier les clips et concerts de votre vidéothèque">
+                                    🎬 Ma Vidéothèque (<span id="editor-videos-count-badge">0</span>)
+                                </button>
+                                <button type="button" id="editor-source-covers-btn" class="source-toggle-btn" title="Galerie visuelle de toutes les jaquettes de la collection">
+                                    🖼️ Jaquettes (<span id="editor-covers-count-badge">0</span>)
+                                </button>
+                            </div>
+
+                            <!-- Sous-modes : Album individuel vs Tags par lot -->
+                            <div id="editor-workmode-group" class="editor-workmode-group">
+                                <button type="button" id="editor-workmode-single-btn" class="workmode-toggle-btn active" title="Éditer un album individuel avec le détail de ses pistes">
+                                    <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                                    <span>Album individuel</span>
+                                </button>
+                                <button type="button" id="editor-workmode-batch-btn" class="workmode-toggle-btn" title="Éditer et uniformiser les tags par lot (Artiste, Année, Genre)">
+                                    <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg>
+                                    <span>Tags par lot (<span id="editor-genres-count-badge">0</span>)</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="editor-collection-picker-wrapper" style="display: none; align-items: center; gap: 8px; flex: 1; min-width: 240px; max-width: 580px;">
+                            <select id="editor-collection-select" class="form-control" style="font-size: 0.85rem; flex: 1; border-radius: var(--radius-sm);">
+                                <option value="">-- Choisir un album de ma collection --</option>
+                            </select>
+                        </div>
+                        <div id="editor-videos-picker-wrapper" style="display: none; align-items: center; gap: 8px; flex: 1; min-width: 240px; max-width: 580px;">
+                            <select id="editor-videos-select" class="form-control" style="font-size: 0.85rem; flex: 1; border-radius: var(--radius-sm);">
+                                <option value="">-- Choisir une vidéo de ma vidéothèque --</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Vue Éditeur Unitaire (Album individuel) -->
+                    <div id="editor-single-view">
+                    <!-- Navigation multi-albums -->
+                    <div class="album-nav-bar" id="album-nav-bar" style="display:none;">
+                        <div class="album-nav-controls" id="album-nav-controls">
+                            <button type="button" id="album-nav-prev" class="btn btn-nav" title="Album précédent (Raccourci: Alt + Gauche)">◀</button>
+                            <button type="button" id="album-nav-next" class="btn btn-nav" title="Album suivant (Raccourci: Alt + Droite)">▶</button>
+                        </div>
+                        <div id="album-nav-indicator">
+                            <span class="album-nav-badge">1 / 1</span>
+                            <span class="album-nav-sep">—</span>
+                            <span class="album-nav-title">Album</span>
+                        </div>
+                        <button type="button" id="album-nav-pos-btn" class="btn-nav-pos" title="Changer l'alignement des flèches (Gauche / Droite)">⇄ Flèches à droite</button>
+                    </div>
+                    <div class="editor-header">
+                        <div class="album-cover-box">
+                            <span id="editor-type-badge-preview" class="player-card-type-badge badge-album" title="Aperçu du badge tel qu'il apparaîtra dans votre collection (cliquez pour basculer)" style="cursor: pointer; pointer-events: auto;">ALBUM</span>
+                            <img id="editor-cover" src="/static/placeholder-cover.png" alt="Pochette d'album" referrerpolicy="no-referrer" onerror="window.handleCoverError ? window.handleCoverError(this) : (this.src='/static/placeholder-cover.svg');">
+                            <button type="button" id="btn-search-cover-ytm" class="btn-change-cover-overlay" title="Rechercher une pochette officielle en ligne">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+                                Changer jaquette
+                            </button>
+                        </div>
+                        <div class="album-meta-fields">
+                            <div class="card-header-flex" style="align-items: center; gap: 12px; flex-wrap: wrap;">
+                                <h2 class="card-title" id="editor-album-title" style="margin-bottom: 0;">Sélectionnez un album</h2>
+                                <div class="type-toggle-group" id="editor-type-toggle">
+                                    <button type="button" id="toggle-type-auto-btn" class="type-toggle-btn active" title="Détection automatique renforcée (Auto)">🤖 Auto</button>
+                                    <button type="button" id="toggle-type-album-btn" class="type-toggle-btn" title="Traiter comme un Album Studio officiel (titres purs, sans suffixes)">💿 Album</button>
+                                    <button type="button" id="toggle-type-single-btn" class="type-toggle-btn" title="Traiter comme un Single ou EP (1 à 3 titres ou tag [Single])">⚡ Single</button>
+                                    <button type="button" id="toggle-type-rip-btn" class="type-toggle-btn" title="Traiter comme un Rip Audio vidéo (contenu dans 'Singles &amp; Rips')">🎙️ Rip Audio</button>
+                                    <button type="button" id="toggle-type-playlist-btn" class="type-toggle-btn" title="Traiter comme une Playlist (dossier Playlist dédié, badges [Playlist])">📋 Playlist</button>
+                                    <button type="button" id="toggle-type-concert-btn" class="type-toggle-btn" title="Traiter comme un Concert ou Live (rangé dans Artiste / Concerts)">🎸 Concert</button>
+                                    <button type="button" id="toggle-type-video-btn" class="type-toggle-btn" title="Traiter comme un Clip Vidéo (exporté dans votre Vidéothèque)">🎬 Clip Vidéo</button>
+                                </div>
+                                <span id="editor-album-tag-status" class="badge badge-idle" style="margin-left: auto;">Temporaire</span>
+                            </div>
+                            <p class="text-muted" id="editor-album-path" style="margin: 6px 0 16px 0; font-family: var(--font-mono); font-size: 0.8rem;">Aucun dossier chargé</p>
+                            
+                            <!-- Bandeau d'information Mode Fichier Unique / Vidéo -->
+                            <div id="editor-video-mode-banner" class="alert-banner alert-info" style="display: none; align-items: center; margin-bottom: 14px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 8px; padding: 10px 14px;">
+                                <div style="display: flex; align-items: center; gap: 10px; font-size: 0.88rem; color: #fca5a5;">
+                                    <span style="font-size: 1.25rem;">🎬</span>
+                                    <div>
+                                        <strong>Mode Fichier Unique Vidéo activé</strong>
+                                        <div style="font-size: 0.8rem; color: var(--text-muted, #a6adc8); margin-top: 2px;">
+                                            Taguage simplifié : seul l'<strong>Artiste</strong> (dossier de destination) et le <strong>Titre / Nom du fichier</strong> sont requis. Les numéros de pistes et métadonnées d'albums complexes sont désactivés.
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="form-row" id="editor-album-row">
+                                <div class="form-group col" id="editor-group-album-name">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                        <label for="edit-album-name" style="margin-bottom: 0;">Nom de l'Album :</label>
+                                        <span id="album-collection-match-badge" class="badge badge-sm" style="display: none; font-size: 0.72rem; padding: 1px 7px;"></span>
+                                    </div>
+                                    <input type="text" id="edit-album-name" list="editor-albums-datalist" autocomplete="off" placeholder="Ex: Violator, Discovery...">
+                                    <datalist id="editor-albums-datalist"></datalist>
+                                </div>
+                                <div class="form-group col" id="editor-group-album-artist">
+                                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                                        <label for="edit-album-artist" id="edit-album-artist-label" style="margin-bottom: 0;">Artiste de l'Album :</label>
+                                        <span id="artist-collection-match-badge" class="badge badge-sm" style="display: none; font-size: 0.72rem; padding: 1px 7px;"></span>
+                                    </div>
+                                    <input type="text" id="edit-album-artist" list="editor-artists-datalist" autocomplete="off" placeholder="Ex: Depeche Mode, Daft Punk...">
+                                    <datalist id="editor-artists-datalist"></datalist>
+                                </div>
+                            </div>
+
+                            <div class="form-row" id="editor-year-genre-row">
+                                <div class="form-group col" id="editor-group-album-year">
+                                    <label for="edit-album-year">Année (YYYY) :</label>
+                                    <input type="text" id="edit-album-year" list="editor-years-datalist" autocomplete="off" placeholder="Ex: 2024">
+                                    <datalist id="editor-years-datalist"></datalist>
+                                </div>
+                                <div class="form-group col" id="editor-group-album-genre">
+                                    <label for="edit-album-genre">Genre :</label>
+                                    <div class="input-with-button">
+                                        <input type="text" id="edit-album-genre" list="genres-datalist" autocomplete="off" placeholder="Ex: Variété française, Pop, Rock...">
+                                        <button type="button" id="detect-genre-btn" class="btn btn-secondary" title="Rechercher et détecter automatiquement le genre officiel via iTunes / MusicBrainz" style="white-space: nowrap; font-size: 0.82rem; padding: 0 10px;">
+                                            🔍 Détecter
+                                        </button>
+                                        <button type="button" id="apply-genre-to-all-btn" class="btn btn-secondary" title="Appliquer ce genre à toutes les pistes du tableau ci-dessous" style="white-space: nowrap; font-size: 0.82rem; padding: 0 10px;">
+                                            ⚡ Appliquer à tous
+                                        </button>
+                                    </div>
+                                    <datalist id="genres-datalist">
+                                        <option value="Variété française">
+                                        <option value="Chanson française">
+                                        <option value="Pop">
+                                        <option value="Rock">
+                                        <option value="Hard Rock">
+                                        <option value="Metal">
+                                        <option value="Hip-hop/Rap">
+                                        <option value="Musique électronique">
+                                        <option value="Bande originale">
+                                        <option value="Classique">
+                                        <option value="Jazz">
+                                        <option value="Blues">
+                                        <option value="R&B/Soul">
+                                        <option value="Reggae">
+                                        <option value="Folk">
+                                        <option value="Country">
+                                        <option value="Musiques du monde">
+                                        <option value="Ambiance">
+                                    </datalist>
+                                </div>
+                            </div>
+
+                            <!-- Rangée 1 : Outils d'inspection, d'enrichissement & Gestion temporaire -->
+                            <div class="editor-tools-bar">
+                                <div class="editor-tools-group-left">
+                                    <button id="editor-play-album-btn" class="btn btn-secondary btn-sm" title="Écouter cet album dans le Lecteur Audio" style="display: inline-flex; align-items: center; gap: 5px;">
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                                        Écouter l'album
+                                    </button>
+                                    <button id="musicbrainz-magic-tag-btn" class="btn btn-primary btn-sm" title="Identifier l'album sur MusicBrainz et récupérer automatiquement tous les tags officiels (titres propres, featurings, année, genre, numérotation séquentielle continue)" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M7.5 5.6L5 7l1.4-2.5L5 2l2.5 1.4L10 2l-1.4 2.5L10 7 7.5 5.6zm12 9.8L22 14l-1.4 2.5L22 19l-2.5-1.4L17 19l1.4-2.5L17 14l2.5 1.4zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5L22 2zm-7.63 5.29c-.39-.39-1.02-.39-1.41 0L1.29 18.96c-.39.39-.39 1.02 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05c.39-.39.39-1.02 0-1.41l-2.33-2.35zm-1.06 3.53l-1.41-1.41 1.41-1.41 1.41 1.41-1.41 1.41z"/></svg>
+                                        <span>Tags MusicBrainz</span>
+                                    </button>
+                                    <button id="musicbrainz-lookup-btn" class="btn btn-secondary btn-sm" title="Récupérer uniquement les crédits feat. depuis MusicBrainz et les appliquer aux pistes" style="display: none;">
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                                        feat. MusicBrainz
+                                    </button>
+                                    <button id="open-folder-btn" class="btn btn-secondary btn-sm" title="Ouvrir le dossier dans l'explorateur">
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                                        Ouvrir Dossier
+                                    </button>
+                                </div>
+                                <div class="editor-tools-group-right">
+                                    <button id="delete-current-album-btn" class="btn btn-danger-subtle btn-sm" title="Supprimer cet album du dossier temporaire">
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                                        <span id="delete-current-album-label">Supprimer (Temp)</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <hr class="editor-divider">
+
+                            <!-- Rangée 2 : Actions principales de validation et d'export -->
+                            <div class="editor-actions-bar">
+                                <div class="editor-actions-group-left">
+                                    <button id="apply-uniform-btn" class="btn btn-success" title="Sauvegarder les tags (titres, artistes, album) et renommer les fichiers">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg>
+                                        Sauvegarder les tags
+                                    </button>
+                                    <span id="editor-dirty-indicator" class="badge badge-warning" style="display:none;">⚠ Non sauvegardé</span>
+                                    <button type="button" class="btn btn-ghost btn-sm" id="editor-reset-draft-btn" style="display:none; padding: 3px 8px; font-size: 0.78rem; gap: 4px; align-items: center;" title="Rétablir les tags d'origine du disque et annuler le brouillon">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>
+                                        Rétablir l'original
+                                    </button>
+                                </div>
+                                <div class="editor-actions-group-right">
+                                    <!-- Action directe rapide Vidéothèque (affiché en mode Vidéo) -->
+                                    <button id="direct-video-export-btn" class="btn btn-primary" style="display: none; background: #ef4444; border-color: #dc2626;" title="Ranger directement cette vidéo dans votre Vidéothèque sous le dossier de l'artiste">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>
+                                        🎬 Ranger dans la Vidéothèque
+                                    </button>
+                                    <button id="open-export-modal-btn" class="btn btn-primary" title="Exporter cet album finalisé vers votre bibliothèque musicale">
+                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
+                                        Exporter l'Album
+                                    </button>
+                                    <button type="button" id="btn-editor-export-cart" class="btn btn-secondary" title="Ajouter cet album ou vidéo au panier d'exportation de l'Atelier">
+                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                        Panier d'export
+                                    </button>
+                                    <button id="export-all-editor-btn" class="btn btn-secondary" title="Exporter tous les albums du dossier temporaire">
+                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
+                                        Tout exporter
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Panneau d'Export Déroulant -->
+                    <div id="export-panel" class="export-box" style="display: none;">
+                        <h3 class="export-title" id="export-panel-title">Export Finalisé : <code>Artiste / Album / Pistes</code></h3>
+                        <p class="text-muted" id="export-panel-desc" style="font-size: 0.85rem; margin-bottom: 12px;">L'album sera copié ou déplacé dans la structure hiérarchique propre selon les métadonnées définies ci-dessus.</p>
+
+                        <!-- Prévisualisation intelligente de l'export -->
+                        <div id="smart-export-preview-card" style="display: none; background: rgba(137, 180, 250, 0.08); border: 1px solid rgba(137, 180, 250, 0.3); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
+                            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+                                <span style="font-size: 1.1rem;">✨</span>
+                                <strong style="color: var(--accent, #89b4fa); font-size: 0.9rem;">Exportation Intelligente vers votre collection :</strong>
+                            </div>
+                            <p id="smart-export-dest-text" style="font-family: var(--font-mono, monospace); font-size: 0.82rem; margin: 0; color: var(--text, #cdd6f4); word-break: break-all;"></p>
+                            <div id="smart-export-conflict-alert" style="display: none; margin-top: 10px; padding: 10px; background: rgba(249, 226, 175, 0.1); border: 1px solid var(--warning, #f9e2af); border-radius: 6px;">
+                                <div style="display: flex; align-items: center; gap: 6px; color: var(--warning, #f9e2af); font-weight: 600; font-size: 0.85rem; margin-bottom: 6px;">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+                                    <span id="smart-export-conflict-msg">Cet album existe déjà dans votre collection</span>
+                                </div>
+                                <div style="display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; margin-top: 6px;">
+                                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                                        <input type="radio" name="export-conflict-choice" value="merge" checked>
+                                        <span><strong>Fusionner</strong> (Recommandé : complète les pistes sans altérer vos fichiers)</span>
+                                    </label>
+                                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                                        <input type="radio" name="export-conflict-choice" value="distinct">
+                                        <span><strong>Créer une version distincte</strong> (ex: [Album] (Web))</span>
+                                    </label>
+                                    <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+                                        <input type="radio" name="export-conflict-choice" value="overwrite">
+                                        <span><strong>Remplacer entièrement</strong> (Écraser les pistes existantes)</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="form-group" id="editor-export-dest-group">
+                            <label for="export-dir-input">Dossier de destination racine :</label>
+                            <div class="input-with-button">
+                                <input type="text" id="export-dir-input" placeholder="Sélectionnez ou collez un dossier...">
+                                <button type="button" id="browse-export-btn" class="btn btn-secondary">Parcourir...</button>
+                            </div>
+                            <div class="quick-dest-group" id="editor-quick-dest-group">
+                                <span class="quick-label">Raccourcis :</span>
+                                <button type="button" class="btn quick-dest-btn" data-target="export-dir-input" data-dest="downloads" title="Dossier Téléchargements\SoundStash">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                    Téléchargements (Défaut)
+                                </button>
+                                <button type="button" class="btn quick-dest-btn" data-target="export-dir-input" data-dest="desktop" title="Bureau\SoundStash">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z"/></svg>
+                                    Bureau
+                                </button>
+                                <button type="button" class="btn quick-dest-btn" data-target="export-dir-input" data-dest="music" title="Dossier Musique direct">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                                    Musique
+                                </button>
+                            </div>
+                            <p id="editor-export-dest-smart-hint" style="display: none; font-size: 0.82rem; margin-top: 6px; color: var(--accent, #89b4fa);">
+                                🔒 Destination gérée automatiquement par l'Export Intelligent vers votre collection (détails ci-dessus).
+                            </p>
+                        </div>
+                        <div class="form-options">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="delete-temp-checkbox" checked>
+                                <span>Supprimer le dossier temporaire de travail après export réussi</span>
+                            </label>
+                        </div>
+                        <div style="display: flex; gap: 10px; margin-top: 14px;">
+                            <button id="confirm-export-btn" class="btn btn-success">
+                                Confirmer l'Exportation
+                            </button>
+                            <button id="cancel-export-btn" class="btn btn-secondary">
+                                Annuler
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Bandeau d'avertissement de pistes manquantes -->
+                    <div id="editor-warning-banner" class="alert-banner alert-warning" style="display: none; align-items: center; justify-content: space-between;">
+                        <div style="display: flex; align-items: center; gap: 12px; flex: 1;">
+                            <div class="alert-banner-icon">
+                                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
+                            </div>
+                            <div class="alert-banner-content">
+                                <strong id="editor-warning-title">Attention : Pistes manquantes détectées</strong>
+                                <p id="editor-warning-text" style="margin: 4px 0 0 0; font-size: 0.85rem;">Certaines pistes de cet album semblent absentes ou indisponibles sur la source.</p>
+                            </div>
+                        </div>
+                        <button type="button" id="editor-reconstitute-btn" class="btn btn-primary btn-sm" style="white-space: nowrap; margin-left: 12px;">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z"/></svg>
+                            Reconstituer l'album...
+                        </button>
+                    </div>
+
+                    <!-- Tableau des pistes -->
+                    <div class="tracks-table-container">
+                        <table class="tracks-table">
+                            <thead>
+                                <tr>
+                                    <th id="th-track-num" style="width: 75px;">N° Piste</th>
+                                    <th id="th-track-title" style="width: 28%; min-width: 180px;">Titre</th>
+                                    <th id="th-track-artist" style="width: 20%; min-width: 140px;">Artiste</th>
+                                    <th id="th-track-genre" style="width: 220px; min-width: 180px;">Genre</th>
+                                    <th>Fichier Actuel</th>
+                                    <th style="width: 110px; text-align: center;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tracks-table-body">
+                                <tr>
+                                    <td colspan="6" class="table-empty-cell">
+                                        <div class="table-empty-state">
+                                            <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor">
+                                                <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                                            </svg>
+                                            <span>Aucune piste chargée — Sélectionnez un album ou lancez un téléchargement.</span>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    </div><!-- /#editor-single-view -->
+
+                    <!-- Vue Édition des Genres par Lot (Batch & Quick Genre Tagging) -->
+                    <div id="editor-genre-batch-view" style="display: none;">
+                        <div class="genre-batch-header-card">
+                            <div class="genre-batch-top-controls">
+                                <!-- Recherche temps réel dans la liste -->
+                                <div class="genre-batch-search-box">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                                    <input type="text" id="genre-batch-search-input" placeholder="Filtrer par artiste, album, année ou genre..." autocomplete="off">
+                                    <button type="button" id="genre-batch-search-clear" class="btn-clear-search" style="display: none;" title="Effacer la recherche">✕</button>
+                                </div>
+
+                                <!-- Boutons de sélection rapide -->
+                                <div class="genre-batch-selection-actions">
+                                    <button type="button" id="genre-batch-select-all-btn" class="btn btn-secondary btn-sm" title="Sélectionner tous les albums visibles">Tout cocher</button>
+                                    <button type="button" id="genre-batch-deselect-all-btn" class="btn btn-secondary btn-sm" title="Désélectionner tout">Tout décocher</button>
+                                    <button type="button" id="genre-batch-refresh-btn" class="btn btn-secondary btn-sm" title="Rafraîchir la liste">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Panneau d'attribution par lot -->
+                            <div class="genre-batch-apply-panel">
+                                <div class="genre-batch-apply-left" style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <!-- Artiste cible -->
+                                    <div class="batch-field-wrap" style="display: flex; align-items: center; gap: 5px;">
+                                        <label for="batch-target-artist-input" style="font-weight: 600; font-size: 0.82rem; margin: 0; white-space: nowrap;">Artiste :</label>
+                                        <input type="text" id="batch-target-artist-input" placeholder="Ex: Black Label Society" style="width: 155px; padding: 5px 8px; font-size: 0.82rem; border-radius: var(--radius-sm); background: var(--bg-surface); border: 1px solid var(--border-color); color: var(--text-main);" autocomplete="off">
+                                    </div>
+
+                                    <!-- Genre cible -->
+                                    <div class="batch-field-wrap" style="display: flex; align-items: center; gap: 5px;">
+                                        <label for="genre-batch-target-input" style="font-weight: 600; font-size: 0.82rem; margin: 0; white-space: nowrap;">Genre :</label>
+                                        <div class="genre-batch-input-wrap" style="min-width: 135px; max-width: 175px;">
+                                            <input type="text" id="genre-batch-target-input" list="genre-batch-datalist" placeholder="Ex: Hard Rock..." style="width: 100%; padding: 5px 8px; font-size: 0.82rem; border-radius: var(--radius-sm); background: var(--bg-surface); border: 1px solid var(--border-color); color: var(--text-main);" autocomplete="off">
+                                            <datalist id="genre-batch-datalist"></datalist>
+                                        </div>
+                                    </div>
+
+                                    <!-- Année cible -->
+                                    <div class="batch-field-wrap" style="display: flex; align-items: center; gap: 5px; flex-shrink: 0;">
+                                        <label for="batch-target-year-input" style="font-weight: 600; font-size: 0.82rem; margin: 0; white-space: nowrap;">Année :</label>
+                                        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="batch-target-year-input" placeholder="Ex: 2000" style="width: 76px; min-width: 76px; flex-shrink: 0; text-align: center; padding: 5px 6px; font-size: 0.82rem; border-radius: var(--radius-sm); background: var(--bg-surface); border: 1px solid var(--border-color); color: var(--text-main); font-family: var(--font-mono);" autocomplete="off">
+                                    </div>
+
+                                    <!-- Bouton Appliquer les tags renseignés -->
+                                    <button type="button" id="genre-batch-apply-btn" class="btn btn-primary" disabled title="Appliquer les tags renseignés (Artiste, Genre et/ou Année) aux albums cochés">
+                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
+                                        <span>Appliquer (<span id="genre-batch-selected-count">0</span>)</span>
+                                    </button>
+
+                                    <!-- Bouton Détecter Années officielles par lot -->
+                                    <button type="button" id="batch-detect-years-btn" class="btn btn-secondary btn-sm" disabled title="Détecter et corriger automatiquement les années réelles des albums cochés via MusicBrainz / iTunes">
+                                        ⚡ Années officielles (<span id="batch-detect-count">0</span>)
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Puces de genres rapides (Quick Presets) -->
+                            <div class="genre-batch-presets-container">
+                                <span class="genre-presets-label">Genres fréquents :</span>
+                                <div id="genre-batch-preset-chips" class="genre-preset-chips">
+                                    <!-- Rempli dynamiquement -->
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tableau de sélection & attribution -->
+                        <div class="genre-batch-table-container">
+                            <table class="tracks-table genre-batch-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width: 38px; min-width: 38px; text-align: center;">
+                                            <input type="checkbox" id="genre-batch-master-checkbox" title="Tout sélectionner / désélectionner">
+                                        </th>
+                                        <th style="width: 48px; min-width: 48px; text-align: center;">Jaquette</th>
+                                        <th style="width: 26%; min-width: 140px;">Album / Playlist</th>
+                                        <th style="width: 20%; min-width: 120px;">Artiste</th>
+                                        <th class="col-year" style="width: 154px; min-width: 154px; text-align: center; white-space: nowrap;" title="Corriger l'année de sortie ou détecter l'année officielle via MusicBrainz / iTunes">Année ⚡</th>
+                                        <th style="width: 135px; min-width: 120px;">Genre Actuel</th>
+                                        <th style="width: 170px; min-width: 150px; text-align: right;">Action Rapide</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="genre-batch-table-body">
+                                    <tr>
+                                        <td colspan="7" class="table-empty-cell">
+                                            <div class="table-empty-state">
+                                                <span>Chargement des albums...</span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div><!-- /#editor-genre-batch-view -->
+
+                    <!-- Vue Galerie des Jaquettes (Onglet Jaquettes) -->
+                    <div id="editor-covers-gallery-view" style="display: none;">
+                        <div class="genre-batch-header-card" style="margin-bottom: 16px;">
+                            <div class="genre-batch-top-controls" style="display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;">
+                                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                                    <div class="genre-batch-scope-group" id="covers-gallery-scope-group">
+                                        <button type="button" class="genre-scope-btn active" data-scope="all" title="Tous les albums de la collection">
+                                            💿 Tous (<span id="covers-filter-count-all">0</span>)
+                                        </button>
+                                        <button type="button" class="genre-scope-btn" data-scope="has" title="Albums avec pochette présente">
+                                            ✓ Avec jaquette (<span id="covers-filter-count-has">0</span>)
+                                        </button>
+                                        <button type="button" class="genre-scope-btn" data-scope="missing" title="Albums sans pochette ou avec placeholder">
+                                            ⚠️ Sans jaquette (<span id="covers-filter-count-missing">0</span>)
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div style="display: flex; align-items: center; gap: 10px; flex: 1; max-width: 380px; justify-content: flex-end;">
+                                    <div class="search-input-wrapper" style="width: 100%;">
+                                        <input type="text" id="covers-gallery-search" class="form-control" placeholder="Filtrer un album ou un artiste..." style="font-size: 0.85rem; padding: 7px 12px; border-radius: var(--radius-sm);">
+                                    </div>
+                                    <button type="button" id="covers-gallery-refresh-btn" class="btn btn-secondary btn-sm" title="Recharger les jaquettes" style="white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                                        Actualiser
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- État de chargement -->
+                        <div id="covers-gallery-loading" class="search-loading" style="padding: 40px; display: none;">
+                            <div class="spinner"></div>
+                            <p style="margin-top: 12px;">Chargement de la galerie des jaquettes...</p>
+                        </div>
+
+                        <!-- État vide -->
+                        <div id="covers-gallery-empty" class="text-muted" style="text-align: center; padding: 40px; display: none;">
+                            Aucun album correspondant trouvé dans la collection.
+                        </div>
+
+                        <!-- Grille des cartes jaquettes -->
+                        <div id="covers-gallery-grid" class="covers-gallery-grid">
+                            <!-- Cartes d'albums générées dynamiquement en JS -->
+                        </div>
+                    </div><!-- /#editor-covers-gallery-view -->
+                </div>
+            </section>
+
+            <!-- ONGLET 3: BIBLIOTHÈQUE & EXPORTS -->
+            <section id="tab-library" class="tab-pane">
+                <!-- Section A: Temporaires -->
+                <div class="card">
+                    <div class="library-header-wrap">
+                        <div>
+                            <h2 class="card-title" style="margin-bottom: 4px;">Dossier Temporaire (En cours de traitement)</h2>
+                            <p class="text-muted" style="font-size: 0.85rem;">Albums téléchargés dans <code>temp_downloads/</code> attendant d'être uniformisés et exportés.</p>
+                        </div>
+                        <div class="library-actions-group">
+                            <button type="button" id="refresh-library-btn" class="btn btn-secondary btn-sm" title="Actualiser la liste">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                                Actualiser
+                            </button>
+                            <button type="button" id="open-temp-folder-btn" class="btn btn-secondary btn-sm" title="Ouvrir le dossier temporaire dans l'Explorateur Windows">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
+                                Ouvrir dossier
+                            </button>
+                            <button id="export-all-btn" class="btn btn-success btn-sm" title="Exporter tous les albums temporaires d'un coup vers votre dossier final">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
+                                Tout exporter
+                            </button>
+                            <button id="clear-temp-btn" class="btn btn-danger-subtle btn-sm" title="Vider l'intégralité du dossier temporaire">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                                Vider temporaire
+                            </button>
+                        </div>
+                    </div>
+                    <div class="albums-grid" id="temp-albums-grid" style="margin-top: 16px;">
+                        <p class="text-muted">Chargement...</p>
+                    </div>
+                </div>
+
+                <!-- Section B: Contenus Externes & Imports Locaux -->
+                <div class="card" id="external-temp-card" style="margin-top: 24px;">
+                    <div class="library-header-wrap">
+                        <div>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <h2 class="card-title" style="margin-bottom: 0;">🌐 Contenus Externes & Imports Locaux</h2>
+                                <span id="external-count-badge" class="badge badge-sm" style="display: none; background: var(--accent, #89b4fa); color: #111; font-weight: 600;">0</span>
+                            </div>
+                            <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
+                                Téléchargements tiers (SoundCloud, Bandcamp, Dailymotion...) et fichiers importés localement. 
+                                <span style="color: var(--accent, #89b4fa); font-weight: 500;">Artiste et Titre requis</span> pour exporter vers votre bibliothèque musicale.
+                            </p>
+                        </div>
+                        <div class="library-actions-group">
+                            <button type="button" id="refresh-external-btn" class="btn btn-secondary btn-sm" title="Actualiser la liste des contenus externes">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
+                                Actualiser
+                            </button>
+                            <button type="button" id="open-external-folder-btn" class="btn btn-secondary btn-sm" title="Ouvrir le dossier des contenus externes dans l'Explorateur">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
+                                Ouvrir dossier
+                            </button>
+                            <button type="button" id="open-hors-analyse-btn" class="btn btn-secondary btn-sm" style="display: none; border-color: var(--warning, #f59e0b); color: var(--warning, #f59e0b);" title="Ouvrir la zone des fichiers non-médias isolés">
+                                ⚠️ Fichiers isolés (<span id="hors-analyse-count">0</span>)
+                            </button>
+                        </div>
+                    </div>
+                    <div class="albums-grid" id="external-albums-grid" style="margin-top: 16px;">
+                        <p class="text-muted">Aucun contenu externe en attente.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ONGLET 4: EXPORTATION & BALADEUR (AUDIO & VIDÉO) v5.0.1 -->
+            <section id="tab-export" class="tab-pane">
+                <div class="card export-card">
+                    <!-- En-tête -->
+                    <div class="export-header">
+                        <div class="export-title-group">
+                            <h2>
+                                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                Exportation &amp; Baladeur
+                            </h2>
+                            <p>Exportez facilement vos albums, morceaux et vidéos vers une clé USB, un dossier de sauvegarde ou un baladeur.</p>
+                        </div>
+                        <div style="display: flex; align-items: center; gap: 10px;">
+                            <label class="export-radio-label" style="background: rgba(0, 240, 255, 0.08); border-color: rgba(0, 240, 255, 0.25); padding: 6px 12px; font-weight: 600;">
+                                <input type="checkbox" id="export-all-library-checkbox">
+                                <span>⚡ Exporter toute ma collection</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Zone Panier d'Exportation -->
+                    <div class="export-section-card" id="export-cart-section-card">
+                        <div class="export-section-title">
+                            <span>📦 Panier d'exportation</span>
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <button type="button" id="export-open-picker-btn" class="btn btn-secondary btn-sm" title="Ajouter des albums, morceaux ou vidéos au panier">
+                                    ➕ Ajouter du contenu...
+                                </button>
+                                <button type="button" id="export-clear-cart-btn" class="btn btn-secondary btn-sm" title="Vider le panier d'export">
+                                    🗑️ Vider
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="export-cart-summary-bar">
+                            <div class="export-cart-badges">
+                                <span class="cart-pill audio-pill">💿 <span id="export-cart-albums-count">0</span> album(s)</span>
+                                <span class="cart-pill audio-pill">🎵 <span id="export-cart-audio-count">0</span> morceau(x)</span>
+                                <span class="cart-pill video-pill">🎬 <span id="export-cart-video-count">0</span> vidéo(s)</span>
+                            </div>
+                            <span class="text-muted" style="font-size: 0.80rem;">💾 Panier persistant sauvegardé automatiquement</span>
+                        </div>
+
+                        <!-- Liste déroulante des éléments dans le panier -->
+                        <div class="export-cart-items-list" id="export-cart-items-list"></div>
+                        <div class="export-cart-empty-state" id="export-cart-empty-state">
+                            <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" style="opacity: 0.4;"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                            <span>Votre panier d'exportation est actuellement vide.</span>
+                            <span style="font-size: 0.80rem; opacity: 0.7;">Cliquez sur <strong>« ➕ Ajouter du contenu... »</strong> ou cochez <strong>« ⚡ Exporter toute ma collection »</strong> ci-dessus.</span>
+                        </div>
+                    </div>
+
+                    <!-- Formulaire de paramétrage (masqué pendant l'exportation en cours) -->
+                    <div id="export-settings-form-panel" style="display: flex; flex-direction: column; gap: 16px;">
+                        <div class="export-grid-settings">
+                            <!-- Nom de l'export -->
+                            <div class="export-form-group">
+                                <label for="export-name-input">1. Nom de l'exportation :</label>
+                                <input type="text" id="export-name-input" class="export-input" placeholder="Ex: Voyage 2026, Clé USB Voiture..." value="Export SoundStash">
+                                <span class="text-muted" style="font-size: 0.76rem;">Créera un dossier <code>Export SoundStash [Nom]</code> contenant les dossiers <code>Audio</code> et <code>Video</code>.</span>
+                            </div>
+
+                            <!-- Destination -->
+                            <div class="export-form-group">
+                                <label for="export-dest-input">2. Dossier de destination :</label>
+                                <div class="export-dest-input-wrap">
+                                    <input type="text" id="export-dest-input" class="export-input" placeholder="Par défaut : Bureau\Export SoundStash">
+                                    <button type="button" id="export-browse-dest-btn" class="btn btn-secondary btn-sm" title="Parcourir vos disques ou clés USB">Parcourir...</button>
+                                </div>
+                                <div class="quick-dest-group" style="margin-top: 4px;">
+                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="desktop" title="Bureau">Bureau</button>
+                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="music" title="Dossier Musique">Musique</button>
+                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="downloads" title="Téléchargements">Téléchargements</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="export-grid-settings">
+                            <!-- Traitement Audio -->
+                            <div class="export-section-card">
+                                <label class="export-section-title">3. Traitement Audio :</label>
+                                <div class="export-segmented-control">
+                                    <button type="button" id="export-audio-mode-copy" class="export-segment-btn active" title="Copie ultra-rapide sans perte des fichiers originaux">
+                                        ⚡ Fichiers originaux (Tel quel)
+                                    </button>
+                                    <button type="button" id="export-audio-mode-convert" class="export-segment-btn" title="Reconvertir dans un format et débit spécifiques pour votre appareil">
+                                        🔄 Reconvertir
+                                    </button>
+                                </div>
+
+                                <div id="export-audio-convert-options" style="display: none; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap;">
+                                    <div style="flex: 1; min-width: 120px;">
+                                        <label for="export-audio-format-select" style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Format cible :</label>
+                                        <select id="export-audio-format-select" class="form-control" style="font-size: 0.84rem; padding: 5px 8px;">
+                                            <option value="mp3" selected>MP3 (.mp3)</option>
+                                            <option value="aac">AAC (.m4a)</option>
+                                            <option value="ogg">OGG Vorbis (.ogg)</option>
+                                            <option value="flac">FLAC (.flac)</option>
+                                            <option value="opus">Opus (.opus)</option>
+                                        </select>
+                                    </div>
+                                    <div style="flex: 1; min-width: 120px;">
+                                        <label for="export-audio-bitrate-select" style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Qualité / Débit :</label>
+                                        <select id="export-audio-bitrate-select" class="form-control" style="font-size: 0.84rem; padding: 5px 8px;">
+                                            <option value="320k" selected>320 kbps (Qualité Maximale)</option>
+                                            <option value="256k">256 kbps (Très haute qualité)</option>
+                                            <option value="192k">192 kbps (Haute qualité standard)</option>
+                                            <option value="128k">128 kbps (Économie d'espace)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Traitement Vidéo -->
+                            <div class="export-section-card">
+                                <label class="export-section-title">4. Traitement Vidéo :</label>
+                                <div class="export-radio-options">
+                                    <label class="export-radio-label">
+                                        <input type="radio" name="export_video_mode" id="export-video-mode-copy" value="copy" checked>
+                                        <span>Conserver le format vidéo original (Dossier <code>Video</code>)</span>
+                                    </label>
+                                    <label class="export-radio-label">
+                                        <input type="radio" name="export_video_mode" id="export-video-mode-extract" value="extract_audio">
+                                        <span>Extraire l'audio en MP3 320k (Dossier <code>Audio</code>)</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Organisation des dossiers -->
+                        <div class="export-section-card">
+                            <label class="export-section-title">5. Organisation des dossiers audio :</label>
+                            <div class="export-radio-options" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px;">
+                                <label class="export-radio-label">
+                                    <input type="radio" name="export_folder_structure" value="artist_album_track" checked>
+                                    <div>
+                                        <div style="font-weight: 600;">Artiste / Album / 01 - Titre</div>
+                                        <div style="font-size: 0.76rem; color: var(--text-muted);">Structure hiérarchique classique</div>
+                                    </div>
+                                </label>
+                                <label class="export-radio-label">
+                                    <input type="radio" name="export_folder_structure" value="artist_album_combined">
+                                    <div>
+                                        <div style="font-weight: 600;">Artiste - Album / 01 - Titre</div>
+                                        <div style="font-size: 0.76rem; color: var(--text-muted);">Un seul niveau de dossier par album</div>
+                                    </div>
+                                </label>
+                                <label class="export-radio-label">
+                                    <input type="radio" name="export_folder_structure" value="flat">
+                                    <div>
+                                        <div style="font-weight: 600;">Tous les fichiers à la racine</div>
+                                        <div style="font-size: 0.76rem; color: var(--text-muted);">Format plat pour anciens autoradios</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Options supplémentaires -->
+                        <div style="display: flex; gap: 20px; flex-wrap: wrap; padding: 4px 6px;">
+                            <label class="export-radio-label" style="background: transparent;">
+                                <input type="checkbox" id="export-copy-cover-checkbox" checked>
+                                <span>Copier la jaquette (<code>cover.jpg</code>) dans chaque dossier d'album</span>
+                            </label>
+                            <label class="export-radio-label" style="background: transparent;">
+                                <input type="checkbox" id="export-generate-playlist-checkbox" checked>
+                                <span>Générer une playlist (<code>.m3u8</code>) compatible autoradios &amp; baladeurs</span>
+                            </label>
+                        </div>
+
+                        <!-- Carte de lancement -->
+                        <div class="export-launch-card">
+                            <div class="export-estimate-bar">
+                                <div class="export-estimate-metric" id="export-estimate-text">
+                                    Calcul de l'estimation en cours...
+                                </div>
+                            </div>
+                            <button type="button" id="export-launch-btn" class="btn btn-primary export-launch-btn" disabled>
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                <span>Lancer l'Exportation</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Panneau de Progression (affiché pendant l'exportation) -->
+                    <div id="export-progress-panel" class="export-progress-panel" style="display: none;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <div style="display: flex; align-items: center; gap: 8px;">
+                                <div class="spinner-small"></div>
+                                <strong style="font-size: 0.96rem; color: var(--color-primary, #00f0ff);">Exportation en cours...</strong>
+                            </div>
+                            <span id="export-progress-count-label" style="font-family: var(--font-mono); font-size: 0.88rem; font-weight: 600;">0 / 0</span>
+                        </div>
+
+                        <div class="export-progress-bar-container">
+                            <div id="export-progress-fill" class="export-progress-bar-fill"></div>
+                        </div>
+
+                        <div class="export-progress-meta-row">
+                            <div class="export-current-file-label" id="export-progress-current-file">Préparation des fichiers...</div>
+                            <strong id="export-progress-percent" style="font-family: var(--font-mono); font-size: 0.92rem; color: var(--text-main);">0%</strong>
+                        </div>
+
+                        <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
+                            <button type="button" id="export-cancel-btn" class="btn btn-secondary btn-sm" style="border-color: var(--color-danger); color: var(--color-danger);">
+                                🛑 Interrompre l'export
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>

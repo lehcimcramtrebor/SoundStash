@@ -1,0 +1,404 @@
+                <!-- ONGLET 0: RECHERCHER -->
+                <section id="tab-search" class="tab-pane active">
+                <div class="card search-card">
+                    <div class="card-header-flex">
+                        <div>
+                            <h2 class="card-title" style="margin-bottom: 2px;">Recherche en Ligne</h2>
+                            <p class="text-muted" style="font-size: 0.85rem;">Trouvez et importez directement des albums, artistes ou morceaux sans quitter l'application.</p>
+                        </div>
+                        <div id="search-session-status-wrap" style="display: flex; align-items: center;">
+                            <button type="button" id="search-session-status-badge" class="badge badge-idle" style="cursor: pointer; border: 1px solid var(--border-subtle); font-size: 0.78rem; padding: 4px 10px; display: inline-flex; align-items: center; gap: 6px; transition: all 0.2s ease; background: var(--surface-2, rgba(255,255,255,0.04));" title="Cliquer pour configurer la session YouTube dans les paramètres">
+                                <span class="session-dot" style="width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted, #777); display: inline-block;"></span>
+                                <span class="session-text">Session YouTube : Inactive</span>
+                            </button>
+                            <script>
+                                (function() {
+                                    try {
+                                        var st = localStorage.getItem("soundstash_yt_session_status");
+                                        var b = document.getElementById("search-session-status-badge");
+                                        if (b && st === "expired") {
+                                            b.className = "badge badge-warning";
+                                            b.style.background = "rgba(245, 158, 11, 0.20)";
+                                            b.style.color = "#f59e0b";
+                                            b.style.borderColor = "rgba(245, 158, 11, 0.5)";
+                                            b.innerHTML = '<span class="session-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; display: inline-block; box-shadow: 0 0 8px #f59e0b;"></span><span class="session-text" style="font-weight: 700;">⚠️ Session expirée</span>';
+                                            b.title = "Session YouTube expirée ou mot de passe changé ! Cliquez pour importer votre nouveau cookies.txt dans les Paramètres.";
+                                        }
+                                    } catch (_) {}
+                                })();
+                            </script>
+                        </div>
+                    </div>
+
+                    <form id="search-form" class="search-form" style="margin-top: 14px;">
+                        <div class="search-bar-row">
+                            <div class="search-input-wrapper">
+                                <svg class="search-input-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                                <input type="text" id="search-query-input" placeholder="Rechercher un album, un EP, un single, un artiste, un titre ou un clip (ex: Daft Punk Discovery)..." autocomplete="off">
+                                <button type="button" id="search-clear-btn" class="search-clear-btn" style="display: none;" title="Effacer">&times;</button>
+                            </div>
+                            <button type="submit" id="search-submit-btn" class="btn btn-primary">
+                                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+                                Rechercher
+                            </button>
+                        </div>
+
+                        <!-- Filtres épurés : Type & Genre côte à côte sur une seule ligne -->
+                        <div class="search-filters-bar-unified">
+                            <div class="search-filter-dropdown-group">
+                                <label for="search-filter-type-select" class="filters-dropdown-label">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
+                                    Filtrer par type&nbsp;:
+                                </label>
+                                <select id="search-filter-type-select" class="search-filter-select" title="Filtrer les résultats de recherche par type">
+                                    <option value="all" selected>Tous les types</option>
+                                    <option value="album">💿 Albums, EPs &amp; Singles</option>
+                                    <option value="ep">📀 EPs officiels</option>
+                                    <option value="single">💿 Singles officiels</option>
+                                    <option value="artist">🎤 Artistes</option>
+                                    <option value="playlist">📑 Playlists &amp; Compilations</option>
+                                    <option value="track">🎵 Morceaux individuels</option>
+                                    <option value="video">🎬 Vidéos, Clips &amp; Concerts</option>
+                                </select>
+                            </div>
+
+                            <div class="search-filter-dropdown-group">
+                                <label for="search-filter-genre-select" class="filters-dropdown-label">
+                                    <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                                    Explorer par genre&nbsp;:
+                                </label>
+                                <select id="search-filter-genre-select" class="search-filter-select" title="Explorer la musique par genre">
+                                    <option value="" selected>Tous les genres</option>
+                                    <optgroup label="── Genres Populaires ──">
+                                        <option value="Variété française">🇫🇷 Variété française</option>
+                                        <option value="Rock">🎸 Rock</option>
+                                        <option value="Pop">🎤 Pop</option>
+                                        <option value="Électro">🎧 Électro</option>
+                                        <option value="Hip-Hop">🎤 Hip-Hop / Rap</option>
+                                        <option value="Jazz">🎷 Jazz</option>
+                                        <option value="Metal">⚡ Metal</option>
+                                        <option value="Classique">🎻 Classique</option>
+                                        <option value="Reggae">🌴 Reggae</option>
+                                        <option value="Bande originale">🎬 Bande originale (B.O.)</option>
+                                    </optgroup>
+                                    <optgroup label="── Rock & Dérivés ──">
+                                        <option value="Blues">Blues</option>
+                                        <option value="Hard Rock">Hard Rock</option>
+                                        <option value="Punk Rock">Punk Rock</option>
+                                        <option value="Grunge">Grunge</option>
+                                        <option value="Folk Rock">Folk Rock</option>
+                                        <option value="Post-Rock">Post-Rock</option>
+                                        <option value="Indie Rock">Indie Rock</option>
+                                        <option value="Rock Psychédélique">Rock Psychédélique</option>
+                                        <option value="Rock Progressif">Rock Progressif</option>
+                                    </optgroup>
+                                    <optgroup label="── Metal ──">
+                                        <option value="Heavy Metal">Heavy Metal</option>
+                                        <option value="Thrash Metal">Thrash Metal</option>
+                                        <option value="Death Metal">Death Metal</option>
+                                        <option value="Black Metal">Black Metal</option>
+                                        <option value="Metal Symphonique">Metal Symphonique</option>
+                                        <option value="Nu Metal">Nu Metal</option>
+                                        <option value="Doom Metal">Doom Metal</option>
+                                    </optgroup>
+                                    <optgroup label="── Musiques Électroniques ──">
+                                        <option value="House">House</option>
+                                        <option value="Techno">Techno</option>
+                                        <option value="Trance">Trance</option>
+                                        <option value="Synthwave">Synthwave</option>
+                                        <option value="Drum and Bass">Drum & Bass</option>
+                                        <option value="Dubstep">Dubstep</option>
+                                        <option value="Ambient">Ambient</option>
+                                        <option value="Lofi Chill">Lofi Chill</option>
+                                        <option value="Hardstyle">Hardstyle</option>
+                                        <option value="Trip-Hop">Trip-Hop</option>
+                                    </optgroup>
+                                    <optgroup label="── Urbain & Groove ──">
+                                        <option value="R&B">R&B</option>
+                                        <option value="Soul">Soul</option>
+                                        <option value="Funk">Funk</option>
+                                        <option value="Trap">Trap</option>
+                                        <option value="Drill">Drill</option>
+                                        <option value="Afrobeats">Afrobeats</option>
+                                        <option value="Reggaeton">Reggaeton</option>
+                                        <option value="Dancehall">Dancehall</option>
+                                        <option value="Ska">Ska</option>
+                                    </optgroup>
+                                    <optgroup label="── Chanson, Folk & Monde ──">
+                                        <option value="Chanson française">Chanson française</option>
+                                        <option value="Folk">Folk</option>
+                                        <option value="Country">Country</option>
+                                        <option value="Bossa Nova">Bossa Nova</option>
+                                        <option value="Flamenco">Flamenco</option>
+                                        <option value="Musique Celtique">Musique Celtique</option>
+                                        <option value="Musiques du Monde">Musiques du Monde</option>
+                                    </optgroup>
+                                    <optgroup label="── Classique & Instrumental ──">
+                                        <option value="Musique Classique">Musique Classique</option>
+                                        <option value="Opéra">Opéra</option>
+                                        <option value="Baroque">Baroque</option>
+                                        <option value="Piano solo">Piano solo</option>
+                                        <option value="Musique de film">Musique de film</option>
+                                        <option value="Musique de jeu vidéo">Musique de jeu vidéo</option>
+                                    </optgroup>
+                                    <optgroup label="── Pop & Découvertes ──">
+                                        <option value="Pop 80s">Pop 80s</option>
+                                        <option value="Disco">Disco</option>
+                                        <option value="K-Pop">K-Pop</option>
+                                        <option value="J-Pop">J-Pop</option>
+                                        <option value="Gospel">Gospel</option>
+                                        <option value="Jazz Fusion">Jazz Fusion</option>
+                                    </optgroup>
+                                </select>
+                            </div>
+                        </div>
+                    </form>
+
+                    <!-- Zone d'état et résultats -->
+                    <div id="search-state-box" class="search-state-box" style="margin-top: 18px;">
+                        <div id="search-placeholder" class="search-empty-state">
+                            <div class="empty-state-icon">
+                                <svg viewBox="0 0 24 24" width="48" height="48" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+                            </div>
+                            <p class="empty-state-title">Explorez la discographie en ligne</p>
+                            <p class="empty-state-desc">Entrez le nom d'un artiste ou d'un album pour lancer une recherche instantanée dans la discographie.</p>
+                        </div>
+
+                        <div id="search-loading" class="search-loading" style="display: none;">
+                            <div class="spinner"></div>
+                            <p id="search-loading-text">Recherche en cours...</p>
+                        </div>
+
+                        <div id="search-error" class="alert-banner alert-warning" style="display: none; margin-top: 10px;">
+                            <div class="alert-banner-content">
+                                <strong id="search-error-title">Erreur de recherche</strong>
+                                <p id="search-error-text" style="margin: 4px 0 0 0; font-size: 0.85rem;"></p>
+                            </div>
+                        </div>
+
+                        <div id="search-results-container" style="display: none; margin-top: 10px;">
+                            <!-- Bandeau Discographie Officielle (si actif) -->
+                            <div id="artist-discography-banner" class="discography-banner" style="display: none;">
+                                <div class="discography-banner-left">
+                                    <span class="discography-banner-icon">💿</span>
+                                    <div class="discography-banner-text">
+                                        <strong id="discography-banner-title">Discographie officielle</strong>
+                                        <span id="discography-banner-subtitle" class="text-muted">Albums, EPs et singles authentiques certifiés de l'artiste</span>
+                                    </div>
+                                </div>
+                                <div style="display: flex; gap: 8px; align-items: center;">
+                                    <button type="button" id="btn-banner-gap-finder" class="btn btn-sm btn-primary" style="display: inline-flex; align-items: center; gap: 6px;" title="Comparer cette discographie avec vos dossiers locaux pour voir les albums manquants">
+                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z"/></svg>
+                                        Albums manquants
+                                    </button>
+                                    <button type="button" id="btn-close-discography" class="btn btn-sm btn-secondary" title="Quitter la discographie et revenir à la recherche générale">
+                                        ✕ Retour à la recherche
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="results-header-row">
+                                <div class="results-meta-left">
+                                    <span id="search-results-count" class="text-muted" style="font-size: 0.88rem;">0 résultat</span>
+                                    <!-- Sous-filtres spécifiques aux albums, EPs et singles -->
+                                    <div id="album-subfilters-group" class="album-subfilters-group" style="display: none;">
+                                        <span class="subfilter-separator">•</span>
+                                        <div class="subfilter-pills" id="album-subfilter-pills">
+                                            <button type="button" class="subfilter-pill active" data-subfilter="all">Tous</button>
+                                            <button type="button" class="subfilter-pill" data-subfilter="lp" title="Albums complets (≥ 6 pistes)">💿 Albums Studio</button>
+                                            <button type="button" class="subfilter-pill" data-subfilter="ep" title="Mini-albums et EPs (4 à 6 pistes ou tag EP)">📀 EPs</button>
+                                            <button type="button" class="subfilter-pill" data-subfilter="single" title="Singles (1 à 3 pistes ou tag Single)">💿 Singles</button>
+                                            <button type="button" class="subfilter-pill" data-subfilter="single_ep" title="Regrouper Singles et EPs">⚡ Singles &amp; EPs</button>
+                                        </div>
+                                        <!-- Pilule de Verrouillage Artiste Strict -->
+                                        <button type="button" id="btn-strict-artist" class="btn-strict-artist" title="Masquer les albums d'autres artistes portant ce nom dans le titre (ex: hommages, reprises)">
+                                            🎯 Artiste strict
+                                        </button>
+                                    </div>
+                                    <!-- Sous-filtres rapides de catégories (actif en mode 'Tous les types') -->
+                                    <div id="all-subfilters-group" class="album-subfilters-group" style="display: none;">
+                                        <span class="subfilter-separator">•</span>
+                                        <div class="subfilter-pills" id="all-subfilter-pills">
+                                            <button type="button" class="subfilter-pill active" data-catfilter="all">Tout</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="album" title="Afficher uniquement les Albums, EPs et Singles trouvés">💿 Albums / EPs</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="track" title="Afficher uniquement les morceaux individuels">🎵 Titres</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="video" title="Afficher uniquement les vidéos, clips et concerts">🎬 Vidéos</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="artist" title="Afficher uniquement les profils d'artistes">🎤 Artistes</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="playlist" title="Afficher uniquement les playlists">📑 Playlists</button>
+                                        </div>
+                                    </div>
+                                    <!-- Filtre Masquer Déjà Possédés -->
+                                    <button type="button" id="btn-filter-hide-owned" class="subfilter-pill btn-hide-owned" title="Masquer les albums déjà présents dans votre collection ou en cours dans le dossier temporaire">
+                                        🙈 Masquer déjà possédés
+                                    </button>
+                                </div>
+
+                                <!-- Contrôle de Tri instantané -->
+                                <div class="results-sort-wrapper">
+                                    <label for="search-sort-select" class="sort-label">Trier&nbsp;:</label>
+                                    <select id="search-sort-select" class="sort-select" title="Trier les résultats affichés">
+                                        <option value="relevance" selected>🎯 Pertinence</option>
+                                        <option value="year-asc">⏳ Chronologique (Ancien ➔ Récent)</option>
+                                        <option value="year-desc">📅 Nouveautés (Récent ➔ Ancien)</option>
+                                        <option value="tracks-desc">💿 Nb de pistes (Décroissant)</option>
+                                        <option value="alpha-asc">🔤 Titre (A ➔ Z)</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div id="search-results-grid" class="search-results-grid"></div>
+
+                            <!-- Bouton Charger Plus / Pagination continue -->
+                            <div id="search-load-more-container" class="search-load-more-container" style="display: none;">
+                                <button type="button" id="search-load-more-btn" class="btn btn-secondary load-more-btn">
+                                    <span class="load-more-icon" id="search-load-more-icon">➕</span>
+                                    <span id="search-load-more-text">Voir plus de résultats</span>
+                                    <div id="search-load-more-spinner" class="spinner-small" style="display: none;"></div>
+                                </button>
+                            </div>
+
+                            <!-- Indication pour explorer par catégorie si filtre mixte sans continuation native -->
+                            <div id="search-all-hint" class="search-all-hint" style="display: none;">
+                                💡 Sélectionnez un filtre ci-dessus (<strong>💿 Albums</strong>, <strong>📑 Playlists</strong>, <strong>🎵 Morceaux</strong> ou <strong>🎬 Vidéos</strong>) pour charger davantage de résultats en continu.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ONGLET 1: TÉLÉCHARGEMENT -->
+            <section id="tab-download" class="tab-pane">
+                <div class="card form-card">
+                    <div class="card-header-flex">
+                        <h2 class="card-title" style="margin-bottom: 0;">Nouveau Téléchargement</h2>
+                        <span class="text-muted" style="font-size: 0.8rem;">Dossier temporaire : <code id="temp-dir-display" style="cursor: pointer;" title="Cliquer pour ouvrir le dossier dans l'explorateur">temp_downloads/</code></span>
+                    </div>
+                    <form id="download-form" style="margin-top: 14px;" novalidate>
+                        <div class="form-group">
+                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                                <label for="url-input" style="margin-bottom: 0;">URL Source du Média :</label>
+                                <span id="url-source-badge" class="badge-source-yt" style="display: none;">Flux Web</span>
+                            </div>
+                            <div class="input-with-button">
+                                <input type="text" id="url-input" placeholder="Collez l'URL d'un album, d'une piste ou d'une vidéo..." autocomplete="off">
+                                <button type="button" id="paste-btn" class="btn btn-secondary" title="Coller depuis le presse-papiers">Coller</button>
+                            </div>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group col">
+                                <label for="format-select">Format de Téléchargement :</label>
+                                <select id="format-select">
+                                    <option value="m4a" selected>AAC (.m4a) — Musique Haute Fidélité</option>
+                                    <option value="ogg">OGG Vorbis (.ogg)</option>
+                                    <option value="mp4">Vidéo MP4 (.mp4) — Clip Vidéo Complet</option>
+                                </select>
+                            </div>
+                            <div class="form-group col" id="audio-quality-group">
+                                <label for="quality-select">Qualité Audio :</label>
+                                <select id="quality-select">
+                                    <option value="auto" selected>Auto — Maximale sans perte (256k si abonné / 128k)</option>
+                                    <option value="256K">256 kbps (Haute Fidélité)</option>
+                                    <option value="192K">192 kbps (Réencodage)</option>
+                                    <option value="128K">128 kbps (Standard)</option>
+                                </select>
+                            </div>
+                            <div class="form-group col" id="video-quality-group" style="display: none;">
+                                <label for="video-quality-select">Qualité Vidéo :</label>
+                                <select id="video-quality-select">
+                                    <option value="1080p" selected>1080p (Full HD - Recommandé)</option>
+                                    <option value="2160p">4K (Ultra HD si disponible)</option>
+                                    <option value="1440p">2K (Quad HD)</option>
+                                    <option value="720p">720p (HD Éco)</option>
+                                    <option value="best">Meilleure qualité disponible (Auto)</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="form-options">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="auto-retag-checkbox" checked>
+                                <span>Retaggage et uniformisation automatique après téléchargement (Kid3)</span>
+                            </label>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="clean-titles-checkbox" checked>
+                                <span>Nettoyer les mentions parasites <em>(Official Audio, [Clip], ...)</em></span>
+                            </label>
+                        </div>
+
+                        <div class="form-actions">
+                            <button type="submit" id="start-download-btn" class="btn btn-primary btn-large">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                                Lancer le Téléchargement
+                            </button>
+                            <button type="button" id="cancel-download-btn" class="btn btn-danger btn-large" style="display: none;">
+                                Annuler
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Progression et Logs -->
+                <div class="card progress-card" id="progress-container" style="display: none;">
+                    <div class="progress-header">
+                        <div>
+                            <h3 id="progress-title">Téléchargement en cours...</h3>
+                            <p id="progress-subtitle" class="text-muted">Traitement en cours...</p>
+                        </div>
+                        <div class="progress-metrics">
+                            <span id="progress-speed" class="metric-badge">-- MiB/s</span>
+                            <span id="progress-eta" class="metric-badge">ETA: --:--</span>
+                        </div>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar-fill" id="progress-fill" style="width: 0%;"></div>
+                    </div>
+                    <div class="progress-meta-row">
+                        <span id="progress-item-count">Piste -- / --</span>
+                        <span id="progress-percentage">0%</span>
+                    </div>
+
+                    <!-- Logs temps réel déroulants -->
+                    <div class="console-box">
+                        <div class="console-header">
+                            <span>Console yt-dlp & Kid3 (Temps Réel)</span>
+                            <button id="clear-logs-btn" class="btn-text">Effacer</button>
+                        </div>
+                        <div class="console-body" id="console-output"></div>
+                    </div>
+                </div>
+
+                <!-- File d'Attente (Batch) -->
+                <div class="card queue-card" id="queue-container" style="display: none; margin-top: 16px;">
+                    <div class="card-header-flex">
+                        <div>
+                            <h3 class="card-title" style="margin-bottom: 2px;">
+                                File d'attente (<span id="queue-badge-count">0</span>)
+                            </h3>
+                            <p class="text-muted" style="font-size: 0.82rem;">Ces albums seront téléchargés automatiquement les uns après les autres.</p>
+                        </div>
+                        <button type="button" id="clear-queue-btn" class="btn btn-danger btn-sm" title="Vider toute la file d'attente">
+                            Tout annuler
+                        </button>
+                    </div>
+                    <div class="queue-list" id="queue-items-list" style="margin-top: 12px;"></div>
+                </div>
+
+                <!-- Module d'Import Local & Dépôt -->
+                <div class="card" id="local-import-card" style="margin-top: 20px;">
+                    <div class="card-header-flex">
+                        <div>
+                            <h3 class="card-title" style="margin-bottom: 2px;">📁 Importer des Médias Locaux</h3>
+                            <p class="text-muted" style="font-size: 0.85rem;">Ajoutez des dossiers ou des fichiers audio locaux. Ils sont copiés instantanément dans le sas <code>_imports</code> de votre collection, puis organisés et classés automatiquement par artiste et album.</p>
+                        </div>
+                        <div style="display: flex; gap: 8px;">
+                            <button type="button" id="btn-import-folder" class="btn btn-secondary btn-sm" title="Sélectionner un dossier complet à importer">📁 Choisir un Dossier...</button>
+                            <button type="button" id="btn-import-files" class="btn btn-secondary btn-sm" title="Sélectionner un ou plusieurs fichiers médias">🎵 Choisir des Fichiers...</button>
+                        </div>
+                    </div>
+                    <div id="import-drop-zone" class="import-drop-zone" style="margin-top: 14px;">
+                        <div class="drop-zone-icon">📥</div>
+                        <div class="drop-zone-text">Glissez-déposez des dossiers ou des fichiers ici</div>
+                        <div class="drop-zone-sub">Glissez vos fichiers ou dossiers musicaux • Copie immédiate dans <code>_imports</code> &amp; réorganisation automatique</div>
+                    </div>
+                </div>
+            </section>

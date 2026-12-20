@@ -47,7 +47,7 @@ main.js (Electron) → spawn python_runtime/python.exe -m uvicorn backend.app:ap
 
 | Module | Lignes | Responsabilité |
 | :--- | ---: | :--- |
-| `backend/app.py` | 147 | Point d'entrée FastAPI épuré (`startup`/`shutdown`, montage des 9 routeurs `APIRouter`, `/ws/logs`, `NoCacheStaticFiles`). |
+| `backend/app.py` | 171 | Point d'entrée FastAPI épuré (`startup`/`shutdown`, `render_index_html()` assemblant `frontend/partials/*.html` sur `GET /`, montage des 9 routeurs `APIRouter`, `/ws/logs`, `NoCacheStaticFiles`). |
 | `backend/ws_manager.py` | 138 | `ConnectionManager`, singleton `ws_manager`, `set_main_loop()`, dispatchers WebSocket & `silence_winerror_10054`. |
 | `backend/schemas.py` | 327 | 55 modèles Pydantic `BaseModel` partagés entre les routeurs. |
 | `backend/deps.py` | 219 | Helpers et constantes transverses (`AUDIO_MIME_TYPES`, `_is_safe_audio_path`, `_validate_public_http_url`, `_serve_cover_file`, `_build_cover_url`, `_scan_albums_in_dir`, `_is_tag_valid`). |

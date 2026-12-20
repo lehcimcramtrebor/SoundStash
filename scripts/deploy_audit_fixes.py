@@ -57,6 +57,13 @@ if locales_dir.exists():
         rel = f.relative_to(ROOT).as_posix()
         files_to_sync.append((rel, rel))
 
+# Ajouter dynamiquement tous les fragments HTML partiels
+partials_dir = ROOT / "frontend" / "partials"
+if partials_dir.exists():
+    for f in sorted(partials_dir.rglob("*.html")):
+        rel = f.relative_to(ROOT).as_posix()
+        files_to_sync.append((rel, rel))
+
 # Ajouter dynamiquement tous les assets
 assets_dir = ROOT / "frontend" / "assets"
 if assets_dir.exists():
