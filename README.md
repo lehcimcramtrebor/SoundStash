@@ -1,16 +1,34 @@
-# 🎵 SoundStash v7.0.0
+# 🎵 SoundStash v7.1.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
 [![Electron](https://img.shields.io/badge/Electron-33.2.1-47848F.svg)](https://www.electronjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![Python](https://python.org/)](https://python.org/)
-[![Tests](https://img.shields.io/badge/Tests-264%2F264%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-283%2F283%20passed-brightgreen.svg)]()
 [![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20Lossless%20%7C%2010--Band%20EQ-orange.svg)]()
 
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v7.1.0
+
+### 🔑 Connexion YouTube Intégrée & Rafraîchissement en 1 Clic (Zéro Extension)
+- **Connexion Directe sans Blocage Google** : Plus besoin d'installer d'extension navigateur pour générer `cookies.txt`. Depuis **Paramètres → Système → Session YouTube**, cliquez sur **« Se connecter à YouTube »** : SoundStash ouvre votre vrai navigateur Chromium installé (Google Chrome, Microsoft Edge ou Brave) dans un **profil isolé dédié** (`<userData>/youtube-auth-profile`), récupère automatiquement vos cookies de session via CDP local (100 % natif, zéro dépendance, aucun drapeau d'automatisation) dès votre retour sur YouTube Music, puis synchronise et vérifie immédiatement la session pour `yt-dlp`.
+- **Rafraîchissement Silencieux en 1 Clic** : Le bouton **« Rafraîchir la session »** renouvelle vos jetons YouTube en arrière-plan (`--headless=new`) sans même avoir à ressaisir vos identifiants.
+- **Déconnexion Propre & Secours Manuel** : Le bouton **Supprimer** efface simultanément `cookies.txt` côté backend et le profil navigateur isolé. L'import manuel de `cookies.txt`, le test en direct et l'accès dossier restent disponibles dans l'accordéon **« Méthode manuelle / avancée »**.
+
+### 📑 Exportation de Playlists Personnalisées (Audio & Vidéo)
+- **Source Playlists dans l'Onglet Exportation** : Sélectionnez directement vos playlists personnalisées (y compris hybrides audio + vidéo) au même titre que vos albums et vidéos dans la modale **« Ajouter du contenu »** (onglets *Tout / Playlists / Albums / Vidéos*).
+- **Bouton « Exporter » dans Chaque Fiche Playlist** : Un bouton dédié dans l'en-tête de chaque playlist ajoute ses éléments au panier d'exportation et ouvre l'onglet Exportation pour valider la destination et le format avant lancement.
+- **Mêmes Règles & Dédoublonnage Strict** : Transcodage FFmpeg, nommage, arborescence, pochettes et M3U8 strictement identiques à l'export standard, avec dédoublonnage inter-sources (albums + playlists) et gestion non bloquante des fichiers manquants.
+
+### 🛡️ Sécurité, i18n & Tests
+- **Respect Intégral du Mode Soirée (`PartyLock`)** sur l'exportation de playlists et la gestion de la session YouTube.
+- **Parité Bilingue FR / EN Complète** (`140/140` clés) et **283/283 tests Electron PASS** en bac à sable isolé (0 erreur console).
 
 ---
 

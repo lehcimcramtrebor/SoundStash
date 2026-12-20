@@ -856,7 +856,7 @@ class RadioManager:
             try:
                 RADIOS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
                 initial_data = {
-                    "version": "7.0.0",
+                    "version": "7.1.0",
                     "favorites": DEFAULT_CURATED_STATIONS,
                     "custom": []
                 }
