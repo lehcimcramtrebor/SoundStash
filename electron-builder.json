@@ -36,11 +36,6 @@
       "filter": ["**/*"]
     },
     {
-      "from": "scripts",
-      "to": "scripts",
-      "filter": ["**/*"]
-    },
-    {
       "from": "build",
       "to": "build",
       "filter": ["icon.ico", "icon.png"]

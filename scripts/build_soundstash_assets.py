@@ -2,14 +2,9 @@
 Générateur officiel des assets graphiques SoundStash par Helmicretro
 Produit :
 - frontend/favicon.svg
-- frontend/icon.svg
-- build/icon.svg
 - build/icon.png (512x512)
-- frontend/icon.png (512x512)
 - build/icon.ico (multi-résolution Windows : 256, 128, 64, 48, 32, 24, 16)
-- frontend/icon.ico
-- build/soundstash_logo.png
-- frontend/soundstash_logo.png
+- frontend/soundstash_logo.png (source maître conservée)
 """
 import os
 import shutil
@@ -50,12 +45,9 @@ SVG_SOUNDSTASH_ICON = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 51
 def main():
     print("=== GÉNÉRATION DES ASSETS VECTORIELS ET ICÔNES SOUNDSTASH ===")
     
-    # 1. Écrire les fichiers SVG
+    # 1. Écrire les fichiers SVG canoniques
     svg_paths = [
-        ROOT / "frontend" / "favicon.svg",
-        ROOT / "frontend" / "icon.svg",
-        ROOT / "build" / "icon.svg",
-        ROOT / "scratch" / "soundstash_icon.svg"
+        ROOT / "frontend" / "favicon.svg"
     ]
     for p in svg_paths:
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -64,9 +56,10 @@ def main():
         print(f"  ✓ SVG généré : {p}")
 
     # 2. Utiliser le crop haute fidélité du logo utilisateur ou rendu Pillow
+    master_logo = ROOT / "frontend" / "soundstash_logo.png"
     user_img = ROOT / "frontend" / "stash_logo.png"
     if not user_img.exists():
-        user_img = ROOT / "frontend" / "soundstash_logo.png"
+        user_img = master_logo
     
     im_logo = Image.open(user_img).convert("RGBA")
     raw_icon = im_logo.crop((0, 0, 40, 40))
@@ -74,8 +67,7 @@ def main():
     master_512 = raw_icon.resize((512, 512), Image.Resampling.LANCZOS)
     
     master_512.save(ROOT / "build" / "icon.png")
-    master_512.save(ROOT / "frontend" / "icon.png")
-    print(f"  ✓ PNG 512x512 enregistré dans build/icon.png et frontend/icon.png")
+    print(f"  ✓ PNG 512x512 enregistré dans build/icon.png")
 
     sizes = [16, 24, 32, 48, 64, 128, 256]
     ico_images = []
@@ -83,19 +75,15 @@ def main():
         ico_images.append(raw_icon.resize((s, s), Image.Resampling.LANCZOS))
     
     build_ico = ROOT / "build" / "icon.ico"
-    frontend_ico = ROOT / "frontend" / "icon.ico"
     
     largest = ico_images[-1]
-    other_sizes = ico_images[:-1]
     
     largest.save(build_ico, format="ICO", sizes=[(s, s) for s in sizes])
-    largest.save(frontend_ico, format="ICO", sizes=[(s, s) for s in sizes])
-    print(f"  ✓ ICO multi-résolution enregistré : {build_ico} et {frontend_ico}")
+    print(f"  ✓ ICO multi-résolution enregistré : {build_ico}")
 
-    # Synchroniser les logos
-    if user_img.exists():
-        shutil.copy2(user_img, ROOT / "frontend" / "soundstash_logo.png")
-        shutil.copy2(user_img, ROOT / "build" / "soundstash_logo.png")
+    # Synchroniser le logo maître uniquement si la source diffère
+    if user_img.exists() and user_img.resolve() != master_logo.resolve():
+        shutil.copy2(user_img, master_logo)
         print(f"  ✓ soundstash_logo.png synchronisé")
 
     print("=== ASSETS GRAPHICS SOUNDSTASH PRÊTS À 100% ===")

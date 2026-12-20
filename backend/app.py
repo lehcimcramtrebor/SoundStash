@@ -25,7 +25,7 @@ from starlette.responses import Response
 
 from backend.config import (
     config, AppConfig, FRONTEND_DIR, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH,
-    YTM_BAT_PATH, YTM_OGG_BAT_PATH, TEMP_DOWNLOAD_DIR, DEFAULT_EXPORT_DIR,
+    TEMP_DOWNLOAD_DIR, DEFAULT_EXPORT_DIR,
     DESKTOP_EXPORT_DIR, DOWNLOADS_EXPORT_DIR, MUSIC_EXPORT_DIR, PREVIEW_CACHE_DIR,
     DEFAULT_VIDEO_EXPORT_DIR, DESKTOP_VIDEO_EXPORT_DIR, DOWNLOADS_VIDEO_EXPORT_DIR, VIDEOS_SYSTEM_EXPORT_DIR,
     COOKIES_FILE, COOKIES_STATUS_FILE, get_effective_cookies_file, CONFIG_DIR,
@@ -600,9 +600,7 @@ async def get_configuration():
         "tools": {
             "yt_dlp": YT_DLP_PATH,
             "ffmpeg": FFMPEG_PATH,
-            "kid3_cli": KID3_CLI_PATH,
-            "ytm_bat": str(YTM_BAT_PATH.resolve()),
-            "ytm_ogg_bat": str(YTM_OGG_BAT_PATH.resolve())
+            "kid3_cli": KID3_CLI_PATH
         },
         "cooldown_album": config.cooldown_album,
         "cooldown_single": config.cooldown_single,

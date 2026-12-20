@@ -197,12 +197,10 @@ function getAppIconPath() {
     const candidates = [
         path.join(__dirname, 'build', 'icon.ico'),
         path.join(projectRoot, 'build', 'icon.ico'),
-        path.join(projectRoot, 'frontend', 'icon.ico'),
-        path.join(__dirname, 'frontend', 'icon.ico'),
         path.join(process.resourcesPath || '', 'build', 'icon.ico'),
-        path.join(process.resourcesPath || '', 'frontend', 'icon.ico'),
         path.join(__dirname, 'build', 'icon.png'),
-        path.join(projectRoot, 'frontend', 'icon.png')
+        path.join(projectRoot, 'build', 'icon.png'),
+        path.join(process.resourcesPath || '', 'build', 'icon.png')
     ];
     for (const p of candidates) {
         if (p && fs.existsSync(p)) return p;

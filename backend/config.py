@@ -87,7 +87,6 @@ def load_cached_cookies_verification() -> dict:
 BIN_DIR = PROJECT_ROOT / "bin"
 KID3_DIR = BIN_DIR / "kid3"
 FRONTEND_DIR = PROJECT_ROOT / "frontend"
-SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 
 def get_app_version() -> str:
     """Résout dynamiquement la version de SoundStash depuis package.json ou version.json."""
@@ -127,10 +126,6 @@ elif os.environ.get("YTM_CACHE_DIR"):
     PREVIEW_CACHE_DIR = Path(os.environ["YTM_CACHE_DIR"]).resolve() / "previews"
 else:
     PREVIEW_CACHE_DIR = CONFIG_DIR / ".cache" / "previews"
-
-# Scripts de téléchargement locaux
-YTM_BAT_PATH = SCRIPTS_DIR / "ytm.bat"
-YTM_OGG_BAT_PATH = SCRIPTS_DIR / "ytm_ogg.bat"
 
 # Dossier d'exportation final par défaut et dossiers système rapides
 USER_PROFILE_DIR = Path(os.environ.get("USERPROFILE", str(Path.home())))

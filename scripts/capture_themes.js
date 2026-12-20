@@ -119,7 +119,6 @@ for p in d.glob('*_raw.png'):
     
     base_name = p.stem.replace('_raw', '')
     blurred.save(d / f'{base_name}.webp', 'WEBP', quality=92)
-    blurred.convert('RGB').save(d / f'{base_name}.jpg', 'JPEG', quality=92)
     p.unlink()
 print("Images de fond optimisées avec succès !")
 `;

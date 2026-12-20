@@ -46,6 +46,7 @@ cookies_status.json
 export_selected_items.json
 /playlists/
 .cache/
+stations_cache/
 
 # Scripts de test, captures d'audit et scratch
 scratch/

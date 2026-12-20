@@ -1175,9 +1175,7 @@ async function loadConfiguration() {
         const toolEntries = [
             { name: "yt-dlp", path: data.tools.yt_dlp },
             { name: "ffmpeg", path: data.tools.ffmpeg },
-            { name: "kid3-cli", path: data.tools.kid3_cli },
-            { name: "ytm.bat (Local)", path: data.tools.ytm_bat },
-            { name: "ytm_ogg.bat (Local)", path: data.tools.ytm_ogg_bat }
+            { name: "kid3-cli", path: data.tools.kid3_cli }
         ];
 
         toolEntries.forEach(t => {
