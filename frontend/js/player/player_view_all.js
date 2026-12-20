@@ -116,7 +116,7 @@ Object.assign(window.AudioPlayer, {
     async loadAndRenderAllCatalog(force = false) {
         const container = document.getElementById("player-all-container");
         const hasExistingBlocks = Boolean(container && container.querySelector(".player-all-album-block"));
-        if (!this.isCatalogReady || force) {
+        if (!this.isCatalogReady || !this.allCatalog || force) {
             if (container && (!this.allCatalog || force) && !hasExistingBlocks) {
                 container.innerHTML = `
                     <div style="padding: 40px 20px; text-align: center;">
@@ -980,6 +980,9 @@ Object.assign(window.AudioPlayer, {
 
         container.innerHTML = allParts.join("");
         this.ensureAllContainerDelegation(container);
+        if (typeof syncPlayerControlsHeight === "function") {
+            requestAnimationFrame(syncPlayerControlsHeight);
+        }
 
         if (this.currentView === "all") {
             if (this.isPlaying || this.currentIndex >= 0) {
@@ -1157,5 +1160,8 @@ Object.assign(window.AudioPlayer, {
         `;
 
         this.ensureAllContainerDelegation(container);
+        if (typeof syncPlayerControlsHeight === "function") {
+            requestAnimationFrame(syncPlayerControlsHeight);
+        }
     },
 });

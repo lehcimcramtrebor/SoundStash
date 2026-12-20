@@ -5,6 +5,75 @@
 
 Object.assign(window.AudioPlayer, {
     _nowPlayingSyncSeq: 0,
+    nowPlayingDisplayAlbum: null,
+    nowPlayingDisplayTracks: null,
+
+    resolveTrackAlbumPath(track) {
+        if (!track) return "";
+        if (track.album_path) return String(track.album_path);
+        const rawFp = track.filepath || track.path || track.rel_path || "";
+        if (!rawFp) return "";
+        const lastSlash = Math.max(rawFp.lastIndexOf("/"), rawFp.lastIndexOf("\\"));
+        return lastSlash > 0 ? rawFp.slice(0, lastSlash) : "";
+    },
+
+    getNowPlayingDisplayData() {
+        const album = this.nowPlayingDisplayAlbum || this.currentAlbum || null;
+        const tracks = (Array.isArray(this.nowPlayingDisplayTracks) && this.nowPlayingDisplayTracks.length > 0)
+            ? this.nowPlayingDisplayTracks
+            : (Array.isArray(this.playlist) ? this.playlist : []);
+        return { album, tracks };
+    },
+
+    switchToNowPlayingIfNotInAllView() {
+        if (this.currentView === "all" || this.currentView === "now-playing") return;
+        if (this.isRadioPlaying) return;
+        if (window.isVideoPlayingInBackground || document.getElementById("video-modal-backdrop")?.classList.contains("active")) return;
+        if (typeof closeWorkshopDrawer === "function" && typeof isWorkshopDrawerOpen !== "undefined" && isWorkshopDrawerOpen) {
+            this.previousModeWasWorkshop = true;
+            closeWorkshopDrawer();
+        }
+        if (typeof enterPlayerMode === "function" && typeof isPlayerModeActive !== "undefined" && !isPlayerModeActive) {
+            enterPlayerMode();
+        }
+        this.setView("now-playing");
+    },
+
+    playDisplayedNowPlayingTrack(idx) {
+        const { album: dispAlbum, tracks: dispTracks } = this.getNowPlayingDisplayData();
+        if (!Array.isArray(dispTracks) || idx < 0 || idx >= dispTracks.length) return;
+        const startPlay = () => {
+            const dispPath = dispAlbum && dispAlbum.path ? String(dispAlbum.path) : "";
+            const isLocalDispAlbum = Boolean(
+                dispPath &&
+                !dispAlbum.is_online &&
+                !dispPath.startsWith("online:") &&
+                !dispPath.startsWith("playlist:") &&
+                !dispPath.startsWith("system:")
+            );
+            const isAlreadyDirectSameAlbum = Boolean(
+                !this.isUserPlaylistActive &&
+                !this.currentTrackIsFromQueue &&
+                this.currentAlbum &&
+                this._normTrackPath(this.currentAlbum.path) === this._normTrackPath(dispPath) &&
+                Array.isArray(this.playlist) &&
+                this.playlist.length === dispTracks.length
+            );
+            if (isLocalDispAlbum && !isAlreadyDirectSameAlbum) {
+                this.loadAlbum(dispPath, {
+                    autoPlay: true,
+                    startTrackIndex: idx,
+                    isCollection: Boolean(dispAlbum.is_collection),
+                    switchView: false,
+                    _bypassMixConfirm: true
+                });
+                return;
+            }
+            this.playTrackAtIndex(idx);
+        };
+        if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(startPlay);
+        else startPlay();
+    },
 
     syncNowPlayingAlbumForTrack(track) {
         if (!track || this.isRadioPlaying) return;
@@ -14,29 +83,32 @@ Object.assign(window.AudioPlayer, {
             (track.filepath && /\.(mp4|mkv|webm)$/i.test(track.filepath)) ||
             (track.path && /\.(mp4|mkv|webm)$/i.test(track.path))
         );
-        if (isVideo) return;
-
-        let albumPath = track.album_path || "";
-        if (!albumPath) {
-            const rawFp = track.filepath || track.path || "";
-            if (rawFp) {
-                const lastSlash = Math.max(rawFp.lastIndexOf("/"), rawFp.lastIndexOf("\\"));
-                if (lastSlash > 0) albumPath = rawFp.slice(0, lastSlash);
-            }
-        }
-
-        const normTarget = this._normTrackPath(albumPath);
-        if (!normTarget || String(albumPath).startsWith("online:") || String(albumPath).startsWith("playlist:") || String(albumPath).startsWith("system:")) {
+        if (isVideo || track.is_online || track.video_id) {
+            this.nowPlayingDisplayAlbum = null;
+            this.nowPlayingDisplayTracks = null;
             this.updateCurrentTrackUI(track);
             this.updatePlayStateUI();
             return;
         }
 
-        // Si l'onglet « En cours d'écoute » affiche déjà cet album local (hors playlist dédiée), rafraîchir le marquage
-        const curAlbPathNorm = this._normTrackPath(this.currentAlbum && this.currentAlbum.path);
-        if (!this.isUserPlaylistActive && curAlbPathNorm === normTarget && Array.isArray(this.playlist) && this.playlist.length > 0) {
+        const albumPath = this.resolveTrackAlbumPath(track);
+        const normTarget = this._normTrackPath(albumPath);
+        if (!normTarget || String(albumPath).startsWith("online:") || String(albumPath).startsWith("playlist:") || String(albumPath).startsWith("system:")) {
+            this.nowPlayingDisplayAlbum = null;
+            this.nowPlayingDisplayTracks = null;
             this.updateCurrentTrackUI(track);
-            this.renderPlayerTab();
+            this.updatePlayStateUI();
+            return;
+        }
+
+        // Si l'album affiché dans « En cours d'écoute » correspond déjà à cet album local, éviter un re-rendu complet inutile
+        const curDispNorm = this._normTrackPath(this.nowPlayingDisplayAlbum && this.nowPlayingDisplayAlbum.path);
+        if (curDispNorm === normTarget && Array.isArray(this.nowPlayingDisplayTracks) && this.nowPlayingDisplayTracks.length > 0) {
+            this.updateCurrentTrackUI(track);
+            const container = document.getElementById("player-tracklist-container");
+            if (container && container.children.length !== this.nowPlayingDisplayTracks.length) {
+                this.renderPlayerTab();
+            }
             this.updatePlayStateUI();
             return;
         }
@@ -46,7 +118,15 @@ Object.assign(window.AudioPlayer, {
             return this.libraryAlbums.find(a => a && this._normTrackPath(a.path) === targetNorm) || null;
         };
 
-        const applyAlbumForNowPlaying = (albumInfo, resolvedPath) => {
+        const applyDisplayAlbum = (albumObj, tracksList) => {
+            this.nowPlayingDisplayAlbum = albumObj;
+            this.nowPlayingDisplayTracks = tracksList;
+            this.updateCurrentTrackUI(track);
+            this.renderPlayerTab();
+            this.updatePlayStateUI();
+        };
+
+        const applyAlbumInfoForNowPlaying = (albumInfo, resolvedPath) => {
             const libMatch = findLibraryMatch(this._normTrackPath(resolvedPath));
             const folderName = String(resolvedPath || "").replace(/\\/g, "/").split("/").filter(Boolean).pop() || "Album";
             const coverUrl = (libMatch && libMatch.cover_url)
@@ -56,8 +136,7 @@ Object.assign(window.AudioPlayer, {
                 ? (libMatch.is_collection !== undefined ? Boolean(libMatch.is_collection) : (this.librarySource === "library"))
                 : (this.librarySource === "library");
 
-            this.isUserPlaylistActive = false;
-            this.currentAlbum = {
+            const dispAlbum = {
                 title: albumInfo.album_name || albumInfo.title || track.album || folderName,
                 artist: albumInfo.album_artist || albumInfo.artist || track.artist || "Artiste inconnu",
                 year: albumInfo.year || track.year || "",
@@ -77,16 +156,16 @@ Object.assign(window.AudioPlayer, {
                 return na - nb;
             });
 
-            if (rawTracks.length > 0) {
-                this.playlist = rawTracks.map(t => {
+            const dispTracks = rawTracks.length > 0
+                ? rawTracks.map(t => {
                     const fp = t.filepath || t.path || "";
                     const ext = fp.includes(".") ? fp.substring(fp.lastIndexOf(".")).toUpperCase().replace(".", "") : (t.format || "M4A");
                     const isVid = Boolean(t.is_video || t.type === "video" || ext === "MP4" || ext === "MKV" || ext === "WEBM");
                     const isConc = Boolean(t.is_concert || (isVid && (fp.toLowerCase().includes("[concert]") || fp.toLowerCase().includes("concert"))));
                     return {
                         title: t.title || t.filename || "Piste",
-                        artist: t.artist || this.currentAlbum.artist || "Artiste inconnu",
-                        album: this.currentAlbum.title,
+                        artist: t.artist || dispAlbum.artist || "Artiste inconnu",
+                        album: dispAlbum.title,
                         album_path: resolvedPath,
                         track_number: t.track_number || "",
                         duration: t.duration || "--:--",
@@ -101,15 +180,24 @@ Object.assign(window.AudioPlayer, {
                         cover_url: coverUrl,
                         stream_url: `/api/audio/stream-local?path=${encodeURIComponent(fp)}`
                     };
-                });
-            } else {
-                this.playlist = [Object.assign({}, track, { album_path: resolvedPath, cover_url: coverUrl })];
-            }
+                })
+                : [Object.assign({}, track, { album_path: resolvedPath, cover_url: coverUrl })];
 
-            this.updateCurrentTrackUI(track);
-            this.renderPlayerTab();
-            this.updatePlayStateUI();
+            applyDisplayAlbum(dispAlbum, dispTracks);
         };
+
+        // 0. Réutilisation directe si l'album chargé dans currentAlbum/playlist EST déjà cet album local
+        if (
+            !this.isUserPlaylistActive &&
+            this.currentAlbum &&
+            this._normTrackPath(this.currentAlbum.path) === normTarget &&
+            Array.isArray(this.playlist) &&
+            this.playlist.length > 0
+        ) {
+            this._nowPlayingSyncSeq = (this._nowPlayingSyncSeq || 0) + 1;
+            applyDisplayAlbum(this.currentAlbum, this.playlist.slice());
+            return;
+        }
 
         // 1. Lookup synchrone dans albumInfoCache
         let cachedInfo = null;
@@ -156,14 +244,14 @@ Object.assign(window.AudioPlayer, {
 
         if (cachedInfo) {
             this._nowPlayingSyncSeq = (this._nowPlayingSyncSeq || 0) + 1;
-            applyAlbumForNowPlaying(cachedInfo, resolvedPath);
+            applyAlbumInfoForNowPlaying(cachedInfo, resolvedPath);
             return;
         }
 
         // 3. Mise à jour immédiate minimale (évite d'afficher l'ancien album) puis chargement asynchrone complet
         const libMatch = findLibraryMatch(normTarget);
         const immediatePath = (libMatch && libMatch.path) || albumPath;
-        applyAlbumForNowPlaying({
+        applyAlbumInfoForNowPlaying({
             album_name: (libMatch && libMatch.title) || track.album || "",
             album_artist: (libMatch && libMatch.artist) || track.artist || "",
             year: (libMatch && libMatch.year) || track.year || "",
@@ -176,23 +264,24 @@ Object.assign(window.AudioPlayer, {
             .then(r => (r.ok ? r.json() : null))
             .then(freshInfo => {
                 if (!freshInfo || seq !== this._nowPlayingSyncSeq || this.isRadioPlaying) return;
-                if (this._normTrackPath(this.getEffectiveActiveAlbumPath()) !== normTarget) return;
+                const effNow = typeof this.getEffectiveCurrentTrack === "function" ? this.getEffectiveCurrentTrack() : null;
+                if (this._normTrackPath(this.resolveTrackAlbumPath(effNow)) !== normTarget) return;
                 if (!this.albumInfoCache) this.albumInfoCache = new Map();
                 this.albumInfoCache.set(immediatePath, freshInfo);
-                applyAlbumForNowPlaying(freshInfo, immediatePath);
+                applyAlbumInfoForNowPlaying(freshInfo, immediatePath);
             })
             .catch(() => {});
     },
 
     updateDisplayedAlbumUI() {
-        const firstTrk = (this.playlist && this.playlist.length > 0) ? this.playlist[0] : null;
-        const curTrk = (this.playlist && this.currentIndex >= 0 && this.currentIndex < this.playlist.length) ? this.playlist[this.currentIndex] : firstTrk;
-        const coverUrl = (curTrk && (curTrk.thumbnail_url || curTrk.cover_url)) || (this.currentAlbum ? (this.currentAlbum.cover_url || this.currentAlbum.thumbnail_url) : "/static/placeholder-cover.svg");
-        const albumName = this.currentAlbum ? this.currentAlbum.title : "";
-        const albumYear = this.currentAlbum && this.currentAlbum.year ? ` • ${this.currentAlbum.year}` : "";
+        const { album: dispAlbum, tracks: dispTracks } = this.getNowPlayingDisplayData();
+        const firstTrk = (dispTracks && dispTracks.length > 0) ? dispTracks[0] : null;
+        const curTrk = (typeof this.getEffectiveCurrentTrack === "function" ? this.getEffectiveCurrentTrack() : null) || firstTrk;
+        const coverUrl = (dispAlbum && (dispAlbum.cover_url || dispAlbum.thumbnail_url)) || (curTrk && (curTrk.thumbnail_url || curTrk.cover_url)) || "/static/placeholder-cover.svg";
+        const albumName = dispAlbum ? dispAlbum.title : "";
 
-        const isVid = Boolean((firstTrk && (firstTrk.is_video || firstTrk.type === "video")) || (this.currentAlbum && this.currentAlbum.is_video));
-        const isConc = Boolean((firstTrk && firstTrk.is_concert) || (this.currentAlbum && this.currentAlbum.is_concert));
+        const isVid = Boolean((firstTrk && (firstTrk.is_video || firstTrk.type === "video")) || (dispAlbum && dispAlbum.is_video));
+        const isConc = Boolean((firstTrk && firstTrk.is_concert) || (dispAlbum && dispAlbum.is_concert));
 
         const pCover = document.getElementById("player-cover-img");
         const pFmt = document.getElementById("player-format-badge");
@@ -223,23 +312,24 @@ Object.assign(window.AudioPlayer, {
             pTitle.title = albTitle;
         }
         if (pArtist) {
-            const albArtist = this.currentAlbum ? this.currentAlbum.artist : (firstTrk ? firstTrk.artist : "Artiste");
+            const albArtist = dispAlbum ? dispAlbum.artist : (firstTrk ? firstTrk.artist : "Artiste");
             pArtist.textContent = albArtist;
             pArtist.title = albArtist;
         }
         if (pAlbum) {
-            const yr = (this.currentAlbum && this.currentAlbum.year) ? String(this.currentAlbum.year) : "";
-            const gn = (this.currentAlbum && this.currentAlbum.genre) ? String(this.currentAlbum.genre) : ((firstTrk && firstTrk.genre) ? String(firstTrk.genre) : "");
-            const cnt = (this.playlist && this.playlist.length) ? `${this.playlist.length} titre(s)` : "";
+            const yr = (dispAlbum && dispAlbum.year) ? String(dispAlbum.year) : "";
+            const gn = (dispAlbum && dispAlbum.genre) ? String(dispAlbum.genre) : ((firstTrk && firstTrk.genre) ? String(firstTrk.genre) : "");
+            const cnt = (dispTracks && dispTracks.length) ? `${dispTracks.length} titre(s)` : "";
             pAlbum.textContent = [yr, gn, cnt].filter(Boolean).join(" • ");
         }
     },
 
     updateCurrentTrackUI(trk) {
-        const coverUrl = (trk && (trk.thumbnail_url || trk.cover_url)) || (this.currentAlbum ? (this.currentAlbum.cover_url || this.currentAlbum.thumbnail_url) : "/static/placeholder-cover.svg");
-        const isAllCollection = Boolean(this.currentAlbum && this.currentAlbum.path === "system:all-collection");
-        const albumName = isAllCollection ? (trk?.album || "") : (this.currentAlbum ? this.currentAlbum.title : "");
-        const albumYear = this.currentAlbum && this.currentAlbum.year ? ` • ${this.currentAlbum.year}` : (trk?.year ? ` • ${trk.year}` : "");
+        const { album: dispAlbum, tracks: dispTracks } = this.getNowPlayingDisplayData();
+        const coverUrl = (trk && (trk.thumbnail_url || trk.cover_url)) || (dispAlbum ? (dispAlbum.cover_url || dispAlbum.thumbnail_url) : "/static/placeholder-cover.svg");
+        const isVirtualAlbum = Boolean(dispAlbum && (dispAlbum.path === "system:all-collection" || dispAlbum.path === "system:search-results"));
+        const albumName = isVirtualAlbum ? (trk?.album || "") : (dispAlbum ? dispAlbum.title : (trk?.album || ""));
+        const albumYear = (dispAlbum && dispAlbum.year) ? ` • ${dispAlbum.year}` : (trk?.year ? ` • ${trk.year}` : "");
 
         // Mini bar flottante (persistance globale)
         const miniThumb = document.getElementById("mini-player-thumb");
@@ -256,9 +346,9 @@ Object.assign(window.AudioPlayer, {
             trk.is_video ||
             (trk.filepath && /\.(mp4|mkv|webm)$/i.test(trk.filepath)) ||
             (trk.path && /\.(mp4|mkv|webm)$/i.test(trk.path)) ||
-            (this.currentAlbum && this.currentAlbum.is_video && !this.currentAlbum.is_playlist)
+            (dispAlbum && dispAlbum.is_video && !dispAlbum.is_playlist)
         );
-        const isConc = Boolean(trk.is_concert || (this.currentAlbum && this.currentAlbum.is_concert));
+        const isConc = Boolean(trk.is_concert || (dispAlbum && dispAlbum.is_concert));
 
         const pCover = document.getElementById("player-cover-img");
         const pFmt = document.getElementById("player-format-badge");
@@ -266,7 +356,7 @@ Object.assign(window.AudioPlayer, {
         const pArtist = document.getElementById("player-track-artist");
         const pAlbum = document.getElementById("player-track-album");
 
-        if (pCover) pCover.src = coverUrl;
+        if (pCover) pCover.src = (dispAlbum && dispAlbum.cover_url) || coverUrl;
         if (pFmt) pFmt.textContent = isConc ? "CONCERT" : (isVid ? "VIDÉO" : this.formatTrackBadge(trk));
 
         const pCoverWatchBtn = document.getElementById("player-cover-watch-btn");
@@ -284,19 +374,19 @@ Object.assign(window.AudioPlayer, {
         }
 
         if (pTitle) {
-            const albTitle = isAllCollection ? (trk.album || trk.title) : (albumName || trk.album || trk.title);
+            const albTitle = isVirtualAlbum ? (trk.album || trk.title) : (albumName || trk.album || trk.title);
             pTitle.textContent = albTitle;
             pTitle.title = albTitle;
         }
         if (pArtist) {
-            const albArtist = isAllCollection ? (trk.artist || (this.currentAlbum && this.currentAlbum.artist)) : ((this.currentAlbum && this.currentAlbum.artist) ? this.currentAlbum.artist : trk.artist);
+            const albArtist = isVirtualAlbum ? (trk.artist || (dispAlbum && dispAlbum.artist)) : ((dispAlbum && dispAlbum.artist) ? dispAlbum.artist : trk.artist);
             pArtist.textContent = albArtist;
             pArtist.title = albArtist;
         }
         if (pAlbum) {
-            const yr = (this.currentAlbum && this.currentAlbum.year) ? String(this.currentAlbum.year) : (trk.year ? String(trk.year) : "");
-            const gn = (this.currentAlbum && this.currentAlbum.genre) ? String(this.currentAlbum.genre) : (trk.genre ? String(trk.genre) : "");
-            const cnt = (this.playlist && this.playlist.length) ? `${this.playlist.length} titre(s)` : "";
+            const yr = (dispAlbum && dispAlbum.year) ? String(dispAlbum.year) : (trk.year ? String(trk.year) : "");
+            const gn = (dispAlbum && dispAlbum.genre) ? String(dispAlbum.genre) : (trk.genre ? String(trk.genre) : "");
+            const cnt = (dispTracks && dispTracks.length) ? `${dispTracks.length} titre(s)` : "";
             pAlbum.textContent = [yr, gn, cnt].filter(Boolean).join(" • ");
         }
 
@@ -718,25 +808,33 @@ Object.assign(window.AudioPlayer, {
         if (queueAll) queueAll.style.display = "";
         if (addPl) addPl.style.display = "";
 
+        const { album: dispAlbum, tracks: dispTracks } = this.getNowPlayingDisplayData();
+
+        if (!dispAlbum && dispTracks.length === 0) {
+            if (emptyState) emptyState.style.display = "block";
+            if (mainLayout) mainLayout.style.display = "none";
+            return;
+        }
+
         if (emptyState) emptyState.style.display = "none";
         if (mainLayout) mainLayout.style.display = "flex";
         if (badge) {
             badge.style.display = "inline-flex";
-            if (this.currentAlbum && this.currentAlbum.is_collection) {
+            if (dispAlbum && dispAlbum.is_collection) {
                 badge.className = "badge badge-sm badge-info";
                 badge.textContent = "💿 Collection";
-            } else if (this.currentAlbum && this.currentAlbum.is_playlist) {
+            } else if (dispAlbum && dispAlbum.is_playlist) {
                 badge.className = "badge badge-sm badge-secondary";
                 badge.textContent = "📑 Playlist";
-            } else if (this.currentAlbum && this.currentAlbum.is_online) {
+            } else if (dispAlbum && dispAlbum.is_online) {
                 badge.className = "badge badge-sm badge-warning";
-                badge.textContent = this.currentAlbum.is_single_track ? "🌐 Titre en ligne" : "🌐 Album en ligne";
+                badge.textContent = dispAlbum.is_single_track ? "🌐 Titre en ligne" : "🌐 Album en ligne";
             } else {
                 badge.className = "badge badge-sm badge-warning";
                 badge.textContent = "📁 Temporaire";
             }
         }
-        if (meta) meta.textContent = `${this.playlist.length} piste(s)`;
+        if (meta) meta.textContent = `${dispTracks.length} piste(s)`;
 
         if (!container) return;
         container.innerHTML = "";
@@ -746,12 +844,12 @@ Object.assign(window.AudioPlayer, {
             if (wrapper) wrapper.scrollTop = 0;
         } catch (_) {}
 
-        this.playlist.forEach((trk, idx) => {
+        dispTracks.forEach((trk, idx) => {
             const item = document.createElement("div");
             const trkPath = trk.filepath || trk.path || "";
             const isCur = this.isTrackCurrentlyPlaying({
                 trackPath: trkPath,
-                albumPath: (this.currentAlbum && this.currentAlbum.path) || "",
+                albumPath: (dispAlbum && dispAlbum.path) || "",
                 trackIndex: idx,
                 title: trk.title || "",
                 streamUrl: trk.stream_url || ""
@@ -795,7 +893,7 @@ Object.assign(window.AudioPlayer, {
                         <span>${trk.is_concert ? "Concert" : "Vidéo"}</span>
                     </button>
                     ` : ""}
-                    ${(this.currentAlbum && this.currentAlbum.is_collection && !trk.is_online && !trk.video_id) ? `
+                    ${(dispAlbum && dispAlbum.is_collection && !trk.is_online && !trk.video_id) ? `
                     <button type="button" class="btn-track-action col-edit-btn btn-track-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
                     <button type="button" class="btn-track-action col-delete-btn btn-track-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
                     ` : ""}
@@ -820,20 +918,7 @@ Object.assign(window.AudioPlayer, {
             const btnTrackDelete = item.querySelector(".btn-track-delete");
             const btnDownloadSingle = item.querySelector(".btn-track-download-single");
 
-            const playRowTrack = () => {
-                const startPlay = () => {
-                    if (this.currentAlbum && (this.currentTrackIsFromQueue || (this.playbackContext && this.playbackContext.album !== this.currentAlbum))) {
-                        this.playbackContext = {
-                            album: this.currentAlbum,
-                            playlist: this.playlist.slice(),
-                            currentIndex: idx
-                        };
-                    }
-                    this.playTrackAtIndex(idx);
-                };
-                if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(startPlay);
-                else startPlay();
-            };
+            const playRowTrack = () => this.playDisplayedNowPlayingTrack(idx);
 
             if (btnPlay) {
                 btnPlay.addEventListener("click", (e) => {
@@ -856,14 +941,14 @@ Object.assign(window.AudioPlayer, {
             if (btnNext) {
                 btnNext.addEventListener("click", (e) => {
                     e.stopPropagation();
-                    this.enqueueTrack(trk, this.currentAlbum, true);
+                    this.enqueueTrack(trk, dispAlbum, true);
                 });
             }
 
             if (btnEnqueue) {
                 btnEnqueue.addEventListener("click", (e) => {
                     e.stopPropagation();
-                    this.enqueueTrack(trk, this.currentAlbum, false);
+                    this.enqueueTrack(trk, dispAlbum, false);
                 });
             }
 
@@ -871,7 +956,7 @@ Object.assign(window.AudioPlayer, {
                 btnTrackMix.addEventListener("click", (e) => {
                     e.stopPropagation();
                     if (window.LocalMixManager) {
-                        window.LocalMixManager.startMixFromTrack(trk, this.currentAlbum);
+                        window.LocalMixManager.startMixFromTrack(trk, dispAlbum);
                     }
                 });
             }
@@ -885,7 +970,7 @@ Object.assign(window.AudioPlayer, {
                         artist: trk.artist,
                         duration: trk.duration_seconds || trk.duration,
                         path: trk.path,
-                        album_title: this.currentAlbum?.title,
+                        album_title: dispAlbum?.title,
                         cover_url: trk.cover_url
                     });
                 });
@@ -902,7 +987,7 @@ Object.assign(window.AudioPlayer, {
                 btnTrackEdit.addEventListener("click", (e) => {
                     e.stopPropagation();
                     if (window.CollectionEditMode) {
-                        window.CollectionEditMode.openEditTrackModal(trk, this.currentAlbum);
+                        window.CollectionEditMode.openEditTrackModal(trk, dispAlbum);
                     }
                 });
             }
@@ -1172,6 +1257,8 @@ Object.assign(window.AudioPlayer, {
             if (window.RadioManager) window.RadioManager.stopStatusPolling();
         }
         this.currentAlbum = null;
+        this.nowPlayingDisplayAlbum = null;
+        this.nowPlayingDisplayTracks = null;
         this.currentTrack = null;
         this.playlist = [];
         this.activePlaylist = [];
@@ -1487,6 +1574,10 @@ Object.assign(window.AudioPlayer, {
                     };
                 });
                 this.activePlaylist = this.playlist.slice();
+                if (this.nowPlayingDisplayAlbum && this._normTrackPath(this.nowPlayingDisplayAlbum.path) === this._normTrackPath(this.currentAlbum.path)) {
+                    this.nowPlayingDisplayAlbum = this.currentAlbum;
+                    this.nowPlayingDisplayTracks = this.playlist.slice();
+                }
                 this.renderPlayerTab();
                 this.updateDisplayedAlbumUI();
             }
@@ -1515,6 +1606,8 @@ Object.assign(window.AudioPlayer, {
             this.savedScrollPositions[this.currentView] = window.scrollY || document.documentElement.scrollTop || 0;
         }
         this.isUserPlaylistActive = false;
+        this.nowPlayingDisplayAlbum = null;
+        this.nowPlayingDisplayTracks = null;
         this.activeAlbumPath = `online:${albumInfo.url || albumInfo.title}`;
         this.currentAlbum = {
             title: albumInfo.title || "Album en ligne",
@@ -1581,6 +1674,8 @@ Object.assign(window.AudioPlayer, {
             closeWorkshopDrawer();
         }
         this.isUserPlaylistActive = false;
+        this.nowPlayingDisplayAlbum = null;
+        this.nowPlayingDisplayTracks = null;
         this.activeAlbumPath = `online:single:${videoId}`;
         this.currentAlbum = {
             title: albumName || title || "Morceau en ligne",
@@ -1737,6 +1832,7 @@ Object.assign(window.AudioPlayer, {
                 this.resetPlayerScrollRobust();
             }
             this.playTrackAtIndex(startIdx);
+            this.switchToNowPlayingIfNotInAllView();
             setTimeout(() => this.scrollToActiveTrack(true), 120);
 
             showToast(`▶ Lecture ${shouldShuffle ? "aléatoire " : ""}démarrée : 🌍 Toute la Collection (${playListTracks.length} pistes)`, "success", 3000);
@@ -1815,6 +1911,7 @@ Object.assign(window.AudioPlayer, {
             this.resetPlayerScrollRobust();
         }
         this.playTrackAtIndex(0);
+        this.switchToNowPlayingIfNotInAllView();
         setTimeout(() => this.scrollToActiveTrack(true), 120);
         showToast(`▶ Lecture ${shuffle ? "aléatoire " : ""}démarrée : 🔍 ${playListTracks.length} pistes`, "success", 3000);
     },
@@ -1830,6 +1927,7 @@ Object.assign(window.AudioPlayer, {
         const targetPath = (pObj.id && (pObj.id === "system:all-collection" || pObj.id.startsWith("system:"))) ? pObj.id : `playlist:${pObj.id}`;
         if (!shuffle && this.isUserPlaylistActive && this.playlist && this.currentAlbum && this.currentAlbum.path === targetPath && (!pObj.items || this.playlist.length === pObj.items.length)) {
             this.playTrackAtIndex(startIndex);
+            this.switchToNowPlayingIfNotInAllView();
             setTimeout(() => this.scrollToActiveTrack(true), 60);
             return;
         }
@@ -1885,6 +1983,7 @@ Object.assign(window.AudioPlayer, {
                 type: item.type || "audio",
                 title: item.title,
                 artist: item.artist,
+                album: item.album_title || item.album || "",
                 duration: item.duration_str || (item.duration_seconds ? this.formatTime(item.duration_seconds) : "--:--"),
                 duration_seconds: item.duration_seconds || 0,
                 path: itemPath,
@@ -1923,6 +2022,7 @@ Object.assign(window.AudioPlayer, {
         this.renderPlayerTab();
         // Lancer la lecture sur place dans la playlist
         this.playTrackAtIndex(startIndex);
+        this.switchToNowPlayingIfNotInAllView();
         setTimeout(() => this.scrollToActiveTrack(true), 80);
         showToast(`Lecture de la playlist « ${pObj.name} » démarrée !`, "success");
     },
@@ -1962,6 +2062,7 @@ Object.assign(window.AudioPlayer, {
                 type: item.type || "audio",
                 title: item.title,
                 artist: item.artist,
+                album: item.album_title || item.album || "",
                 duration: item.duration_str || (item.duration_seconds ? this.formatTime(item.duration_seconds) : "--:--"),
                 duration_seconds: item.duration_seconds || 0,
                 path: itemPath,

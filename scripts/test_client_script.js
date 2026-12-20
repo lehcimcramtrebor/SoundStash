@@ -516,15 +516,165 @@
                 const npRows = document.querySelectorAll("#player-tracklist-container .player-track-item");
                 const npActiveRow = document.querySelector("#player-tracklist-container .player-track-item.active .player-track-item-title");
                 assert(
-                    "NowPlaying synchronisé sur le nouvel album sans changer d'onglet",
+                    "NowPlaying synchronisé sur le nouvel album sans changer d'onglet ni écraser la playlist",
                     window.AudioPlayer.currentView === "albums"
-                        && window.AudioPlayer.currentAlbum?.title === "A Night at the Opera"
+                        && window.AudioPlayer.nowPlayingDisplayAlbum?.title === "A Night at the Opera"
+                        && window.AudioPlayer.currentAlbum?.title === "Back In Black"
                         && npTitle === "A Night at the Opera"
                         && npArtist === "Queen"
                         && npRows.length === 2
                         && npActiveRow?.textContent === "Bohemian Rhapsody",
-                    `view=${window.AudioPlayer.currentView}, alb=${npTitle}, rows=${npRows.length}, active=${npActiveRow?.textContent}`
+                    `view=${window.AudioPlayer.currentView}, disp=${window.AudioPlayer.nowPlayingDisplayAlbum?.title}, cur=${window.AudioPlayer.currentAlbum?.title}, alb=${npTitle}, rows=${npRows.length}, active=${npActiveRow?.textContent}`
                 );
+
+                // 22.b2 — Séparation affichage Now Playing vs playlist multi-albums (playNext continue la playlist sans rester coincé)
+                const albCPath = "C:\\FakeLib\\DaftPunk\\Discovery";
+                window.AudioPlayer.albumInfoCache.set(albAPath, {
+                    album_name: "Back In Black",
+                    album_artist: "AC/DC",
+                    year: "1980",
+                    genre: "Hard Rock",
+                    tracks: [
+                        { title: "Hells Bells", artist: "AC/DC", track_number: 1, duration: "5:12", filepath: albAPath + "\\01.m4a", format: "M4A" },
+                        { title: "Shoot to Thrill", artist: "AC/DC", track_number: 2, duration: "5:17", filepath: albAPath + "\\02.m4a", format: "M4A" }
+                    ]
+                });
+                window.AudioPlayer.albumInfoCache.set(albCPath, {
+                    album_name: "Discovery",
+                    album_artist: "Daft Punk",
+                    year: "2001",
+                    genre: "Electronic",
+                    tracks: [
+                        { title: "One More Time", artist: "Daft Punk", track_number: 1, duration: "5:20", filepath: albCPath + "\\01.m4a", format: "M4A" }
+                    ]
+                });
+                const prevAudioPlay = window.AudioPlayer.audio ? window.AudioPlayer.audio.play : null;
+                const prevAudioLoad = window.AudioPlayer.audio ? window.AudioPlayer.audio.load : null;
+                const prevShuffle = window.AudioPlayer.isShuffle;
+                const prevDispAlb = window.AudioPlayer.nowPlayingDisplayAlbum;
+                const prevDispTrks = window.AudioPlayer.nowPlayingDisplayTracks;
+                try {
+                    if (window.AudioPlayer.audio) {
+                        window.AudioPlayer.audio.play = () => Promise.resolve();
+                        window.AudioPlayer.audio.load = () => {};
+                    }
+                    window.LocalMixManager.setEnabled(false, { silent: true });
+                    window.AudioPlayer.userQueue = [];
+                    window.AudioPlayer._localMixSingleSeed = false;
+                    window.AudioPlayer.isShuffle = false;
+                    window.AudioPlayer.isUserPlaylistActive = true;
+                    window.AudioPlayer.currentView = "all";
+                    window.AudioPlayer.currentAlbum = { title: "Ma Playlist Test", artist: "Playlist Mixte", path: "playlist:test-multi", is_playlist: true, is_collection: true };
+                    window.AudioPlayer.activeAlbumPath = "playlist:test-multi";
+                    window.AudioPlayer.playlist = [
+                        { title: "Hells Bells", artist: "AC/DC", album: "Back In Black", album_path: albAPath, filepath: albAPath + "\\01.m4a", path: albAPath + "\\01.m4a", format: "M4A", stream_url: "/api/audio/stream-local?path=a1" },
+                        { title: "Bohemian Rhapsody", artist: "Queen", album: "A Night at the Opera", album_path: albBPath, filepath: albBPath + "\\11.m4a", path: albBPath + "\\11.m4a", format: "M4A", stream_url: "/api/audio/stream-local?path=b11" },
+                        { title: "One More Time", artist: "Daft Punk", album: "Discovery", album_path: albCPath, filepath: albCPath + "\\01.m4a", path: albCPath + "\\01.m4a", format: "M4A", stream_url: "/api/audio/stream-local?path=c1" }
+                    ];
+                    window.AudioPlayer.activePlaylist = window.AudioPlayer.playlist.slice();
+                    window.AudioPlayer.playbackContext = { album: window.AudioPlayer.currentAlbum, playlist: window.AudioPlayer.playlist.slice(), currentIndex: 0 };
+
+                    window.AudioPlayer.playTrackAtIndex(0);
+                    const step0Ok = window.AudioPlayer.nowPlayingDisplayAlbum?.title === "Back In Black"
+                        && window.AudioPlayer.playlist.length === 3
+                        && window.AudioPlayer.currentView === "all";
+
+                    window.AudioPlayer.playNext();
+                    const step1Ok = window.AudioPlayer.currentIndex === 1
+                        && window.AudioPlayer.nowPlayingDisplayAlbum?.title === "A Night at the Opera"
+                        && document.getElementById("player-track-title")?.textContent === "A Night at the Opera"
+                        && window.AudioPlayer.playlist.length === 3
+                        && window.AudioPlayer.currentAlbum?.path === "playlist:test-multi"
+                        && window.AudioPlayer.currentView === "all";
+
+                    window.AudioPlayer.playNext();
+                    const step2Ok = window.AudioPlayer.currentIndex === 2
+                        && window.AudioPlayer.nowPlayingDisplayAlbum?.title === "Discovery"
+                        && document.getElementById("player-track-title")?.textContent === "Discovery"
+                        && window.AudioPlayer.playlist.length === 3;
+
+                    assert(
+                        "playNext en playlist multi-albums rafraîchit NowPlaying à chaque piste sans casser la suite",
+                        step0Ok && step1Ok && step2Ok,
+                        `s0=${step0Ok}, s1=${step1Ok}, s2=${step2Ok}, idx=${window.AudioPlayer.currentIndex}, disp=${window.AudioPlayer.nowPlayingDisplayAlbum?.title}`
+                    );
+
+                    // 22.b3 — Bascule vers « En cours d'écoute » hors onglet « Tout », maintien sur « Tout » depuis « Tout »
+                    const prevCatReady = window.AudioPlayer.isCatalogReady;
+                    const prevPlayerMode = typeof isPlayerModeActive !== "undefined" ? isPlayerModeActive : false;
+                    if (typeof enterPlayerMode === "function") enterPlayerMode();
+                    window.AudioPlayer.isUserPlaylistActive = false;
+                    window.AudioPlayer.setView("albums");
+                    await window.AudioPlayer.loadAlbum(albAPath, { autoPlay: true, startTrackIndex: 0, isCollection: true, switchView: false });
+                    assert(
+                        "Lecture audio depuis onglet Albums bascule vers En cours d'écoute",
+                        window.AudioPlayer.currentView === "now-playing",
+                        `view=${window.AudioPlayer.currentView}`
+                    );
+
+                    // 22.b4 — Barre « Catalogue Intégral » sticky dans l'onglet « Tout » + maintien sur « Tout »
+                    const prevCatalog = window.AudioPlayer.allCatalog;
+                    const allPane = document.getElementById("player-view-all");
+                    const allCont = document.getElementById("player-all-container");
+                    try {
+                        const fakeAlbums = [];
+                        for (let k = 0; k < 14; k++) {
+                            fakeAlbums.push({
+                                title: `Sticky Album ${k}`,
+                                artist: `Artist ${k}`,
+                                year: "2000",
+                                genre: "Rock",
+                                path: `C:\\FakeSticky\\A${k}`,
+                                cover_url: "/static/placeholder-cover.svg",
+                                tracks: [
+                                    { title: `Track ${k}-1`, artist: `Artist ${k}`, track_number: 1, duration: "3:30", filepath: `C:\\FakeSticky\\A${k}\\01.m4a`, format: "M4A" },
+                                    { title: `Track ${k}-2`, artist: `Artist ${k}`, track_number: 2, duration: "3:45", filepath: `C:\\FakeSticky\\A${k}\\02.m4a`, format: "M4A" }
+                                ]
+                            });
+                        }
+                        window.AudioPlayer.allCatalog = { albums: fakeAlbums, total_albums: fakeAlbums.length, total_tracks: fakeAlbums.length * 2 };
+                        window.AudioPlayer.isCatalogReady = true;
+                        window.AudioPlayer.setView("all");
+                        window.AudioPlayer.renderAllView(true);
+
+                        await window.AudioPlayer.loadAlbum(albBPath, { autoPlay: true, startTrackIndex: 0, isCollection: true, switchView: false });
+                        assert(
+                            "Lecture audio depuis onglet Tout reste sur Tout",
+                            window.AudioPlayer.currentView === "all",
+                            `view=${window.AudioPlayer.currentView}`
+                        );
+
+                        const bannerEl = document.querySelector("#player-view-all .player-all-catalog-banner");
+                        const cs = bannerEl ? window.getComputedStyle(bannerEl) : null;
+                        window.scrollTo(0, 500);
+                        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                        const bRect = bannerEl ? bannerEl.getBoundingClientRect() : null;
+                        assert(
+                            "Barre Catalogue Intégral est position: sticky et reste visible après scroll",
+                            Boolean(bannerEl && cs && cs.position === "sticky" && bRect && bRect.height > 0 && bRect.top >= 0 && bRect.bottom <= window.innerHeight),
+                            `pos=${cs?.position}, h=${bRect?.height}, top=${bRect?.top}, bottom=${bRect?.bottom}, vh=${window.innerHeight}`
+                        );
+                        window.scrollTo(0, 0);
+                    } finally {
+                        window.AudioPlayer.allCatalog = prevCatalog;
+                        window.AudioPlayer.isCatalogReady = prevCatReady;
+                        if (allCont) allCont.innerHTML = "";
+                        if (allPane) allPane.style.display = "none";
+                        if (window.AudioPlayer.audio) {
+                            try { window.AudioPlayer.audio.removeAttribute("src"); window.AudioPlayer.audio.load(); } catch (_) {}
+                        }
+                        if (!prevPlayerMode && typeof exitPlayerMode === "function") exitPlayerMode();
+                    }
+                } finally {
+                    if (window.AudioPlayer.audio && prevAudioPlay) window.AudioPlayer.audio.play = prevAudioPlay;
+                    if (window.AudioPlayer.audio && prevAudioLoad) window.AudioPlayer.audio.load = prevAudioLoad;
+                    window.AudioPlayer.isShuffle = prevShuffle;
+                    window.AudioPlayer.nowPlayingDisplayAlbum = prevDispAlb;
+                    window.AudioPlayer.nowPlayingDisplayTracks = prevDispTrks;
+                    window.AudioPlayer.currentTrackIsFromQueue = true;
+                    window.AudioPlayer.currentQueueTrack = mixTrackB;
+                    window.AudioPlayer.syncNowPlayingAlbumForTrack(mixTrackB);
+                }
 
                 // 22.c — Modale de confirmation non-disruptive lors d'une tentative d'interruption du Mix local
                 window.LocalMixManager.setEnabled(true, { silent: true, keepRepeat: true });
@@ -609,12 +759,12 @@
                 assert(
                     "loadAlbum(autoPlay) déclenche la modale sans couper le mix",
                     modalBackdrop?.classList.contains("active") === true
-                        && window.AudioPlayer.currentAlbum?.title === "A Night at the Opera"
+                        && window.AudioPlayer.nowPlayingDisplayAlbum?.title === "A Night at the Opera"
                         && window.LocalMixManager.state.enabled === true
                 );
                 modalCancelBtn.click();
                 await new Promise(r => setTimeout(r, 230));
-                assert("loadAlbum annulé laisse l'album actif inchangé", window.AudioPlayer.currentAlbum?.title === "A Night at the Opera");
+                assert("loadAlbum annulé laisse l'album actif inchangé", window.AudioPlayer.nowPlayingDisplayAlbum?.title === "A Night at the Opera");
 
                 // 5) Confirmation « Remplacer le mix » garde Mix ON
                 let replaceRan = 0;
@@ -637,7 +787,8 @@
                         && actionExecuted === 1
                         && window.LocalMixManager.state.enabled === false
                         && window.LocalMixManager.getAutoTrackCount() === 0
-                        && window.AudioPlayer.userQueue.some(t => t.title === "Manual Queued")
+                        && window.AudioPlayer.userQueue.some(t => t.title === "Manual Queued"),
+                    `res=${confirmRes}, act=${actionExecuted}, en=${window.LocalMixManager.state.enabled}, auto=${window.LocalMixManager.getAutoTrackCount()}, q=${window.AudioPlayer.userQueue.length}`
                 );
             } finally {
                 window.AudioPlayer.currentAlbum = prevAlbum;

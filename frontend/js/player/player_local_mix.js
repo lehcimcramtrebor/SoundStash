@@ -42,6 +42,7 @@
         _initialized: false,
         _inFlight: false,
         _confirmModalOpen: false,
+        _mixGeneration: 0,
         _emptyCooldownUntil: 0,
         _exhausted: false,
         _lastStatusKey: "",
@@ -408,6 +409,7 @@
             }
             const next = Boolean(enabled);
             this.state.enabled = next;
+            if (!next) this._mixGeneration++;
             this._emptyCooldownUntil = 0;
             this._exhausted = false;
 
@@ -532,6 +534,7 @@
 
         clearAutoTracks(opts = {}) {
             if (!opts.silent && this._guardPartyLock(() => this.clearAutoTracks(opts))) return 0;
+            this._mixGeneration++;
             const ap = window.AudioPlayer;
             if (!ap || !Array.isArray(ap.userQueue)) return 0;
             const before = ap.userQueue.length;
@@ -672,6 +675,9 @@
             } finally {
                 ap._startingSingleSeedMix = false;
             }
+            if (typeof ap.switchToNowPlayingIfNotInAllView === "function") {
+                ap.switchToNowPlayingIfNotInAllView();
+            }
             this._recordHistory(seedItem);
 
             // Précharger immédiatement un lot frais basé sur ce titre
@@ -695,6 +701,7 @@
             const seed = seedTrack || this._resolveSeedTrack();
             if (!seed || !this.isLocalAudioTrack(seed)) return [];
 
+            const fetchGen = this._mixGeneration;
             this._inFlight = true;
             this._lastStatusKey = "localMix.status.loading";
             this.syncUI();
@@ -730,6 +737,9 @@
                 });
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const data = await res.json();
+                if (!this.state.enabled || fetchGen !== this._mixGeneration) {
+                    return [];
+                }
                 const incoming = (data && Array.isArray(data.tracks)) ? data.tracks : [];
 
                 if (incoming.length === 0) {

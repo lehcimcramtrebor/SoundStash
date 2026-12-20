@@ -361,6 +361,9 @@ Object.assign(window.AudioPlayer, {
         this.renderPlayerTab();
         this.showPlayerBar();
         this.playTrackAtIndex(startIndex);
+        if (typeof this.switchToNowPlayingIfNotInAllView === "function") {
+            this.switchToNowPlayingIfNotInAllView();
+        }
         setTimeout(() => this.scrollToActiveTrack(true), 80);
 
         showToast(`Lecture ${shuffle ? "aléatoire " : ""}de « ${label} » (${this.playlist.length} titres)`, "success");
@@ -1003,7 +1006,10 @@ Object.assign(window.AudioPlayer, {
 
                     if (e.target.closest(".btn-detail-trk-play")) {
                         if (this.currentAlbum && this.currentAlbum.path === albumPath && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
-                            const playIt = () => this.playTrackAtIndex(trkIdx);
+                            const playIt = () => {
+                                this.playTrackAtIndex(trkIdx);
+                                if (typeof this.switchToNowPlayingIfNotInAllView === "function") this.switchToNowPlayingIfNotInAllView();
+                            };
                             if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(playIt);
                             else playIt();
                         } else {
@@ -1056,7 +1062,10 @@ Object.assign(window.AudioPlayer, {
                     // Clic direct sur la ligne de piste (hors boutons)
                     if (!e.target.closest(".btn-track-action")) {
                         if (this.currentAlbum && this.currentAlbum.path === albumPath && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
-                            const playIt = () => this.playTrackAtIndex(trkIdx);
+                            const playIt = () => {
+                                this.playTrackAtIndex(trkIdx);
+                                if (typeof this.switchToNowPlayingIfNotInAllView === "function") this.switchToNowPlayingIfNotInAllView();
+                            };
                             if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(playIt);
                             else playIt();
                         } else {

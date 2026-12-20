@@ -3237,17 +3237,32 @@ body.party-lock-active .btn-track-start-mix {
 
 /* Bannière d'En-tête de l'Onglet Tout (Catalogue Intégral & Aléatoire Global) */
 .player-all-catalog-banner {
+    position: sticky;
+    top: calc(var(--player-controls-height, 136px) + 14px);
+    z-index: 40;
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 16px;
-    padding: 14px 20px;
-    background: linear-gradient(135deg, rgba(255, 42, 75, 0.12), rgba(0, 240, 255, 0.08));
-    border: 1px solid rgba(255, 42, 75, 0.35);
+    padding: 12px 20px;
+    background:
+        linear-gradient(135deg, rgba(var(--accent-rgb, 255, 42, 75), 0.14), rgba(0, 240, 255, 0.07)),
+        var(--bg-surface-sticky);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid rgba(var(--accent-rgb, 255, 42, 75), 0.38);
     border-radius: var(--radius);
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-    margin-bottom: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    margin-bottom: 4px;
+}
+
+[data-theme="light"] .player-all-catalog-banner {
+    background:
+        linear-gradient(135deg, rgba(224, 36, 65, 0.09), rgba(8, 145, 178, 0.05)),
+        var(--bg-surface-sticky);
+    border-color: rgba(224, 36, 65, 0.34);
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 .player-all-catalog-info {
@@ -3372,6 +3387,10 @@ body.party-lock-active .btn-track-start-mix {
     align-self: flex-start;
     position: sticky;
     top: calc(var(--player-controls-height, 136px) + var(--album-sidebar-sticky-margin, 30px));
+}
+
+#player-view-all .all-album-sidebar {
+    top: calc(var(--player-controls-height, 136px) + var(--all-catalog-banner-height, 74px) + 24px);
 }
 
 .all-album-cover-box {

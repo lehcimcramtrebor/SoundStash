@@ -309,11 +309,15 @@ Object.assign(window.AudioPlayer, {
             this.audio.src = streamUrl;
             this.audio.load();
 
-            this.updateCurrentTrackUI(trk);
-            this.renderPlayerTab();
+            if (typeof this.syncNowPlayingAlbumForTrack === "function") {
+                this.syncNowPlayingAlbumForTrack(trk);
+            } else {
+                this.updateCurrentTrackUI(trk);
+                this.renderPlayerTab();
+                this.updatePlayStateUI();
+            }
             this.updateDurationUI();
             this.updateProgressUI();
-            this.updatePlayStateUI();
             return true;
         } catch (err) {
             console.warn("[PlaybackResume] Erreur lors de la restauration de la session:", err);

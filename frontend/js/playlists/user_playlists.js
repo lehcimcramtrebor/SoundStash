@@ -1051,6 +1051,7 @@ const UserPlaylists = {
                 if (ap.isUserPlaylistActive && isSameCollection && ap.playlist && ap.playlist.length === (this.currentDetailPlaylist.items ? this.currentDetailPlaylist.items.length : 0)) {
                     const playIt = () => {
                         ap.playTrackAtIndex(idx);
+                        if (typeof ap.switchToNowPlayingIfNotInAllView === "function") ap.switchToNowPlayingIfNotInAllView();
                         setTimeout(() => ap.scrollToActiveTrack(true), 60);
                     };
                     if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(playIt);

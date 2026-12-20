@@ -112,6 +112,13 @@ function syncPlayerControlsHeight() {
     if (h > 0) {
         document.documentElement.style.setProperty("--player-controls-height", `${Math.round(h)}px`);
     }
+    const allBanner = document.querySelector("#player-view-all .player-all-catalog-banner");
+    if (allBanner) {
+        const bh = allBanner.getBoundingClientRect().height || allBanner.offsetHeight || 0;
+        if (bh > 0) {
+            document.documentElement.style.setProperty("--all-catalog-banner-height", `${Math.round(bh)}px`);
+        }
+    }
     if (window.AudioPlayer && typeof window.AudioPlayer.updateScrollBounds === "function") {
         window.AudioPlayer.updateScrollBounds();
     }

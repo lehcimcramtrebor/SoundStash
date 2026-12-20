@@ -358,11 +358,14 @@ Object.assign(window.AudioPlayer, {
 
         this.updateMiniDockVisibility();
         this.updateFloatingBarVisibility();
-        if (view === "now-playing" && !this.isRadioPlaying && this.currentTrackIsFromQueue && this.currentQueueTrack && typeof this.syncNowPlayingAlbumForTrack === "function") {
-            const effAlb = this._normTrackPath(this.getEffectiveActiveAlbumPath());
-            const curAlb = this._normTrackPath(this.currentAlbum && this.currentAlbum.path);
-            if (effAlb && (this.isUserPlaylistActive || curAlb !== effAlb)) {
-                this.syncNowPlayingAlbumForTrack(this.currentQueueTrack);
+        if (view === "now-playing" && !this.isRadioPlaying && typeof this.syncNowPlayingAlbumForTrack === "function") {
+            const effTrack = typeof this.getEffectiveCurrentTrack === "function" ? this.getEffectiveCurrentTrack() : null;
+            if (effTrack && typeof this.resolveTrackAlbumPath === "function") {
+                const effAlb = this._normTrackPath(this.resolveTrackAlbumPath(effTrack));
+                const dispAlb = this._normTrackPath(this.nowPlayingDisplayAlbum && this.nowPlayingDisplayAlbum.path);
+                if (effAlb && dispAlb !== effAlb) {
+                    this.syncNowPlayingAlbumForTrack(effTrack);
+                }
             }
         }
         this.renderCurrentView();
@@ -438,11 +441,20 @@ Object.assign(window.AudioPlayer, {
             // CRITIQUE : Si l'élément est dans un conteneur masqué ou n'a aucune dimension, NE JAMAIS scroller !
             if (rect.height <= 0 || rect.width <= 0) return;
 
-            // 1. En-tête supérieur sticky (#player-controls-card)
+            // 1. En-tête supérieur sticky (#player-controls-card + bannière sticky « Catalogue Intégral » en vue Tout)
             const headerCard = document.getElementById("player-controls-card");
             const headerHeight = headerCard ? (headerCard.offsetHeight || headerCard.getBoundingClientRect().height) : 150;
-            // Quand le document scrolle, headerCard colle au top (top: 0), son bas est donc à headerHeight du viewport
-            const effectiveHeaderBottom = Math.max(headerHeight, 130);
+            // Quand le document scrolle, headerCard colle au top (top: 8px), son bas est donc à headerHeight + 8 du viewport
+            let effectiveHeaderBottom = Math.max(headerHeight, 130);
+            if (this.currentView === "all") {
+                const allBanner = document.querySelector("#player-view-all .player-all-catalog-banner");
+                if (allBanner) {
+                    const bRect = allBanner.getBoundingClientRect();
+                    if (bRect.height > 0 && bRect.bottom > effectiveHeaderBottom) {
+                        effectiveHeaderBottom = Math.max(effectiveHeaderBottom, Math.round(bRect.bottom));
+                    }
+                }
+            }
 
             // 2. Centre de commandes inférieur fixe (#persistent-player-bar)
             const bottomBar = document.getElementById("persistent-player-bar");

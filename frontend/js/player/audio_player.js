@@ -814,17 +814,20 @@ const AudioPlayer = {
         const addAlbumToPlaylistBtn = document.getElementById("player-btn-add-album-to-playlist");
         if (addAlbumToPlaylistBtn) {
             addAlbumToPlaylistBtn.addEventListener("click", () => {
-                if (!this.currentAlbum || !this.currentAlbum.path) {
+                const disp = (typeof this.getNowPlayingDisplayData === "function") ? this.getNowPlayingDisplayData() : { album: this.currentAlbum, tracks: this.playlist };
+                const alb = disp.album;
+                const trks = disp.tracks || [];
+                if (!alb || !alb.path) {
                     showToast("Aucun album chargé à ajouter.", "warning");
                     return;
                 }
                 openAddToPlaylistModal({
                     type: "album",
-                    title: this.currentAlbum.title,
-                    artist: this.currentAlbum.artist,
-                    path: this.currentAlbum.path,
-                    tracks_count: this.playlist ? this.playlist.length : 0,
-                    cover_url: this.currentAlbum.cover_url
+                    title: alb.title,
+                    artist: alb.artist,
+                    path: alb.path,
+                    tracks_count: trks.length,
+                    cover_url: alb.cover_url
                 });
             });
         }
@@ -960,31 +963,28 @@ const AudioPlayer = {
         const btnNpPlayAll = document.getElementById("player-now-playing-btn-play-all");
         if (btnNpPlayAll) {
             btnNpPlayAll.addEventListener("click", () => {
-                if (this.playlist && this.playlist.length > 0) {
-                    const startAll = () => {
-                        if (this.currentAlbum) {
-                            this.playbackContext = { album: this.currentAlbum, playlist: this.playlist.slice(), currentIndex: 0 };
-                        }
-                        this.playTrackAtIndex(0);
-                    };
-                    if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(startAll);
-                    else startAll();
+                if (typeof this.playDisplayedNowPlayingTrack === "function") {
+                    this.playDisplayedNowPlayingTrack(0);
+                } else if (this.playlist && this.playlist.length > 0) {
+                    this.playTrackAtIndex(0);
                 }
             });
         }
         const btnNpNextAll = document.getElementById("player-now-playing-btn-next-all");
         if (btnNpNextAll) {
             btnNpNextAll.addEventListener("click", () => {
-                if (this.currentAlbum && this.currentAlbum.path) {
-                    this.enqueueAlbum(this.currentAlbum.path, true);
+                const alb = this.nowPlayingDisplayAlbum || this.currentAlbum;
+                if (alb && alb.path) {
+                    this.enqueueAlbum(alb.path, true);
                 }
             });
         }
         const btnNpQueueAll = document.getElementById("player-now-playing-btn-queue-all");
         if (btnNpQueueAll) {
             btnNpQueueAll.addEventListener("click", () => {
-                if (this.currentAlbum && this.currentAlbum.path) {
-                    this.enqueueAlbum(this.currentAlbum.path, false);
+                const alb = this.nowPlayingDisplayAlbum || this.currentAlbum;
+                if (alb && alb.path) {
+                    this.enqueueAlbum(alb.path, false);
                 }
             });
         }
@@ -1804,11 +1804,14 @@ const AudioPlayer = {
         if (typeof updateHeaderNowPlayingButton === "function") updateHeaderNowPlayingButton();
 
         // Mettre à jour les barres d'égaliseur de la piste active dans la tracklist si cet album est affiché
+        const dispData = (typeof this.getNowPlayingDisplayData === "function") ? this.getNowPlayingDisplayData() : { album: this.currentAlbum, tracks: this.playlist };
+        const dispAlbum = dispData.album;
+        const dispTracks = dispData.tracks || [];
         document.querySelectorAll("#player-tracklist-container .player-track-item").forEach((el, idx) => {
-            const trkObj = this.playlist && this.playlist[idx];
+            const trkObj = dispTracks[idx];
             const isCur = this.isTrackCurrentlyPlaying({
                 trackPath: el.getAttribute("data-track-path") || (trkObj ? (trkObj.filepath || trkObj.path || "") : ""),
-                albumPath: (this.currentAlbum && this.currentAlbum.path) || "",
+                albumPath: (dispAlbum && dispAlbum.path) || "",
                 trackIndex: idx,
                 title: (trkObj && trkObj.title) || "",
                 streamUrl: (trkObj && trkObj.stream_url) || ""
@@ -2237,6 +2240,9 @@ const AudioPlayer = {
                     currentIndex: startIdx
                 };
                 this.playTrackAtIndex(startIdx);
+                if (!bypassMixConfirm && typeof this.switchToNowPlayingIfNotInAllView === "function") {
+                    this.switchToNowPlayingIfNotInAllView();
+                }
                 this.scrollToActiveTrack(true);
                 if (shuffle) {
                     showToast(`🔀 Lecture aléatoire : ${this.currentAlbum.title}`, "info");
@@ -2420,8 +2426,12 @@ const AudioPlayer = {
             startPlayback();
         }
 
-        this.updateCurrentTrackUI(trk);
-        this.updatePlayStateUI();
+        if (typeof this.syncNowPlayingAlbumForTrack === "function") {
+            this.syncNowPlayingAlbumForTrack(trk);
+        } else {
+            this.updateCurrentTrackUI(trk);
+            this.updatePlayStateUI();
+        }
         this.savePlaybackSession(true);
         if (window.LocalMixManager) window.LocalMixManager.onTrackStarted(trk);
         if (this.isQueueDrawerOpen) this.renderQueueDrawer();
@@ -2457,6 +2467,8 @@ const AudioPlayer = {
         this.isRadioPlaying = true;
         this.currentRadio = station;
         this.currentAlbum = null;
+        this.nowPlayingDisplayAlbum = null;
+        this.nowPlayingDisplayTracks = null;
         this.playlist = [];
         this.currentIndex = -1;
         this.isPlaying = true;
