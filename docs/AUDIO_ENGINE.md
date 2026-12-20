@@ -8,8 +8,8 @@
 
 | Composant | Fichier(s) | Rôle |
 | :--- | :--- | :--- |
-| **`window.AudioPlayer`** | `frontend/js/player/audio_player.js` (12 327 l.) | Lecteur audio unifié, vues Bibliothèque/Catalogue/Recherche, DSP 10 bandes, file prioritaire, reprise de session, `setSinkId`. |
-| **`window.AudioFader`** | `frontend/js/player/audio_player.js` | Fondus audio progressifs sin/cos (`0,5 s`, fade-in / fade-out annulables). |
+| **`window.AudioPlayer`** | `frontend/js/player/audio_player.js` (noyau, 2 630 l.) + 9 extensions modulaires : `audio_fader_and_eq.js` (590 l.), `audio_output_devices.js` (398 l.), `player_session_and_queue.js` (1 046 l.), `player_navigation_and_data.js` (1 379 l.), `player_views_grids.js` (1 374 l.), `player_view_all.js` (1 136 l.), `player_unified_search.js` (1 149 l.), `player_videos_hub.js` (850 l.), `player_now_playing_and_sources.js` (1 835 l.) | Lecteur audio unifié, vues Bibliothèque/Catalogue/Recherche, DSP 10 bandes, file prioritaire, reprise de session, `setSinkId`. |
+| **`window.AudioFader`** | `frontend/js/player/audio_fader_and_eq.js` | Fondus audio progressifs sin/cos (`0,5 s`, fade-in / fade-out annulables). |
 | **`window.RadioManager`** | `frontend/js/player/radio_manager.js` (1 833 l.) + `backend/radio_manager.py` (1 547 l.) | Annuaire Radio Browser, favoris, bouquets/déclinaisons, contrôle du direct RAM 30 min. |
 | **`window.VideoAudioManager`** | `frontend/js/video/video_player.js` (1 251 l.) | Lecteur cinéma 16:9 & concerts, synchronisation audio/FFT avec le Mode Ambiance. |
 | **`window.SleepTimer`** | `frontend/js/extras/sleep_timer.js` (220 l.) | Minuteur de veille (fade-out et mode fin d'album). |

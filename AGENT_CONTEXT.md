@@ -1,5 +1,5 @@
 # SoundStash — Contexte Agent IA (Index Compact)
-**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 3.4 (`frontend/index.html` découpé en squelette 1 173 l. + 8 fragments `frontend/partials/`)
+**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 3.5 (`audio_player.js` découpé en 10 modules — Phase 3 terminée)
 
 > **Point d'entrée unique pour tout agent IA** reprenant le travail sur SoundStash.
 > Ce fichier est volontairement maintenu **court (< 250 lignes)**. Les détails d'architecture et l'historique complet vivent dans `docs/` et `.gemini/rules/`.
@@ -22,7 +22,7 @@
 | :--- | :--- |
 | **Updater in-app, fermeture NSIS, versioning** *(règle sanctuarisée)* | [.gemini/rules/app-updater.md](.gemini/rules/app-updater.md) & [docs/APP_UPDATER_ARCHITECTURE.md](docs/APP_UPDATER_ARCHITECTURE.md) |
 | **Backend Python (22 modules), 107 routes API, `yt-dlp`, Kid3, MusicBrainz, sync** | [docs/ARCHITECTURE_BACKEND.md](docs/ARCHITECTURE_BACKEND.md) |
-| **Frontend modulaire (25 JS, 14 CSS), guide d'intervention rapide** | [docs/ARCHITECTURE_FRONTEND.md](docs/ARCHITECTURE_FRONTEND.md) |
+| **Frontend modulaire (37 JS, 14 CSS), guide d'intervention rapide** | [docs/ARCHITECTURE_FRONTEND.md](docs/ARCHITECTURE_FRONTEND.md) |
 | **AudioPlayer, DSP 10 bandes, file prioritaire, Radios Web 30 min, Ambiance, raccourcis** | [docs/AUDIO_ENGINE.md](docs/AUDIO_ENGINE.md) |
 | **Historique intégral Phases 1–211 & audit initial** *(investigation uniquement)* | [docs/CHANGELOG_ARCHIVE.md](docs/CHANGELOG_ARCHIVE.md) |
 
@@ -111,7 +111,7 @@ SoundStash/
 │   ├── partials/              # 8 fragments HTML (onglets Atelier, modales, overlay Ambiance, guide)
 │   ├── app.js / style.css     # Orchestrateur JS & point d'entrée @import CSS
 │   ├── css/                   # 14 feuilles CSS spécialisées
-│   ├── js/                    # 28 modules JS (core, ambient, playlists, extras, workshop, editor, library, player, video)
+│   ├── js/                    # 37 modules JS (core, ambient, playlists, extras, workshop, editor, library, player, video)
 │   ├── locales/               # Dictionnaires i18n JSON (fr.json, en.json)
 │   ├── assets/backdrops/      # 8 fonds .webp actifs
 │   └── playlist_covers/       # 23 pochettes SVG prédéfinies
@@ -131,7 +131,7 @@ SoundStash/
 python -m py_compile backend/app.py backend/downloader.py backend/tool_updater.py
 node -c frontend/app.js frontend/js/player/audio_player.js
 
-# Suite de tests modulaires sous Electron réel (152 tests, 0 erreur console attendue)
+# Suite de tests modulaires sous Electron réel (215 tests, 0 erreur console attendue)
 npx electron scripts/test_core_modules.js
 
 # Suivre / vider les logs applicatifs

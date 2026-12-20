@@ -251,6 +251,31 @@
         assert("EQ_PRESETS présent", typeof window.EQ_PRESETS === "object" && window.EQ_PRESETS !== null);
         assert("EQ_PRESETS.flat", typeof window.EQ_PRESETS?.flat === "object");
         assert("AudioFader présent", typeof window.AudioFader === "object" && window.AudioFader !== null);
+        assert("AudioFader.fadeIn", typeof window.AudioFader?.fadeIn === "function");
+        assert("AudioPlayer.setLoudness", typeof window.AudioPlayer?.setLoudness === "function");
+        assert("AudioPlayer.initAudioOutputDevices", typeof window.AudioPlayer?.initAudioOutputDevices === "function");
+        assert("AudioPlayer.setAudioOutputDevice", typeof window.AudioPlayer?.setAudioOutputDevice === "function");
+        assert("AudioPlayer.savePlaybackSession", typeof window.AudioPlayer?.savePlaybackSession === "function");
+        assert("AudioPlayer.restoreSavedPlaybackSession", typeof window.AudioPlayer?.restoreSavedPlaybackSession === "function");
+        assert("AudioPlayer.playQueueTrack", typeof window.AudioPlayer?.playQueueTrack === "function");
+        assert("AudioPlayer.enqueueTrack", typeof window.AudioPlayer?.enqueueTrack === "function");
+        assert("AudioPlayer.setView", typeof window.AudioPlayer?.setView === "function");
+        assert("AudioPlayer.navigateToCurrentlyPlaying", typeof window.AudioPlayer?.navigateToCurrentlyPlaying === "function");
+        assert("AudioPlayer.loadLibraryData", typeof window.AudioPlayer?.loadLibraryData === "function");
+        assert("AudioPlayer.renderAlbumsGrid", typeof window.AudioPlayer?.renderAlbumsGrid === "function");
+        assert("AudioPlayer.openAlbumDetail", typeof window.AudioPlayer?.openAlbumDetail === "function");
+        assert("AudioPlayer.renderAllView", typeof window.AudioPlayer?.renderAllView === "function");
+        assert("AudioPlayer.playTrackInAllCollection", typeof window.AudioPlayer?.playTrackInAllCollection === "function");
+        assert("AudioPlayer.performUnifiedSearch", typeof window.AudioPlayer?.performUnifiedSearch === "function");
+        assert("AudioPlayer.globalSearchQuery string", typeof window.AudioPlayer?.globalSearchQuery === "string");
+        assert("AudioPlayer.renderVideosGrid", typeof window.AudioPlayer?.renderVideosGrid === "function");
+        assert("AudioPlayer.loadAndRenderConcertsCatalog", typeof window.AudioPlayer?.loadAndRenderConcertsCatalog === "function");
+        assert("AudioPlayer.renderPlayerTab", typeof window.AudioPlayer?.renderPlayerTab === "function");
+        assert("AudioPlayer.releaseAlbumHandle", typeof window.AudioPlayer?.releaseAlbumHandle === "function");
+        assert("AudioPlayer.playEntireCollection", typeof window.AudioPlayer?.playEntireCollection === "function");
+        assert("AudioPlayer.playUserPlaylist", typeof window.AudioPlayer?.playUserPlaylist === "function");
+        assert("AudioPlayer.getEffectiveCurrentTrack", typeof window.AudioPlayer?.getEffectiveCurrentTrack === "function");
+        assert("AudioPlayer.isTrackCurrentlyPlaying", typeof window.AudioPlayer?.isTrackCurrentlyPlaying === "function");
 
         // ==========================================
         // 18. Tests Video: Lecteur Vidéo Clip & Moteur Audio

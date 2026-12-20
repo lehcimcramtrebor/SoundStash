@@ -39,7 +39,7 @@ Le fichier racine `frontend/style.css` (46 lignes) sert uniquement de chef d'orc
 
 ## ⚡ 3. Cartographie des Modules JavaScript (`frontend/js/`)
 
-L'arborescence JS regroupe **28 modules autonomes** et un orchestrateur ultra-léger, adossés au squelette **`frontend/index.html`** (1 173 lignes) et aux **8 fragments HTML `frontend/partials/*.html`** assemblés côté serveur par `render_index_html()` dans `backend/app.py` (`GET /`) :
+L'arborescence JS regroupe **37 modules autonomes** et un orchestrateur ultra-léger, adossés au squelette **`frontend/index.html`** (1 182 lignes) et aux **8 fragments HTML `frontend/partials/*.html`** assemblés côté serveur par `render_index_html()` dans `backend/app.py` (`GET /`) :
 
 | Fragment HTML (`frontend/partials/`) | Lignes | Contenu |
 | :--- | ---: | :--- |
@@ -87,8 +87,17 @@ frontend/
     │   └── collection_edit_mode.js     # (1 116 lignes) Mode Édition Collection (Atelier-Gated), modales édition/suppression
     ├── library/                    # Discothèque locale & Corbeille
     │   └── library_manager.js      # (1 195 lignes) setupLibrary, loadLibrary, confirmDeleteCollectionItem
-    ├── player/                     # Moteur audio, radios web & raccourcis
-    │   ├── audio_player.js         # (12 327 lignes) AudioPlayer, EQ_PRESETS, AudioFader, vues, file, recherche unifiée
+    ├── player/                     # Moteur audio modulaire, DSP, radios web & raccourcis
+    │   ├── audio_player.js         # (2 630 lignes) Noyau AudioPlayer, état, identité Phase 210, transport, volume, cycle de vie
+    │   ├── audio_fader_and_eq.js   # (590 lignes)   EQ_PRESETS, AudioFader (0,5 s sin/cos), DSP 10 bandes & Loudness ISO 226
+    │   ├── audio_output_devices.js # (398 lignes)   Sorties audio Windows multi-périphériques (setSinkId) & flyout
+    │   ├── player_session_and_queue.js     # (1 046 lignes) Smart Playback Resume & file d'attente prioritaire (userQueue)
+    │   ├── player_navigation_and_data.js   # (1 379 lignes) Scroll, vues/retours, tris, cache albums & refresh bibliothèque
+    │   ├── player_views_grids.js           # (1 374 lignes) Grilles Albums, Artistes, Genres & fiche album détaillée
+    │   ├── player_view_all.js              # (1 136 lignes) Vue « Tout » catalogue global & recherche dense
+    │   ├── player_unified_search.js        # (1 149 lignes) Recherche globale unifiée multi-onglets & Top Match
+    │   ├── player_videos_hub.js            # (850 lignes)   Hub Vidéo & Concerts 16:9, badges & passerelle éditeur
+    │   ├── player_now_playing_and_sources.js # (1 835 lignes) Grand Écran « En cours », hooks NTFS & sources/playlists
     │   ├── radio_manager.js        # (1 833 lignes) RadioManager, annuaire, favoris, bouquets, timeshift 30 min
     │   └── shortcuts.js            # (330 lignes)   setupPlayerShortcutsAndWheel, suspension GPU
     └── video/                      # Lecteur vidéo clip
@@ -102,12 +111,12 @@ frontend/
 Si vous êtes une IA locale avec un contexte restreint, voici **où intervenir directement selon l'instruction de l'utilisateur** :
 
 ### 🎵 1. Modifier la Lecture Audio, les Vues du Lecteur ou le Mini-Dock
-- **Fichier JS** : `frontend/js/player/audio_player.js`
+- **Fichiers JS** : `frontend/js/player/audio_player.js` (noyau, transport, volume), `player_session_and_queue.js` (reprise session & file prioritaire), `player_navigation_and_data.js` (navigation/scroll/cache), `player_views_grids.js` (grilles Albums/Artistes/Genres), `player_view_all.js` (vue « Tout »), `player_unified_search.js` (recherche unifiée), `player_now_playing_and_sources.js` (Grand Écran & hooks NTFS)
 - **Fichier CSS** : `frontend/css/player.css`
 - **Objets Clés** : `window.AudioPlayer` (méthodes `playTrackAtIndex`, `setView`, `togglePlayPause`, `setVolume`, `renderPlayerTab`).
 
-### 🎚️ 2. Modifier l'Égaliseur 10 Bandes ou le Loudness
-- **Fichier JS** : `frontend/js/player/audio_player.js` (section `setupAudioContext`, `applyEqualizerGains`, `setLoudness`, `EQ_PRESETS`)
+### 🎚️ 2. Modifier l'Égaliseur 10 Bandes, le Loudness ou la Sortie Audio Windows
+- **Fichiers JS** : `frontend/js/player/audio_fader_and_eq.js` (`EQ_PRESETS`, `AudioFader`, `setupAudioContext`, `applyEqualizerGains`, `setLoudness`) et `frontend/js/player/audio_output_devices.js` (`setSinkId`)
 - **Fichier CSS** : `frontend/css/equalizer.css`
 - **Méthodes Clés** : `AudioPlayer.openEqualizerModal()`, `AudioPlayer.setEqualizerPreset(key)`.
 
@@ -137,7 +146,7 @@ Si vous êtes une IA locale avec un contexte restreint, voici **où intervenir d
 - **Objet Clé** : `window.UserPlaylists` (`openDetail`, `generateSmartPlaylist`, `renderGrid`).
 
 ### 🎬 8. Modifier le Hub Vidéo ou le Lecteur Vidéo Clip
-- **Fichiers JS** : `frontend/js/video/video_player.js` & `frontend/js/player/audio_player.js` (méthode `loadAndRenderVideosCatalog`)
+- **Fichiers JS** : `frontend/js/video/video_player.js` & `frontend/js/player/player_videos_hub.js` (méthodes `loadAndRenderVideosCatalog`, `loadAndRenderConcertsCatalog`)
 - **Fichier CSS** : `frontend/css/video.css`
 - **Objets Clés** : `window.VideoAudioManager`, `window.openVideoModal()`, `window.closeVideoModal()`.
 
@@ -182,7 +191,7 @@ Après toute modification sur les fichiers frontend :
    ```powershell
    npx electron scripts/test_core_modules.js
    ```
-   *(Tous les 152+ tests doivent être au vert `[PASS]`, avec 0 erreur console).*
+   *(Tous les 215+ tests doivent être au vert `[PASS]`, avec 0 erreur console).*
 
 3. **Déployer et synchroniser les builds de production (`app.asar` et répertoires décompressés)** :
    ```powershell
