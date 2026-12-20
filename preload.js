@@ -55,3 +55,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.on('server-recovered', () => callback());
     }
 });
+
+contextBridge.exposeInMainWorld('soundstashAuth', {
+    openYouTubeLogin: () => ipcRenderer.invoke('yt-auth:open-login'),
+    refreshYouTubeCookies: () => ipcRenderer.invoke('yt-auth:refresh-cookies'),
+    clearYouTubeSession: () => ipcRenderer.invoke('yt-auth:clear-session')
+});

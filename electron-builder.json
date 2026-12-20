@@ -10,6 +10,7 @@
   "files": [
     "main.js",
     "preload.js",
+    "youtube_auth.js",
     "package.json",
     "build/icon.ico",
     "build/icon.png"

@@ -1,9 +1,10 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain, session } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const http = require('http');
+const youtubeAuth = require('../youtube_auth');
 
 const PORT = 8031;
 
@@ -68,11 +69,29 @@ app.whenReady().then(async () => {
         await waitForServer(PORT);
         console.log('[Test Core Modules] Serveur FastAPI connecté.');
 
+        ipcMain.handle('is-fullscreen', () => false);
+        ipcMain.handle('set-display-wake-lock', () => ({ active: false }));
+        ipcMain.handle('yt-auth:open-login', async () => ({
+            ok: false,
+            authenticated: false,
+            netscapeContent: '',
+            cookieCount: 0,
+            cancelled: true,
+            reason: 'test_stub'
+        }));
+        ipcMain.handle('yt-auth:refresh-cookies', async () => {
+            return youtubeAuth.refreshYouTubeCookies({ electron: { BrowserWindow, session }, timeoutMs: 3000 });
+        });
+        ipcMain.handle('yt-auth:clear-session', async () => {
+            return youtubeAuth.clearYouTubeSession({ electron: { session } });
+        });
+
         const win = new BrowserWindow({
             width: 1280,
             height: 800,
             show: false,
             webPreferences: {
+                preload: path.join(projectRoot, 'preload.js'),
                 nodeIntegration: false,
                 contextIsolation: true
             }

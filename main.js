@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const { spawn, exec } = require('child_process');
+const youtubeAuth = require('./youtube_auth');
 
 // Définir l'identité de l'application
 app.name = 'SoundStash';
@@ -1030,6 +1031,29 @@ function setDisplayWakeLock(enable) {
 
 ipcMain.handle('set-display-wake-lock', (event, enable) => {
     return setDisplayWakeLock(Boolean(enable));
+});
+
+// Authentification YouTube intégrée Electron (partition isolée persist:youtube_auth)
+ipcMain.handle('yt-auth:open-login', async () => {
+    return youtubeAuth.openYouTubeLogin({
+        electron: { BrowserWindow, session },
+        parentWindow: mainWindow,
+        iconPath: getAppIconPath(),
+        lang: getEffectiveLang()
+    });
+});
+
+ipcMain.handle('yt-auth:refresh-cookies', async () => {
+    return youtubeAuth.refreshYouTubeCookies({
+        electron: { BrowserWindow, session },
+        timeoutMs: 15000
+    });
+});
+
+ipcMain.handle('yt-auth:clear-session', async () => {
+    return youtubeAuth.clearYouTubeSession({
+        electron: { session }
+    });
 });
 
 // Handler IPC pour mise à jour de l'état multimédia depuis le frontend

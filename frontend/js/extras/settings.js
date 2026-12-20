@@ -587,14 +587,160 @@ function setupQuickDestButtons() {
         });
     }
 
-    // Gestion des cookies de session YouTube (Anti-Bot)
+    // Gestion des cookies de session YouTube (Anti-Bot + Connexion Electron intégrée)
+    const btnYtLogin = document.getElementById("btn-cfg-yt-login");
+    const btnYtRefresh = document.getElementById("btn-cfg-yt-refresh");
     const btnImportCookies = document.getElementById("btn-cfg-cookies-import");
     const fileInputCookies = document.getElementById("cfg-cookies-file-input");
     const btnOpenCookiesFolder = document.getElementById("btn-cfg-cookies-open-folder");
     const btnRemoveCookies = document.getElementById("btn-cfg-cookies-remove");
 
+    const ytTk = (key, vars, fallback) => {
+        if (window.I18n && typeof window.I18n.tk === "function") {
+            const val = window.I18n.tk(key, vars);
+            if (val && val !== key) return val;
+        }
+        let out = fallback || key;
+        if (vars && typeof vars === "object") {
+            for (const [k, v] of Object.entries(vars)) {
+                out = out.replace(new RegExp("\\{" + k + "\\}", "g"), String(v));
+            }
+        }
+        return out;
+    };
+
+    const guardYouTubeAuthPartyLock = (onAllowed) => {
+        if (!window.isPartyLockActive) return false;
+        if (window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+            window.PartyLock.requestUnlock(
+                ytTk("ytAuth.partyLockPrompt", null, "Le Mode Soirée est activé : saisissez votre code PIN pour modifier la session YouTube."),
+                onAllowed
+            );
+        }
+        return true;
+    };
+
+    const uploadNetscapeCookiesContent = async (netscapeContent) => {
+        const res = await fetch("/api/cookies/upload", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ content: netscapeContent })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+            throw new Error(data.detail || "Upload cookies.txt échoué");
+        }
+        return data;
+    };
+
+    const handleYouTubeElectronLogin = async () => {
+        if (guardYouTubeAuthPartyLock(() => handleYouTubeElectronLogin())) return { ok: false, blockedByPartyLock: true };
+        if (!window.soundstashAuth || typeof window.soundstashAuth.openYouTubeLogin !== "function") {
+            return { ok: false, reason: "no_electron_bridge" };
+        }
+        if (btnYtLogin) {
+            btnYtLogin.disabled = true;
+            btnYtLogin.textContent = ytTk("ytAuth.btnLoginLoading", null, "⏳ Connexion en cours...");
+        }
+        if (btnYtRefresh) btnYtRefresh.disabled = true;
+
+        try {
+            const authRes = await window.soundstashAuth.openYouTubeLogin();
+            if (!authRes) {
+                showToast(ytTk("ytAuth.toastLoginError", { error: "Réponse vide" }), "danger");
+                return { ok: false };
+            }
+            if (authRes.reason === "already_open") {
+                showToast(ytTk("ytAuth.toastLoginAlreadyOpen"), "info");
+                return authRes;
+            }
+            if (authRes.cancelled) {
+                showToast(ytTk("ytAuth.toastLoginCancelled"), "info");
+                return authRes;
+            }
+            if (authRes.ok && authRes.authenticated && authRes.netscapeContent) {
+                await uploadNetscapeCookiesContent(authRes.netscapeContent);
+                await verifyCookiesSession(false, false);
+                showToast(ytTk("ytAuth.toastLoginSuccess", { count: authRes.cookieCount || 0 }), "success");
+                return authRes;
+            }
+            if (authRes.ok && !authRes.authenticated) {
+                showToast(ytTk("ytAuth.toastLoginNotAuth"), "warning");
+                return authRes;
+            }
+            showToast(ytTk("ytAuth.toastLoginError", { error: authRes.reason || "Erreur inconnue" }), "danger");
+            return authRes;
+        } catch (err) {
+            showToast(ytTk("ytAuth.toastLoginError", { error: err.message || String(err) }), "danger");
+            return { ok: false, error: err.message };
+        } finally {
+            if (btnYtLogin) {
+                btnYtLogin.disabled = false;
+                btnYtLogin.textContent = ytTk("ytAuth.btnLogin", null, "🔑 Se connecter à YouTube");
+            }
+            if (btnYtRefresh) btnYtRefresh.disabled = false;
+        }
+    };
+    window.handleYouTubeElectronLogin = handleYouTubeElectronLogin;
+
+    const handleYouTubeElectronRefresh = async () => {
+        if (guardYouTubeAuthPartyLock(() => handleYouTubeElectronRefresh())) return { ok: false, blockedByPartyLock: true };
+        if (!window.soundstashAuth || typeof window.soundstashAuth.refreshYouTubeCookies !== "function") {
+            return { ok: false, reason: "no_electron_bridge" };
+        }
+        if (btnYtRefresh) {
+            btnYtRefresh.disabled = true;
+            btnYtRefresh.textContent = ytTk("ytAuth.btnRefreshLoading", null, "⏳ Rafraîchissement...");
+        }
+        if (btnYtLogin) btnYtLogin.disabled = true;
+
+        try {
+            const refRes = await window.soundstashAuth.refreshYouTubeCookies();
+            if (refRes && refRes.ok && refRes.authenticated && refRes.netscapeContent) {
+                await uploadNetscapeCookiesContent(refRes.netscapeContent);
+                await verifyCookiesSession(false, false);
+                showToast(ytTk("ytAuth.toastRefreshSuccess", { count: refRes.cookieCount || 0 }), "success");
+                return refRes;
+            }
+            if (refRes && (refRes.reason === "not_logged_in" || refRes.reason === "session_expired")) {
+                showToast(ytTk("ytAuth.toastRefreshExpired"), "warning", 5000);
+                return refRes;
+            }
+            showToast(
+                ytTk("ytAuth.toastRefreshError", { error: (refRes && (refRes.error || refRes.reason)) || "Erreur inconnue" }),
+                "danger"
+            );
+            return refRes;
+        } catch (err) {
+            showToast(ytTk("ytAuth.toastRefreshError", { error: err.message || String(err) }), "danger");
+            return { ok: false, error: err.message };
+        } finally {
+            if (btnYtRefresh) {
+                btnYtRefresh.disabled = false;
+                btnYtRefresh.textContent = ytTk("ytAuth.btnRefresh", null, "🔄 Rafraîchir la session");
+            }
+            if (btnYtLogin) btnYtLogin.disabled = false;
+        }
+    };
+    window.handleYouTubeElectronRefresh = handleYouTubeElectronRefresh;
+
+    if (btnYtLogin && !btnYtLogin._hasClickListener) {
+        btnYtLogin._hasClickListener = true;
+        btnYtLogin.addEventListener("click", () => handleYouTubeElectronLogin());
+    }
+    if (btnYtRefresh && !btnYtRefresh._hasClickListener) {
+        btnYtRefresh._hasClickListener = true;
+        btnYtRefresh.addEventListener("click", () => handleYouTubeElectronRefresh());
+    }
+
+    syncElectronYouTubeAuthVisibility(false);
+
     if (btnImportCookies && fileInputCookies) {
         btnImportCookies.addEventListener("click", () => {
+            if (guardYouTubeAuthPartyLock(() => {
+                fileInputCookies.value = "";
+                fileInputCookies.click();
+            })) return;
             fileInputCookies.value = "";
             fileInputCookies.click();
         });
@@ -663,25 +809,34 @@ function setupQuickDestButtons() {
     }
 
     if (btnRemoveCookies) {
-        btnRemoveCookies.addEventListener("click", async () => {
+        const executeRemoveCookies = async () => {
+            if (guardYouTubeAuthPartyLock(() => executeRemoveCookies())) return;
             const confirmed = await showModalConfirm(
-                "Supprimer la session YouTube ?",
-                "Souhaitez-vous supprimer le fichier cookies.txt et repasser en mode anonyme standard ?",
-                "Supprimer les cookies",
+                ytTk("ytAuth.confirmDeleteTitle", null, "Supprimer la session YouTube ?"),
+                ytTk("ytAuth.confirmDeleteMsg", null, "Souhaitez-vous supprimer le fichier cookies.txt, vider la session YouTube intégrée et repasser en mode anonyme standard ?"),
+                ytTk("ytAuth.confirmDeleteBtn", null, "Supprimer la session"),
                 true
             );
             if (!confirmed) return;
 
             try {
                 const res = await fetch("/api/cookies", { method: "DELETE" });
+                if (window.soundstashAuth && typeof window.soundstashAuth.clearYouTubeSession === "function") {
+                    try {
+                        await window.soundstashAuth.clearYouTubeSession();
+                    } catch (clearErr) {
+                        console.warn("[YouTubeAuth] Erreur nettoyage session Electron:", clearErr);
+                    }
+                }
                 if (res.ok) {
-                    showToast("Session YouTube supprimée. Mode anonyme réactivé.", "info");
+                    showToast(ytTk("ytAuth.toastDeleted", null, "Session YouTube supprimée et déconnectée. Mode anonyme réactivé."), "info");
                     await refreshCookiesStatus();
                 }
             } catch (err) {
                 showToast("Erreur lors de la suppression des cookies.", "danger");
             }
-        });
+        };
+        btnRemoveCookies.addEventListener("click", () => executeRemoveCookies());
     }
 }
 
@@ -701,6 +856,28 @@ async function refreshYtDlpStatus() {
         console.warn("Impossible de récupérer le statut de yt-dlp:", e);
     }
 }
+
+function syncElectronYouTubeAuthVisibility(hasSession = false) {
+    const hasBridge = Boolean(window.soundstashAuth && typeof window.soundstashAuth.openYouTubeLogin === "function");
+    const btnLogin = document.getElementById("btn-cfg-yt-login");
+    const btnRefresh = document.getElementById("btn-cfg-yt-refresh");
+    const fallbackNote = document.getElementById("cfg-yt-browser-fallback-note");
+    const manualAccordion = document.getElementById("cfg-cookies-manual-accordion");
+
+    if (btnLogin) {
+        btnLogin.style.display = hasBridge ? "inline-flex" : "none";
+    }
+    if (btnRefresh) {
+        btnRefresh.style.display = (hasBridge && hasSession) ? "inline-flex" : "none";
+    }
+    if (fallbackNote) {
+        fallbackNote.style.display = hasBridge ? "none" : "block";
+    }
+    if (manualAccordion && !hasBridge) {
+        manualAccordion.open = true;
+    }
+}
+window.syncElectronYouTubeAuthVisibility = syncElectronYouTubeAuthVisibility;
 
 function updateSessionBadgesUI(status, data = {}) {
     window.youtubeSessionState = {
@@ -750,6 +927,7 @@ function updateSessionBadgesUI(status, data = {}) {
         }
         if (btnRemove) btnRemove.style.display = "inline-flex";
         if (btnTest) btnTest.style.display = "inline-flex";
+        syncElectronYouTubeAuthVisibility(true);
     } else if (status === "valid") {
         if (badge) {
             badge.className = "badge badge-success";
@@ -779,6 +957,7 @@ function updateSessionBadgesUI(status, data = {}) {
         }
         if (btnRemove) btnRemove.style.display = "inline-flex";
         if (btnTest) btnTest.style.display = "inline-flex";
+        syncElectronYouTubeAuthVisibility(true);
     } else if (status === "expired") {
         if (badge) {
             badge.className = "badge badge-warning";
@@ -807,6 +986,7 @@ function updateSessionBadgesUI(status, data = {}) {
         }
         if (btnRemove) btnRemove.style.display = "inline-flex";
         if (btnTest) btnTest.style.display = "inline-flex";
+        syncElectronYouTubeAuthVisibility(true);
     } else { // "no_cookies", "anonymous"
         if (badge) {
             badge.className = "badge badge-idle";
@@ -832,6 +1012,7 @@ function updateSessionBadgesUI(status, data = {}) {
         }
         if (btnRemove) btnRemove.style.display = "none";
         if (btnTest) btnTest.style.display = "none";
+        syncElectronYouTubeAuthVisibility(false);
     }
 }
 window.updateSessionBadgesUI = updateSessionBadgesUI;

@@ -1149,6 +1149,89 @@
             }
         }
 
+        // 24. Vérification Authentification YouTube intégrée Electron (bridge preload, UI, PartyLock, i18n)
+        const hasAuthBridge = Boolean(
+            window.soundstashAuth
+            && typeof window.soundstashAuth.openYouTubeLogin === "function"
+            && typeof window.soundstashAuth.refreshYouTubeCookies === "function"
+            && typeof window.soundstashAuth.clearYouTubeSession === "function"
+        );
+        assert("Bridge IPC preload window.soundstashAuth exposé (3 méthodes)", hasAuthBridge);
+
+        const btnYtLogin = document.getElementById("btn-cfg-yt-login");
+        const btnYtRefresh = document.getElementById("btn-cfg-yt-refresh");
+        const manualAccordion = document.getElementById("cfg-cookies-manual-accordion");
+        const btnManualImport = document.getElementById("btn-cfg-cookies-import");
+        const btnManualTest = document.getElementById("btn-cfg-cookies-test");
+        const btnManualFolder = document.getElementById("btn-cfg-cookies-open-folder");
+        const btnManualRemove = document.getElementById("btn-cfg-cookies-remove");
+        assert("Boutons connexion/rafraîchissement YouTube présents dans le DOM", Boolean(btnYtLogin && btnYtRefresh));
+        assert(
+            "Accordéon méthode manuelle et boutons secours cookies.txt préservés",
+            Boolean(manualAccordion && btnManualImport && btnManualTest && btnManualFolder && btnManualRemove)
+        );
+
+        if (typeof window.syncElectronYouTubeAuthVisibility === "function" && btnYtLogin && btnYtRefresh) {
+            window.syncElectronYouTubeAuthVisibility(false);
+            assert(
+                "Visibilité Electron sans session : login affiché, refresh masqué",
+                btnYtLogin.style.display === "inline-flex" && btnYtRefresh.style.display === "none"
+            );
+            window.syncElectronYouTubeAuthVisibility(true);
+            assert(
+                "Visibilité Electron avec session : login et refresh affichés",
+                btnYtLogin.style.display === "inline-flex" && btnYtRefresh.style.display === "inline-flex"
+            );
+            window.syncElectronYouTubeAuthVisibility(false);
+        }
+
+        if (typeof window.handleYouTubeElectronLogin === "function" && typeof window.handleYouTubeElectronRefresh === "function") {
+            const origPartyActive = window.isPartyLockActive;
+            const origPartyReq = window.PartyLock ? window.PartyLock.requestUnlock : null;
+            let partyLockCalls = 0;
+            try {
+                window.isPartyLockActive = true;
+                if (window.PartyLock) {
+                    window.PartyLock.requestUnlock = () => { partyLockCalls++; };
+                }
+                const r1 = await window.handleYouTubeElectronLogin();
+                const r2 = await window.handleYouTubeElectronRefresh();
+                assert(
+                    "Auth YouTube bloquée sous PartyLock (login + refresh)",
+                    r1?.blockedByPartyLock === true && r2?.blockedByPartyLock === true && partyLockCalls === 2,
+                    `r1=${JSON.stringify(r1)}, r2=${JSON.stringify(r2)}, calls=${partyLockCalls}`
+                );
+            } finally {
+                window.isPartyLockActive = origPartyActive;
+                if (window.PartyLock && origPartyReq) {
+                    window.PartyLock.requestUnlock = origPartyReq;
+                }
+            }
+        }
+
+        if (hasAuthBridge) {
+            const refNoSession = await window.soundstashAuth.refreshYouTubeCookies();
+            assert(
+                "IPC refreshYouTubeCookies renvoie not_logged_in sans session",
+                refNoSession && refNoSession.ok === false && refNoSession.reason === "not_logged_in",
+                JSON.stringify(refNoSession)
+            );
+            const clearRes = await window.soundstashAuth.clearYouTubeSession();
+            assert("IPC clearYouTubeSession répond ok:true dans le sandbox", clearRes && clearRes.ok === true);
+        }
+
+        if (window.I18n && typeof window.I18n.tk === "function") {
+            const frLogin = window.I18n.tk("ytAuth.btnLogin");
+            await window.I18n.setLanguage("en");
+            const enLogin = window.I18n.tk("ytAuth.btnLogin");
+            await window.I18n.setLanguage("fr");
+            assert(
+                "i18n ytAuth.btnLogin traduit FR/EN à chaud",
+                frLogin.includes("Se connecter") && enLogin.includes("Sign in"),
+                `fr=${frLogin}, en=${enLogin}`
+            );
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

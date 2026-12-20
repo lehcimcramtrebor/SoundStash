@@ -316,26 +316,25 @@
                             <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 14px;">
                                 Permet à SoundStash de signer ses requêtes avec votre session YouTube pour contourner définitivement les blocages <em>« Sign in to confirm you're not a bot »</em> lors de téléchargements soutenus.
                             </p>
-                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px;">
-                                <div>
-                                    <div style="display: flex; align-items: center; gap: 8px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; background: var(--bg-surface-hover, rgba(255, 255, 255, 0.03)); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px;">
+                                <div style="flex: 1 1 260px; min-width: 0;">
+                                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                                         <span style="font-weight: 600; font-size: 0.92rem;">État de la session :</span>
                                         <span id="cfg-cookies-status-badge" class="badge badge-idle">Mode Anonyme (Aucun cookie)</span>
                                     </div>
                                     <p id="cfg-cookies-status-details" class="text-muted" style="font-size: 0.8rem; margin: 4px 0 0 0;">
                                         Aucun fichier de session actif. SoundStash télécharge en visiteur anonyme.
                                     </p>
+                                    <p id="cfg-yt-browser-fallback-note" class="text-muted" data-i18n="ytAuth.browserFallbackNote" style="display: none; font-size: 0.78rem; margin: 6px 0 0 0; font-style: italic;">
+                                        La connexion intégrée est disponible dans l'application Electron. Utilisez l'import manuel ci-dessous en mode navigateur.
+                                    </p>
                                 </div>
-                                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                    <input type="file" id="cfg-cookies-file-input" accept=".txt" style="display: none;">
-                                    <button type="button" id="btn-cfg-cookies-import" class="btn btn-sm btn-primary" title="Sélectionner et importer votre fichier cookies.txt">
-                                        📥 Importer cookies.txt
+                                <div id="cfg-yt-auth-primary-actions" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                                    <button type="button" id="btn-cfg-yt-login" class="btn btn-sm btn-primary" style="display: none;" data-i18n="ytAuth.btnLogin" data-i18n-title="ytAuth.btnLoginTitle" title="Ouvrir la fenêtre de connexion YouTube Music intégrée à SoundStash">
+                                        🔑 Se connecter à YouTube
                                     </button>
-                                    <button type="button" id="btn-cfg-cookies-test" class="btn btn-sm btn-secondary" style="display: none;" title="Vérifier en direct auprès de YouTube si votre session est toujours active et valide">
-                                        🔄 Tester la session
-                                    </button>
-                                    <button type="button" id="btn-cfg-cookies-open-folder" class="btn btn-sm btn-secondary" title="Ouvrir le dossier de configuration dans l'explorateur Windows">
-                                        📁 Dossier
+                                    <button type="button" id="btn-cfg-yt-refresh" class="btn btn-sm btn-secondary" style="display: none;" data-i18n="ytAuth.btnRefresh" data-i18n-title="ytAuth.btnRefreshTitle" title="Renouveler les cookies de session en arrière-plan sans vous reconnecter">
+                                        🔄 Rafraîchir la session
                                     </button>
                                     <button type="button" id="btn-cfg-cookies-remove" class="btn btn-sm btn-secondary" style="display: none; color: #ef4444;" title="Supprimer le fichier de cookies et revenir au mode anonyme">
                                         🗑️ Supprimer
@@ -353,21 +352,36 @@
                                 </p>
                             </div>
 
-                            <details class="settings-info-accordion" style="margin-top: 14px;">
+                            <details id="cfg-cookies-manual-accordion" class="settings-info-accordion" style="margin-top: 14px;">
                                 <summary>
-                                    <span class="settings-acc-badge">ℹ️</span>
-                                    <span class="settings-acc-title">Comment générer mon fichier cookies.txt en 1 minute ?</span>
+                                    <span class="settings-acc-badge">⚙️</span>
+                                    <span class="settings-acc-title" data-i18n="ytAuth.manualSectionTitle">Méthode manuelle / avancée (cookies.txt)</span>
                                 </summary>
                                 <div class="settings-acc-content" style="padding: 12px 14px; font-size: 0.82rem; line-height: 1.6; color: var(--text-muted); border-top: 1px solid var(--border-subtle);">
-                                    1. Installez l'extension open-source <strong>Get cookies.txt LOCALLY</strong> (100% locale, zéro fuite de données) :<br>
-                                    <div style="display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap;">
-                                        <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbngbenkjcffliehddfaccca" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🌐 Chrome / Brave</a>
-                                        <a href="https://microsoftedge.microsoft.com/addons/detail/get-cookiestxt-locally/bpeioeeomhpimchmdflipcljhknblhnb" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🌐 Microsoft Edge</a>
-                                        <a href="https://addons.mozilla.org/fr/firefox/addon/get-cookies-txt-locally/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🦊 Mozilla Firefox</a>
+                                    <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
+                                        <input type="file" id="cfg-cookies-file-input" accept=".txt" style="display: none;">
+                                        <button type="button" id="btn-cfg-cookies-import" class="btn btn-sm btn-secondary" title="Sélectionner et importer votre fichier cookies.txt">
+                                            📥 Importer cookies.txt
+                                        </button>
+                                        <button type="button" id="btn-cfg-cookies-test" class="btn btn-sm btn-secondary" style="display: none;" title="Vérifier en direct auprès de YouTube si votre session est toujours active et valide">
+                                            🔄 Tester la session
+                                        </button>
+                                        <button type="button" id="btn-cfg-cookies-open-folder" class="btn btn-sm btn-secondary" title="Ouvrir le dossier de configuration dans l'explorateur Windows">
+                                            📁 Dossier
+                                        </button>
                                     </div>
-                                    2. Ouvrez <a href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 500;">youtube.com</a> dans votre navigateur en étant connecté (un compte dédié/secondaire est idéal).<br>
-                                    3. Cliquez sur l'icône de l'extension en haut à droite du navigateur, puis cliquez sur <strong>Export</strong> (le fichier est téléchargé dans vos Téléchargements).<br>
-                                    4. Cliquez sur <strong>📥 Importer cookies.txt</strong> ci-dessus et sélectionnez ce fichier. SoundStash s'occupe du reste !
+                                    <div style="padding-top: 10px; border-top: 1px dashed var(--border-subtle, #333);">
+                                        <div style="font-weight: 600; color: var(--text-main); margin-bottom: 6px;" data-i18n="ytAuth.manualHelpTitle">Comment générer mon fichier cookies.txt en 1 minute ?</div>
+                                        1. Installez l'extension open-source <strong>Get cookies.txt LOCALLY</strong> (100% locale, zéro fuite de données) :<br>
+                                        <div style="display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap;">
+                                            <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbngbenkjcffliehddfaccca" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🌐 Chrome / Brave</a>
+                                            <a href="https://microsoftedge.microsoft.com/addons/detail/get-cookiestxt-locally/bpeioeeomhpimchmdflipcljhknblhnb" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🌐 Microsoft Edge</a>
+                                            <a href="https://addons.mozilla.org/fr/firefox/addon/get-cookies-txt-locally/" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="font-size: 0.78rem; text-decoration: none;">🦊 Mozilla Firefox</a>
+                                        </div>
+                                        2. Ouvrez <a href="https://www.youtube.com" target="_blank" rel="noopener noreferrer" style="color: var(--accent); font-weight: 500;">youtube.com</a> dans votre navigateur en étant connecté (un compte dédié/secondaire est idéal).<br>
+                                        3. Cliquez sur l'icône de l'extension en haut à droite du navigateur, puis cliquez sur <strong>Export</strong> (le fichier est téléchargé dans vos Téléchargements).<br>
+                                        4. Cliquez sur <strong>📥 Importer cookies.txt</strong> ci-dessus et sélectionnez ce fichier. SoundStash s'occupe du reste !
+                                    </div>
                                 </div>
                             </details>
                         </div>

@@ -69,7 +69,7 @@ frontend/
     ├── playlists/                  # Playlists personnalisées
     │   └── user_playlists.js       # (2 015 lignes) UserPlaylists, mosaïques dynamiques, critères intelligents, bouton direct Exporter (#btn-export-playlist)
     ├── extras/                     # Fonctionnalités avancées & sécurité
-    │   ├── settings.js             # (2 493 lignes) openSettingsModal, configuration, cookies, maintenance, Kid3 audit
+    │   ├── settings.js             # (2 680 lignes) openSettingsModal, configuration, connexion YouTube Electron (`window.soundstashAuth`) + cookies.txt, maintenance, Kid3 audit
     │   ├── sleep_timer.js          # (220 lignes)   SleepTimer (minuteur fade-out & mode fin d'album)
     │   ├── party_lock.js           # (458 lignes)   PartyLock (code PIN, protection contre suppression/édition)
     │   └── user_guide.js           # (217 lignes)   WelcomeWizard, setupUserGuideModal
