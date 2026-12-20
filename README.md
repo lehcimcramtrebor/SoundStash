@@ -1,16 +1,41 @@
-# 🎵 SoundStash v6.2.0
+# 🎵 SoundStash v7.0.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
 [![Electron](https://img.shields.io/badge/Electron-33.2.1-47848F.svg)](https://www.electronjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![Python](https://python.org/)](https://python.org/)
-[![Tests](https://img.shields.io/badge/Tests-152%2F152%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-264%2F264%20passed-brightgreen.svg)]()
 [![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20Lossless%20%7C%2010--Band%20EQ-orange.svg)]()
 
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v7.0.0
+
+### ✨ Mode « Mix local » — Auto-Queue Intelligente 100 % Hors Ligne
+- **Prolongation Automatique Sans Cloud** : À partir de n'importe quel morceau de votre bibliothèque, SoundStash enchaîne automatiquement des titres cohérents en analysant **localement** vos genres (12 familles musicales + `genre_service`), l'époque, la durée (filtrage des interludes/jingles et formats longs) et vos statistiques d'écoute réelles (`playback_stats.json`), sans aucune dépendance externe.
+- **3 Profils de Mix Nommés** :
+  - 🎯 **Fidèle** : même genre ou sous-genre strict, fenêtre d'année serrée (±3 à 5 ans).
+  - ⚖️ **Équilibré** : famille de genres élargie, fenêtre ±10 ans, belle variété d'artistes et bonus sur vos titres appréciés.
+  - 🧭 **Redécouverte** : privilégie les titres jamais écoutés, peu joués ou oubliés depuis longtemps.
+- **Zéro Coupure & Reprise Transparente sur l'Album** :
+  - Activer le Mix depuis la piste en cours ou depuis le centre de contrôle ne redémarre jamais le morceau (`currentTime` préservé).
+  - Toute tentative de couper un Mix actif (lancer un autre album, piste, playlist, radio, vidéo ou désactiver le Mix) ouvre une **modale légère de confirmation** sans interrompre la musique.
+  - Désactiver le Mix ré-ancre proprement la lecture sur l'album du titre en cours (en préservant vos ajouts manuels `+ File`).
+- **Transparence & Contrôle Total** : Badge `✨ Mix` avec motif lisible traduit FR/EN au survol (*même genre, ±2 ans, jamais écouté…*), promotion manuelle (`📌`), boutons **Régénérer** / **Vider auto**, accès direct par bouton icône discret sur chaque piste, réglages dédiés (**Paramètres > Audio / Mix local**), et respect intégral du **Mode Soirée (`PartyLock`)**.
+
+### 🎧 Expérience Lecteur & Interface
+- **Onglet « En cours d'écoute » Toujours Synchronisé** : Découplage complet entre l'album affiché dans « En cours d'écoute » et la file/playlist réellement jouée. À chaque changement de titre (Mix local, aléatoire global, playlist multi-albums, file prioritaire), la pochette, les infos et la tracklist de l'album réel se mettent à jour sans casser la suite de la lecture.
+- **Bascule Intelligente vers « En cours d'écoute »** : Lancer une lecture audio depuis Albums, Artistes, Genres, Playlists ou Recherche bascule automatiquement vers « En cours d'écoute », tandis que l'onglet **« Tout »** vous laisse librement parcourir le catalogue.
+- **Barre « Catalogue Intégral » Ancrée (`sticky`)** : Dans l'onglet « Tout », la barre d'actions (*Aléatoire Toute la collection*, *Tout lire* et compteur) reste visible en permanence pendant le défilement, en thème sombre comme en thème clair.
+
+### 🏗️ Architecture, Performances & Fiabilité
+- **Refonte Modulaire Complète** : Découpage du backend (`backend/routers/` en 6 routeurs FastAPI, `backend/tagger_pkg/` en 11 sous-modules, `backend/local_mix.py`) et du frontend (`frontend/locales/*.json` pour l'i18n, partials HTML modulaires, extensions dédiées `player_local_mix.js`).
+- **Suite de Tests Isolée (264/264 PASS)** : Bac à sable temporaire complet (`SOUNDSTASH_CONFIG_DIR` + `userData` Electron) garantissant zéro pollution des données utilisateur pendant les tests.
 
 ---
 
