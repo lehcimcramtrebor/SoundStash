@@ -469,6 +469,10 @@ Object.assign(window.AudioPlayer, {
 
     async playTrackInAllCollection(alb, trkIdx, trackObj = null) {
         if (!alb) return;
+        if (window.LocalMixManager && window.LocalMixManager.isActiveMixSession()) {
+            window.LocalMixManager.confirmInterruptIfNeeded(() => this.playTrackInAllCollection(alb, trkIdx, trackObj));
+            return;
+        }
 
         // Si la collection complète est déjà chargée dans this.playlist, retrouver directement le morceau sans tout reconstruire
         if (this.currentAlbum && this.currentAlbum.path === "system:all-collection" && this.playlist && this.playlist.length > 0) {

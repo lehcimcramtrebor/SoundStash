@@ -3368,6 +3368,13 @@
     "localMix.settings.thresholdUnit": "tracks remaining",
     "localMix.settings.sameDecade": "Stay within the same decade as the seed track",
     "localMix.settings.allowSameAlbum": "Allow other tracks from the same album",
-    "localMix.partyLock.prompt": "Party Mode is active: enter your PIN code to modify Local Mix."
+    "localMix.partyLock.prompt": "Party Mode is active: enter your PIN code to modify Local Mix.",
+    "localMix.confirmCut.title": "Stop the active Local Mix?",
+    "localMix.confirmCut.message": "A Local Mix is currently active. Starting this selection will stop the mix and clear upcoming automatic tracks.",
+    "localMix.confirmCut.confirmBtn": "Stop Mix & Play",
+    "localMix.confirmCut.cancelBtn": "Keep Mix Playing",
+    "localMix.confirmCut.titleReplace": "Replace the active Local Mix?",
+    "localMix.confirmCut.messageReplace": "A Local Mix is currently active. Do you want to replace it with a new mix starting from this track?",
+    "localMix.confirmCut.replaceBtn": "Replace Mix"
   }
 }

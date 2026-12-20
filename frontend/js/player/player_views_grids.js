@@ -247,6 +247,10 @@ Object.assign(window.AudioPlayer, {
     },
 
     async playFilteredCollection(opts = {}) {
+        if (window.LocalMixManager && window.LocalMixManager.isActiveMixSession()) {
+            window.LocalMixManager.confirmInterruptIfNeeded(() => this.playFilteredCollection(opts));
+            return;
+        }
         if (this._isPlayingFilteredLock) return;
         this._isPlayingFilteredLock = true;
         try {
@@ -998,8 +1002,10 @@ Object.assign(window.AudioPlayer, {
                     }
 
                     if (e.target.closest(".btn-detail-trk-play")) {
-                        if (this.currentAlbum && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
-                            this.playTrackAtIndex(trkIdx);
+                        if (this.currentAlbum && this.currentAlbum.path === albumPath && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
+                            const playIt = () => this.playTrackAtIndex(trkIdx);
+                            if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(playIt);
+                            else playIt();
                         } else {
                             this.loadAlbum(albumPath, { autoPlay: true, startTrackIndex: trkIdx, isCollection: (this.librarySource === "library"), switchView: false });
                         }
@@ -1049,8 +1055,10 @@ Object.assign(window.AudioPlayer, {
 
                     // Clic direct sur la ligne de piste (hors boutons)
                     if (!e.target.closest(".btn-track-action")) {
-                        if (this.currentAlbum && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
-                            this.playTrackAtIndex(trkIdx);
+                        if (this.currentAlbum && this.currentAlbum.path === albumPath && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
+                            const playIt = () => this.playTrackAtIndex(trkIdx);
+                            if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(playIt);
+                            else playIt();
                         } else {
                             this.loadAlbum(albumPath, { autoPlay: true, startTrackIndex: trkIdx, isCollection: (this.librarySource === "library"), switchView: false });
                         }

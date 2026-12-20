@@ -393,6 +393,16 @@ Object.assign(window.AudioPlayer, {
 
     playQueueTrack(track) {
         if (!track) return;
+        // Mémoriser le contexte d'origine pour un retour propre si piste manuelle (hors Mix continu)
+        if (track.autoMix) {
+            this._localMixSingleSeed = true;
+        } else if (!this.playbackContext && !this._localMixSingleSeed && this.currentAlbum && Array.isArray(this.playlist) && this.playlist.length > 0 && this.currentIndex >= 0) {
+            this.playbackContext = {
+                album: this.currentAlbum,
+                playlist: this.playlist.slice(),
+                currentIndex: this.currentIndex
+            };
+        }
         this.currentTrackIsFromQueue = true;
         this.currentQueueTrack = track;
         this.currentTrack = track;
@@ -451,45 +461,14 @@ Object.assign(window.AudioPlayer, {
             startPlayback();
         }
 
-        const coverUrl = track.cover_url || "/static/placeholder-cover.svg";
-
-        // Mini-bar persistante
-        const miniThumb = document.getElementById("mini-player-thumb");
-        const miniTitle = document.getElementById("mini-player-title");
-        const miniArtist = document.getElementById("mini-player-artist");
-        if (miniThumb) miniThumb.src = coverUrl;
-        if (miniTitle) miniTitle.textContent = track.title;
-        if (miniArtist) miniArtist.textContent = `${track.artist} • ${track.album}`;
-
-        // Vue Grand Lecteur
-        const pCover = document.getElementById("player-cover-img");
-        const pFmt = document.getElementById("player-format-badge");
-        const pTitle = document.getElementById("player-track-title");
-        const pArtist = document.getElementById("player-track-artist");
-        const pAlbum = document.getElementById("player-track-album");
-        if (pCover) pCover.src = coverUrl;
-        if (pFmt) pFmt.textContent = track.format || "M4A";
-        if (pTitle) { pTitle.textContent = track.title; pTitle.title = track.title; }
-        if (pArtist) pArtist.textContent = track.artist;
-        if (pAlbum) pAlbum.textContent = `${track.album}${track.year ? " • " + track.year : ""}`;
-
-        // Mode Ambiance Dock
-        const ambientThumb = document.getElementById("ambient-cover-thumb");
-        const ambientTitle = document.getElementById("ambient-track-title");
-        const ambientSub = document.getElementById("ambient-track-sub");
-        if (ambientThumb) ambientThumb.src = coverUrl;
-        if (ambientTitle) {
-            ambientTitle.textContent = track.title || "";
-            ambientTitle.title = track.title || "";
+        if (typeof this.syncNowPlayingAlbumForTrack === "function") {
+            this.syncNowPlayingAlbumForTrack(track);
+        } else {
+            this.updateCurrentTrackUI(track);
+            this.updatePlayStateUI();
         }
-        if (ambientSub) {
-            ambientSub.textContent = `${track.artist || ""}${track.album ? " • " + track.album : ""}${track.year ? " • " + track.year : ""}`;
-            ambientSub.title = ambientSub.textContent;
-        }
-
         this.showPlayerBar();
         this.updateMiniDockVisibility();
-        this.updatePlayStateUI();
         this.syncSystemMediaState();
         if (window.LocalMixManager) window.LocalMixManager.onTrackStarted(track);
         if (window.AmbientVisualizer && window.AmbientVisualizer.isActive && typeof window.AmbientVisualizer.syncState === "function") {

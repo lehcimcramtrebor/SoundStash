@@ -1044,6 +1044,10 @@ const RadioManager = {
 
     async playStation(station, opts = {}) {
         if (!station) return;
+        if (!opts.forceReload && window.LocalMixManager && window.LocalMixManager.isActiveMixSession()) {
+            window.LocalMixManager.confirmInterruptIfNeeded(() => this.playStation(station, opts));
+            return;
+        }
         let actualStation = station;
 
         // Si la station est un bouquet groupé, jouer la déclinaison sélectionnée dans le menu

@@ -961,7 +961,14 @@ const AudioPlayer = {
         if (btnNpPlayAll) {
             btnNpPlayAll.addEventListener("click", () => {
                 if (this.playlist && this.playlist.length > 0) {
-                    this.playTrackAtIndex(0);
+                    const startAll = () => {
+                        if (this.currentAlbum) {
+                            this.playbackContext = { album: this.currentAlbum, playlist: this.playlist.slice(), currentIndex: 0 };
+                        }
+                        this.playTrackAtIndex(0);
+                    };
+                    if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(startAll);
+                    else startAll();
                 }
             });
         }
@@ -1435,8 +1442,13 @@ const AudioPlayer = {
             return;
         }
         // Niveau 1 : File prioritaire manuelle (Morceaux ajoutés via « Lire ensuite » ou « En file »)
-        const originList = (this.activePlaylist && this.activePlaylist.length > 0) ? this.activePlaylist : this.playlist;
-        const hasMoreOriginTracks = Boolean(!this._localMixSingleSeed && !this.isShuffle && originList && this.currentIndex >= 0 && this.currentIndex + 1 < originList.length);
+        const originList = (this.playbackContext && Array.isArray(this.playbackContext.playlist) && this.playbackContext.playlist.length > 0)
+            ? this.playbackContext.playlist
+            : ((this.activePlaylist && this.activePlaylist.length > 0) ? this.activePlaylist : this.playlist);
+        const originIdx = (this.playbackContext && typeof this.playbackContext.currentIndex === "number")
+            ? this.playbackContext.currentIndex
+            : this.currentIndex;
+        const hasMoreOriginTracks = Boolean(!this._localMixSingleSeed && !this.isShuffle && originList && originIdx >= 0 && originIdx + 1 < originList.length);
         if (this.userQueue && this.userQueue.length > 0 && (!this.userQueue[0].autoMix || !hasMoreOriginTracks)) {
             // Mémoriser l'album d'origine pour y revenir ensuite exactement où l'on s'est arrêté
             if (!this.playbackContext && this.currentAlbum && this.playlist && this.currentIndex >= 0) {
@@ -1584,7 +1596,7 @@ const AudioPlayer = {
                 if (candidates.length === 0) candidates = this.libraryAlbums.slice();
                 const randomAlb = candidates[Math.floor(Math.random() * candidates.length)];
                 showToast(`🔀 Enchaînement : Lecture de « ${randomAlb.title} » (${randomAlb.artist})`, "info");
-                this.loadAlbum(randomAlb.path, { autoPlay: true, isCollection: (this.librarySource === "library"), switchView: false });
+                this.loadAlbum(randomAlb.path, { autoPlay: true, isCollection: (this.librarySource === "library"), switchView: false, _bypassMixConfirm: true });
                 return;
             }
         }
@@ -1601,7 +1613,7 @@ const AudioPlayer = {
                 if (curIdx >= 0 && curIdx + 1 < catalogAlbums.length) {
                     const nextAlb = catalogAlbums[curIdx + 1];
                     showToast(`▶ Album suivant : « ${nextAlb.title || "Album"} » (${nextAlb.artist || "Artiste"})`, "info", 3000);
-                    this.loadAlbum(nextAlb.path, { autoPlay: true, startTrackIndex: 0, isCollection: (this.librarySource === "library"), switchView: false });
+                    this.loadAlbum(nextAlb.path, { autoPlay: true, startTrackIndex: 0, isCollection: (this.librarySource === "library"), switchView: false, _bypassMixConfirm: true });
                     return;
                 }
             }
@@ -2050,6 +2062,14 @@ const AudioPlayer = {
 
     async loadAlbum(albumPath, optsOrAutoPlayIndex = 0, isCollection = false, switchView = true) {
         if (!albumPath) return;
+        const willAutoPlay = (typeof optsOrAutoPlayIndex === "object" && optsOrAutoPlayIndex !== null)
+            ? Boolean(optsOrAutoPlayIndex.autoPlay)
+            : (typeof optsOrAutoPlayIndex === "boolean" ? optsOrAutoPlayIndex : (typeof optsOrAutoPlayIndex === "number"));
+        const bypassMixConfirm = Boolean(typeof optsOrAutoPlayIndex === "object" && optsOrAutoPlayIndex !== null && optsOrAutoPlayIndex._bypassMixConfirm);
+        if (willAutoPlay && !bypassMixConfirm && window.LocalMixManager && window.LocalMixManager.isActiveMixSession()) {
+            window.LocalMixManager.confirmInterruptIfNeeded(() => this.loadAlbum(albumPath, optsOrAutoPlayIndex, isCollection, switchView));
+            return;
+        }
         if (this.isRadioPlaying) {
             this.isRadioPlaying = false;
             this.currentRadio = null;

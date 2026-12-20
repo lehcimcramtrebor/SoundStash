@@ -118,10 +118,14 @@ function showModalConfirm(title, message, confirmText = "Confirmer", isDanger = 
         backdrop.classList.add("active");
 
         let unbindEsc = () => {};
+        function onBackdropClick(e) {
+            if (e.target === backdrop) onCancel();
+        }
         function cleanup(result) {
             unbindEsc();
             btnConfirm.removeEventListener("click", onConfirm);
             btnCancel.removeEventListener("click", onCancel);
+            backdrop.removeEventListener("click", onBackdropClick);
             if (_customModalGen === myGen) {
                 backdrop.classList.remove("active");
                 setTimeout(() => {
@@ -140,6 +144,7 @@ function showModalConfirm(title, message, confirmText = "Confirmer", isDanger = 
         unbindEsc = _bindModalEsc(onCancel);
         btnConfirm.addEventListener("click", onConfirm, { once: true });
         btnCancel.addEventListener("click", onCancel, { once: true });
+        backdrop.addEventListener("click", onBackdropClick);
         btnConfirm.focus();
     });
 }

@@ -900,6 +900,11 @@ function openVideoModal(item) {
         return;
     }
 
+    if (!item.isPlaylistTrack && window.LocalMixManager && window.LocalMixManager.isActiveMixSession()) {
+        window.LocalMixManager.confirmInterruptIfNeeded(() => openVideoModal(item));
+        return;
+    }
+
     currentModalVideoItem = item;
     window.currentModalVideoItem = item;
     window.isVideoPlayingInBackground = false;
@@ -1015,6 +1020,11 @@ function openLocalVideoModal(item) {
         if (typeof updateVideoToggleButtons === "function") {
             updateVideoToggleButtons();
         }
+        return;
+    }
+
+    if (!item.isPlaylistTrack && window.LocalMixManager && window.LocalMixManager.isActiveMixSession()) {
+        window.LocalMixManager.confirmInterruptIfNeeded(() => openLocalVideoModal(item));
         return;
     }
 

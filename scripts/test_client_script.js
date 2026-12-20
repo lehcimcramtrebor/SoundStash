@@ -459,6 +459,202 @@
                     window.PartyLock.requestUnlock = prevRequestUnlock;
                 }
             }
+
+            // 22.b — Synchronisation automatique de « En cours d'écoute » lors du passage à un autre album
+            const prevAlbum = window.AudioPlayer.currentAlbum;
+            const prevPlaylist = (window.AudioPlayer.playlist || []).slice();
+            const prevActivePlaylist = (window.AudioPlayer.activePlaylist || []).slice();
+            const prevActiveAlbumPath = window.AudioPlayer.activeAlbumPath;
+            const prevCtx = window.AudioPlayer.playbackContext;
+            const prevView = window.AudioPlayer.currentView;
+            const prevSingleSeed = window.AudioPlayer._localMixSingleSeed;
+            const prevCurIndex = window.AudioPlayer.currentIndex;
+            const prevIsPlaying = window.AudioPlayer.isPlaying;
+            const prevIsUserPl = window.AudioPlayer.isUserPlaylistActive;
+            const prevCache = window.AudioPlayer.albumInfoCache;
+            try {
+                if (!window.AudioPlayer.albumInfoCache) window.AudioPlayer.albumInfoCache = new Map();
+                const albAPath = "C:\\FakeLib\\ACDC\\Back In Black";
+                const albBPath = "C:\\FakeLib\\Queen\\A Night at the Opera";
+                window.AudioPlayer.albumInfoCache.set(albBPath, {
+                    album_name: "A Night at the Opera",
+                    album_artist: "Queen",
+                    year: "1975",
+                    genre: "Rock",
+                    tracks: [
+                        { title: "Death on Two Legs", artist: "Queen", track_number: 1, duration: "3:43", filepath: albBPath + "\\01.m4a", format: "M4A" },
+                        { title: "Bohemian Rhapsody", artist: "Queen", track_number: 11, duration: "5:55", filepath: albBPath + "\\11.m4a", format: "M4A" }
+                    ]
+                });
+                window.AudioPlayer.currentAlbum = { title: "Back In Black", artist: "AC/DC", year: "1980", genre: "Hard Rock", path: albAPath, is_collection: true };
+                window.AudioPlayer.playlist = [{ title: "Hells Bells", artist: "AC/DC", album: "Back In Black", album_path: albAPath, filepath: albAPath + "\\01.m4a", path: albAPath + "\\01.m4a", format: "M4A" }];
+                window.AudioPlayer.activePlaylist = window.AudioPlayer.playlist.slice();
+                window.AudioPlayer.activeAlbumPath = albAPath;
+                window.AudioPlayer.currentIndex = 0;
+                window.AudioPlayer.currentView = "albums";
+                window.AudioPlayer.isUserPlaylistActive = false;
+
+                const mixTrackB = {
+                    title: "Bohemian Rhapsody",
+                    artist: "Queen",
+                    album: "A Night at the Opera",
+                    album_path: albBPath,
+                    year: "1975",
+                    genre: "Rock",
+                    filepath: albBPath + "\\11.m4a",
+                    path: albBPath + "\\11.m4a",
+                    format: "M4A",
+                    stream_url: "/api/audio/stream-local?path=fake",
+                    autoMix: true
+                };
+                window.AudioPlayer.currentTrackIsFromQueue = true;
+                window.AudioPlayer.currentQueueTrack = mixTrackB;
+                window.AudioPlayer.syncNowPlayingAlbumForTrack(mixTrackB);
+
+                const npTitle = document.getElementById("player-track-title")?.textContent || "";
+                const npArtist = document.getElementById("player-track-artist")?.textContent || "";
+                const npRows = document.querySelectorAll("#player-tracklist-container .player-track-item");
+                const npActiveRow = document.querySelector("#player-tracklist-container .player-track-item.active .player-track-item-title");
+                assert(
+                    "NowPlaying synchronisé sur le nouvel album sans changer d'onglet",
+                    window.AudioPlayer.currentView === "albums"
+                        && window.AudioPlayer.currentAlbum?.title === "A Night at the Opera"
+                        && npTitle === "A Night at the Opera"
+                        && npArtist === "Queen"
+                        && npRows.length === 2
+                        && npActiveRow?.textContent === "Bohemian Rhapsody",
+                    `view=${window.AudioPlayer.currentView}, alb=${npTitle}, rows=${npRows.length}, active=${npActiveRow?.textContent}`
+                );
+
+                // 22.c — Modale de confirmation non-disruptive lors d'une tentative d'interruption du Mix local
+                window.LocalMixManager.setEnabled(true, { silent: true, keepRepeat: true });
+                window.AudioPlayer._localMixSingleSeed = true;
+                window.AudioPlayer.isPlaying = true;
+                window.AudioPlayer.userQueue = [
+                    { title: "Auto Next 1", artist: "Art 1", album: "Alb 1", filepath: "C:\\M\\an1.m4a", autoMix: true },
+                    { title: "Manual Queued", artist: "Art 2", album: "Alb 2", filepath: "C:\\M\\mq1.m4a", autoMix: false }
+                ];
+
+                assert("LocalMix isActiveMixSession détecte la session active", window.LocalMixManager.isActiveMixSession() === true);
+
+                let actionExecuted = 0;
+                const modalBackdrop = document.getElementById("custom-modal-backdrop");
+                const modalConfirmBtn = document.getElementById("modal-btn-confirm");
+                const modalCancelBtn = document.getElementById("modal-btn-cancel");
+
+                // 1) Déclenchement → modale ouverte, lecture et mix intactes, double déclenchement ignoré
+                const pCancel = window.LocalMixManager.confirmInterruptIfNeeded(() => { actionExecuted++; });
+                const pDup = window.LocalMixManager.confirmInterruptIfNeeded(() => { actionExecuted += 10; });
+                assert(
+                    "Modale Mix ouverte sans couper la lecture ni modifier la file",
+                    modalBackdrop?.classList.contains("active") === true
+                        && window.AudioPlayer.isPlaying === true
+                        && window.AudioPlayer.currentQueueTrack?.title === "Bohemian Rhapsody"
+                        && window.LocalMixManager.state.enabled === true
+                        && window.AudioPlayer.userQueue.length === 2
+                        && actionExecuted === 0
+                );
+                assert("Double clic ignoré pendant modale ouverte", (await pDup) === false);
+
+                // 2) Annulation → mix et lecture inchangés
+                modalCancelBtn.click();
+                const cancelRes = await pCancel;
+                await new Promise(r => setTimeout(r, 230));
+                assert(
+                    "Annulation modale conserve Mix actif et piste inchangée",
+                    cancelRes === false
+                        && actionExecuted === 0
+                        && window.LocalMixManager.state.enabled === true
+                        && window.AudioPlayer.userQueue.length === 2
+                        && window.AudioPlayer.currentQueueTrack?.title === "Bohemian Rhapsody"
+                );
+
+                // 3) Fermeture via clic extérieur (backdrop) → annule aussi proprement
+                const pBackdrop = window.LocalMixManager.confirmInterruptIfNeeded(() => { actionExecuted++; });
+                assert("Modale réouverte pour test clic backdrop", modalBackdrop?.classList.contains("active") === true);
+                modalBackdrop.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+                const backdropRes = await pBackdrop;
+                await new Promise(r => setTimeout(r, 230));
+                assert("Clic extérieur annule la modale Mix", backdropRes === false && actionExecuted === 0 && window.LocalMixManager.state.enabled === true);
+
+                // 4) Action non-destructive (+ File) et navigation interne (playNext) ne déclenchent PAS la modale
+                const qLenBefore = window.AudioPlayer.userQueue.length;
+                window.AudioPlayer.enqueueTrack({ title: "Added Track", artist: "A", filepath: "C:\\M\\add.m4a", path: "C:\\M\\add.m4a" }, { title: "Alb", artist: "A", path: "C:\\M" }, false);
+                assert(
+                    "+ File n'ouvre pas la modale et ajoute directement à la file",
+                    !modalBackdrop?.classList.contains("active")
+                        && window.AudioPlayer.userQueue.length === qLenBefore + 1
+                        && window.LocalMixManager.state.enabled === true
+                );
+
+                // Navigation interne dans la file (playNext) ne déclenche pas la modale
+                const origPlayQueueTrack = window.AudioPlayer.playQueueTrack;
+                let advancedTrack = null;
+                window.AudioPlayer.playQueueTrack = (t) => { advancedTrack = t; };
+                try {
+                    window.AudioPlayer.playNext();
+                } finally {
+                    window.AudioPlayer.playQueueTrack = origPlayQueueTrack;
+                }
+                assert(
+                    "playNext (navigation file) n'ouvre pas la modale",
+                    !modalBackdrop?.classList.contains("active") && advancedTrack?.title === "Added Track",
+                    `advanced=${advancedTrack?.title}`
+                );
+                // Remettre une piste auto dans la file pour la suite des assertions
+                window.AudioPlayer.userQueue.unshift({ title: "Auto Next 1", artist: "Art 1", album: "Alb 1", filepath: "C:\\M\\an1.m4a", autoMix: true });
+
+                // Point d'entrée réel loadAlbum(autoPlay: true) ouvre la modale sans changer d'album tant que non confirmé
+                window.AudioPlayer.loadAlbum(albAPath, { autoPlay: true, switchView: false });
+                assert(
+                    "loadAlbum(autoPlay) déclenche la modale sans couper le mix",
+                    modalBackdrop?.classList.contains("active") === true
+                        && window.AudioPlayer.currentAlbum?.title === "A Night at the Opera"
+                        && window.LocalMixManager.state.enabled === true
+                );
+                modalCancelBtn.click();
+                await new Promise(r => setTimeout(r, 230));
+                assert("loadAlbum annulé laisse l'album actif inchangé", window.AudioPlayer.currentAlbum?.title === "A Night at the Opera");
+
+                // 5) Confirmation « Remplacer le mix » garde Mix ON
+                let replaceRan = 0;
+                const pReplace = window.LocalMixManager.confirmInterruptIfNeeded(() => { replaceRan++; }, { isStartNewMix: true });
+                assert("Modale remplacement affiche libellé Remplacer", modalConfirmBtn?.textContent === "Remplacer le mix", modalConfirmBtn?.textContent);
+                modalConfirmBtn.click();
+                const replaceRes = await pReplace;
+                await new Promise(r => setTimeout(r, 230));
+                assert("Confirmation remplacement garde LocalMix ON", replaceRes === true && replaceRan === 1 && window.LocalMixManager.state.enabled === true);
+
+                // 6) Confirmation « Couper le mix et lire » passe Mix OFF, purge autoMix (garde manuelles) et exécute l'action
+                const pConfirm = window.LocalMixManager.confirmInterruptIfNeeded(() => { actionExecuted++; });
+                assert("Modale coupure affiche libellé Couper le mix et lire", modalConfirmBtn?.textContent === "Couper le mix et lire", modalConfirmBtn?.textContent);
+                modalConfirmBtn.click();
+                const confirmRes = await pConfirm;
+                await new Promise(r => setTimeout(r, 230));
+                assert(
+                    "Confirmation coupe Mix, purge autoMix et lance la nouvelle action",
+                    confirmRes === true
+                        && actionExecuted === 1
+                        && window.LocalMixManager.state.enabled === false
+                        && window.LocalMixManager.getAutoTrackCount() === 0
+                        && window.AudioPlayer.userQueue.some(t => t.title === "Manual Queued")
+                );
+            } finally {
+                window.AudioPlayer.currentAlbum = prevAlbum;
+                window.AudioPlayer.playlist = prevPlaylist;
+                window.AudioPlayer.activePlaylist = prevActivePlaylist;
+                window.AudioPlayer.activeAlbumPath = prevActiveAlbumPath;
+                window.AudioPlayer.playbackContext = prevCtx;
+                window.AudioPlayer.currentView = prevView;
+                window.AudioPlayer._localMixSingleSeed = prevSingleSeed;
+                window.AudioPlayer.currentIndex = prevCurIndex;
+                window.AudioPlayer.isPlaying = prevIsPlaying;
+                window.AudioPlayer.isUserPlaylistActive = prevIsUserPl;
+                window.AudioPlayer.currentTrackIsFromQueue = prevFromQueue;
+                window.AudioPlayer.currentQueueTrack = prevCurTrack;
+                if (prevCache) window.AudioPlayer.albumInfoCache = prevCache;
+                window.AudioPlayer.renderPlayerTab();
+            }
         } finally {
             window.AudioPlayer.userQueue = savedQueue;
             window.AudioPlayer.repeatMode = savedRepeat;

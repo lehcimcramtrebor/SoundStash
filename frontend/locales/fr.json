@@ -78,6 +78,13 @@
     "localMix.settings.thresholdUnit": "pistes restantes",
     "localMix.settings.sameDecade": "Rester dans la même décennie que le titre de départ",
     "localMix.settings.allowSameAlbum": "Autoriser d'autres pistes du même album",
-    "localMix.partyLock.prompt": "Le Mode Soirée est activé : saisissez votre code PIN pour modifier le Mix local."
+    "localMix.partyLock.prompt": "Le Mode Soirée est activé : saisissez votre code PIN pour modifier le Mix local.",
+    "localMix.confirmCut.title": "Couper le Mix local en cours ?",
+    "localMix.confirmCut.message": "Un Mix local est actuellement en cours de lecture. Lancer cette sélection coupera le mix et videra les pistes automatiques à venir.",
+    "localMix.confirmCut.confirmBtn": "Couper le mix et lire",
+    "localMix.confirmCut.cancelBtn": "Continuer le mix",
+    "localMix.confirmCut.titleReplace": "Remplacer le Mix local en cours ?",
+    "localMix.confirmCut.messageReplace": "Un Mix local est actuellement en cours de lecture. Voulez-vous le remplacer par un nouveau mix basé sur ce titre ?",
+    "localMix.confirmCut.replaceBtn": "Remplacer le mix"
   }
 }

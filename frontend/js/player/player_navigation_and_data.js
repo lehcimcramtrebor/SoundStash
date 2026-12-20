@@ -358,6 +358,13 @@ Object.assign(window.AudioPlayer, {
 
         this.updateMiniDockVisibility();
         this.updateFloatingBarVisibility();
+        if (view === "now-playing" && !this.isRadioPlaying && this.currentTrackIsFromQueue && this.currentQueueTrack && typeof this.syncNowPlayingAlbumForTrack === "function") {
+            const effAlb = this._normTrackPath(this.getEffectiveActiveAlbumPath());
+            const curAlb = this._normTrackPath(this.currentAlbum && this.currentAlbum.path);
+            if (effAlb && (this.isUserPlaylistActive || curAlb !== effAlb)) {
+                this.syncNowPlayingAlbumForTrack(this.currentQueueTrack);
+            }
+        }
         this.renderCurrentView();
 
         if (view === "now-playing") {
@@ -671,6 +678,20 @@ Object.assign(window.AudioPlayer, {
             return;
         }
 
+        // En Mix local ou piste de file issue d'un autre album : ouvrir directement l'album de la piste active
+        if (this.currentTrackIsFromQueue && this.currentQueueTrack && (this.currentQueueTrack.autoMix || this._localMixSingleSeed)) {
+            const effAlbPath = this.getEffectiveActiveAlbumPath();
+            if (effAlbPath && !String(effAlbPath).startsWith("online:") && !String(effAlbPath).startsWith("playlist:") && !String(effAlbPath).startsWith("system:")) {
+                const alreadyOpen = this.currentView === "albums" && this.isAlbumDetailOpen && this._normTrackPath(this.detailAlbumPath) === this._normTrackPath(effAlbPath);
+                if (!alreadyOpen) {
+                    if (this.currentView !== "albums") this.setView("albums");
+                    this.openAlbumDetail(effAlbPath);
+                }
+                scrollLater(alreadyOpen ? 0 : 150);
+                return;
+            }
+        }
+
         switch (o.type) {
             case "all": {
                 if (this.currentView !== "all") this.setView("all");
@@ -706,8 +727,8 @@ Object.assign(window.AudioPlayer, {
             }
 
             case "album": {
-                const albPath = (this.currentTrackIsFromQueue && this.currentQueueTrack && this.currentQueueTrack.album_path)
-                    ? this.currentQueueTrack.album_path
+                const albPath = (this.currentTrackIsFromQueue && this.currentQueueTrack)
+                    ? (this.getEffectiveActiveAlbumPath() || (this.currentAlbum && this.currentAlbum.path) || o.path || this.activeAlbumPath)
                     : ((this.currentAlbum && this.currentAlbum.path) || o.path || this.activeAlbumPath);
                 if (albPath && String(albPath).startsWith("online:")) {
                     if (this.currentView !== "now-playing") this.setView("now-playing");

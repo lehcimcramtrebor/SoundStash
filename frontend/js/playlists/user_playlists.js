@@ -1049,8 +1049,12 @@ const UserPlaylists = {
                     (ap.currentAlbum.path === `playlist:${this.currentDetailPlaylist.id}`)
                 );
                 if (ap.isUserPlaylistActive && isSameCollection && ap.playlist && ap.playlist.length === (this.currentDetailPlaylist.items ? this.currentDetailPlaylist.items.length : 0)) {
-                    ap.playTrackAtIndex(idx);
-                    setTimeout(() => ap.scrollToActiveTrack(true), 60);
+                    const playIt = () => {
+                        ap.playTrackAtIndex(idx);
+                        setTimeout(() => ap.scrollToActiveTrack(true), 60);
+                    };
+                    if (window.LocalMixManager) window.LocalMixManager.confirmInterruptIfNeeded(playIt);
+                    else playIt();
                 } else {
                     ap.playUserPlaylist(this.currentDetailPlaylist, idx, false);
                 }

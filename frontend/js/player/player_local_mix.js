@@ -41,6 +41,7 @@
         },
         _initialized: false,
         _inFlight: false,
+        _confirmModalOpen: false,
         _emptyCooldownUntil: 0,
         _exhausted: false,
         _lastStatusKey: "",
@@ -323,6 +324,84 @@
             return ap.userQueue.filter((it) => Boolean(it && it.autoMix)).length;
         },
 
+        isActiveMixSession() {
+            if (!this.state.enabled) return false;
+            const ap = window.AudioPlayer;
+            if (!ap) return false;
+            if (ap.isRadioPlaying || this._isVideoCurrentlyActive()) return false;
+            const curTrack = (typeof ap.getEffectiveCurrentTrack === "function") ? ap.getEffectiveCurrentTrack() : null;
+            const hasActivePlayback = Boolean(
+                ap.isPlaying ||
+                (ap.audio && ap.audio.src) ||
+                curTrack
+            );
+            if (!hasActivePlayback) return false;
+            return Boolean(
+                ap._localMixSingleSeed ||
+                (ap.currentTrackIsFromQueue && ap.currentQueueTrack && ap.currentQueueTrack.autoMix) ||
+                this.getAutoTrackCount() > 0
+            );
+        },
+
+        _cutActiveMixSilently() {
+            const ap = window.AudioPlayer;
+            if (ap) ap._localMixSingleSeed = false;
+            this.setEnabled(false, { silent: true, bypassPartyLock: true });
+            this.clearAutoTracks({ silent: true });
+        },
+
+        confirmInterruptIfNeeded(actionFn, opts = {}) {
+            if (typeof actionFn !== "function") return Promise.resolve(false);
+            const isStartNewMix = Boolean(opts && opts.isStartNewMix);
+
+            if (!this.isActiveMixSession()) {
+                actionFn();
+                return Promise.resolve(true);
+            }
+
+            // Le Mode Soirée (PartyLock) reste prioritaire s'il est actif
+            if (window.isPartyLockActive && !opts.skipPartyLockCheck) {
+                if (window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+                    window.PartyLock.requestUnlock(tk("localMix.partyLock.prompt"), () => {
+                        this.confirmInterruptIfNeeded(actionFn, Object.assign({}, opts, { skipPartyLockCheck: true }));
+                    });
+                }
+                return Promise.resolve(false);
+            }
+
+            // Anti-double déclenchement si la modale est déjà ouverte
+            if (this._confirmModalOpen) {
+                return Promise.resolve(false);
+            }
+
+            if (typeof window.showModalConfirm !== "function") {
+                if (!isStartNewMix) this._cutActiveMixSilently();
+                actionFn();
+                return Promise.resolve(true);
+            }
+
+            this._confirmModalOpen = true;
+            const title = tk(isStartNewMix ? "localMix.confirmCut.titleReplace" : "localMix.confirmCut.title");
+            const message = tk(isStartNewMix ? "localMix.confirmCut.messageReplace" : "localMix.confirmCut.message");
+            const confirmLabel = tk(isStartNewMix ? "localMix.confirmCut.replaceBtn" : "localMix.confirmCut.confirmBtn");
+            const cancelLabel = tk("localMix.confirmCut.cancelBtn");
+
+            return window.showModalConfirm(title, message, confirmLabel, false, cancelLabel)
+                .then((confirmed) => {
+                    this._confirmModalOpen = false;
+                    if (!confirmed) return false;
+                    if (!isStartNewMix) {
+                        this._cutActiveMixSilently();
+                    }
+                    actionFn();
+                    return true;
+                })
+                .catch(() => {
+                    this._confirmModalOpen = false;
+                    return false;
+                });
+        },
+
         setEnabled(enabled, opts = {}) {
             if (!opts.silent && !opts.bypassPartyLock && this._guardPartyLock(() => this.setEnabled(enabled, opts))) {
                 return;
@@ -535,15 +614,23 @@
             return added;
         },
 
-        async startMixFromTrack(track, album = null) {
+        async startMixFromTrack(track, album = null, opts = {}) {
             if (!track) return [];
-            if (this._guardPartyLock(() => this.startMixFromTrack(track, album))) return [];
+            if (!opts._skipPartyLock && this._guardPartyLock(() => this.startMixFromTrack(track, album, Object.assign({}, opts, { _skipPartyLock: true })))) return [];
             const ap = window.AudioPlayer;
             if (!ap) return [];
             const alb = album || ap.currentAlbum || {};
             const fp = track.filepath || track.path || "";
             if (!fp || VIDEO_EXT_RE.test(fp) || track.is_online || track.video_id) {
                 toast(tk("localMix.status.suspendedNoSeed"), "warning");
+                return [];
+            }
+
+            if (!opts._confirmedMixInterrupt && this.isActiveMixSession()) {
+                this.confirmInterruptIfNeeded(
+                    () => this.startMixFromTrack(track, album, Object.assign({}, opts, { _confirmedMixInterrupt: true, _skipPartyLock: true })),
+                    { isStartNewMix: true, skipPartyLockCheck: true }
+                );
                 return [];
             }
 
