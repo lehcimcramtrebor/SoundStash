@@ -5,7 +5,8 @@ from backend.library_indexer import library_indexer
 from backend.video_indexer import video_indexer
 from backend.playlist_manager import playlist_manager
 from backend.playback_stats import playback_stats
-from backend.schemas import AddPlaylistItemsRequest, CreatePlaylistRequest, RecordPlayRequest, ReorderPlaylistRequest, SmartPlaylistGenerateRequest, UpdatePlaylistCoverRequest, UpdatePlaylistRequest
+from backend.local_mix import get_mix_profiles_public, recommend_local_mix
+from backend.schemas import AddPlaylistItemsRequest, CreatePlaylistRequest, LocalMixNextRequest, RecordPlayRequest, ReorderPlaylistRequest, SmartPlaylistGenerateRequest, UpdatePlaylistCoverRequest, UpdatePlaylistRequest
 
 router = APIRouter()
 
@@ -158,3 +159,26 @@ async def get_top_tracks_endpoint(limit: int = 50, genre: Optional[str] = None):
 async def get_stats_summary_endpoint():
     """Retourne un résumé global des écoutes."""
     return playback_stats.get_stats_summary()
+
+
+@router.get("/api/mix/profiles")
+async def get_local_mix_profiles_endpoint():
+    """Retourne les 3 profils disponibles du Mode Mix local (100 % hors-ligne)."""
+    return {"profiles": get_mix_profiles_public()}
+
+
+@router.post("/api/mix/next")
+async def get_local_mix_next_endpoint(req: LocalMixNextRequest):
+    """Calcule un lot de pistes audio locales recommandées à partir d'une graine."""
+    return recommend_local_mix(
+        seed_track=req.seed_track,
+        seed_path=req.seed_path or "",
+        profile=req.profile or "balanced",
+        count=max(1, min(25, int(req.count or 5))),
+        exclude_ids=req.exclude_ids,
+        recent_artists=req.recent_artists,
+        allow_same_album=bool(req.allow_same_album),
+        same_decade_only=bool(req.same_decade_only),
+        artist_window=max(0, min(15, int(req.artist_window if req.artist_window is not None else 5))),
+        rng_seed=req.rng_seed,
+    )

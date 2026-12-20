@@ -195,6 +195,11 @@ class AppConfig(BaseModel):
     language: str = "auto"
     # Codes pays configurables pour les Radios Web (ordre d'affichage des pilules)
     radio_country_codes: List[str] = ["FR", "BE", "CH", "CA", "GB", "US"]
+    # Préférences du Mode « Mix local » (auto-queue intelligente 100 % hors-ligne)
+    local_mix_default_profile: str = "balanced"  # "faithful" | "balanced" | "rediscovery"
+    local_mix_prefetch_threshold: int = 3        # 1..5
+    local_mix_same_decade_only: bool = False
+    local_mix_allow_same_album: bool = False
 
     @validator('export_dir', 'video_export_dir', 'video_library_dir', 'library_dir', pre=True)
     def ensure_parent_exists(cls, v):

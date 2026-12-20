@@ -146,6 +146,10 @@ class UpdateConfigRequest(BaseModel):
     audio_fader_duration: Optional[float] = None
     language: Optional[str] = None
     radio_country_codes: Optional[List[str]] = None
+    local_mix_default_profile: Optional[str] = None
+    local_mix_prefetch_threshold: Optional[int] = None
+    local_mix_same_decade_only: Optional[bool] = None
+    local_mix_allow_same_album: Optional[bool] = None
 
 class CookiesUploadRequest(BaseModel):
     content: Optional[str] = None
@@ -325,3 +329,15 @@ class ExportStartRequest(BaseModel):
 
 class ExportOpenFolderRequest(BaseModel):
     folder_path: str
+
+class LocalMixNextRequest(BaseModel):
+    seed_track: Optional[dict] = None
+    seed_path: Optional[str] = ""
+    profile: str = "balanced"
+    count: int = 5
+    exclude_ids: List[str] = []
+    recent_artists: List[str] = []
+    allow_same_album: bool = False
+    same_decade_only: bool = False
+    artist_window: int = 5
+    rng_seed: Optional[int] = None

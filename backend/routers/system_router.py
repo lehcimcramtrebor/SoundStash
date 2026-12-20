@@ -74,6 +74,10 @@ async def get_configuration():
         "audio_fader_duration": getattr(config, "audio_fader_duration", 0.5),
         "language": getattr(config, "language", "auto"),
         "radio_country_codes": getattr(config, "radio_country_codes", ["FR", "BE", "CH", "CA", "GB", "US"]),
+        "local_mix_default_profile": getattr(config, "local_mix_default_profile", "balanced"),
+        "local_mix_prefetch_threshold": getattr(config, "local_mix_prefetch_threshold", 3),
+        "local_mix_same_decade_only": getattr(config, "local_mix_same_decade_only", False),
+        "local_mix_allow_same_album": getattr(config, "local_mix_allow_same_album", False),
         "app_version": APP_VERSION
     }
 
@@ -128,6 +132,14 @@ async def update_configuration(req: UpdateConfigRequest):
         config.language = req.language.strip().lower()
     if req.radio_country_codes is not None:
         config.radio_country_codes = [c.strip().upper() for c in req.radio_country_codes if c and c.strip()]
+    if req.local_mix_default_profile is not None and req.local_mix_default_profile.strip().lower() in ("faithful", "balanced", "rediscovery"):
+        config.local_mix_default_profile = req.local_mix_default_profile.strip().lower()
+    if req.local_mix_prefetch_threshold is not None:
+        config.local_mix_prefetch_threshold = max(1, min(5, int(req.local_mix_prefetch_threshold)))
+    if req.local_mix_same_decade_only is not None:
+        config.local_mix_same_decade_only = req.local_mix_same_decade_only
+    if req.local_mix_allow_same_album is not None:
+        config.local_mix_allow_same_album = req.local_mix_allow_same_album
     save_config(config)
     return {"success": True, "config": config.dict()}
 
