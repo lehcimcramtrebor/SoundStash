@@ -1,5 +1,5 @@
 # SoundStash — Contexte Agent IA (Index Compact)
-**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 3.2 (`backend/app.py` découpé en 9 routeurs `APIRouter` + socle `ws_manager`/`schemas`/`deps`)
+**Dernière mise à jour** : 2026-12-20 · **Version** : v6.2.0 · **Phase** : Assainissement Technique Phase 3.3 (`tag_editor.js` découpé en 4 modules `frontend/js/editor/`)
 
 > **Point d'entrée unique pour tout agent IA** reprenant le travail sur SoundStash.
 > Ce fichier est volontairement maintenu **court (< 250 lignes)**. Les détails d'architecture et l'historique complet vivent dans `docs/` et `.gemini/rules/`.
@@ -110,7 +110,7 @@ SoundStash/
 │   ├── index.html             # Structure DOM statique (5 120 lignes)
 │   ├── app.js / style.css     # Orchestrateur JS & point d'entrée @import CSS
 │   ├── css/                   # 14 feuilles CSS spécialisées
-│   ├── js/                    # 25 modules JS (core, ambient, playlists, extras, workshop, editor, library, player, video)
+│   ├── js/                    # 28 modules JS (core, ambient, playlists, extras, workshop, editor, library, player, video)
 │   ├── locales/               # Dictionnaires i18n JSON (fr.json, en.json)
 │   ├── assets/backdrops/      # 8 fonds .webp actifs
 │   └── playlist_covers/       # 23 pochettes SVG prédéfinies

@@ -39,7 +39,7 @@ Le fichier racine `frontend/style.css` (46 lignes) sert uniquement de chef d'orc
 
 ## ⚡ 3. Cartographie des Modules JavaScript (`frontend/js/`)
 
-L'arborescence JS regroupe **25 modules autonomes** et un orchestrateur ultra-léger :
+L'arborescence JS regroupe **28 modules autonomes** et un orchestrateur ultra-léger :
 
 ```
 frontend/
@@ -68,9 +68,12 @@ frontend/
     │   ├── download.js             # (493 lignes)   setupDownloadForm, downloadItemFromSearch, isYouTubeUrl
     │   └── exporter.js             # (918 lignes)   Moteur d'exportation UI (panier persistant, options FFmpeg, modales)
     ├── editor/                     # Édition, reconstitution & édition collection
-    │   ├── tag_editor.js           # (4 114 lignes) loadAlbumInEditor, setupEditorActions, lot genres, galerie jaquettes
-    │   ├── reconstitute.js         # (720 lignes)   openReconstituteModal, enqueuePendingMissingAlbum, submit
-    │   └── collection_edit_mode.js # (1 116 lignes) Mode Édition Collection (Atelier-Gated), modales édition/suppression
+    │   ├── editor_state_and_suggest.js # (1 106 lignes) État global éditeur, navigation, brouillons, dirty state & suggestions
+    │   ├── editor_mb_and_export.js     # (1 121 lignes) Modale MusicBrainz, détection genre iTunes/MB & export unitaire/groupé
+    │   ├── editor_batch_and_covers.js  # (878 lignes)   Édition des genres/années par lot & galerie des jaquettes
+    │   ├── tag_editor.js               # (1 050 lignes) Orchestrateur unitaire Kid3, sélecteurs sources/types & loadAlbumInEditor
+    │   ├── reconstitute.js             # (720 lignes)   openReconstituteModal, enqueuePendingMissingAlbum, submit
+    │   └── collection_edit_mode.js     # (1 116 lignes) Mode Édition Collection (Atelier-Gated), modales édition/suppression
     ├── library/                    # Discothèque locale & Corbeille
     │   └── library_manager.js      # (1 195 lignes) setupLibrary, loadLibrary, confirmDeleteCollectionItem
     ├── player/                     # Moteur audio, radios web & raccourcis
@@ -108,9 +111,9 @@ Si vous êtes une IA locale avec un contexte restreint, voici **où intervenir d
 - **Fonctions Clés** : `downloadItemFromSearch()`, `setupDownloadForm()`, `openWorkshopDrawer()`, `closeWorkshopDrawer()`.
 
 ### 🏷️ 5. Modifier l'Éditeur de Tags (Kid3, MusicBrainz) ou la Reconstitution
-- **Fichiers JS** : `frontend/js/editor/tag_editor.js` & `frontend/js/editor/reconstitute.js`
+- **Fichiers JS** : `frontend/js/editor/tag_editor.js` (orchestrateur unitaire), `editor_state_and_suggest.js` (état/brouillons/suggestions), `editor_mb_and_export.js` (MusicBrainz/genre/export), `editor_batch_and_covers.js` (lot genres & galerie jaquettes) et `reconstitute.js`
 - **Fichier CSS** : `frontend/css/editor.css`
-- **Fonctions Clés** : `loadAlbumInEditor(path)`, `setupEditorActions()`, `openReconstituteModal(albumDir)`.
+- **Fonctions Clés** : `loadAlbumInEditor(path)`, `setupEditorActions()`, `setupEditorMusicBrainzAndGenre()`, `setupEditorExportActions()`, `openReconstituteModal(albumDir)`.
 
 ### 📚 6. Modifier la Discothèque Locale, le Scan ou la Corbeille
 - **Fichier JS** : `frontend/js/library/library_manager.js`

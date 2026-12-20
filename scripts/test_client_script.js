@@ -197,6 +197,22 @@
         assert("updateCollectionMatchBadges", typeof window.updateCollectionMatchBadges === "function");
         assert("setupEditorDirtyTracking", typeof window.setupEditorDirtyTracking === "function");
         assert("loadAlbumInEditor", typeof window.loadAlbumInEditor === "function");
+        assert("updateEditorSourceModeUI", typeof window.updateEditorSourceModeUI === "function");
+        assert("updateEditorVideoModeUI", typeof window.updateEditorVideoModeUI === "function");
+        assert("releaseMediaHandlesForPath", typeof window.releaseMediaHandlesForPath === "function");
+        assert("setupEditorMusicBrainzAndGenre", typeof window.setupEditorMusicBrainzAndGenre === "function");
+        assert("setupEditorExportActions", typeof window.setupEditorExportActions === "function");
+        assert("updateEditorBadgePreview", typeof window.updateEditorBadgePreview === "function");
+        assert("initGenreBatchUI", typeof window.initGenreBatchUI === "function");
+        assert("setGenreBatchScope", typeof window.setGenreBatchScope === "function");
+        assert("loadGenreBatchAlbums", typeof window.loadGenreBatchAlbums === "function");
+        assert("applyGenreBatch", typeof window.applyGenreBatch === "function");
+        assert("applyBatchTags", typeof window.applyBatchTags === "function");
+        assert("batchDetectOfficialYears", typeof window.batchDetectOfficialYears === "function");
+        assert("initCoversGalleryUI", typeof window.initCoversGalleryUI === "function");
+        assert("loadCoversGalleryAlbums", typeof window.loadCoversGalleryAlbums === "function");
+        assert("renderCoversGallery", typeof window.renderCoversGallery === "function");
+        assert("openCoverSearchModalForAlbum", typeof window.openCoverSearchModalForAlbum === "function");
 
         // ==========================================
         // 16. Tests Library: Library Manager & Corbeille

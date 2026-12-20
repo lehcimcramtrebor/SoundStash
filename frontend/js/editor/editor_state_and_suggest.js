@@ -1,0 +1,1106 @@
+// =========================================================
+// SoundStash - Module Editor / Tag Editor (Kid3 & Métadonnées)
+// Édition des tags ID3/FLAC/M4A, navigation multi-albums et autocomplétion intelligente
+// =========================================================
+
+window.currentAlbumPath = window.currentAlbumPath || null;
+window.currentAlbumIsPlaylist = window.currentAlbumIsPlaylist || false;
+window.currentAlbumIsConcert = window.currentAlbumIsConcert || false;
+window.currentAlbumManualType = window.currentAlbumManualType || null;
+window.currentAlbumDetectedType = window.currentAlbumDetectedType || "album";
+window.tempAlbumsList = window.tempAlbumsList || [];
+window.currentAlbumIndex = window.currentAlbumIndex !== undefined ? window.currentAlbumIndex : -1;
+window.editorDirtyState = window.editorDirtyState || {};
+window.editorDraftsByAlbum = window.editorDraftsByAlbum || {};
+window.isCollectionEditorMode = window.isCollectionEditorMode || false;
+window.editorSourceMode = window.editorSourceMode || "temp"; // "temp" | "collection" | "videos" | "covers"
+window.editorWorkMode = window.editorWorkMode || "single"; // "single" | "batch"
+window.editorSubMode = window.editorSubMode || "temp"; // "temp" | "collection" | "genres" | "videos" | "covers"
+window.genreBatchAlbums = window.genreBatchAlbums || [];
+window.genreBatchSelectedPaths = window.genreBatchSelectedPaths || new Set();
+window.genreBatchCurrentScope = window.genreBatchCurrentScope || "all";
+window.genreBatchSearchQuery = window.genreBatchSearchQuery || "";
+window.collectionAlbumsList = window.collectionAlbumsList || [];
+window.editorVideosList = window.editorVideosList || [];
+window.cachedTagSuggestions = window.cachedTagSuggestions || null;
+
+// Éditeur & Vidéothèque
+async function loadVideoLibraryForEditor(force = false) {
+    try {
+        const url = `/api/videos/catalog${force ? "?force_refresh=true" : ""}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        const vids = data.videos || [];
+        window.editorVideosList = vids;
+
+        const countBadge = document.getElementById("editor-videos-count-badge");
+        if (countBadge) countBadge.textContent = vids.length;
+
+        const select = document.getElementById("editor-videos-select");
+        if (select) {
+            const previousVal = select.value;
+            select.innerHTML = '<option value="">-- Choisir une vidéo de ma vidéothèque --</option>';
+            vids.forEach(v => {
+                const opt = document.createElement("option");
+                opt.value = v.filepath;
+                const typeIcon = (v.video_type === "concert" || v.is_concert) ? "🎸 [Concert]" : "🎬 [Clip]";
+                const durStr = v.duration_str ? ` (${v.duration_str})` : "";
+                opt.textContent = `${typeIcon} ${v.artist || "Inconnu"} - ${v.title || v.filename}${durStr}`;
+                select.appendChild(opt);
+            });
+            if (previousVal && Array.from(select.options).some(o => o.value === previousVal)) {
+                select.value = previousVal;
+            }
+        }
+    } catch (err) {
+        console.warn("Erreur chargement vidéothèque pour l'éditeur:", err);
+    }
+}
+window.loadVideoLibraryForEditor = loadVideoLibraryForEditor;
+
+// Éditeur & Curation de Collection
+async function loadCollectionAlbumsForEditor() {
+    try {
+        const res = await fetch(`/api/library/albums?source=library&_t=${Date.now()}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const rawAlbums = data.albums || [];
+        collectionAlbumsList = rawAlbums.filter(alb => {
+            const p = (alb.path || "").toLowerCase();
+            const t = (alb.album_type || "").toLowerCase();
+            if (p.endsWith(".mp4") || p.endsWith(".mkv") || p.endsWith(".webm") || p.endsWith(".avi") || p.endsWith(".mov") || p.endsWith(".m4v")) return false;
+            if (t === "video" || t === "clip") return false;
+            if (p.includes("/concerts/") || p.includes("\\concerts\\") || p.includes("mes vidéos") || p.includes("mes videos")) return false;
+            return true;
+        });
+
+        const countBadge = document.getElementById("editor-collection-count-badge");
+        if (countBadge) countBadge.textContent = collectionAlbumsList.length;
+        const coversBadge = document.getElementById("editor-covers-count-badge");
+        if (coversBadge) coversBadge.textContent = collectionAlbumsList.length;
+
+        const select = document.getElementById("editor-collection-select");
+        if (select) {
+            const previousVal = select.value;
+            select.innerHTML = '<option value="">-- Choisir un album de ma collection --</option>';
+            collectionAlbumsList.forEach(alb => {
+                const opt = document.createElement("option");
+                opt.value = alb.path;
+                const trkCount = alb.tracks_count ? ` (${alb.tracks_count} pistes)` : "";
+                const yearStr = alb.year ? ` [${alb.year}]` : "";
+                opt.textContent = `${alb.artist || "Inconnu"} - ${alb.title || "Sans titre"}${yearStr}${trkCount}`;
+                select.appendChild(opt);
+            });
+            if (previousVal && Array.from(select.options).some(o => o.value === previousVal)) {
+                select.value = previousVal;
+            }
+        }
+    } catch (err) {
+        console.warn("Erreur chargement albums collection:", err);
+    }
+}
+
+function updateEditorSourceModeUI() {
+    const tempBtn = document.getElementById("editor-source-temp-btn");
+    const colBtn = document.getElementById("editor-source-collection-btn");
+    const videosBtn = document.getElementById("editor-source-videos-btn");
+    const genresBtn = document.getElementById("editor-source-genres-btn");
+    const coversBtn = document.getElementById("editor-source-covers-btn");
+
+    const workmodeGroup = document.getElementById("editor-workmode-group");
+    const workmodeSingleBtn = document.getElementById("editor-workmode-single-btn");
+    const workmodeBatchBtn = document.getElementById("editor-workmode-batch-btn");
+
+    const pickerWrap = document.getElementById("editor-collection-picker-wrapper");
+    const videosPickerWrap = document.getElementById("editor-videos-picker-wrapper");
+    const singleView = document.getElementById("editor-single-view");
+    const genreBatchView = document.getElementById("editor-genre-batch-view");
+    const coversGalleryView = document.getElementById("editor-covers-gallery-view");
+    const deleteBtn = document.getElementById("delete-current-album-btn");
+    const deleteLabel = document.getElementById("delete-current-album-label");
+    const openExportBtn = document.getElementById("open-export-modal-btn");
+    const exportAllBtn = document.getElementById("export-all-editor-btn");
+    const exportPanel = document.getElementById("export-panel");
+    const navBar = document.getElementById("album-nav-bar");
+    const statusBadge = document.getElementById("editor-album-tag-status");
+    const applyBtn = document.getElementById("apply-uniform-btn");
+
+    window.editorSourceMode = window.editorSourceMode || (isCollectionEditorMode ? "collection" : "temp");
+    window.editorWorkMode = window.editorWorkMode || "single";
+
+    const isTempSource = (window.editorSourceMode === "temp");
+    const isColSource = (window.editorSourceMode === "collection");
+    const isVideosSource = (window.editorSourceMode === "videos");
+    const isCoversSource = (window.editorSourceMode === "covers");
+
+    const isBatchMode = (window.editorWorkMode === "batch" && (isTempSource || isColSource));
+    const isSingleMode = (!isBatchMode);
+
+    // Synchronisation de compatibilité ascendante
+    window.isCollectionEditorMode = isColSource;
+    if (isBatchMode) {
+        window.editorSubMode = "genres";
+    } else {
+        window.editorSubMode = window.editorSourceMode;
+    }
+
+    if (tempBtn) tempBtn.classList.toggle("active", isTempSource);
+    if (colBtn) colBtn.classList.toggle("active", isColSource);
+    if (videosBtn) videosBtn.classList.toggle("active", isVideosSource);
+    if (coversBtn) coversBtn.classList.toggle("active", isCoversSource);
+    if (genresBtn) genresBtn.classList.toggle("active", isBatchMode);
+
+    if (workmodeGroup) {
+        workmodeGroup.style.display = (isTempSource || isColSource) ? "inline-flex" : "none";
+    }
+    if (workmodeSingleBtn) workmodeSingleBtn.classList.toggle("active", isSingleMode);
+    if (workmodeBatchBtn) workmodeBatchBtn.classList.toggle("active", isBatchMode);
+
+    if (singleView) singleView.style.display = (isBatchMode || isCoversSource) ? "none" : "block";
+    if (genreBatchView) genreBatchView.style.display = isBatchMode ? "block" : "none";
+    if (coversGalleryView) coversGalleryView.style.display = isCoversSource ? "block" : "none";
+    if (pickerWrap) pickerWrap.style.display = (isColSource && isSingleMode) ? "flex" : "none";
+    if (videosPickerWrap) videosPickerWrap.style.display = isVideosSource ? "flex" : "none";
+
+    if (isCoversSource) {
+        if (deleteBtn) deleteBtn.style.display = "none";
+        if (openExportBtn) openExportBtn.style.display = "none";
+        if (exportAllBtn) exportAllBtn.style.display = "none";
+        if (exportPanel) exportPanel.style.display = "none";
+        if (navBar) navBar.style.display = "none";
+        if (statusBadge) {
+            statusBadge.className = "badge badge-warning";
+            statusBadge.textContent = "🖼️ Galerie Jaquettes";
+        }
+        return;
+    }
+
+    // Mise à jour réactive du badge de comptage des lots selon la source active
+    const batchCountBadge = document.getElementById("editor-genres-count-badge");
+    if (batchCountBadge && Array.isArray(window.genreBatchAlbums) && window.genreBatchAlbums.length > 0) {
+        if (isTempSource) {
+            batchCountBadge.textContent = window.genreBatchAlbums.filter(a => a.source === "temp").length;
+        } else if (isColSource) {
+            batchCountBadge.textContent = window.genreBatchAlbums.filter(a => a.source === "library" || !a.source).length;
+        } else {
+            batchCountBadge.textContent = window.genreBatchAlbums.length;
+        }
+    }
+
+    if (isBatchMode) {
+        if (deleteBtn) deleteBtn.style.display = "none";
+        if (openExportBtn) openExportBtn.style.display = "none";
+        if (exportAllBtn) exportAllBtn.style.display = "none";
+        if (exportPanel) exportPanel.style.display = "none";
+        if (navBar) navBar.style.display = "none";
+        if (statusBadge) {
+            statusBadge.className = "badge badge-primary";
+            statusBadge.textContent = isTempSource ? "🏷️ Tags par lot (Temporaire)" : "🏷️ Tags par lot (Collection)";
+        }
+        return;
+    }
+
+    if (isVideosSource) {
+        if (deleteBtn) {
+            deleteBtn.style.display = "inline-flex";
+            deleteBtn.title = "Déplacer cette vidéo vers la Corbeille Windows (sécurisé)";
+        }
+        if (deleteLabel) deleteLabel.textContent = "Supprimer la vidéo";
+        if (openExportBtn) openExportBtn.style.display = "none";
+        if (exportAllBtn) exportAllBtn.style.display = "none";
+        if (exportPanel) exportPanel.style.display = "none";
+        if (navBar) navBar.style.display = "none";
+        if (statusBadge) {
+            statusBadge.className = "badge badge-info";
+            statusBadge.textContent = "🎬 Vidéothèque";
+        }
+        if (applyBtn) {
+            applyBtn.title = "Sauvegarder les modifications (titre, artiste, type clip/concert) de cette vidéo";
+            applyBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg> Enregistrer les modifications`;
+        }
+    } else if (isColSource) {
+        if (deleteBtn) {
+            deleteBtn.style.display = "inline-flex";
+            deleteBtn.title = "Déplacer cet album de votre collection vers la Corbeille Windows (sécurisé)";
+        }
+        if (deleteLabel) deleteLabel.textContent = "Supprimer de la collection";
+        if (openExportBtn) openExportBtn.style.display = "none";
+        if (exportAllBtn) exportAllBtn.style.display = "none";
+        if (exportPanel) exportPanel.style.display = "none";
+        if (navBar) navBar.style.display = "none";
+        if (statusBadge) {
+            statusBadge.className = "badge badge-success";
+            statusBadge.textContent = "💿 Collection";
+        }
+        if (applyBtn) {
+            applyBtn.title = "Sauvegarder les tags directement dans votre collection musicale (Kid3)";
+            applyBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg> Enregistrer dans la collection`;
+        }
+    } else {
+        if (deleteBtn) {
+            deleteBtn.style.display = "inline-flex";
+            deleteBtn.title = "Supprimer cet album du dossier temporaire";
+        }
+        if (deleteLabel) deleteLabel.textContent = "Supprimer (Temp)";
+        if (openExportBtn) openExportBtn.style.display = "inline-flex";
+        if (exportAllBtn) exportAllBtn.style.display = "inline-flex";
+        if (navBar && tempAlbumsList.length > 1) navBar.style.display = "flex";
+        if (statusBadge) {
+            statusBadge.className = "badge badge-idle";
+            statusBadge.textContent = "📁 Temporaire";
+        }
+        if (applyBtn) {
+            applyBtn.title = "Sauvegarder les tags (titres, artistes, album) et renommer les fichiers";
+            applyBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg> Sauvegarder les tags`;
+        }
+    }
+    if (typeof updateEditorVideoModeUI === "function") {
+        updateEditorVideoModeUI();
+    }
+    updateEditorInteractiveState();
+}
+
+function isCurrentEditorItemVideo() {
+    if (window.editorSubMode === "videos") return true;
+    if (window.currentAlbumManualType === "video" || window.currentAlbumManualType === "clip") return true;
+    if (window.currentAlbumManualType === "concert") {
+        // Un concert peut être une vidéo s'il y a un fichier vidéo ou s'il s'agit d'un fichier vidéo individuel
+        const pLower = (window.currentAlbumPath || "").toLowerCase();
+        if (pLower.endsWith(".mp4") || pLower.endsWith(".mkv") || pLower.endsWith(".webm") || pLower.endsWith(".avi") || pLower.endsWith(".mov")) {
+            return true;
+        }
+    }
+    if (window.currentAlbumManualType && window.currentAlbumManualType !== "video" && window.currentAlbumManualType !== "clip") return false;
+    if (window.currentAlbumDetectedType === "video" || window.currentAlbumDetectedType === "clip") return true;
+    if (window.currentAlbumPath && (
+        window.currentAlbumPath.includes("[Vidéo]") || 
+        window.currentAlbumPath.includes("[Video]") || 
+        window.currentAlbumPath.includes("[Clip]")
+    )) return true;
+    const trs = document.querySelectorAll("#tracks-table-body tr[data-filename]");
+    if (trs.length > 0) {
+        const hasVideo = Array.from(trs).some(tr => {
+            const fn = (tr.getAttribute("data-filename") || "").toLowerCase();
+            return fn.endsWith(".mp4") || fn.endsWith(".mkv") || fn.endsWith(".webm") || fn.endsWith(".avi") || fn.endsWith(".mov");
+        });
+        if (hasVideo) return true;
+    }
+    const pLow = (window.currentAlbumPath || "").toLowerCase();
+    if (pLow.endsWith(".mp4") || pLow.endsWith(".mkv") || pLow.endsWith(".webm") || pLow.endsWith(".avi") || pLow.endsWith(".mov")) {
+        return true;
+    }
+    return false;
+}
+window.isCurrentEditorItemVideo = isCurrentEditorItemVideo;
+
+function cleanVideoTitleFromArtist(title, artist) {
+    if (!title) return "";
+    let clean = title.replace(/^\s*\d{1,3}(?:\s*[\.\-_]\s*|\s+)/, "").trim();
+    if (artist && artist.trim()) {
+        const escaped = artist.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const reg = new RegExp('^' + escaped + '\\s*[\\-–—\\/:|_~]+\\s*', 'i');
+        clean = clean.replace(reg, '').trim();
+    }
+    return clean;
+}
+window.cleanVideoTitleFromArtist = cleanVideoTitleFromArtist;
+
+function updateEditorVideoModeUI() {
+    const isVideo = isCurrentEditorItemVideo();
+    const banner = document.getElementById("editor-video-mode-banner");
+    const albumNameGroup = document.getElementById("editor-group-album-name");
+    const yearGenreRow = document.getElementById("editor-year-genre-row");
+    const artistLabel = document.getElementById("edit-album-artist-label");
+    const artistInput = document.getElementById("edit-album-artist");
+    const mbBtn = document.getElementById("musicbrainz-lookup-btn");
+    const directExportBtn = document.getElementById("direct-video-export-btn");
+    const openExportBtn = document.getElementById("open-export-modal-btn");
+    const thTrackNum = document.getElementById("th-track-num");
+    const thTrackArtist = document.getElementById("th-track-artist");
+    const thTrackGenre = document.getElementById("th-track-genre");
+    const thTrackTitle = document.getElementById("th-track-title");
+
+    const hasAlbum = Boolean(window.currentAlbumPath);
+
+    if (isVideo && hasAlbum) {
+        if (banner) banner.style.display = "flex";
+        if (albumNameGroup) albumNameGroup.style.display = "none";
+        if (yearGenreRow) yearGenreRow.style.display = "none";
+        if (artistLabel) artistLabel.textContent = "Artiste (Dossier de destination) :";
+        if (artistInput) artistInput.placeholder = "Ex: Nom de l'artiste ou chaîne...";
+        if (mbBtn) mbBtn.style.display = "none";
+        const mbMagicBtn = document.getElementById("musicbrainz-magic-tag-btn");
+        if (mbMagicBtn) mbMagicBtn.style.display = "none";
+
+        if (directExportBtn) {
+            directExportBtn.style.display = window.isCollectionEditorMode ? "none" : "inline-flex";
+        }
+        if (openExportBtn) {
+            openExportBtn.style.display = "none";
+        }
+
+        // En mode vidéo, masquer N° Piste, Artiste et Genre du tableau
+        // (L'artiste est unique et défini dans le champ principal en haut)
+        if (thTrackNum) thTrackNum.style.display = "none";
+        if (thTrackArtist) thTrackArtist.style.display = "none";
+        if (thTrackGenre) thTrackGenre.style.display = "none";
+        if (thTrackTitle) thTrackTitle.textContent = "Titre / Nom de fichier";
+
+        const currentArtistVal = (artistInput ? artistInput.value : "").trim();
+
+        // Ajuster les cellules des pistes déjà affichées dans tbody
+        document.querySelectorAll("#tracks-table-body tr").forEach(tr => {
+            const cells = tr.children;
+            if (cells.length >= 6) {
+                cells[0].style.display = "none"; // N° Piste
+                cells[2].style.display = "none"; // Artiste de piste (masqué pour éviter la double saisie)
+                cells[3].style.display = "none"; // Genre
+            }
+            const trackArtistInput = tr.querySelector(".track-artist-input");
+            if (trackArtistInput) {
+                if (currentArtistVal) {
+                    trackArtistInput.value = currentArtistVal;
+                } else if (trackArtistInput.value && artistInput) {
+                    artistInput.value = trackArtistInput.value;
+                }
+            }
+            const titleInput = tr.querySelector(".track-title-input");
+            if (titleInput) {
+                titleInput.placeholder = "Titre de la vidéo (nom du fichier)";
+                let effArt = currentArtistVal || (artistInput ? artistInput.value.trim() : "");
+                let clean = cleanVideoTitleFromArtist(titleInput.value, effArt);
+                if (clean && clean !== titleInput.value) {
+                    titleInput.value = clean;
+                }
+            }
+            const btnPlay = tr.querySelector(".btn-editor-track-add-playlist");
+            if (btnPlay) {
+                btnPlay.style.display = "none";
+            }
+        });
+    } else {
+        if (banner) banner.style.display = "none";
+        if (albumNameGroup) albumNameGroup.style.display = "";
+        if (yearGenreRow) yearGenreRow.style.display = "";
+        if (artistLabel) artistLabel.textContent = "Artiste de l'Album :";
+        if (artistInput) artistInput.placeholder = "Ex: Depeche Mode, Daft Punk...";
+        if (mbBtn) mbBtn.style.display = "none";
+        const mbMagicBtn = document.getElementById("musicbrainz-magic-tag-btn");
+        if (mbMagicBtn) mbMagicBtn.style.display = (hasAlbum && !currentAlbumIsConcert) ? "inline-flex" : "none";
+
+        if (directExportBtn) {
+            directExportBtn.style.display = "none";
+        }
+        if (openExportBtn) {
+            openExportBtn.style.display = (window.isCollectionEditorMode || !hasAlbum) ? "none" : "inline-flex";
+        }
+
+        if (thTrackNum) thTrackNum.style.display = "";
+        if (thTrackArtist) thTrackArtist.style.display = "";
+        if (thTrackGenre) thTrackGenre.style.display = "";
+        if (thTrackTitle) thTrackTitle.textContent = "Titre";
+
+        // Restaurer les cellules des pistes
+        document.querySelectorAll("#tracks-table-body tr").forEach(tr => {
+            const cells = tr.children;
+            if (cells.length >= 6) {
+                cells[0].style.display = ""; // N° Piste
+                cells[2].style.display = ""; // Artiste
+                cells[3].style.display = ""; // Genre
+            }
+            const titleInput = tr.querySelector(".track-title-input");
+            if (titleInput) {
+                titleInput.placeholder = "Titre de la piste";
+            }
+            const btnPlay = tr.querySelector(".btn-editor-track-add-playlist");
+            if (btnPlay) {
+                btnPlay.style.display = window.currentAlbumIsConcert ? "none" : "";
+            }
+        });
+    }
+}
+window.updateEditorVideoModeUI = updateEditorVideoModeUI;
+
+// Libération immédiate des verrous de lecture audio/vidéo Chromium avant export ou suppression
+function releaseMediaHandlesForPath(targetPath) {
+    if (!targetPath) return;
+    if (window.AudioPlayer && typeof window.AudioPlayer.releaseAlbumHandle === "function") {
+        window.AudioPlayer.releaseAlbumHandle(targetPath);
+    }
+    const normTarget = String(targetPath).replace(/\\/g, "/").toLowerCase();
+    const vp = document.getElementById("video-player");
+    if (vp && vp.src && decodeURIComponent(vp.src).replace(/\\/g, "/").toLowerCase().includes(normTarget)) {
+        vp.pause();
+        vp.removeAttribute("src");
+        vp.load();
+    }
+    const recPlayer = document.getElementById("reconstitute-audio-player");
+    if (recPlayer && recPlayer.src && decodeURIComponent(recPlayer.src).replace(/\\/g, "/").toLowerCase().includes(normTarget)) {
+        recPlayer.pause();
+        recPlayer.removeAttribute("src");
+        recPlayer.load();
+    }
+}
+
+// Éditeur & Kid3 & Export
+
+// ═══════════════════════════════════════════════════════════════════
+// Navigation multi-albums dans l'éditeur
+// ═══════════════════════════════════════════════════════════════════
+
+async function refreshAlbumNavList() {
+    try {
+        const res = await fetch("/api/albums");
+        const data = await res.json();
+        const allTemp = data.temp_albums || [];
+        tempAlbumsList = allTemp.filter(a => a.track_count > 0);
+        updateTempTabBadge(allTemp.length);
+    } catch (e) {
+        console.warn("refreshAlbumNavList:", e);
+        tempAlbumsList = [];
+        updateTempTabBadge(0);
+    }
+    updateAlbumNavUI();
+    updateEditorInteractiveState();
+}
+
+function updateAlbumNavUI() {
+    const navBar = document.getElementById("album-nav-bar");
+    const indicator = document.getElementById("album-nav-indicator");
+    const prevBtn = document.getElementById("album-nav-prev");
+    const nextBtn = document.getElementById("album-nav-next");
+    if (!navBar) return;
+
+    if (isCollectionEditorMode || tempAlbumsList.length <= 1) {
+        navBar.style.display = "none";
+        return;
+    }
+
+    navBar.style.display = "flex";
+
+    // Synchroniser currentAlbumIndex avec currentAlbumPath
+    if (currentAlbumPath) {
+        const idx = tempAlbumsList.findIndex(a => a.path === currentAlbumPath);
+        if (idx >= 0) {
+            currentAlbumIndex = idx;
+        } else {
+            navBar.style.display = "none";
+            return;
+        }
+    }
+
+    const total = tempAlbumsList.length;
+    const current = currentAlbumIndex >= 0 ? currentAlbumIndex + 1 : 1;
+    const albumName = tempAlbumsList[currentAlbumIndex]?.name || "";
+    indicator.innerHTML = `<span class="album-nav-badge">${current} / ${total}</span> <span class="album-nav-sep">—</span> <span class="album-nav-title" title="${escapeHtml(albumName)}">${escapeHtml(albumName)}</span>`;
+    indicator.title = `${current} / ${total} — ${albumName}`;
+
+    prevBtn.disabled = (currentAlbumIndex <= 0);
+    nextBtn.disabled = (currentAlbumIndex >= total - 1);
+}
+
+function captureCurrentEditorDraft() {
+    if (!currentAlbumPath) return null;
+    const nameInput = document.getElementById("edit-album-name");
+    const artistInput = document.getElementById("edit-album-artist");
+    const yearInput = document.getElementById("edit-album-year");
+    const genreInput = document.getElementById("edit-album-genre");
+
+    const tracks = [];
+    const rows = document.querySelectorAll("#tracks-table-body tr:not(.missing-track-row)");
+    rows.forEach((row, idx) => {
+        const filename = row.getAttribute("data-filename");
+        const trackNum = row.getAttribute("data-track-num") || (idx + 1);
+        const titleInput = row.querySelector(".track-title-input");
+        const trackArtistInput = row.querySelector(".track-artist-input");
+        const trackGenreInput = row.querySelector(".track-genre-input");
+        if (filename) {
+            tracks.push({
+                filename: filename,
+                track_number: trackNum,
+                title: titleInput ? titleInput.value : "",
+                artist: trackArtistInput ? trackArtistInput.value : "",
+                genre: trackGenreInput ? trackGenreInput.value : ""
+            });
+        }
+    });
+
+    return {
+        album_name: nameInput ? nameInput.value : "",
+        album_artist: artistInput ? artistInput.value : "",
+        year: yearInput ? yearInput.value : "",
+        genre: genreInput ? genreInput.value : "",
+        is_playlist: !!currentAlbumIsPlaylist,
+        is_concert: !!currentAlbumIsConcert,
+        manual_type: currentAlbumManualType || null,
+        tracks: tracks,
+        updated_at: Date.now()
+    };
+}
+
+let _editorDraftSaveTimer = null;
+function saveCurrentEditorDraft() {
+    if (!currentAlbumPath) return;
+    const draft = captureCurrentEditorDraft();
+    if (!draft) return;
+
+    editorDraftsByAlbum[currentAlbumPath] = draft;
+    editorDirtyState[currentAlbumPath] = true;
+
+    try {
+        localStorage.setItem("ytm_editor_draft_" + currentAlbumPath, JSON.stringify(draft));
+    } catch (e) {
+        console.warn("Erreur localStorage saveCurrentEditorDraft:", e);
+    }
+
+    clearTimeout(_editorDraftSaveTimer);
+    _editorDraftSaveTimer = setTimeout(() => {
+        if (!currentAlbumPath) return;
+        fetch("/api/album/save-draft", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                album_dir: currentAlbumPath,
+                draft: draft
+            })
+        }).catch(err => console.warn("Erreur sauvegarde draft backend:", err));
+    }, 350);
+}
+
+function clearCurrentEditorDraft(albumPath) {
+    if (!albumPath) return;
+    clearTimeout(_editorDraftSaveTimer);
+    delete editorDraftsByAlbum[albumPath];
+    delete editorDirtyState[albumPath];
+
+    try {
+        localStorage.removeItem("ytm_editor_draft_" + albumPath);
+    } catch (e) {}
+
+    fetch("/api/album/clear-draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ album_dir: albumPath })
+    }).catch(err => console.warn("Erreur suppression draft backend:", err));
+}
+
+function updateEditorDirtyUI(isDirty) {
+    const indicator = document.getElementById("editor-dirty-indicator");
+    const resetBtn = document.getElementById("editor-reset-draft-btn");
+    if (indicator) indicator.style.display = isDirty ? "inline-flex" : "none";
+    if (resetBtn) resetBtn.style.display = isDirty ? "inline-flex" : "none";
+}
+
+function markEditorDirty() {
+    if (!currentAlbumPath) return;
+    editorDirtyState[currentAlbumPath] = true;
+    updateEditorDirtyUI(true);
+    saveCurrentEditorDraft();
+}
+
+function clearEditorDirty() {
+    if (!currentAlbumPath) return;
+    editorDirtyState[currentAlbumPath] = false;
+    updateEditorDirtyUI(false);
+}
+
+async function navPrevAlbum() {
+    if (currentAlbumIndex <= 0 || tempAlbumsList.length === 0) return;
+    if (currentAlbumPath && editorDirtyState[currentAlbumPath]) {
+        saveCurrentEditorDraft();
+    }
+    currentAlbumIndex--;
+    await loadAlbumInEditor(tempAlbumsList[currentAlbumIndex].path);
+}
+
+async function navNextAlbum() {
+    if (currentAlbumIndex >= tempAlbumsList.length - 1) return;
+    if (currentAlbumPath && editorDirtyState[currentAlbumPath]) {
+        saveCurrentEditorDraft();
+    }
+    currentAlbumIndex++;
+    await loadAlbumInEditor(tempAlbumsList[currentAlbumIndex].path);
+}
+
+// ===================================================================
+// Sanctuarisation de l'Éditeur & Gestion de la Collection
+// ===================================================================
+
+function isPathEqualOrDescendant(activePath, targetPath) {
+    if (!activePath || !targetPath) return false;
+    const normActive = String(activePath).replace(/[\\/]+/g, "/").toLowerCase().replace(/\/+$/, "");
+    const normTarget = String(targetPath).replace(/[\\/]+/g, "/").toLowerCase().replace(/\/+$/, "");
+    return normActive === normTarget || normActive.startsWith(normTarget + "/");
+}
+
+function resetEditorState(customTitle = "Sélectionnez un album", customPath = "Aucun dossier chargé") {
+    if (currentAlbumPath) {
+        delete editorDirtyState[currentAlbumPath];
+        clearCurrentEditorDraft(currentAlbumPath);
+    }
+    currentAlbumPath = null;
+    currentAlbumIsPlaylist = false;
+    currentAlbumIsConcert = false;
+    currentAlbumManualType = null;
+    currentAlbumDetectedType = "album";
+    updateEditorTypeToggleUI("album", false);
+    updateEditorBadgePreview("album", false);
+    const wb = document.getElementById("editor-warning-banner");
+    if (wb) wb.style.display = "none";
+    const titleEl = document.getElementById("editor-album-title");
+    if (titleEl) titleEl.textContent = customTitle;
+    const pathEl = document.getElementById("editor-album-path");
+    if (pathEl) pathEl.textContent = customPath;
+    const nameEl = document.getElementById("edit-album-name");
+    if (nameEl) {
+        nameEl.value = "";
+        delete nameEl.dataset.originalAlbumName;
+    }
+    const artEl = document.getElementById("edit-album-artist");
+    if (artEl) artEl.value = "";
+    const yrEl = document.getElementById("edit-album-year");
+    if (yrEl) yrEl.value = "";
+    const genEl = document.getElementById("edit-album-genre");
+    if (genEl) genEl.value = "";
+    const covEl = document.getElementById("editor-cover");
+    if (covEl) covEl.src = "/static/placeholder-cover.png";
+    const tbody = document.getElementById("tracks-table-body");
+    if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="6" class="table-empty-cell"><div class="table-empty-state"><svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg><span>Aucune piste chargée.</span></div></td></tr>`;
+    }
+    const artBadge = document.getElementById("artist-collection-match-badge");
+    if (artBadge) artBadge.style.display = "none";
+    const albBadge = document.getElementById("album-collection-match-badge");
+    if (albBadge) albBadge.style.display = "none";
+    clearEditorDirty();
+    updateAlbumNavUI();
+    updateEditorInteractiveState();
+    if (typeof updateEditorVideoModeUI === "function") {
+        updateEditorVideoModeUI();
+    }
+}
+
+function updateEditorInteractiveState() {
+    const hasAlbum = Boolean(currentAlbumPath);
+    const tempCount = (typeof tempAlbumsList !== "undefined" && Array.isArray(tempAlbumsList)) ? tempAlbumsList.length : 0;
+
+    // 1. Verrouillage / Déverrouillage des 4 champs de saisie de métadonnées
+    const inputsConfig = [
+        { id: "edit-album-name", placeholderActive: "Ex: Violator, Discovery...", placeholderDisabled: "Aucun album chargé (Saisie désactivée)" },
+        { id: "edit-album-artist", placeholderActive: "Ex: Depeche Mode, Daft Punk...", placeholderDisabled: "Aucun album chargé (Saisie désactivée)" },
+        { id: "edit-album-year", placeholderActive: "Ex: 2024", placeholderDisabled: "----" },
+        { id: "edit-album-genre", placeholderActive: "Ex: Variété française, Pop, Rock...", placeholderDisabled: "Aucun album chargé (Saisie désactivée)" }
+    ];
+
+    inputsConfig.forEach(({ id, placeholderActive, placeholderDisabled }) => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.disabled = !hasAlbum;
+            el.placeholder = hasAlbum ? placeholderActive : placeholderDisabled;
+            if (!hasAlbum) {
+                el.value = "";
+                el.classList.add("input-disabled-state");
+            } else {
+                el.classList.remove("input-disabled-state");
+            }
+        }
+    });
+
+    // 2. Verrouillage / Déverrouillage des boutons d'actions unitaires
+    const albumActionBtnIds = [
+        "apply-uniform-btn",            // Sauvegarder les tags
+        "open-export-modal-btn",        // Exporter l'Album
+        "direct-video-export-btn",      // Ranger dans la Vidéothèque
+        "btn-search-cover-ytm",         // Changer jaquette
+        "editor-play-album-btn",        // Écouter l'album
+        "musicbrainz-magic-tag-btn",    // Tags MusicBrainz Magiques
+        "musicbrainz-lookup-btn",       // feat. MusicBrainz
+        "open-folder-btn",              // Ouvrir Dossier
+        "delete-current-album-btn",     // Supprimer (Temp / Collection)
+        "detect-genre-btn",             // Détecter genre
+        "apply-genre-to-all-btn",       // Appliquer genre à tous
+        "toggle-type-auto-btn",         // Type Auto
+        "toggle-type-album-btn",        // Type Studio
+        "toggle-type-single-btn",       // Type Single
+        "toggle-type-rip-btn",          // Type Rip Audio
+        "toggle-type-playlist-btn",     // Type Playlist
+        "toggle-type-concert-btn",      // Type Concert & Live
+        "toggle-type-video-btn"         // Type Clip Vidéo
+    ];
+
+    albumActionBtnIds.forEach(id => {
+        const btn = document.getElementById(id);
+        if (btn) {
+            btn.disabled = !hasAlbum;
+            if (!hasAlbum) {
+                btn.classList.add("btn-disabled-state");
+            } else {
+                btn.classList.remove("btn-disabled-state");
+            }
+        }
+    });
+
+    // 3. Gestion stricte du bouton "Tout exporter" de l'éditeur
+    const exportAllBtn = document.getElementById("export-all-editor-btn");
+    if (exportAllBtn) {
+        if (isCollectionEditorMode) {
+            exportAllBtn.style.display = "none";
+        } else {
+            exportAllBtn.style.display = "inline-flex";
+            const canExport = tempCount > 0;
+            exportAllBtn.disabled = !canExport;
+            if (canExport) {
+                exportAllBtn.classList.remove("btn-disabled-state");
+                exportAllBtn.title = `Exporter les ${tempCount} album(s) du dossier temporaire`;
+                exportAllBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg> 📦 Tout exporter (${tempCount})`;
+            } else {
+                exportAllBtn.classList.add("btn-disabled-state");
+                exportAllBtn.title = "Dossier temporaire vide (aucun album à exporter)";
+                exportAllBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg> 📦 Tout exporter`;
+            }
+        }
+    }
+
+    // 4. Masquer le panneau d'export et les indicateurs si aucun album
+    if (!hasAlbum) {
+        const exportPanel = document.getElementById("export-panel");
+        if (exportPanel) exportPanel.style.display = "none";
+        const dirtyIndicator = document.getElementById("editor-dirty-indicator");
+        if (dirtyIndicator) dirtyIndicator.style.display = "none";
+        const resetDraftBtn = document.getElementById("editor-reset-draft-btn");
+        if (resetDraftBtn) resetDraftBtn.style.display = "none";
+        const artBadge = document.getElementById("artist-collection-match-badge");
+        if (artBadge) artBadge.style.display = "none";
+        const albBadge = document.getElementById("album-collection-match-badge");
+        if (albBadge) albBadge.style.display = "none";
+    }
+}
+
+async function verifyAndValidateEditorActiveAlbum() {
+    if (!currentAlbumPath) return;
+    try {
+        const res = await fetch(`/api/album/info?path=${encodeURIComponent(currentAlbumPath)}`);
+        if (!res.ok) {
+            console.warn("Éditeur : Le dossier actif n'existe plus sur le disque, réinitialisation automatique :", currentAlbumPath);
+            resetEditorState();
+            await refreshAlbumNavList();
+            if (tempAlbumsList && tempAlbumsList.length > 0) {
+                currentAlbumIndex = 0;
+                await loadAlbumInEditor(tempAlbumsList[0].path);
+            }
+        }
+    } catch (e) {
+        console.warn("Erreur vérification dossier actif éditeur:", e);
+    }
+}
+
+// ===================================================================
+// Autocomplétion Intelligente des Tags depuis la Collection Musicale
+// ===================================================================
+
+// cachedTagSuggestions on window
+let isFetchingTagSuggestions = false;
+
+async function ensureLibraryTagSuggestions(force = false) {
+    if (cachedTagSuggestions && !force) return cachedTagSuggestions;
+    if (isFetchingTagSuggestions) return null;
+    isFetchingTagSuggestions = true;
+    try {
+        const res = await fetch("/api/library/tag-suggestions");
+        if (res.ok) {
+            cachedTagSuggestions = await res.json();
+            populateTagSuggestionsDatalists();
+        }
+    } catch (err) {
+        console.warn("Erreur chargement suggestions tags:", err);
+    } finally {
+        isFetchingTagSuggestions = false;
+    }
+    return cachedTagSuggestions;
+}
+
+function populateTagSuggestionsDatalists() {
+    if (!cachedTagSuggestions) return;
+
+    const artistDatalist = document.getElementById("editor-artists-datalist");
+    if (artistDatalist && cachedTagSuggestions.artists) {
+        artistDatalist.innerHTML = cachedTagSuggestions.artists
+            .map(art => `<option value="${escapeHtml(art)}">`)
+            .join("");
+    }
+
+    const yearsDatalist = document.getElementById("editor-years-datalist");
+    if (yearsDatalist && cachedTagSuggestions.years) {
+        yearsDatalist.innerHTML = cachedTagSuggestions.years
+            .map(yr => `<option value="${escapeHtml(yr)}">`)
+            .join("");
+    }
+
+    const genresDatalist = document.getElementById("genres-datalist");
+    if (genresDatalist && cachedTagSuggestions.genres) {
+        const existingOptions = new Set(Array.from(genresDatalist.querySelectorAll("option")).map(o => o.value.trim().toLowerCase()));
+        cachedTagSuggestions.genres.forEach(g => {
+            if (!existingOptions.has(g.trim().toLowerCase())) {
+                const opt = document.createElement("option");
+                opt.value = g;
+                genresDatalist.appendChild(opt);
+                existingOptions.add(g.trim().toLowerCase());
+            }
+        });
+    }
+
+    updateEditorAlbumsDatalist();
+    updateCollectionMatchBadges();
+}
+
+function updateEditorAlbumsDatalist(artistName = null) {
+    if (!cachedTagSuggestions) return;
+    const albumDatalist = document.getElementById("editor-albums-datalist");
+    if (!albumDatalist) return;
+
+    const artInput = document.getElementById("edit-album-artist");
+    const currentArtist = (artistName !== null ? artistName : (artInput ? artInput.value : "")).trim();
+
+    let albumsToShow = [];
+    if (currentArtist && cachedTagSuggestions.artist_albums) {
+        const artLower = currentArtist.toLowerCase();
+        const matchingKey = Object.keys(cachedTagSuggestions.artist_albums).find(k => k.toLowerCase() === artLower);
+        if (matchingKey && cachedTagSuggestions.artist_albums[matchingKey]?.length > 0) {
+            albumsToShow = cachedTagSuggestions.artist_albums[matchingKey];
+        }
+    }
+
+    if (albumsToShow.length === 0 && cachedTagSuggestions.albums) {
+        albumsToShow = cachedTagSuggestions.albums;
+    }
+
+    albumDatalist.innerHTML = albumsToShow
+        .map(alb => `<option value="${escapeHtml(alb)}">`)
+        .join("");
+}
+
+function updateCollectionMatchBadges() {
+    const artInput = document.getElementById("edit-album-artist");
+    const albInput = document.getElementById("edit-album-name");
+    const artBadge = document.getElementById("artist-collection-match-badge");
+    const albBadge = document.getElementById("album-collection-match-badge");
+
+    const artistVal = (artInput?.value || "").trim();
+    const albumVal = (albInput?.value || "").trim();
+
+    if (artBadge) {
+        if (!artistVal || !cachedTagSuggestions) {
+            artBadge.style.display = "none";
+        } else {
+            const exactArt = (cachedTagSuggestions.artists || []).find(a => a.toLowerCase() === artistVal.toLowerCase());
+            if (exactArt) {
+                artBadge.className = "badge badge-sm badge-collection-match";
+                if (exactArt === artistVal) {
+                    artBadge.textContent = "✓ Dans la collection";
+                    artBadge.title = "Cet artiste existe déjà dans votre bibliothèque musicale.";
+                } else {
+                    artBadge.textContent = `✓ Suggéré : ${exactArt}`;
+                    artBadge.title = `Cliquer pour adopter la casse officielle : ${exactArt}`;
+                }
+                artBadge.style.display = "inline-flex";
+            } else {
+                artBadge.className = "badge badge-sm badge-collection-new";
+                artBadge.textContent = "+ Nouvel artiste";
+                artBadge.title = "Cet artiste n'est pas encore répertorié dans votre collection.";
+                artBadge.style.display = "inline-flex";
+            }
+        }
+    }
+
+    if (albBadge) {
+        if (!albumVal || !cachedTagSuggestions) {
+            albBadge.style.display = "none";
+        } else {
+            let isKnown = false;
+            if (artistVal && cachedTagSuggestions.artist_albums) {
+                const artLower = artistVal.toLowerCase();
+                const matchingKey = Object.keys(cachedTagSuggestions.artist_albums).find(k => k.toLowerCase() === artLower);
+                if (matchingKey) {
+                    isKnown = (cachedTagSuggestions.artist_albums[matchingKey] || []).some(a => a.toLowerCase() === albumVal.toLowerCase());
+                }
+            }
+            if (!isKnown && cachedTagSuggestions.albums) {
+                isKnown = (cachedTagSuggestions.albums || []).some(a => a.toLowerCase() === albumVal.toLowerCase());
+            }
+
+            if (isKnown) {
+                albBadge.className = "badge badge-sm badge-collection-match";
+                albBadge.textContent = "✓ Album connu";
+                albBadge.title = "Cet album est déjà répertorié dans votre collection.";
+                albBadge.style.display = "inline-flex";
+            } else {
+                albBadge.className = "badge badge-sm badge-collection-new";
+                albBadge.textContent = "+ Nouvel album";
+                albBadge.title = "Cet album sera créé comme nouvel album dans votre collection.";
+                albBadge.style.display = "inline-flex";
+            }
+        }
+    }
+}
+
+function setupEditorDirtyTracking() {
+    // Champs album globaux
+    ["edit-album-name", "edit-album-artist", "edit-album-year", "edit-album-genre"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener("input", markEditorDirty);
+    });
+
+    const artInput = document.getElementById("edit-album-artist");
+    if (artInput) {
+        artInput.addEventListener("input", () => {
+            updateEditorAlbumsDatalist(artInput.value);
+            updateCollectionMatchBadges();
+            if (isCurrentEditorItemVideo()) {
+                const newArt = artInput.value.trim();
+                document.querySelectorAll("#tracks-table-body tr").forEach(tr => {
+                    const trackArtistInput = tr.querySelector(".track-artist-input");
+                    if (trackArtistInput) trackArtistInput.value = artInput.value;
+                    const titleInput = tr.querySelector(".track-title-input");
+                    if (titleInput && newArt) {
+                        let clean = cleanVideoTitleFromArtist(titleInput.value, newArt);
+                        if (clean && clean !== titleInput.value) {
+                            titleInput.value = clean;
+                        }
+                    }
+                });
+            }
+        });
+        artInput.addEventListener("blur", () => {
+            if (cachedTagSuggestions && cachedTagSuggestions.artists) {
+                const trimmed = artInput.value.trim();
+                const exact = cachedTagSuggestions.artists.find(a => a.toLowerCase() === trimmed.toLowerCase());
+                if (exact && exact !== trimmed) {
+                    artInput.value = exact;
+                    markEditorDirty();
+                }
+            }
+            updateEditorAlbumsDatalist(artInput.value);
+            updateCollectionMatchBadges();
+            if (isCurrentEditorItemVideo()) {
+                const newArt = artInput.value.trim();
+                document.querySelectorAll("#tracks-table-body tr").forEach(tr => {
+                    const trackArtistInput = tr.querySelector(".track-artist-input");
+                    if (trackArtistInput) trackArtistInput.value = artInput.value;
+                    const titleInput = tr.querySelector(".track-title-input");
+                    if (titleInput && newArt) {
+                        let clean = cleanVideoTitleFromArtist(titleInput.value, newArt);
+                        if (clean && clean !== titleInput.value) {
+                            titleInput.value = clean;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    const albInput = document.getElementById("edit-album-name");
+    if (albInput) {
+        albInput.addEventListener("input", () => {
+            updateCollectionMatchBadges();
+        });
+        albInput.addEventListener("change", () => {
+            if (cachedTagSuggestions && cachedTagSuggestions.album_details) {
+                const artistVal = (document.getElementById("edit-album-artist")?.value || "").trim();
+                const albumVal = albInput.value.trim();
+                const detailKey = `${artistVal} - ${albumVal}`.toLowerCase();
+                const detail = cachedTagSuggestions.album_details[detailKey];
+                if (detail) {
+                    const yrInput = document.getElementById("edit-album-year");
+                    const genInput = document.getElementById("edit-album-genre");
+                    if (yrInput && !yrInput.value.trim() && detail.year) {
+                        yrInput.value = detail.year;
+                        markEditorDirty();
+                    }
+                    if (genInput && !genInput.value.trim() && detail.genre) {
+                        genInput.value = detail.genre;
+                        markEditorDirty();
+                    }
+                }
+            }
+            updateCollectionMatchBadges();
+        });
+    }
+
+    const artBadge = document.getElementById("artist-collection-match-badge");
+    if (artBadge) {
+        artBadge.style.cursor = "pointer";
+        artBadge.addEventListener("click", () => {
+            if (cachedTagSuggestions && cachedTagSuggestions.artists && artInput) {
+                const trimmed = artInput.value.trim();
+                const exact = cachedTagSuggestions.artists.find(a => a.toLowerCase() === trimmed.toLowerCase());
+                if (exact && exact !== trimmed) {
+                    artInput.value = exact;
+                    markEditorDirty();
+                    updateEditorAlbumsDatalist(exact);
+                    updateCollectionMatchBadges();
+                }
+            }
+        });
+    }
+
+    // Champs pistes (délégation sur le tbody)
+    const tbody = document.getElementById("tracks-table-body");
+    if (tbody) {
+        tbody.addEventListener("input", (e) => {
+            if (e.target.matches(".track-title-input, .track-artist-input, .track-genre-input")) {
+                markEditorDirty();
+            }
+        });
+    }
+
+    // Bouton de réinitialisation / abandon du brouillon
+    const resetDraftBtn = document.getElementById("editor-reset-draft-btn");
+    if (resetDraftBtn) {
+        resetDraftBtn.addEventListener("click", async () => {
+            if (!currentAlbumPath) return;
+            const confirmed = await showModalConfirm(
+                "Rétablir les tags d'origine",
+                "Voulez-vous abandonner toutes les modifications en cours pour cet album et rétablir les métadonnées d'origine du disque ?",
+                "Rétablir l'original",
+                true
+            );
+            if (confirmed) {
+                clearCurrentEditorDraft(currentAlbumPath);
+                await loadAlbumInEditor(currentAlbumPath);
+                showToast("Brouillon abandonné, métadonnées du disque rétablies.", "info");
+            }
+        });
+    }
+}
+
+
+// =========================================================
+// Exports globaux (État, Navigation, Brouillons & Suggestions)
+// =========================================================
+window.loadVideoLibraryForEditor = loadVideoLibraryForEditor;
+window.loadCollectionAlbumsForEditor = loadCollectionAlbumsForEditor;
+window.updateEditorSourceModeUI = updateEditorSourceModeUI;
+window.isCurrentEditorItemVideo = isCurrentEditorItemVideo;
+window.cleanVideoTitleFromArtist = cleanVideoTitleFromArtist;
+window.updateEditorVideoModeUI = updateEditorVideoModeUI;
+window.releaseMediaHandlesForPath = releaseMediaHandlesForPath;
+window.refreshAlbumNavList = refreshAlbumNavList;
+window.updateAlbumNavUI = updateAlbumNavUI;
+window.captureCurrentEditorDraft = captureCurrentEditorDraft;
+window.saveCurrentEditorDraft = saveCurrentEditorDraft;
+window.clearCurrentEditorDraft = clearCurrentEditorDraft;
+window.updateEditorDirtyUI = updateEditorDirtyUI;
+window.markEditorDirty = markEditorDirty;
+window.clearEditorDirty = clearEditorDirty;
+window.navPrevAlbum = navPrevAlbum;
+window.navNextAlbum = navNextAlbum;
+window.isPathEqualOrDescendant = isPathEqualOrDescendant;
+window.resetEditorState = resetEditorState;
+window.updateEditorInteractiveState = updateEditorInteractiveState;
+window.verifyAndValidateEditorActiveAlbum = verifyAndValidateEditorActiveAlbum;
+window.ensureLibraryTagSuggestions = ensureLibraryTagSuggestions;
+window.populateTagSuggestionsDatalists = populateTagSuggestionsDatalists;
+window.updateEditorAlbumsDatalist = updateEditorAlbumsDatalist;
+window.updateCollectionMatchBadges = updateCollectionMatchBadges;
+window.setupEditorDirtyTracking = setupEditorDirtyTracking;
