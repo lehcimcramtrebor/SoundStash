@@ -87,11 +87,12 @@ Object.assign(window.AudioPlayer, {
 
         const isAllSelected = this.selectedTypeFilters.size >= 4;
 
+        const iconFor = (name, fallback) => (typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(name, 13) : fallback);
         const typesConfig = [
-            { type: "album", label: "Albums", emoji: "💿", count: counts.album },
-            { type: "single", label: "Singles", emoji: "⚡", count: counts.single },
-            { type: "rip", label: "Rips", emoji: "🎙️", count: counts.rip },
-            { type: "playlist", label: "Listes", emoji: "📑", count: counts.playlist }
+            { type: "album", label: "Albums", icon: iconFor("albums", "💿"), count: counts.album },
+            { type: "single", label: "Singles", icon: iconFor("single", "⚡"), count: counts.single },
+            { type: "rip", label: "Rips", icon: iconFor("rip", "🎙️"), count: counts.rip },
+            { type: "playlist", label: "Listes", icon: iconFor("playlists", "📑"), count: counts.playlist }
         ];
 
         let html = `
@@ -106,7 +107,7 @@ Object.assign(window.AudioPlayer, {
             html += `
                 <button type="button" class="player-type-filter-pill ${isChecked ? "active" : ""}" data-filter-type="${cfg.type}" title="${cfg.label} (Clic pour activer/désactiver, Alt+Clic pour isoler)">
                     <span class="type-pill-check">${isChecked ? "✓" : ""}</span>
-                    <span class="type-pill-emoji">${cfg.emoji}</span>
+                    <span class="type-pill-emoji ui-icon">${cfg.icon}</span>
                     <span class="type-pill-label">${cfg.label}</span>
                     <span class="type-pill-count">${cfg.count}</span>
                 </button>

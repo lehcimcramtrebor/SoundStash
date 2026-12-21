@@ -200,7 +200,8 @@
 }
 
 .eq-fader-val.negative {
-    color: #38bdf8;
+    color: var(--text-muted);
+    font-weight: 700;
 }
 
 .eq-slider-track-wrap {
@@ -244,10 +245,10 @@ input[type="range"].eq-fader-slider {
 .eq-loudness-card {
     margin: 12px 20px 16px 20px;
     padding: 13px 18px;
-    background: var(--bg-surface-elevated, #161622);
-    border: 1px solid var(--border-color, #2a2a3c);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
     border-radius: var(--radius, 10px);
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+    box-shadow: var(--item-shadow);
     display: flex;
     flex-direction: column;
     gap: 11px;
@@ -255,8 +256,8 @@ input[type="range"].eq-fader-slider {
 }
 
 .eq-loudness-card.is-active {
-    border-color: rgba(255, 42, 75, 0.45);
-    box-shadow: 0 4px 20px rgba(255, 42, 75, 0.15);
+    border-color: var(--accent-border);
+    box-shadow: 0 4px 18px var(--accent-soft);
 }
 
 .eq-loudness-header {
@@ -335,7 +336,7 @@ input[type="range"].eq-fader-slider {
     width: 100%;
     height: 6px;
     border-radius: 3px;
-    background: var(--border-color, #2b2b3d);
+    background: var(--border-color);
     outline: none;
     cursor: pointer;
     transition: background 0.2s;
@@ -348,15 +349,15 @@ input[type="range"].eq-fader-slider {
     height: 18px;
     border-radius: 50%;
     background: #ffffff;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4), 0 0 8px var(--accent, #ff2a4b);
-    border: 2px solid var(--accent, #ff2a4b);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32), 0 0 8px var(--accent-glow);
+    border: 2px solid var(--accent);
     cursor: pointer;
     transition: transform 0.15s, box-shadow 0.15s;
 }
 
 .eq-loudness-range::-webkit-slider-thumb:hover {
     transform: scale(1.18);
-    box-shadow: 0 3px 12px var(--accent-glow, rgba(255, 42, 75, 0.7));
+    box-shadow: 0 3px 12px var(--accent-glow);
 }
 
 .eq-loudness-ticks {
@@ -401,6 +402,96 @@ input[type="range"].eq-fader-slider {
     pointer-events: none;
     filter: grayscale(0.6);
     transition: opacity 0.2s, filter 0.2s;
+}
+
+/* ===================================================
+   Adaptations Mode Clair ([data-theme="light"])
+   =================================================== */
+[data-theme="light"] .eq-modal-dialog {
+    background-color: var(--bg-surface);
+    border-color: var(--border-color);
+    box-shadow: var(--modal-shadow);
+}
+
+[data-theme="light"] .eq-modal-header {
+    background: var(--bg-surface-sticky);
+    border-bottom-color: var(--border-color);
+}
+
+[data-theme="light"] .eq-toggle-wrapper {
+    background: var(--surface-pill);
+    border-color: var(--border-color);
+}
+
+[data-theme="light"] .eq-presets-bar {
+    background: var(--bg-surface-elevated);
+    border-bottom-color: var(--border-color);
+}
+
+[data-theme="light"] .eq-preset-btn {
+    background: #ffffff;
+    border-color: var(--border-color);
+    color: var(--text-main);
+}
+
+[data-theme="light"] .eq-preset-btn:hover {
+    background: var(--accent-subtle);
+    border-color: var(--accent);
+    color: var(--accent-text);
+}
+
+[data-theme="light"] .eq-preset-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+[data-theme="light"] .eq-curve-container {
+    background: var(--bg-base);
+    border-bottom-color: var(--border-color);
+}
+
+[data-theme="light"] .eq-faders-grid {
+    background: #ffffff;
+}
+
+[data-theme="light"] .eq-fader-val.positive {
+    color: var(--accent-text);
+}
+
+[data-theme="light"] .eq-fader-val.negative {
+    color: var(--text-muted);
+}
+
+[data-theme="light"] .eq-loudness-card {
+    background: var(--bg-surface-elevated);
+    border-color: var(--border-color);
+    box-shadow: var(--item-shadow);
+}
+
+[data-theme="light"] .eq-loudness-card.is-active {
+    border-color: var(--accent-border);
+    box-shadow: 0 4px 16px var(--accent-soft);
+}
+
+[data-theme="light"] .eq-loudness-card.is-active .eq-loudness-val-display {
+    color: var(--accent-text);
+    text-shadow: none;
+}
+
+[data-theme="light"] .eq-loudness-range {
+    background: var(--border-color);
+}
+
+[data-theme="light"] .eq-loudness-range::-webkit-slider-thumb {
+    background: #ffffff;
+    border-color: var(--accent);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22), 0 0 0 2px var(--accent-soft);
+}
+
+[data-theme="light"] .eq-modal-footer {
+    background: var(--bg-surface-elevated);
+    border-top-color: var(--border-color);
 }
 
 

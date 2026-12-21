@@ -376,7 +376,13 @@ function updateHeaderNowPlayingButton() {
         if (eq) eq.style.display = isPlaying ? "inline-flex" : "none";
         if (nowPlayingSubtab) nowPlayingSubtab.classList.toggle("is-playing", isPlaying);
         if (subtabEq) subtabEq.style.display = isPlaying ? "inline-flex" : "none";
-        if (subtabIcon) subtabIcon.textContent = isVideo ? "🎬" : (isRadio ? "📻" : "🎧");
+        if (subtabIcon) {
+            if (typeof window.getUiIconSvg === "function") {
+                subtabIcon.innerHTML = window.getUiIconSvg(isVideo ? "clips" : (isRadio ? "radios" : "nowPlaying"), 15);
+            } else {
+                subtabIcon.textContent = isVideo ? "🎬" : (isRadio ? "📻" : "🎧");
+            }
+        }
         if (subtabLabel) subtabLabel.textContent = isRadio ? "Radio en direct" : "En cours d'écoute";
 
         btn.classList.toggle("is-video", isVideo);

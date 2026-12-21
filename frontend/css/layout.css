@@ -48,15 +48,13 @@ body.workshop-drawer-open .workshop-pull-tab:active {
     align-items: center;
     gap: 8px;
     padding: 2px 14px 4px 14px;
-    background: linear-gradient(180deg, #121522 0%, #0d0f17 100%);
-    border: 2px solid rgba(0, 240, 255, 0.7);
+    background: var(--bg-surface-sticky);
+    border: 2px solid var(--accent-border);
     border-top: none;
     border-radius: 0 0 8px 8px;
-    box-shadow: 
-        0 4px 14px rgba(0, 0, 0, 0.75),
-        0 1px 3px rgba(0, 0, 0, 0.9),
-        inset 0 -1px 2px rgba(0, 0, 0, 0.7),
-        0 0 10px rgba(0, 240, 255, 0.2);
+    box-shadow:
+        0 4px 14px rgba(0, 0, 0, 0.55),
+        0 0 10px var(--accent-soft);
     transition: all 0.25s ease;
 }
 
@@ -68,7 +66,7 @@ body.workshop-drawer-open .workshop-pull-tab:active {
     left: -1px;
     right: -1px;
     height: 4px;
-    background: #121522;
+    background: var(--bg-surface-sticky);
     z-index: 1;
 }
 
@@ -92,29 +90,28 @@ body.workshop-drawer-open .workshop-pull-tab:active {
 }
 
 .pull-tab-wing .wing-fill {
-    fill: #121522;
+    fill: var(--bg-surface-sticky);
 }
 
 .pull-tab-wing .wing-stroke {
     fill: none;
-    stroke: rgba(0, 240, 255, 0.7);
+    stroke: var(--accent-border);
     stroke-width: 2;
     stroke-linecap: round;
-    filter: drop-shadow(0 0 3px rgba(0, 240, 255, 0.4));
     transition: stroke 0.25s ease, filter 0.25s ease;
 }
 
 .workshop-pull-tab:hover .pull-tab-wing .wing-stroke {
-    stroke: #00f0ff;
-    filter: drop-shadow(0 0 6px rgba(0, 240, 255, 0.8));
+    stroke: var(--accent);
+    filter: drop-shadow(0 0 4px var(--accent-glow));
 }
 
 [data-theme="light"] .pull-tab-wing .wing-fill {
-    fill: #f1f5f9;
+    fill: var(--bg-surface-sticky);
 }
 
 [data-theme="light"] .pull-tab-wing .wing-stroke {
-    stroke: rgba(0, 168, 204, 0.8);
+    stroke: var(--accent-border);
     filter: none;
 }
 
@@ -124,11 +121,10 @@ body.workshop-drawer-open .workshop-pull-tab:active {
 }
 
 .workshop-pull-tab:hover .pull-tab-chassis {
-    border-color: #00f0ff;
-    box-shadow: 
-        0 8px 22px rgba(0, 0, 0, 0.85),
-        0 2px 6px rgba(0, 0, 0, 0.95),
-        0 0 20px rgba(0, 240, 255, 0.4);
+    border-color: var(--accent);
+    box-shadow:
+        0 8px 22px rgba(0, 0, 0, 0.65),
+        0 0 16px var(--accent-glow);
 }
 
 /* Vis/Rivets métalliques skeumorphiques */
@@ -181,8 +177,7 @@ body.workshop-drawer-open .workshop-pull-tab:active {
 
 .pull-tab-icon {
     font-size: 0.8rem;
-    color: #00f0ff;
-    filter: drop-shadow(0 0 4px rgba(0, 240, 255, 0.8));
+    color: var(--accent);
     transition: transform 0.25s ease;
 }
 
@@ -191,23 +186,22 @@ body.workshop-drawer-open .workshop-pull-tab:active {
     font-size: 0.67rem;
     font-weight: 800;
     letter-spacing: 1.1px;
-    color: #e6edfa;
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+    color: var(--text-main);
     text-transform: uppercase;
 }
 
 .pull-tab-caret {
     font-size: 0.55rem;
-    color: #00f0ff;
+    color: var(--accent);
     transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Filet néon inférieur */
+/* Filet d'accent inférieur */
 .pull-tab-neon-glow {
     width: 50%;
     height: 1.5px;
-    background: linear-gradient(90deg, transparent, #00f0ff, transparent);
-    filter: drop-shadow(0 0 5px #00f0ff);
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    filter: drop-shadow(0 0 4px var(--accent-glow));
     margin-top: 0;
     opacity: 0.85;
     transition: opacity 0.25s ease, width 0.25s ease;
@@ -218,41 +212,38 @@ body.workshop-drawer-open .workshop-pull-tab:active {
     opacity: 1;
 }
 
-/* État tiroir ouvert : Reste en bleu cyan d'origine et fusionné au cadre */
+/* État tiroir ouvert : accent SoundStash cohérent */
 body.workshop-drawer-open .pull-tab-chassis {
-    background: linear-gradient(180deg, #121522 0%, #0d0f17 100%);
-    border-color: rgba(0, 240, 255, 0.7);
-    box-shadow: 
-        0 6px 18px rgba(0, 0, 0, 0.85),
-        inset 0 -1px 3px rgba(0, 0, 0, 0.7),
-        0 0 14px rgba(0, 240, 255, 0.3);
+    background: var(--bg-surface-sticky);
+    border-color: var(--accent-border);
+    box-shadow:
+        0 6px 18px rgba(0, 0, 0, 0.65),
+        0 0 12px var(--accent-soft);
 }
 
 body.workshop-drawer-open .pull-tab-chassis::before {
-    background: #121522;
+    background: var(--bg-surface-sticky);
 }
 
 body.workshop-drawer-open .pull-tab-icon {
-    color: #00f0ff;
-    filter: drop-shadow(0 0 4px rgba(0, 240, 255, 0.8));
+    color: var(--accent);
 }
 
 body.workshop-drawer-open .pull-tab-caret {
-    color: #00f0ff;
+    color: var(--accent);
     transform: none;
 }
 
 body.workshop-drawer-open .pull-tab-neon-glow {
-    background: linear-gradient(90deg, transparent, #00f0ff, transparent);
-    filter: drop-shadow(0 0 6px #00f0ff);
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    filter: drop-shadow(0 0 5px var(--accent-glow));
 }
 
 body.workshop-drawer-open .workshop-pull-tab:hover .pull-tab-chassis {
-    border-color: #00f0ff;
-    box-shadow: 
-        0 12px 30px rgba(0, 0, 0, 0.9),
-        0 4px 8px rgba(0, 0, 0, 0.95),
-        0 0 25px rgba(0, 240, 255, 0.45);
+    border-color: var(--accent);
+    box-shadow:
+        0 10px 24px rgba(0, 0, 0, 0.72),
+        0 0 18px var(--accent-glow);
 }
 
 /* Mode Soirée (Party Lock) : disparition totale et inaccessibilité de la languette */
@@ -266,34 +257,32 @@ body.party-lock-active #workshop-drawer {
 /* Adaptations thème clair */
 [data-theme="light"] .pull-tab-chassis,
 [data-theme="light"] body.workshop-drawer-open .pull-tab-chassis {
-    background: linear-gradient(180deg, #f1f5f9 0%, #dde4ee 100%);
-    border-color: rgba(0, 168, 204, 0.8);
-    box-shadow: 
-        0 6px 18px rgba(0, 0, 0, 0.15),
-        0 0 12px rgba(0, 168, 204, 0.2);
+    background: var(--bg-surface-sticky);
+    border-color: var(--accent-border);
+    box-shadow: var(--nav-shadow);
 }
 
 [data-theme="light"] .pull-tab-chassis::before,
 [data-theme="light"] body.workshop-drawer-open .pull-tab-chassis::before {
-    background: #f1f5f9;
+    background: var(--bg-surface-sticky);
 }
 
 [data-theme="light"] .pull-tab-text {
-    color: #1e293b;
-    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+    color: var(--text-main);
+    text-shadow: none;
 }
 
 [data-theme="light"] .pull-tab-icon,
 [data-theme="light"] .pull-tab-caret,
 [data-theme="light"] body.workshop-drawer-open .pull-tab-icon,
 [data-theme="light"] body.workshop-drawer-open .pull-tab-caret {
-    color: #007799;
+    color: var(--accent);
 }
 
 [data-theme="light"] .pull-tab-neon-glow,
 [data-theme="light"] body.workshop-drawer-open .pull-tab-neon-glow {
-    background: linear-gradient(90deg, transparent, #007799, transparent);
-    filter: drop-shadow(0 0 4px #007799);
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    filter: none;
 }
 
 
@@ -324,8 +313,8 @@ body.party-lock-active #workshop-drawer {
 
 .btn-header-fullscreen:hover,
 .header-actions .floating-fullscreen-btn:hover {
-    background-color: var(--hover-overlay);
-    border-color: rgba(255, 255, 255, 0.25);
+    background-color: var(--bg-surface-hover);
+    border-color: var(--accent-border);
     color: var(--text-main);
 }
 
@@ -371,26 +360,40 @@ body.party-lock-active #workshop-drawer {
 }
 
 .btn-header-quit:hover {
-    background-color: rgba(239, 68, 68, 0.15);
-    border-color: rgba(239, 68, 68, 0.5);
-    color: #ef4444;
+    background-color: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
 }
 
 .btn-header-quit:active {
     transform: scale(0.96);
 }
 
+[data-theme="light"] .btn-header-fullscreen,
+[data-theme="light"] .header-actions .floating-fullscreen-btn,
+[data-theme="light"] .floating-fullscreen-btn,
 [data-theme="light"] .btn-header-quit {
     background-color: var(--bg-surface-elevated);
     border-color: var(--border-color);
+    color: var(--text-main);
+}
+
+[data-theme="light"] .btn-header-fullscreen:hover,
+[data-theme="light"] .header-actions .floating-fullscreen-btn:hover {
+    background-color: var(--surface-pill-hover);
+    border-color: var(--accent-border);
+    color: var(--accent);
+}
+
+[data-theme="light"] .btn-header-quit {
     color: var(--text-muted);
 }
 
 [data-theme="light"] .btn-header-quit:hover {
-    background-color: rgba(239, 68, 68, 0.1);
-    border-color: #dc2626;
-    color: #dc2626;
-    box-shadow: 0 0 12px rgba(220, 38, 38, 0.25);
+    background-color: var(--danger-soft);
+    border-color: var(--danger);
+    color: var(--danger);
+    box-shadow: 0 2px 10px var(--danger-soft);
 }
 
 

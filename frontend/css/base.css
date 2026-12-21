@@ -71,6 +71,29 @@ a {
     -webkit-user-drag: none;
 }
 
+/* Icônes SVG unifiées du socle applicatif (héritent de currentColor en sombre/clair) */
+.ui-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    line-height: 1;
+    vertical-align: middle;
+}
+
+.ui-icon svg {
+    display: block;
+    flex-shrink: 0;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+a:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+}
+
 /* Arrière-plan thématique statique (v3.2.1 - Subtil, flouté & 0% GPU) */
 .ambient-static-backdrop {
     position: fixed;

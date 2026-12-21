@@ -1346,6 +1346,104 @@
             }
         }
 
+        // 26. Vérification Lot 1 Esthétique (tokens unifiés sombre/clair, plein cadre, filtres contextuels, SVG icons.js)
+        assert(
+            "Registre SVG UI_ICONS_SVG et getUiIconSvg exposés (ICONS_SVG intact)",
+            Boolean(window.ICONS_SVG && window.UI_ICONS_SVG && typeof window.getUiIconSvg === "function" && window.getUiIconSvg("albums", 15).includes('stroke="currentColor"'))
+        );
+
+        const navSvgIds = [
+            "player-source-col-btn",
+            "player-source-temp-btn",
+            "player-subtab-all",
+            "player-subtab-albums",
+            "player-subtab-artists",
+            "player-subtab-genres",
+            "player-subtab-videos",
+            "player-subtab-concerts",
+            "player-subtab-playlists",
+            "player-subtab-radios",
+            "player-subtab-now-playing"
+        ];
+        const missingSvgIds = navSvgIds.filter((id) => {
+            const el = document.getElementById(id);
+            return !(el && el.querySelector("svg"));
+        });
+        assert("Boutons source et onglets de navigation utilisent des icônes SVG", missingSvgIds.length === 0, `missing=${JSON.stringify(missingSvgIds)}`);
+
+        const contentCard = document.getElementById("player-content-card");
+        if (contentCard) {
+            const cardStyle = window.getComputedStyle(contentCard);
+            const ctrlH = window.getComputedStyle(document.documentElement).getPropertyValue("--player-controls-height").trim();
+            assert(
+                "Conteneur principal #player-content-card en hauteur plein cadre (flex + min-height)",
+                cardStyle.display === "flex" && parseFloat(cardStyle.minHeight) > 200,
+                `display=${cardStyle.display}, minHeight=${cardStyle.minHeight}, rectH=${Math.round(contentCard.getBoundingClientRect().height)}, ctrlH=${ctrlH}, bodyCls=${document.body.className}`
+            );
+        }
+
+        if (window.AudioPlayer && typeof window.AudioPlayer.updateSortSelectForView === "function") {
+            const toolbar = document.getElementById("player-toolbar-row");
+            const sortWrap = toolbar ? toolbar.querySelector(".player-sort-wrapper") : null;
+            const statsWrap = toolbar ? toolbar.querySelector(".player-stats-badge") : null;
+            const typeFilt = document.getElementById("player-type-filters");
+            const densityTog = document.getElementById("player-artists-density-toggle");
+            const prevView = window.AudioPlayer.currentView || "albums";
+            try {
+                window.AudioPlayer.updateSortSelectForView("videos");
+                const hideOnVideos = sortWrap?.style.display === "none" && statsWrap?.style.display === "none" && typeFilt?.style.display === "none";
+                window.AudioPlayer.updateSortSelectForView("concerts");
+                const hideOnConcerts = sortWrap?.style.display === "none" && statsWrap?.style.display === "none" && typeFilt?.style.display === "none";
+                window.AudioPlayer.updateSortSelectForView("playlists");
+                const hideOnPlaylists = sortWrap?.style.display === "none" && statsWrap?.style.display === "none" && typeFilt?.style.display === "none";
+                assert(
+                    "Filtres albums masqués sur Clips, Concerts et Playlists",
+                    hideOnVideos && hideOnConcerts && hideOnPlaylists,
+                    `videos=${hideOnVideos}, concerts=${hideOnConcerts}, playlists=${hideOnPlaylists}`
+                );
+
+                window.AudioPlayer.updateSortSelectForView("albums");
+                const showOnAlbums = sortWrap?.style.display === "flex" && statsWrap?.style.display === "flex" && typeFilt?.style.display === "flex";
+                window.AudioPlayer.updateSortSelectForView("artists");
+                const showOnArtists = sortWrap?.style.display === "flex" && statsWrap?.style.display === "flex" && densityTog?.style.display === "inline-flex";
+                assert(
+                    "Filtres et tris réapparaissent sur Albums et Artistes",
+                    showOnAlbums && showOnArtists,
+                    `albums=${showOnAlbums}, artists=${showOnArtists}`
+                );
+            } finally {
+                window.AudioPlayer.updateSortSelectForView(prevView);
+            }
+        }
+
+        // Vérification bascule data-theme dark <-> light et alignement --primary === --accent (zéro cyan néon)
+        const origTheme = document.documentElement.getAttribute("data-theme") || "dark";
+        try {
+            document.documentElement.setAttribute("data-theme", "dark");
+            const darkCs = window.getComputedStyle(document.documentElement);
+            const darkAccent = darkCs.getPropertyValue("--accent").trim().toLowerCase();
+            const darkPrimary = darkCs.getPropertyValue("--primary").trim().toLowerCase();
+            const darkSoft = darkCs.getPropertyValue("--accent-soft").trim();
+
+            document.documentElement.setAttribute("data-theme", "light");
+            const lightCs = window.getComputedStyle(document.documentElement);
+            const lightAccent = lightCs.getPropertyValue("--accent").trim().toLowerCase();
+            const lightPrimary = lightCs.getPropertyValue("--primary").trim().toLowerCase();
+            const lightBg = lightCs.getPropertyValue("--bg-base").trim().toLowerCase();
+            const lightSoft = lightCs.getPropertyValue("--accent-soft").trim();
+
+            assert(
+                "Bascule data-theme dark <-> light et accent unique unifié (--primary == --accent)",
+                darkPrimary === darkAccent && darkPrimary !== "#00f0ff"
+                    && lightPrimary === lightAccent && lightPrimary !== "#0891b2"
+                    && lightBg === "#f0f3f8"
+                    && Boolean(darkSoft && lightSoft),
+                `dark=${darkPrimary}/${darkAccent}, light=${lightPrimary}/${lightAccent}, lightBg=${lightBg}`
+            );
+        } finally {
+            document.documentElement.setAttribute("data-theme", origTheme);
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

@@ -1797,7 +1797,13 @@ const AudioPlayer = {
 
         if (tabEq) tabEq.style.display = isPlaybackActive ? "inline-flex" : "none";
         if (nowPlayingSubtab) nowPlayingSubtab.classList.toggle("is-playing", isPlaybackActive);
-        if (nowPlayingIcon) nowPlayingIcon.textContent = isVideoPlaying ? "🎬" : "🎧";
+        if (nowPlayingIcon) {
+            if (typeof window.getUiIconSvg === "function") {
+                nowPlayingIcon.innerHTML = window.getUiIconSvg(isVideoPlaying ? "clips" : "nowPlaying", 15);
+            } else {
+                nowPlayingIcon.textContent = isVideoPlaying ? "🎬" : "🎧";
+            }
+        }
         if (headerPlayerEq) headerPlayerEq.style.display = this.isPlaying ? "inline-flex" : "none";
         if (headerPlayerBtn) headerPlayerBtn.classList.toggle("is-playing", this.isPlaying);
         if (headerPlayerSwitch) headerPlayerSwitch.classList.toggle("is-playing", this.isPlaying);

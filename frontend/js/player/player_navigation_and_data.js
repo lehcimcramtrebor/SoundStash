@@ -144,10 +144,10 @@ Object.assign(window.AudioPlayer, {
         const contentCard = document.getElementById("player-content-card");
         if (!controlsCard || !contentCard) return;
 
-        contentCard.style.minHeight = "auto";
+        contentCard.style.minHeight = "";
         const activePane = contentCard.querySelector(".player-view-pane:not([style*='display: none'])");
         if (activePane) {
-            activePane.style.minHeight = "auto";
+            activePane.style.minHeight = "";
         }
 
         // Si la position de défilement actuelle dépasse la limite autorisée pour la vue, recaler immédiatement
@@ -944,6 +944,12 @@ Object.assign(window.AudioPlayer, {
         const searchInput = document.getElementById("player-search-input");
         const typeFilters = document.getElementById("player-type-filters");
         const artistsDensityToggle = document.getElementById("player-artists-density-toggle");
+        const toolbar = document.getElementById("player-toolbar-row");
+        const sortWrapper = toolbar ? toolbar.querySelector(".player-sort-wrapper") : null;
+        const statsBadge = toolbar ? toolbar.querySelector(".player-stats-badge") : null;
+
+        const isAlbumLikeSortView = (view === "albums" || view === "all" || view === "artists" || view === "genres");
+        const showStatsBadge = (isAlbumLikeSortView || view === "search");
 
         if (typeFilters) {
             typeFilters.style.display = (view === "albums") ? "flex" : "none";
@@ -951,6 +957,32 @@ Object.assign(window.AudioPlayer, {
         if (artistsDensityToggle) {
             artistsDensityToggle.style.display = (view === "artists" || view === "genres") ? "inline-flex" : "none";
         }
+        if (sortWrapper) {
+            sortWrapper.style.display = isAlbumLikeSortView ? "flex" : "none";
+        }
+        if (statsBadge) {
+            statsBadge.style.display = showStatsBadge ? "flex" : "none";
+        }
+
+        if (view === "videos") {
+            if (searchInput) searchInput.placeholder = "Filtrer les clips vidéo...";
+            return;
+        }
+        if (view === "concerts") {
+            if (searchInput) searchInput.placeholder = "Filtrer les concerts...";
+            return;
+        }
+        if (view === "playlists") {
+            if (searchInput) searchInput.placeholder = "Filtrer vos playlists...";
+            return;
+        }
+        if (view === "radios" || view === "now-playing" || view === "search") {
+            if (view === "search" && searchInput) {
+                searchInput.placeholder = "Rechercher un titre, album, artiste, clip, genre...";
+            }
+            return;
+        }
+
         if (!sortSelect) return;
 
         if (view === "all") {

@@ -13,11 +13,18 @@ Object.assign(window.AudioPlayer, {
         const refreshIndicator = document.getElementById("player-catalog-refresh-indicator");
         const refreshText = document.getElementById("player-catalog-refresh-text");
 
+        const iconSvg = (name) => (typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(name, 15) : "");
+
         if (isPreparing) {
             if (btn) {
                 btn.classList.add("is-preparing", "tab-disabled");
                 btn.title = "Rafraîchissement et préparation du catalogue complet...";
-                btn.innerHTML = `<span class="subtab-all-icon">🌐</span> <span class="subtab-all-label">Tout</span>`;
+                const iconSpan = btn.querySelector(".subtab-all-icon");
+                if (iconSpan) {
+                    iconSpan.innerHTML = iconSvg("all");
+                } else {
+                    btn.innerHTML = `<span class="subtab-all-icon ui-icon">${iconSvg("all")}</span> <span class="subtab-all-label">Tout</span>`;
+                }
             }
             if (refreshIndicator) {
                 refreshIndicator.classList.add("visible");
@@ -28,7 +35,12 @@ Object.assign(window.AudioPlayer, {
                 btn.classList.remove("is-preparing");
                 btn.classList.add("tab-disabled");
                 btn.title = "Erreur lors du rafraîchissement du catalogue complet";
-                btn.innerHTML = `<span class="subtab-all-icon">⚠️</span> <span class="subtab-all-label">Tout</span>`;
+                const iconSpan = btn.querySelector(".subtab-all-icon");
+                if (iconSpan) {
+                    iconSpan.innerHTML = iconSvg("warning");
+                } else {
+                    btn.innerHTML = `<span class="subtab-all-icon ui-icon">${iconSvg("warning")}</span> <span class="subtab-all-label">Tout</span>`;
+                }
             }
             if (refreshIndicator) {
                 refreshIndicator.classList.add("visible");
@@ -41,7 +53,12 @@ Object.assign(window.AudioPlayer, {
             if (btn) {
                 btn.classList.remove("is-preparing", "tab-disabled");
                 btn.title = "Tout le catalogue (vue continue et recherche globale)";
-                btn.innerHTML = `<span class="subtab-all-icon">🌐</span> <span class="subtab-all-label">Tout</span>`;
+                const iconSpan = btn.querySelector(".subtab-all-icon");
+                if (iconSpan) {
+                    iconSpan.innerHTML = iconSvg("all");
+                } else {
+                    btn.innerHTML = `<span class="subtab-all-icon ui-icon">${iconSvg("all")}</span> <span class="subtab-all-label">Tout</span>`;
+                }
             }
             if (refreshIndicator) {
                 refreshIndicator.classList.remove("visible");

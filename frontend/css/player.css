@@ -199,12 +199,29 @@ body.ambient-mode-active .player-scroll-shade {
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     box-shadow: var(--card-shadow);
-    min-height: auto;
+    flex: 1 0 auto;
+    min-height: calc(100vh - var(--player-controls-height, 148px) - 134px);
+    display: flex;
+    flex-direction: column;
     overflow: visible;
 }
 
 .app-container:has(#tab-player.active) {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
     padding-bottom: 110px;
+}
+
+.main-content-player,
+#tab-player.tab-pane.active {
+    display: flex;
+    flex-direction: column;
+    flex: 1 0 auto;
+}
+
+#player-content-card > .player-view-pane {
+    flex: 1 0 auto;
 }
 
 /* En-tête & Barre de Source / Navigation */
