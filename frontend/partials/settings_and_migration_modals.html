@@ -16,8 +16,8 @@
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <button type="button" id="btn-settings-header-manual" class="btn-settings-manual-action" title="Consulter le Manuel d'Utilisation complet (90% Écran)">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 16h-2v-2h2v2zm1.07-7.75l-.9.92C12.45 11.9 12 12.5 12 14h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26c.37-.36.59-.86.59-1.41 0-1.1-.9-2-2-2s-2 .9-2 2H7c0-2.76 2.24-5 5-5s5 2.24 5 5c0 .88-.36 1.68-.93 2.25z"/></svg>
-                        <span>📖 Manuel</span>
+                        <span class="ui-icon" data-ui-icon="book" data-ui-icon-size="15"></span>
+                        <span>Manuel</span>
                     </button>
                     <button type="button" id="settings-modal-close-btn" class="modal-close-icon-btn" title="Fermer (Échap)">&times;</button>
                 </div>
@@ -70,7 +70,7 @@
                             <!-- Accordéon pliable Tag-First (discret et propre) -->
                             <details class="settings-info-accordion" id="library-auto-sync-notice">
                                 <summary>
-                                    <span class="settings-acc-badge">⚡ Surveillance Continue</span>
+                                    <span class="settings-acc-badge" style="display: inline-flex; align-items: center; gap: 5px;"><span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span><span>Surveillance Continue</span></span>
                                     <span class="settings-acc-title">En savoir plus sur l'Auto-Organisation Permanente (Tag-First)</span>
                                     <span class="badge badge-sync-status" id="library-sync-status-badge">Actif</span>
                                 </summary>
@@ -90,7 +90,7 @@
                                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                                 Exportation &amp; Intégration Directe
                             </h3>
-                            <label class="checkbox-label" style="font-weight: 600; color: var(--accent, #89b4fa); font-size: 0.95rem; margin-bottom: 8px;">
+                            <label class="checkbox-label" style="font-weight: 600; color: var(--accent-text, var(--accent)); font-size: 0.95rem; margin-bottom: 8px;">
                                 <input type="checkbox" id="cfg-smart-export" checked>
                                 <span>Activer l'Export Intelligent vers ma collection musicale</span>
                             </label>
@@ -131,8 +131,8 @@
                                         Musique
                                     </button>
                                 </div>
-                                <p class="text-muted" id="cfg-export-dir-hint" style="display: none; font-size: 0.8rem; margin-top: 6px; color: var(--accent, #89b4fa);">
-                                    🔒 <em>Export Intelligent actif : vos albums sont classés directement dans votre collection maître.</em>
+                                <p class="text-muted" id="cfg-export-dir-hint" style="display: none; font-size: 0.8rem; margin-top: 6px; color: var(--accent-text, var(--accent));">
+                                    <em>Export Intelligent actif : vos albums sont classés directement dans votre collection maître.</em>
                                 </p>
                             </div>
                         </div>
@@ -200,7 +200,7 @@
                             <!-- Accordéon pliable VideoSync (discret et propre) -->
                             <details class="settings-info-accordion" id="video-auto-sync-notice">
                                 <summary>
-                                    <span class="settings-acc-badge">🎬 VideoSync</span>
+                                    <span class="settings-acc-badge" style="display: inline-flex; align-items: center; gap: 5px;"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13"></span><span>VideoSync</span></span>
                                     <span class="settings-acc-title">En savoir plus sur la normalisation continue des clips</span>
                                     <span class="badge badge-sync-status" id="video-sync-status-badge">Actif</span>
                                 </summary>
@@ -330,20 +330,23 @@
                                     </p>
                                 </div>
                                 <div id="cfg-yt-auth-primary-actions" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                                    <button type="button" id="btn-cfg-yt-login" class="btn btn-sm btn-primary" style="display: none;" data-i18n="ytAuth.btnLogin" data-i18n-title="ytAuth.btnLoginTitle" title="Ouvrir la fenêtre de connexion YouTube Music intégrée à SoundStash">
-                                        🔑 Se connecter à YouTube
+                                    <button type="button" id="btn-cfg-yt-login" class="btn btn-sm btn-primary" style="display: none;" data-i18n-title="ytAuth.btnLoginTitle" title="Ouvrir la fenêtre de connexion YouTube Music intégrée à SoundStash">
+                                        <span class="ui-icon" data-ui-icon="key" data-ui-icon-size="14"></span>
+                                        <span class="yt-auth-btn-label" data-i18n="ytAuth.btnLogin">Se connecter à YouTube</span>
                                     </button>
-                                    <button type="button" id="btn-cfg-yt-refresh" class="btn btn-sm btn-secondary" style="display: none;" data-i18n="ytAuth.btnRefresh" data-i18n-title="ytAuth.btnRefreshTitle" title="Renouveler les cookies de session en arrière-plan sans vous reconnecter">
-                                        🔄 Rafraîchir la session
+                                    <button type="button" id="btn-cfg-yt-refresh" class="btn btn-sm btn-secondary" style="display: none;" data-i18n-title="ytAuth.btnRefreshTitle" title="Renouveler les cookies de session en arrière-plan sans vous reconnecter">
+                                        <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="14"></span>
+                                        <span class="yt-auth-btn-label" data-i18n="ytAuth.btnRefresh">Rafraîchir la session</span>
                                     </button>
-                                    <button type="button" id="btn-cfg-cookies-remove" class="btn btn-sm btn-secondary" style="display: none; color: #ef4444;" title="Supprimer le fichier de cookies et revenir au mode anonyme">
-                                        🗑️ Supprimer
+                                    <button type="button" id="btn-cfg-cookies-remove" class="btn btn-sm btn-secondary" style="display: none; color: var(--danger, #ef4444);" title="Supprimer le fichier de cookies et revenir au mode anonyme">
+                                        <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14"></span>
+                                        <span>Supprimer</span>
                                     </button>
                                 </div>
                             </div>
 
-                            <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-subtle, #333);">
-                                <label class="checkbox-label" style="font-weight: 600; color: var(--accent, #89b4fa); font-size: 0.92rem;">
+                            <div style="margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border-subtle);">
+                                <label class="checkbox-label" style="font-weight: 600; color: var(--accent-text, var(--accent)); font-size: 0.92rem;">
                                     <input type="checkbox" id="cfg-max-audio-quality-signed" checked>
                                     <span>Qualité audio maximale automatique (256 kbps / Haute Fidélité)</span>
                                 </label>
@@ -354,20 +357,23 @@
 
                             <details id="cfg-cookies-manual-accordion" class="settings-info-accordion" style="margin-top: 14px;">
                                 <summary>
-                                    <span class="settings-acc-badge">⚙️</span>
+                                    <span class="settings-acc-badge ui-icon" data-ui-icon="settings" data-ui-icon-size="14"></span>
                                     <span class="settings-acc-title" data-i18n="ytAuth.manualSectionTitle">Méthode manuelle / avancée (cookies.txt)</span>
                                 </summary>
                                 <div class="settings-acc-content" style="padding: 12px 14px; font-size: 0.82rem; line-height: 1.6; color: var(--text-muted); border-top: 1px solid var(--border-subtle);">
                                     <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
                                         <input type="file" id="cfg-cookies-file-input" accept=".txt" style="display: none;">
                                         <button type="button" id="btn-cfg-cookies-import" class="btn btn-sm btn-secondary" title="Sélectionner et importer votre fichier cookies.txt">
-                                            📥 Importer cookies.txt
+                                            <span class="ui-icon" data-ui-icon="import" data-ui-icon-size="14"></span>
+                                            <span>Importer cookies.txt</span>
                                         </button>
                                         <button type="button" id="btn-cfg-cookies-test" class="btn btn-sm btn-secondary" style="display: none;" title="Vérifier en direct auprès de YouTube si votre session est toujours active et valide">
-                                            🔄 Tester la session
+                                            <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="14"></span>
+                                            <span>Tester la session</span>
                                         </button>
                                         <button type="button" id="btn-cfg-cookies-open-folder" class="btn btn-sm btn-secondary" title="Ouvrir le dossier de configuration dans l'explorateur Windows">
-                                            📁 Dossier
+                                            <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
+                                            <span>Dossier</span>
                                         </button>
                                     </div>
                                     <div style="padding-top: 10px; border-top: 1px dashed var(--border-subtle, #333);">
@@ -438,7 +444,7 @@
 
                         <div class="settings-section-card" id="card-local-mix-settings">
                             <h3 class="settings-card-title">
-                                <span aria-hidden="true">✨</span>
+                                <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="18" style="color: var(--accent);"></span>
                                 <span data-i18n="localMix.settings.title">Mix local (Auto-queue 100 % hors ligne)</span>
                             </h3>
                             <p class="text-muted" style="font-size: 0.82rem; margin-bottom: 12px;" data-i18n="localMix.settings.desc">
@@ -538,7 +544,7 @@
                                         Mise à Jour du Moteur d'Extraction (yt-dlp)
                                     </h3>
                                     <p class="text-muted" style="font-size: 0.82rem; margin: 0;">
-                                        Version installée : <strong id="yt-dlp-installed-version" style="color: var(--accent, #89b4fa);">Chargement...</strong> &bull; Dernier contrôle : <span id="yt-dlp-last-check-text">Jamais</span>
+                                        Version installée : <strong id="yt-dlp-installed-version" style="color: var(--accent-text, var(--accent));">Chargement...</strong> &bull; Dernier contrôle : <span id="yt-dlp-last-check-text">Jamais</span>
                                     </p>
                                 </div>
                                 <button type="button" id="btn-update-yt-dlp" class="btn btn-secondary" style="display: inline-flex; align-items: center; gap: 8px; font-weight: 600; padding: 7px 16px;">

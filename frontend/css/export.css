@@ -59,7 +59,19 @@
 }
 
 .export-section-card:hover {
-    border-color: rgba(0, 240, 255, 0.3);
+    border-color: var(--accent-border);
+}
+
+.export-all-lib-pill {
+    background: var(--accent-subtle) !important;
+    border: 1px solid var(--accent-border) !important;
+    padding: 6px 12px !important;
+    font-weight: 600;
+    color: var(--text-main);
+}
+
+.export-all-lib-pill input[type="checkbox"] {
+    accent-color: var(--accent);
 }
 
 .export-section-title {
@@ -104,21 +116,21 @@
     border-radius: 20px;
     font-size: 0.82rem;
     font-weight: 600;
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--text-main);
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: var(--badge-neutral-bg);
+    color: var(--badge-neutral-text);
+    border: 1px solid var(--badge-neutral-border);
 }
 
 .cart-pill.audio-pill {
-    background: rgba(0, 240, 255, 0.12);
-    border-color: rgba(0, 240, 255, 0.3);
-    color: #00f0ff;
+    background: var(--badge-neutral-bg);
+    border-color: var(--badge-neutral-border);
+    color: var(--text-main);
 }
 
 .cart-pill.video-pill {
-    background: rgba(168, 85, 247, 0.12);
-    border-color: rgba(168, 85, 247, 0.3);
-    color: #c084fc;
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-text, var(--accent));
 }
 
 /* Liste des éléments du panier */
@@ -206,7 +218,7 @@
     padding: 8px 12px;
     font-size: 0.88rem;
     border-radius: var(--radius-sm, 6px);
-    background: var(--bg-surface, rgba(0, 0, 0, 0.3));
+    background: var(--bg-input);
     border: 1px solid var(--border-color);
     color: var(--text-main);
     transition: border-color 0.18s ease, box-shadow 0.18s ease;
@@ -214,9 +226,9 @@
 }
 
 .export-input:focus {
-    border-color: var(--color-primary, #00f0ff);
+    border-color: var(--accent);
     outline: none;
-    box-shadow: 0 0 8px rgba(0, 240, 255, 0.25);
+    box-shadow: var(--focus-ring);
 }
 
 .export-dest-input-wrap {
@@ -242,8 +254,12 @@
 
 .export-segment-btn {
     flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
     color: var(--text-muted);
     padding: 6px 10px;
     font-size: 0.82rem;
@@ -260,17 +276,18 @@
 }
 
 .export-segment-btn.active {
-    background: linear-gradient(135deg, rgba(0, 240, 255, 0.22) 0%, rgba(99, 102, 241, 0.22) 100%);
-    border: 1px solid rgba(0, 240, 255, 0.4);
-    color: #ffffff;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-text, var(--accent));
     font-weight: 600;
-    box-shadow: 0 1px 6px rgba(0, 240, 255, 0.15);
+    box-shadow: none;
 }
 
 [data-theme="light"] .export-segment-btn.active {
-    background: #ffffff;
-    border-color: rgba(2, 132, 199, 0.4);
-    color: #0284c7;
+    background: var(--bg-surface-elevated);
+    border-color: var(--accent-border);
+    color: var(--accent-text, var(--accent));
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 
 /* Radios d'arborescence */
@@ -290,36 +307,37 @@
     cursor: pointer;
     padding: 6px 10px;
     border-radius: 6px;
-    background: rgba(255, 255, 255, 0.02);
+    background: var(--surface-pill);
     border: 1px solid transparent;
     transition: all 0.18s ease;
 }
 
 .export-radio-label:hover {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: rgba(255, 255, 255, 0.1);
+    background: var(--surface-pill-hover);
+    border-color: var(--border-color);
 }
 
-.export-radio-label input[type="radio"] {
-    accent-color: var(--color-primary, #00f0ff);
+.export-radio-label input[type="radio"],
+.export-radio-label input[type="checkbox"] {
+    accent-color: var(--accent);
     margin: 0;
 }
 
 /* CARTE DE RÉCAPITULATIF & BOUTON PRINCIPAL */
 .export-launch-card {
-    background: linear-gradient(135deg, rgba(15, 23, 42, 0.85) 0%, rgba(30, 27, 75, 0.85) 100%);
-    border: 1px solid rgba(0, 240, 255, 0.3);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--accent-border);
     border-radius: var(--radius-md, 10px);
     padding: 20px;
     display: flex;
     flex-direction: column;
     gap: 16px;
-    box-shadow: 0 4px 18px rgba(0, 240, 255, 0.08);
+    box-shadow: var(--card-shadow);
 }
 
 [data-theme="light"] .export-launch-card {
-    background: linear-gradient(135deg, rgba(240, 249, 255, 0.95) 0%, rgba(238, 242, 255, 0.95) 100%);
-    border-color: rgba(2, 132, 199, 0.3);
+    background: var(--bg-surface-elevated);
+    border-color: var(--accent-border);
 }
 
 .export-estimate-bar {
@@ -339,11 +357,11 @@
 }
 
 .export-estimate-metric strong {
-    color: var(--color-primary, #00f0ff);
+    color: var(--accent-text, var(--accent));
 }
 
 [data-theme="light"] .export-estimate-metric strong {
-    color: #0284c7;
+    color: var(--accent-text, var(--accent));
 }
 
 .export-launch-btn {
@@ -357,13 +375,13 @@
     justify-content: center;
     gap: 10px;
     transition: all 0.22s ease;
-    box-shadow: 0 0 16px rgba(0, 240, 255, 0.25);
+    box-shadow: 0 4px 16px var(--accent-glow);
 }
 
 /* JAUGE DE PROGRESSION EN TEMPS RÉEL */
 .export-progress-panel {
-    background: rgba(0, 0, 0, 0.35);
-    border: 1px solid rgba(0, 240, 255, 0.4);
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--accent-border);
     border-radius: var(--radius-md, 10px);
     padding: 18px 20px;
     display: flex;
@@ -373,14 +391,14 @@
 }
 
 [data-theme="light"] .export-progress-panel {
-    background: rgba(255, 255, 255, 0.9);
-    border-color: rgba(2, 132, 199, 0.4);
+    background: var(--bg-surface-elevated);
+    border-color: var(--accent-border);
 }
 
 .export-progress-bar-container {
     width: 100%;
     height: 12px;
-    background: rgba(255, 255, 255, 0.1);
+    background: var(--bg-input);
     border-radius: 6px;
     overflow: hidden;
     position: relative;
@@ -389,10 +407,10 @@
 .export-progress-bar-fill {
     height: 100%;
     width: 0%;
-    background: linear-gradient(90deg, #00f0ff 0%, #6366f1 100%);
+    background: linear-gradient(90deg, var(--accent) 0%, var(--accent-hover) 100%);
     border-radius: 6px;
     transition: width 0.2s ease;
-    box-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+    box-shadow: 0 0 10px var(--accent-glow);
 }
 
 .export-progress-meta-row {
@@ -532,6 +550,23 @@
 
 [data-theme="light"] .export-picker-playlist-card {
     background: var(--bg-surface);
+}
+
+[data-theme="light"] .export-cart-item-row,
+[data-theme="light"] .export-selector-row {
+    background: var(--surface-pill);
+    border-color: var(--border-card);
+}
+
+[data-theme="light"] .export-cart-item-row:hover,
+[data-theme="light"] .export-selector-row:hover {
+    background: var(--surface-pill-hover);
+}
+
+[data-theme="light"] .btn-in-cart {
+    background: var(--surface-pill) !important;
+    border-color: var(--border-color) !important;
+    color: var(--text-main) !important;
 }
 
 #btn-export-playlist:disabled {

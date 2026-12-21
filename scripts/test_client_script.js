@@ -1501,6 +1501,38 @@
                 radiosTitleSvg && radiosAddSvg && radiosFavSvg && radiosToolbarBgLight !== "rgb(30, 30, 46)",
                 `titleSvg=${radiosTitleSvg}, addSvg=${radiosAddSvg}, favSvg=${radiosFavSvg}, lightBg=${radiosToolbarBgLight}`
             );
+
+            // 28. Vérification Lot 3 Esthétique (Atelier sans néon cyan, Éditeur structuré, Paramètres/Export SVG + Mode Clair)
+            document.documentElement.setAttribute("data-theme", "dark");
+            const drawerEl = document.getElementById("workshop-drawer");
+            const drawerTitleEl = document.querySelector(".workshop-drawer-title-group");
+            const drawerBorderColor = drawerEl ? window.getComputedStyle(drawerEl).borderBottomColor : "";
+            const drawerTitleColor = drawerTitleEl ? window.getComputedStyle(drawerTitleEl).color : "";
+            assert(
+                "Atelier : suppression du cyan néon sur cadre et titre (#workshop-drawer)",
+                drawerBorderColor !== "rgb(0, 240, 255)" && drawerTitleColor !== "rgb(0, 240, 255)",
+                `border=${drawerBorderColor}, title=${drawerTitleColor}`
+            );
+
+            const editorSingle = document.getElementById("editor-single-view");
+            const editorMaxW = editorSingle ? parseFloat(window.getComputedStyle(editorSingle).maxWidth) : 0;
+            const editorTypeRow = document.querySelector(".editor-type-row #editor-type-toggle");
+            assert(
+                "Éditeur : largeur cadrée pour 21:9 et pilules de type séparées sous l'en-tête",
+                editorMaxW > 0 && editorMaxW <= 1400 && Boolean(editorTypeRow),
+                `maxW=${editorMaxW}, typeRow=${Boolean(editorTypeRow)}`
+            );
+
+            const manualBtn = document.getElementById("btn-settings-header-manual");
+            const manualBtnColor = manualBtn ? window.getComputedStyle(manualBtn).color : "";
+            const manualBtnSvg = Boolean(manualBtn && manualBtn.querySelector("svg"));
+            const ytLoginSvg = Boolean(document.querySelector("#btn-cfg-yt-login svg"));
+            const exportCartSvg = Boolean(document.querySelector("#export-open-picker-btn svg"));
+            assert(
+                "Modales Paramètres & Export : bouton Manuel sobre (zéro cyan) + icônes SVG hydratées",
+                manualBtnColor !== "rgb(0, 240, 255)" && manualBtnSvg && ytLoginSvg && exportCartSvg,
+                `manualColor=${manualBtnColor}, manualSvg=${manualBtnSvg}, ytLoginSvg=${ytLoginSvg}, exportCartSvg=${exportCartSvg}`
+            );
         } finally {
             document.documentElement.setAttribute("data-theme", origTheme);
         }

@@ -638,9 +638,15 @@ function setupQuickDestButtons() {
         if (!window.soundstashAuth || typeof window.soundstashAuth.openYouTubeLogin !== "function") {
             return { ok: false, reason: "no_electron_bridge" };
         }
+        const setBtnLabel = (btn, text) => {
+            if (!btn) return;
+            const lbl = btn.querySelector(".yt-auth-btn-label");
+            if (lbl) lbl.textContent = text;
+            else btn.textContent = text;
+        };
         if (btnYtLogin) {
             btnYtLogin.disabled = true;
-            btnYtLogin.textContent = ytTk("ytAuth.btnLoginLoading", null, "⏳ Connexion en cours...");
+            setBtnLabel(btnYtLogin, ytTk("ytAuth.btnLoginLoading", null, "Connexion en cours..."));
         }
         if (btnYtRefresh) btnYtRefresh.disabled = true;
 
@@ -680,7 +686,7 @@ function setupQuickDestButtons() {
         } finally {
             if (btnYtLogin) {
                 btnYtLogin.disabled = false;
-                btnYtLogin.textContent = ytTk("ytAuth.btnLogin", null, "🔑 Se connecter à YouTube");
+                setBtnLabel(btnYtLogin, ytTk("ytAuth.btnLogin", null, "Se connecter à YouTube"));
             }
             if (btnYtRefresh) btnYtRefresh.disabled = false;
         }
@@ -692,9 +698,15 @@ function setupQuickDestButtons() {
         if (!window.soundstashAuth || typeof window.soundstashAuth.refreshYouTubeCookies !== "function") {
             return { ok: false, reason: "no_electron_bridge" };
         }
+        const setRefreshLabel = (btn, text) => {
+            if (!btn) return;
+            const lbl = btn.querySelector(".yt-auth-btn-label");
+            if (lbl) lbl.textContent = text;
+            else btn.textContent = text;
+        };
         if (btnYtRefresh) {
             btnYtRefresh.disabled = true;
-            btnYtRefresh.textContent = ytTk("ytAuth.btnRefreshLoading", null, "⏳ Rafraîchissement...");
+            setRefreshLabel(btnYtRefresh, ytTk("ytAuth.btnRefreshLoading", null, "Rafraîchissement..."));
         }
         if (btnYtLogin) btnYtLogin.disabled = true;
 
@@ -725,7 +737,7 @@ function setupQuickDestButtons() {
         } finally {
             if (btnYtRefresh) {
                 btnYtRefresh.disabled = false;
-                btnYtRefresh.textContent = ytTk("ytAuth.btnRefresh", null, "🔄 Rafraîchir la session");
+                setRefreshLabel(btnYtRefresh, ytTk("ytAuth.btnRefresh", null, "Rafraîchir la session"));
             }
             if (btnYtLogin) btnYtLogin.disabled = false;
         }
@@ -884,8 +896,14 @@ function setupQuickDestButtons() {
             const file = fileInputCookies.files && fileInputCookies.files[0];
             if (!file) return;
 
+            const restoreImportBtn = () => {
+                btnImportCookies.disabled = false;
+                const ic = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("import", 14)) || "";
+                btnImportCookies.innerHTML = `<span class="ui-icon">${ic}</span><span>Importer cookies.txt</span>`;
+            };
+
             btnImportCookies.disabled = true;
-            btnImportCookies.innerHTML = `⏳ Importation...`;
+            btnImportCookies.textContent = "Importation...";
 
             try {
                 const reader = new FileReader();
@@ -893,8 +911,7 @@ function setupQuickDestButtons() {
                     const text = e.target.result;
                     if (!text || !text.trim()) {
                         showToast("Le fichier sélectionné est vide.", "warning");
-                        btnImportCookies.disabled = false;
-                        btnImportCookies.innerHTML = `📥 Importer cookies.txt`;
+                        restoreImportBtn();
                         return;
                     }
 
@@ -914,14 +931,12 @@ function setupQuickDestButtons() {
                     } catch (err) {
                         showModalAlert("Erreur réseau", "Impossible d'envoyer le fichier : " + err.message, "danger");
                     } finally {
-                        btnImportCookies.disabled = false;
-                        btnImportCookies.innerHTML = `📥 Importer cookies.txt`;
+                        restoreImportBtn();
                     }
                 };
                 reader.readAsText(file);
             } catch (err) {
-                btnImportCookies.disabled = false;
-                btnImportCookies.innerHTML = `📥 Importer cookies.txt`;
+                restoreImportBtn();
                 showToast("Erreur lecture fichier : " + err.message, "danger");
             }
         });
@@ -1265,7 +1280,8 @@ async function verifyCookiesSession(isManual = false, showModalOnExpired = false
     } finally {
         if (btnTest && isManual) {
             btnTest.disabled = false;
-            btnTest.innerHTML = `🔄 Tester la session`;
+            const ic = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("refresh", 14)) || "";
+            btnTest.innerHTML = `<span class="ui-icon">${ic}</span><span>Tester la session</span>`;
         }
     }
 }

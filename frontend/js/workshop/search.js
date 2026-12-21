@@ -740,35 +740,36 @@ function setupSearch() {
         const thumbSrc = item.thumbnail || "/static/placeholder-cover.svg";
 
         // Métadonnées affichées sous le titre (nb pistes, année, durée, album d'origine ou abonnés)
+        const _ic = (name, sz = 13) => (typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(name, sz) : "");
         let metaHtml = "";
         if (item.type === "artist") {
             if (item.subscribers) {
-                metaHtml = `<div style="font-size: 0.8rem; color: #ec4899; font-weight: 600; margin-bottom: 8px;">🎤 ${escapeHtml(item.subscribers)}</div>`;
+                metaHtml = `<div class="search-card-meta-line">${_ic("artists", 13)}<span>${escapeHtml(item.subscribers)}</span></div>`;
             }
         } else if (item.type === "album" || item.type === "playlist") {
             const parts = [];
-            if (item.track_count) parts.push(`💿 ${escapeHtml(item.track_count)}`);
+            if (item.track_count) parts.push(escapeHtml(item.track_count));
             if (item.year) parts.push(escapeHtml(item.year));
             if (parts.length > 0) {
-                metaHtml = `<div style="font-size: 0.78rem; color: #10b981; font-weight: 500; margin-bottom: 8px;">${parts.join(" • ")}</div>`;
+                metaHtml = `<div class="search-card-meta-line">${parts.join(" • ")}</div>`;
             }
         } else if (isConcert) {
-            metaHtml = `<div style="margin-bottom: 8px;"><span class="badge-concert-tag">🎸 Concert & Live ${item.duration ? `(${escapeHtml(item.duration)})` : ''}</span></div>`;
+            metaHtml = `<div style="margin-bottom: 8px;"><span class="badge-concert-tag">${_ic("concerts", 12)}<span>Concert &amp; Live ${item.duration ? `(${escapeHtml(item.duration)})` : ''}</span></span></div>`;
         } else if (item.type === "track") {
             const parts = [];
-            if (item.album) parts.push(`💿 ${escapeHtml(item.album)}`);
-            if (item.duration) parts.push(`⏱ ${escapeHtml(item.duration)}`);
+            if (item.album) parts.push(escapeHtml(item.album));
+            if (item.duration) parts.push(escapeHtml(item.duration));
             if (parts.length > 0) {
-                metaHtml = `<div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 8px;">${parts.join(" • ")}</div>`;
+                metaHtml = `<div class="search-card-meta-line">${parts.join(" • ")}</div>`;
             }
         } else if (item.duration) {
-            metaHtml = `<div style="font-size: 0.78rem; color: var(--text-muted); font-family: var(--font-mono); margin-bottom: 8px;">⏱ ${escapeHtml(item.duration)}</div>`;
+            metaHtml = `<div class="search-card-meta-line" style="font-family: var(--font-mono);">${escapeHtml(item.duration)}</div>`;
         }
 
         const hasArtistBtn = item.artist && item.artist !== "Artiste inconnu" && item.artist !== "Various Artists" && item.type !== "artist";
         const artistBtnHtml = hasArtistBtn ? `
             <button type="button" class="btn btn-secondary search-card-subaction-btn btn-card-artist" title="Rechercher spécifiquement l'artiste « ${escapeHtml(item.artist)} »">
-                🎤 Artiste
+                ${_ic("artists", 13)}<span>Artiste</span>
             </button>
         ` : "";
 
@@ -777,16 +778,15 @@ function setupSearch() {
         if (item.type === "artist") {
             actionsHtml = `
                 <div class="search-card-actions">
-                    <button type="button" class="btn btn-primary search-card-download-btn btn-artist-albums" title="Afficher tous les albums officiels de cet artiste">
-                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 14.5c-2.49 0-4.5-2.01-4.5-4.5S9.51 7.5 12 7.5s4.5 2.01 4.5 4.5-2.01 4.5-4.5 4.5zm0-5.5c-.55 0-1 .45-1 1s.45 1 1 1 1-.45 1-1-.45-1-1-1z"/></svg>
-                        💿 Voir ses albums
+                    <button type="button" class="btn btn-secondary search-card-download-btn btn-artist-albums" title="Afficher tous les albums officiels de cet artiste">
+                        ${_ic("albums", 15)}<span>Voir ses albums</span>
                     </button>
                     <div class="search-actions-row">
                         <button type="button" class="btn btn-secondary search-card-subaction-btn btn-artist-gap-finder" title="Comparer sa discographie avec votre collection et lister les albums manquants">
-                            💿 Albums manquants
+                            ${_ic("albums", 13)}<span>Albums manquants</span>
                         </button>
                         <button type="button" class="btn btn-secondary search-card-subaction-btn btn-search-artist-all" title="Rechercher tous les contenus (albums, singles, clips) de cet artiste">
-                            🔍 Tout afficher
+                            ${_ic("search", 13)}<span>Tout afficher</span>
                         </button>
                         <a href="${escapeHtml(item.url)}" target="_blank" class="search-card-link-btn" title="Ouvrir la page officielle">
                             <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
@@ -806,7 +806,7 @@ function setupSearch() {
             actionsHtml = `
                 <div class="search-card-actions">
                     <div class="search-actions-row">
-                        <button type="button" class="btn btn-primary search-card-download-btn btn-dl-main">
+                        <button type="button" class="btn btn-secondary search-card-download-btn btn-dl-main">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                             ${labelBtn}
                         </button>
@@ -816,7 +816,7 @@ function setupSearch() {
                     </div>
                     <div class="search-actions-row">
                         <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-preview-btn" title="Voir la liste des pistes et détecter les morceaux grisés">
-                            👁 Pistes
+                            ${_ic("eye", 13)}<span>Pistes</span>
                         </button>
                         ${artistBtnHtml}
                         <a href="${escapeHtml(item.url)}" target="_blank" class="search-card-link-btn" title="Ouvrir le lien source">
@@ -829,11 +829,11 @@ function setupSearch() {
             actionsHtml = `
                 <div class="search-card-actions">
                     <div class="search-actions-row">
-                        <button type="button" class="btn btn-primary search-card-download-btn btn-dl-audio" title="Télécharger la piste audio (.m4a/.ogg)">
+                        <button type="button" class="btn btn-secondary search-card-download-btn btn-dl-audio" title="Télécharger la piste audio (.m4a/.ogg)">
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                             Audio
                         </button>
-                        <button type="button" class="btn btn-video-dl search-card-download-btn btn-dl-video" title="${isConcert ? "Télécharger le concert vidéo (.mp4)" : "Télécharger le clip vidéo (.mp4)"}">
+                        <button type="button" class="btn btn-secondary btn-video-dl search-card-download-btn btn-dl-video" title="${isConcert ? "Télécharger le concert vidéo (.mp4)" : "Télécharger le clip vidéo (.mp4)"}">
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
                             ${isConcert ? "Concert MP4" : "Clip MP4"}
                         </button>
@@ -843,7 +843,7 @@ function setupSearch() {
                             ▶ Écouter
                         </button>
                         <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-view-video-btn" title="${isConcert ? "Regarder le concert dans l'application" : "Regarder le clip vidéo dans l'application"}">
-                            ${isConcert ? "👁 Concert" : "👁 Voir clip"}
+                            ${_ic("eye", 13)}<span>${isConcert ? "Concert" : "Voir clip"}</span>
                         </button>
                         <a href="${escapeHtml(item.url)}" target="_blank" class="search-card-link-btn" title="Ouvrir le flux source">
                             <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
@@ -856,7 +856,7 @@ function setupSearch() {
             actionsHtml = `
                 <div class="search-card-actions">
                     <div class="search-actions-row">
-                        <button type="button" class="btn btn-primary search-card-download-btn btn-dl-main">
+                        <button type="button" class="btn btn-secondary search-card-download-btn btn-dl-main">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                             Télécharger le titre
                         </button>
@@ -869,7 +869,7 @@ function setupSearch() {
                             ▶ Écouter
                         </button>
                         <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-view-video-btn" title="Regarder la vidéo dans l'application">
-                            👁 Clip
+                            ${_ic("eye", 13)}<span>Clip</span>
                         </button>
                         <a href="${escapeHtml(item.url)}" target="_blank" class="search-card-link-btn" title="Ouvrir le lien source">
                             <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
@@ -2025,11 +2025,11 @@ async function openAlbumPreview(album) {
             if (metaContainer && (data.total_tracks || data.year || album.year)) {
                 const parts = [];
                 const countVal = data.total_tracks ? `${data.total_tracks} titres` : (album.track_count || "");
-                if (countVal) parts.push(`💿 ${escapeHtml(countVal)}`);
+                if (countVal) parts.push(escapeHtml(countVal));
                 const yr = data.year || album.year;
                 if (yr && yr !== "None") parts.push(escapeHtml(yr));
                 if (parts.length > 0) {
-                    metaContainer.innerHTML = `<div style="font-size: 0.78rem; color: #10b981; font-weight: 500; margin-bottom: 8px;">${parts.join(" • ")}</div>`;
+                    metaContainer.innerHTML = `<div class="search-card-meta-line">${parts.join(" • ")}</div>`;
                 }
             }
         }

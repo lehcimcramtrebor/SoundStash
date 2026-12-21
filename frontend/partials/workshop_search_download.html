@@ -52,13 +52,13 @@
                                 </label>
                                 <select id="search-filter-type-select" class="search-filter-select" title="Filtrer les résultats de recherche par type">
                                     <option value="all" selected>Tous les types</option>
-                                    <option value="album">💿 Albums, EPs &amp; Singles</option>
-                                    <option value="ep">📀 EPs officiels</option>
-                                    <option value="single">💿 Singles officiels</option>
-                                    <option value="artist">🎤 Artistes</option>
-                                    <option value="playlist">📑 Playlists &amp; Compilations</option>
-                                    <option value="track">🎵 Morceaux individuels</option>
-                                    <option value="video">🎬 Vidéos, Clips &amp; Concerts</option>
+                                    <option value="album">Albums, EPs &amp; Singles</option>
+                                    <option value="ep">EPs officiels</option>
+                                    <option value="single">Singles officiels</option>
+                                    <option value="artist">Artistes</option>
+                                    <option value="playlist">Playlists &amp; Compilations</option>
+                                    <option value="track">Morceaux individuels</option>
+                                    <option value="video">Vidéos, Clips &amp; Concerts</option>
                                 </select>
                             </div>
 
@@ -180,7 +180,7 @@
                             <!-- Bandeau Discographie Officielle (si actif) -->
                             <div id="artist-discography-banner" class="discography-banner" style="display: none;">
                                 <div class="discography-banner-left">
-                                    <span class="discography-banner-icon">💿</span>
+                                    <span class="discography-banner-icon ui-icon" data-ui-icon="albums" data-ui-icon-size="24" style="color: var(--accent);"></span>
                                     <div class="discography-banner-text">
                                         <strong id="discography-banner-title">Discographie officielle</strong>
                                         <span id="discography-banner-subtitle" class="text-muted">Albums, EPs et singles authentiques certifiés de l'artiste</span>
@@ -205,14 +205,15 @@
                                         <span class="subfilter-separator">•</span>
                                         <div class="subfilter-pills" id="album-subfilter-pills">
                                             <button type="button" class="subfilter-pill active" data-subfilter="all">Tous</button>
-                                            <button type="button" class="subfilter-pill" data-subfilter="lp" title="Albums complets (≥ 6 pistes)">💿 Albums Studio</button>
-                                            <button type="button" class="subfilter-pill" data-subfilter="ep" title="Mini-albums et EPs (4 à 6 pistes ou tag EP)">📀 EPs</button>
-                                            <button type="button" class="subfilter-pill" data-subfilter="single" title="Singles (1 à 3 pistes ou tag Single)">💿 Singles</button>
-                                            <button type="button" class="subfilter-pill" data-subfilter="single_ep" title="Regrouper Singles et EPs">⚡ Singles &amp; EPs</button>
+                                            <button type="button" class="subfilter-pill" data-subfilter="lp" title="Albums complets (≥ 6 pistes)">Albums Studio</button>
+                                            <button type="button" class="subfilter-pill" data-subfilter="ep" title="Mini-albums et EPs (4 à 6 pistes ou tag EP)">EPs</button>
+                                            <button type="button" class="subfilter-pill" data-subfilter="single" title="Singles (1 à 3 pistes ou tag Single)">Singles</button>
+                                            <button type="button" class="subfilter-pill" data-subfilter="single_ep" title="Regrouper Singles et EPs">Singles &amp; EPs</button>
                                         </div>
                                         <!-- Pilule de Verrouillage Artiste Strict -->
                                         <button type="button" id="btn-strict-artist" class="btn-strict-artist" title="Masquer les albums d'autres artistes portant ce nom dans le titre (ex: hommages, reprises)">
-                                            🎯 Artiste strict
+                                            <span class="ui-icon" data-ui-icon="target" data-ui-icon-size="13"></span>
+                                            <span>Artiste strict</span>
                                         </button>
                                     </div>
                                     <!-- Sous-filtres rapides de catégories (actif en mode 'Tous les types') -->
@@ -220,16 +221,17 @@
                                         <span class="subfilter-separator">•</span>
                                         <div class="subfilter-pills" id="all-subfilter-pills">
                                             <button type="button" class="subfilter-pill active" data-catfilter="all">Tout</button>
-                                            <button type="button" class="subfilter-pill" data-catfilter="album" title="Afficher uniquement les Albums, EPs et Singles trouvés">💿 Albums / EPs</button>
-                                            <button type="button" class="subfilter-pill" data-catfilter="track" title="Afficher uniquement les morceaux individuels">🎵 Titres</button>
-                                            <button type="button" class="subfilter-pill" data-catfilter="video" title="Afficher uniquement les vidéos, clips et concerts">🎬 Vidéos</button>
-                                            <button type="button" class="subfilter-pill" data-catfilter="artist" title="Afficher uniquement les profils d'artistes">🎤 Artistes</button>
-                                            <button type="button" class="subfilter-pill" data-catfilter="playlist" title="Afficher uniquement les playlists">📑 Playlists</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="album" title="Afficher uniquement les Albums, EPs et Singles trouvés">Albums / EPs</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="track" title="Afficher uniquement les morceaux individuels">Titres</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="video" title="Afficher uniquement les vidéos, clips et concerts">Vidéos</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="artist" title="Afficher uniquement les profils d'artistes">Artistes</button>
+                                            <button type="button" class="subfilter-pill" data-catfilter="playlist" title="Afficher uniquement les playlists">Playlists</button>
                                         </div>
                                     </div>
                                     <!-- Filtre Masquer Déjà Possédés -->
                                     <button type="button" id="btn-filter-hide-owned" class="subfilter-pill btn-hide-owned" title="Masquer les albums déjà présents dans votre collection ou en cours dans le dossier temporaire">
-                                        🙈 Masquer déjà possédés
+                                        <span class="ui-icon" data-ui-icon="eyeOff" data-ui-icon-size="13"></span>
+                                        <span>Masquer déjà possédés</span>
                                     </button>
                                 </div>
 
@@ -237,11 +239,11 @@
                                 <div class="results-sort-wrapper">
                                     <label for="search-sort-select" class="sort-label">Trier&nbsp;:</label>
                                     <select id="search-sort-select" class="sort-select" title="Trier les résultats affichés">
-                                        <option value="relevance" selected>🎯 Pertinence</option>
-                                        <option value="year-asc">⏳ Chronologique (Ancien ➔ Récent)</option>
-                                        <option value="year-desc">📅 Nouveautés (Récent ➔ Ancien)</option>
-                                        <option value="tracks-desc">💿 Nb de pistes (Décroissant)</option>
-                                        <option value="alpha-asc">🔤 Titre (A ➔ Z)</option>
+                                        <option value="relevance" selected>Pertinence</option>
+                                        <option value="year-asc">Chronologique (Ancien → Récent)</option>
+                                        <option value="year-desc">Nouveautés (Récent → Ancien)</option>
+                                        <option value="tracks-desc">Nb de pistes (Décroissant)</option>
+                                        <option value="alpha-asc">Titre (A → Z)</option>
                                     </select>
                                 </div>
                             </div>
@@ -250,7 +252,7 @@
                             <!-- Bouton Charger Plus / Pagination continue -->
                             <div id="search-load-more-container" class="search-load-more-container" style="display: none;">
                                 <button type="button" id="search-load-more-btn" class="btn btn-secondary load-more-btn">
-                                    <span class="load-more-icon" id="search-load-more-icon">➕</span>
+                                    <span class="load-more-icon ui-icon" id="search-load-more-icon" data-ui-icon="plus" data-ui-icon-size="15"></span>
                                     <span id="search-load-more-text">Voir plus de résultats</span>
                                     <div id="search-load-more-spinner" class="spinner-small" style="display: none;"></div>
                                 </button>
@@ -387,16 +389,25 @@
                 <div class="card" id="local-import-card" style="margin-top: 20px;">
                     <div class="card-header-flex">
                         <div>
-                            <h3 class="card-title" style="margin-bottom: 2px;">📁 Importer des Médias Locaux</h3>
+                            <h3 class="card-title" style="margin-bottom: 2px; display: inline-flex; align-items: center; gap: 8px;">
+                                <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="18" style="color: var(--accent);"></span>
+                                <span>Importer des Médias Locaux</span>
+                            </h3>
                             <p class="text-muted" style="font-size: 0.85rem;">Ajoutez des dossiers ou des fichiers audio locaux. Ils sont copiés instantanément dans le sas <code>_imports</code> de votre collection, puis organisés et classés automatiquement par artiste et album.</p>
                         </div>
                         <div style="display: flex; gap: 8px;">
-                            <button type="button" id="btn-import-folder" class="btn btn-secondary btn-sm" title="Sélectionner un dossier complet à importer">📁 Choisir un Dossier...</button>
-                            <button type="button" id="btn-import-files" class="btn btn-secondary btn-sm" title="Sélectionner un ou plusieurs fichiers médias">🎵 Choisir des Fichiers...</button>
+                            <button type="button" id="btn-import-folder" class="btn btn-secondary btn-sm" title="Sélectionner un dossier complet à importer">
+                                <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
+                                <span>Choisir un Dossier...</span>
+                            </button>
+                            <button type="button" id="btn-import-files" class="btn btn-secondary btn-sm" title="Sélectionner un ou plusieurs fichiers médias">
+                                <span class="ui-icon" data-ui-icon="music" data-ui-icon-size="14"></span>
+                                <span>Choisir des Fichiers...</span>
+                            </button>
                         </div>
                     </div>
                     <div id="import-drop-zone" class="import-drop-zone" style="margin-top: 14px;">
-                        <div class="drop-zone-icon">📥</div>
+                        <div class="drop-zone-icon"><span class="ui-icon" data-ui-icon="import" data-ui-icon-size="22"></span></div>
                         <div class="drop-zone-text">Glissez-déposez des dossiers ou des fichiers ici</div>
                         <div class="drop-zone-sub">Glissez vos fichiers ou dossiers musicaux • Copie immédiate dans <code>_imports</code> &amp; réorganisation automatique</div>
                     </div>

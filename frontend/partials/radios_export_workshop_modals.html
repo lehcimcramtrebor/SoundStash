@@ -51,8 +51,8 @@
         <div class="modal-dialog" style="max-width: 680px; width: 92%;">
             <div class="modal-header">
                 <div style="display: flex; align-items: center; gap: 12px;">
-                    <div class="logo-icon" style="width: 38px; height: 38px; border-radius: 8px; font-size: 1.3rem; display: flex; align-items: center; justify-content: center; background: rgba(0, 240, 255, 0.1); border: 1px solid rgba(0, 240, 255, 0.3);">
-                        🌍
+                    <div class="logo-icon" style="width: 38px; height: 38px; border-radius: 8px; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent);">
+                        <span class="ui-icon" data-ui-icon="globe" data-ui-icon-size="20"></span>
                     </div>
                     <div>
                         <h3 class="modal-title" style="margin: 0; font-size: 1.12rem;">Personnaliser les pays des radios</h3>
@@ -112,7 +112,7 @@
     <div id="app-update-modal-backdrop" class="modal-backdrop" style="display: none;">
         <div class="modal-dialog" style="max-width: 620px;">
             <div class="modal-header">
-                <div class="modal-icon-box" style="background: rgba(59, 130, 246, 0.15); color: #60a5fa;">
+                <div class="modal-icon-box" style="background: var(--accent-soft); color: var(--accent);">
                     <svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor">
                         <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/>
                     </svg>
@@ -148,13 +148,13 @@
                 </div>
 
                 <!-- Zone de Téléchargement & Progression -->
-                <div id="app-update-progress-container" style="display: none; background: rgba(59, 130, 246, 0.08); border: 1px solid rgba(59, 130, 246, 0.25); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
+                <div id="app-update-progress-container" style="display: none; background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; margin-bottom: 8px;">
-                        <span id="app-update-progress-status" style="font-weight: 600; color: #60a5fa;">Téléchargement en cours...</span>
-                        <span id="app-update-progress-percent" style="font-family: var(--font-mono); font-weight: 700; color: #93c5fd;">0%</span>
+                        <span id="app-update-progress-status" style="font-weight: 600; color: var(--accent-text, var(--accent));">Téléchargement en cours...</span>
+                        <span id="app-update-progress-percent" style="font-family: var(--font-mono); font-weight: 700; color: var(--text-main);">0%</span>
                     </div>
-                    <div style="height: 8px; background: rgba(255, 255, 255, 0.1); border-radius: 4px; overflow: hidden;">
-                        <div id="app-update-progress-bar" style="height: 100%; width: 0%; background: linear-gradient(90deg, #3b82f6, #10b981); transition: width 0.2s linear;"></div>
+                    <div style="height: 8px; background: var(--bg-input); border-radius: 4px; overflow: hidden;">
+                        <div id="app-update-progress-bar" style="height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), var(--success, #10b981)); transition: width 0.2s linear;"></div>
                     </div>
                     <div id="app-update-progress-details" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 6px; text-align: right;">
                         0 Mo / 0 Mo
@@ -196,12 +196,12 @@
             <div class="modal-body" style="padding: 16px 20px; overflow-y: auto; flex: 1;">
                 <div class="export-picker-source-tabs" id="export-picker-source-tabs" role="tablist">
                     <button type="button" class="export-picker-source-tab active" data-source="all" data-i18n="exportPlaylist.tabAll">Tout</button>
-                    <button type="button" class="export-picker-source-tab" data-source="playlists" data-i18n="exportPlaylist.tabPlaylists">📑 Playlists</button>
-                    <button type="button" class="export-picker-source-tab" data-source="albums" data-i18n="exportPlaylist.tabAlbums">💿 Albums</button>
-                    <button type="button" class="export-picker-source-tab" data-source="videos" data-i18n="exportPlaylist.tabVideos">🎬 Vidéos</button>
+                    <button type="button" class="export-picker-source-tab" data-source="playlists"><span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="13"></span> <span data-i18n="exportPlaylist.tabPlaylists">Playlists</span></button>
+                    <button type="button" class="export-picker-source-tab" data-source="albums"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13"></span> <span data-i18n="exportPlaylist.tabAlbums">Albums</span></button>
+                    <button type="button" class="export-picker-source-tab" data-source="videos"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13"></span> <span data-i18n="exportPlaylist.tabVideos">Vidéos</span></button>
                 </div>
                 <div style="margin-bottom: 12px;">
-                    <input type="text" id="export-picker-search-input" class="form-control" data-i18n-placeholder="exportPlaylist.searchPlaceholder" placeholder="🔍 Filtrer par playlist, titre, artiste ou album..." style="width: 100%; font-size: 0.88rem; padding: 7px 12px; border-radius: 6px;">
+                    <input type="text" id="export-picker-search-input" class="form-control" data-i18n-placeholder="exportPlaylist.searchPlaceholder" placeholder="Filtrer par playlist, titre, artiste ou album..." style="width: 100%; font-size: 0.88rem; padding: 7px 12px; border-radius: 6px;">
                 </div>
                 <div class="export-selector-list" id="export-picker-modal-list"></div>
             </div>
@@ -217,7 +217,7 @@
             <div style="font-size: 3rem; margin-bottom: 8px;">🎉</div>
             <h3 class="modal-title" style="font-size: 1.3rem; margin-bottom: 6px;">Exportation Terminée avec Succès !</h3>
             <p id="export-result-modal-summary" style="font-size: 0.90rem; color: var(--text-secondary); margin-bottom: 14px;">Tous vos fichiers ont été exportés et convertis.</p>
-            <div style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; font-family: var(--font-mono); font-size: 0.80rem; word-break: break-all; color: var(--color-primary, #00f0ff); margin-bottom: 20px;" id="export-result-modal-dest">
+            <div style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; font-family: var(--font-mono); font-size: 0.80rem; word-break: break-all; color: var(--accent-text, var(--accent)); margin-bottom: 20px;" id="export-result-modal-dest">
                 C:\Users\...
             </div>
             <div style="display: flex; gap: 10px; justify-content: center;">

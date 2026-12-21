@@ -7,16 +7,20 @@
                             <!-- Sources principales -->
                             <div class="source-toggle-group">
                                 <button type="button" id="editor-source-temp-btn" class="source-toggle-btn active" title="Éditer les albums téléchargés dans le dossier temporaire">
-                                    📁 Dossier Temporaire (<span id="editor-temp-count-badge">0</span>)
+                                    <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
+                                    <span>Dossier Temporaire (<span id="editor-temp-count-badge">0</span>)</span>
                                 </button>
                                 <button type="button" id="editor-source-collection-btn" class="source-toggle-btn" title="Gérer et éditer les albums de votre collection">
-                                    💿 Ma Collection (<span id="editor-collection-count-badge">0</span>)
+                                    <span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="14"></span>
+                                    <span>Ma Collection (<span id="editor-collection-count-badge">0</span>)</span>
                                 </button>
                                 <button type="button" id="editor-source-videos-btn" class="source-toggle-btn" title="Gérer et modifier les clips et concerts de votre vidéothèque">
-                                    🎬 Ma Vidéothèque (<span id="editor-videos-count-badge">0</span>)
+                                    <span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="14"></span>
+                                    <span>Ma Vidéothèque (<span id="editor-videos-count-badge">0</span>)</span>
                                 </button>
                                 <button type="button" id="editor-source-covers-btn" class="source-toggle-btn" title="Galerie visuelle de toutes les jaquettes de la collection">
-                                    🖼️ Jaquettes (<span id="editor-covers-count-badge">0</span>)
+                                    <span class="ui-icon" data-ui-icon="image" data-ui-icon-size="14"></span>
+                                    <span>Jaquettes (<span id="editor-covers-count-badge">0</span>)</span>
                                 </button>
                             </div>
 
@@ -70,20 +74,24 @@
                             </button>
                         </div>
                         <div class="album-meta-fields">
-                            <div class="card-header-flex" style="align-items: center; gap: 12px; flex-wrap: wrap;">
-                                <h2 class="card-title" id="editor-album-title" style="margin-bottom: 0;">Sélectionnez un album</h2>
-                                <div class="type-toggle-group" id="editor-type-toggle">
-                                    <button type="button" id="toggle-type-auto-btn" class="type-toggle-btn active" title="Détection automatique renforcée (Auto)">🤖 Auto</button>
-                                    <button type="button" id="toggle-type-album-btn" class="type-toggle-btn" title="Traiter comme un Album Studio officiel (titres purs, sans suffixes)">💿 Album</button>
-                                    <button type="button" id="toggle-type-single-btn" class="type-toggle-btn" title="Traiter comme un Single ou EP (1 à 3 titres ou tag [Single])">⚡ Single</button>
-                                    <button type="button" id="toggle-type-rip-btn" class="type-toggle-btn" title="Traiter comme un Rip Audio vidéo (contenu dans 'Singles &amp; Rips')">🎙️ Rip Audio</button>
-                                    <button type="button" id="toggle-type-playlist-btn" class="type-toggle-btn" title="Traiter comme une Playlist (dossier Playlist dédié, badges [Playlist])">📋 Playlist</button>
-                                    <button type="button" id="toggle-type-concert-btn" class="type-toggle-btn" title="Traiter comme un Concert ou Live (rangé dans Artiste / Concerts)">🎸 Concert</button>
-                                    <button type="button" id="toggle-type-video-btn" class="type-toggle-btn" title="Traiter comme un Clip Vidéo (exporté dans votre Vidéothèque)">🎬 Clip Vidéo</button>
+                            <div class="editor-header-top-block">
+                                <div class="editor-title-row">
+                                    <h2 class="card-title" id="editor-album-title" style="margin-bottom: 0;">Sélectionnez un album</h2>
+                                    <span id="editor-album-tag-status" class="badge badge-idle">Temporaire</span>
                                 </div>
-                                <span id="editor-album-tag-status" class="badge badge-idle" style="margin-left: auto;">Temporaire</span>
+                                <p class="text-muted" id="editor-album-path" style="margin: 0; font-family: var(--font-mono); font-size: 0.8rem;">Aucun dossier chargé</p>
+                                <div class="editor-type-row">
+                                    <div class="type-toggle-group" id="editor-type-toggle">
+                                        <button type="button" id="toggle-type-auto-btn" class="type-toggle-btn active" title="Détection automatique renforcée (Auto)"><span class="ui-icon" data-ui-icon="bot" data-ui-icon-size="13"></span><span>Auto</span></button>
+                                        <button type="button" id="toggle-type-album-btn" class="type-toggle-btn" title="Traiter comme un Album Studio officiel (titres purs, sans suffixes)"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13"></span><span>Album</span></button>
+                                        <button type="button" id="toggle-type-single-btn" class="type-toggle-btn" title="Traiter comme un Single ou EP (1 à 3 titres ou tag [Single])"><span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span><span>Single</span></button>
+                                        <button type="button" id="toggle-type-rip-btn" class="type-toggle-btn" title="Traiter comme un Rip Audio vidéo (contenu dans 'Singles &amp; Rips')"><span class="ui-icon" data-ui-icon="rip" data-ui-icon-size="13"></span><span>Rip Audio</span></button>
+                                        <button type="button" id="toggle-type-playlist-btn" class="type-toggle-btn" title="Traiter comme une Playlist (dossier Playlist dédié, badges [Playlist])"><span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="13"></span><span>Playlist</span></button>
+                                        <button type="button" id="toggle-type-concert-btn" class="type-toggle-btn" title="Traiter comme un Concert ou Live (rangé dans Artiste / Concerts)"><span class="ui-icon" data-ui-icon="concerts" data-ui-icon-size="13"></span><span>Concert</span></button>
+                                        <button type="button" id="toggle-type-video-btn" class="type-toggle-btn" title="Traiter comme un Clip Vidéo (exporté dans votre Vidéothèque)"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13"></span><span>Clip Vidéo</span></button>
+                                    </div>
+                                </div>
                             </div>
-                            <p class="text-muted" id="editor-album-path" style="margin: 6px 0 16px 0; font-family: var(--font-mono); font-size: 0.8rem;">Aucun dossier chargé</p>
                             
                             <!-- Bandeau d'information Mode Fichier Unique / Vidéo -->
                             <div id="editor-video-mode-banner" class="alert-banner alert-info" style="display: none; align-items: center; margin-bottom: 14px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 8px; padding: 10px 14px;">
@@ -128,10 +136,12 @@
                                     <div class="input-with-button">
                                         <input type="text" id="edit-album-genre" list="genres-datalist" autocomplete="off" placeholder="Ex: Variété française, Pop, Rock...">
                                         <button type="button" id="detect-genre-btn" class="btn btn-secondary" title="Rechercher et détecter automatiquement le genre officiel via iTunes / MusicBrainz" style="white-space: nowrap; font-size: 0.82rem; padding: 0 10px;">
-                                            🔍 Détecter
+                                            <span class="ui-icon" data-ui-icon="search" data-ui-icon-size="13"></span>
+                                            <span>Détecter</span>
                                         </button>
                                         <button type="button" id="apply-genre-to-all-btn" class="btn btn-secondary" title="Appliquer ce genre à toutes les pistes du tableau ci-dessous" style="white-space: nowrap; font-size: 0.82rem; padding: 0 10px;">
-                                            ⚡ Appliquer à tous
+                                            <span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span>
+                                            <span>Appliquer à tous</span>
                                         </button>
                                     </div>
                                     <datalist id="genres-datalist">
@@ -202,9 +212,9 @@
                                 </div>
                                 <div class="editor-actions-group-right">
                                     <!-- Action directe rapide Vidéothèque (affiché en mode Vidéo) -->
-                                    <button id="direct-video-export-btn" class="btn btn-primary" style="display: none; background: #ef4444; border-color: #dc2626;" title="Ranger directement cette vidéo dans votre Vidéothèque sous le dossier de l'artiste">
+                                    <button id="direct-video-export-btn" class="btn btn-primary" style="display: none;" title="Ranger directement cette vidéo dans votre Vidéothèque sous le dossier de l'artiste">
                                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>
-                                        🎬 Ranger dans la Vidéothèque
+                                        <span>Ranger dans la Vidéothèque</span>
                                     </button>
                                     <button id="open-export-modal-btn" class="btn btn-primary" title="Exporter cet album finalisé vers votre bibliothèque musicale">
                                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
@@ -229,12 +239,12 @@
                         <p class="text-muted" id="export-panel-desc" style="font-size: 0.85rem; margin-bottom: 12px;">L'album sera copié ou déplacé dans la structure hiérarchique propre selon les métadonnées définies ci-dessus.</p>
 
                         <!-- Prévisualisation intelligente de l'export -->
-                        <div id="smart-export-preview-card" style="display: none; background: rgba(137, 180, 250, 0.08); border: 1px solid rgba(137, 180, 250, 0.3); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
+                        <div id="smart-export-preview-card" style="display: none; background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
                             <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-                                <span style="font-size: 1.1rem;">✨</span>
-                                <strong style="color: var(--accent, #89b4fa); font-size: 0.9rem;">Exportation Intelligente vers votre collection :</strong>
+                                <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="15" style="color: var(--accent);"></span>
+                                <strong style="color: var(--accent-text, var(--accent)); font-size: 0.9rem;">Exportation Intelligente vers votre collection :</strong>
                             </div>
-                            <p id="smart-export-dest-text" style="font-family: var(--font-mono, monospace); font-size: 0.82rem; margin: 0; color: var(--text, #cdd6f4); word-break: break-all;"></p>
+                            <p id="smart-export-dest-text" style="font-family: var(--font-mono, monospace); font-size: 0.82rem; margin: 0; color: var(--text-main); word-break: break-all;"></p>
                             <div id="smart-export-conflict-alert" style="display: none; margin-top: 10px; padding: 10px; background: rgba(249, 226, 175, 0.1); border: 1px solid var(--warning, #f9e2af); border-radius: 6px;">
                                 <div style="display: flex; align-items: center; gap: 6px; color: var(--warning, #f9e2af); font-weight: 600; font-size: 0.85rem; margin-bottom: 6px;">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>
@@ -396,7 +406,8 @@
 
                                     <!-- Bouton Détecter Années officielles par lot -->
                                     <button type="button" id="batch-detect-years-btn" class="btn btn-secondary btn-sm" disabled title="Détecter et corriger automatiquement les années réelles des albums cochés via MusicBrainz / iTunes">
-                                        ⚡ Années officielles (<span id="batch-detect-count">0</span>)
+                                        <span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span>
+                                        <span>Années officielles (<span id="batch-detect-count">0</span>)</span>
                                     </button>
                                 </div>
                             </div>
@@ -446,13 +457,16 @@
                                 <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                                     <div class="genre-batch-scope-group" id="covers-gallery-scope-group">
                                         <button type="button" class="genre-scope-btn active" data-scope="all" title="Tous les albums de la collection">
-                                            💿 Tous (<span id="covers-filter-count-all">0</span>)
+                                            <span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13"></span>
+                                            <span>Tous (<span id="covers-filter-count-all">0</span>)</span>
                                         </button>
                                         <button type="button" class="genre-scope-btn" data-scope="has" title="Albums avec pochette présente">
-                                            ✓ Avec jaquette (<span id="covers-filter-count-has">0</span>)
+                                            <span class="ui-icon" data-ui-icon="check" data-ui-icon-size="13"></span>
+                                            <span>Avec jaquette (<span id="covers-filter-count-has">0</span>)</span>
                                         </button>
                                         <button type="button" class="genre-scope-btn" data-scope="missing" title="Albums sans pochette ou avec placeholder">
-                                            ⚠️ Sans jaquette (<span id="covers-filter-count-missing">0</span>)
+                                            <span class="ui-icon" data-ui-icon="warning" data-ui-icon-size="13"></span>
+                                            <span>Sans jaquette (<span id="covers-filter-count-missing">0</span>)</span>
                                         </button>
                                     </div>
                                 </div>
@@ -526,12 +540,15 @@
                     <div class="library-header-wrap">
                         <div>
                             <div style="display: flex; align-items: center; gap: 8px;">
-                                <h2 class="card-title" style="margin-bottom: 0;">🌐 Contenus Externes & Imports Locaux</h2>
-                                <span id="external-count-badge" class="badge badge-sm" style="display: none; background: var(--accent, #89b4fa); color: #111; font-weight: 600;">0</span>
+                                <h2 class="card-title" style="margin-bottom: 0; display: inline-flex; align-items: center; gap: 8px;">
+                                    <span class="ui-icon" data-ui-icon="globe" data-ui-icon-size="18" style="color: var(--accent);"></span>
+                                    <span>Contenus Externes &amp; Imports Locaux</span>
+                                </h2>
+                                <span id="external-count-badge" class="badge badge-sm" style="display: none; background: var(--accent); color: #ffffff; font-weight: 600;">0</span>
                             </div>
                             <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
                                 Téléchargements tiers (SoundCloud, Bandcamp, Dailymotion...) et fichiers importés localement. 
-                                <span style="color: var(--accent, #89b4fa); font-weight: 500;">Artiste et Titre requis</span> pour exporter vers votre bibliothèque musicale.
+                                <span style="color: var(--accent-text, var(--accent)); font-weight: 500;">Artiste et Titre requis</span> pour exporter vers votre bibliothèque musicale.
                             </p>
                         </div>
                         <div class="library-actions-group">
@@ -567,9 +584,10 @@
                             <p>Exportez facilement vos albums, morceaux et vidéos vers une clé USB, un dossier de sauvegarde ou un baladeur.</p>
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px;">
-                            <label class="export-radio-label" style="background: rgba(0, 240, 255, 0.08); border-color: rgba(0, 240, 255, 0.25); padding: 6px 12px; font-weight: 600;">
+                            <label class="export-radio-label export-all-lib-pill">
                                 <input type="checkbox" id="export-all-library-checkbox">
-                                <span>⚡ Exporter toute ma collection</span>
+                                <span class="ui-icon" data-ui-icon="single" data-ui-icon-size="14"></span>
+                                <span>Exporter toute ma collection</span>
                             </label>
                         </div>
                     </div>
@@ -577,24 +595,26 @@
                     <!-- Zone Panier d'Exportation -->
                     <div class="export-section-card" id="export-cart-section-card">
                         <div class="export-section-title">
-                            <span>📦 Panier d'exportation</span>
+                            <span style="display: inline-flex; align-items: center; gap: 8px;"><span class="ui-icon" data-ui-icon="box" data-ui-icon-size="16" style="color: var(--accent);"></span><span>Panier d'exportation</span></span>
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <button type="button" id="export-open-picker-btn" class="btn btn-secondary btn-sm" title="Ajouter des albums, morceaux ou vidéos au panier">
-                                    ➕ Ajouter du contenu...
+                                    <span class="ui-icon" data-ui-icon="plus" data-ui-icon-size="14"></span>
+                                    <span>Ajouter du contenu...</span>
                                 </button>
                                 <button type="button" id="export-clear-cart-btn" class="btn btn-secondary btn-sm" title="Vider le panier d'export">
-                                    🗑️ Vider
+                                    <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14"></span>
+                                    <span>Vider</span>
                                 </button>
                             </div>
                         </div>
 
                         <div class="export-cart-summary-bar">
                             <div class="export-cart-badges">
-                                <span class="cart-pill audio-pill">💿 <span id="export-cart-albums-count">0</span> album(s)</span>
-                                <span class="cart-pill audio-pill">🎵 <span id="export-cart-audio-count">0</span> morceau(x)</span>
-                                <span class="cart-pill video-pill">🎬 <span id="export-cart-video-count">0</span> vidéo(s)</span>
+                                <span class="cart-pill audio-pill"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13"></span> <span id="export-cart-albums-count">0</span> album(s)</span>
+                                <span class="cart-pill audio-pill"><span class="ui-icon" data-ui-icon="music" data-ui-icon-size="13"></span> <span id="export-cart-audio-count">0</span> morceau(x)</span>
+                                <span class="cart-pill video-pill"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13"></span> <span id="export-cart-video-count">0</span> vidéo(s)</span>
                             </div>
-                            <span class="text-muted" style="font-size: 0.80rem;">💾 Panier persistant sauvegardé automatiquement</span>
+                            <span class="text-muted" style="font-size: 0.80rem; display: inline-flex; align-items: center; gap: 5px;"><span class="ui-icon" data-ui-icon="save" data-ui-icon-size="13"></span><span>Panier persistant sauvegardé automatiquement</span></span>
                         </div>
 
                         <!-- Liste déroulante des éléments dans le panier -->
@@ -602,7 +622,7 @@
                         <div class="export-cart-empty-state" id="export-cart-empty-state">
                             <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" style="opacity: 0.4;"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                             <span>Votre panier d'exportation est actuellement vide.</span>
-                            <span style="font-size: 0.80rem; opacity: 0.7;">Cliquez sur <strong>« ➕ Ajouter du contenu... »</strong> ou cochez <strong>« ⚡ Exporter toute ma collection »</strong> ci-dessus.</span>
+                            <span style="font-size: 0.80rem; opacity: 0.75;">Cliquez sur <strong>« Ajouter du contenu... »</strong> ou cochez <strong>« Exporter toute ma collection »</strong> ci-dessus.</span>
                         </div>
                     </div>
 
@@ -637,10 +657,12 @@
                                 <label class="export-section-title">3. Traitement Audio :</label>
                                 <div class="export-segmented-control">
                                     <button type="button" id="export-audio-mode-copy" class="export-segment-btn active" title="Copie ultra-rapide sans perte des fichiers originaux">
-                                        ⚡ Fichiers originaux (Tel quel)
+                                        <span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span>
+                                        <span>Fichiers originaux (Tel quel)</span>
                                     </button>
                                     <button type="button" id="export-audio-mode-convert" class="export-segment-btn" title="Reconvertir dans un format et débit spécifiques pour votre appareil">
-                                        🔄 Reconvertir
+                                        <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="13"></span>
+                                        <span>Reconvertir</span>
                                     </button>
                                 </div>
 
@@ -742,7 +764,7 @@
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <div class="spinner-small"></div>
-                                <strong style="font-size: 0.96rem; color: var(--color-primary, #00f0ff);">Exportation en cours...</strong>
+                                <strong style="font-size: 0.96rem; color: var(--accent-text, var(--accent));">Exportation en cours...</strong>
                             </div>
                             <span id="export-progress-count-label" style="font-family: var(--font-mono); font-size: 0.88rem; font-weight: 600;">0 / 0</span>
                         </div>
@@ -757,8 +779,9 @@
                         </div>
 
                         <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
-                            <button type="button" id="export-cancel-btn" class="btn btn-secondary btn-sm" style="border-color: var(--color-danger); color: var(--color-danger);">
-                                🛑 Interrompre l'export
+                            <button type="button" id="export-cancel-btn" class="btn btn-secondary btn-sm" style="border-color: var(--danger); color: var(--danger);">
+                                <span class="ui-icon" data-ui-icon="stop" data-ui-icon-size="13"></span>
+                                <span>Interrompre l'export</span>
                             </button>
                         </div>
                     </div>

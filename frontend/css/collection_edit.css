@@ -432,13 +432,13 @@ body.collection-edit-mode-active .search-track-item .search-track-actions {
 }
 
 .col-edit-path-preview {
-    background: rgba(59, 130, 246, 0.08);
-    border: 1px solid rgba(59, 130, 246, 0.28);
+    background: var(--accent-subtle);
+    border: 1px solid var(--accent-border);
     border-radius: 8px;
     padding: 9px 12px;
     font-family: var(--font-mono, monospace);
     font-size: 0.76rem;
-    color: var(--text-main, #e4e4e7);
+    color: var(--text-main);
     word-break: break-all;
     line-height: 1.45;
 }
@@ -569,4 +569,36 @@ body.collection-edit-mode-active .search-track-item .search-track-actions {
     .col-edit-track-row input.col-edit-trk-artist {
         display: none;
     }
+}
+
+/* Rattrapage mode clair Mode Édition Collection */
+[data-theme="light"] .btn-entity-edit,
+[data-theme="light"] .btn-track-action.col-edit-btn {
+    color: #b45309;
+    background: rgba(217, 119, 6, 0.12);
+    border-color: rgba(217, 119, 6, 0.35);
+}
+
+[data-theme="light"] .btn-entity-delete,
+[data-theme="light"] .btn-track-action.col-delete-btn {
+    color: #b91c1c;
+    background: rgba(220, 38, 38, 0.10);
+    border-color: rgba(220, 38, 38, 0.35);
+}
+
+[data-theme="light"] .btn-track-action.col-order-btn {
+    background: var(--surface-pill);
+    border-color: var(--border-color);
+    color: var(--text-muted);
+}
+
+[data-theme="light"] .btn-exit-edit-mode-pill {
+    background: rgba(255, 255, 255, 0.65);
+    border-color: rgba(180, 83, 9, 0.35);
+}
+
+[data-theme="light"] .col-del-permanent-label {
+    background: rgba(220, 38, 38, 0.06);
+    border-color: rgba(220, 38, 38, 0.25);
+    color: var(--text-main);
 }

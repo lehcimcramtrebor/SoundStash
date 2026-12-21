@@ -698,34 +698,40 @@ body.ambient-mode-active .video-modal-footer {
 
 .type-toggle-group {
     display: inline-flex;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    flex-wrap: wrap;
+    background: var(--surface-pill);
+    border: 1px solid var(--border-color);
     border-radius: 8px;
     padding: 3px;
     gap: 4px;
 }
 
 .type-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     background: transparent;
-    border: none;
+    border: 1px solid transparent;
     color: var(--text-muted);
-    font-size: 0.8rem;
+    font-size: 0.79rem;
     font-weight: 500;
     padding: 4px 10px;
     border-radius: 6px;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: all 0.18s ease;
+    white-space: nowrap;
 }
 
 .type-toggle-btn:hover {
     color: var(--text-main);
-    background: rgba(255, 255, 255, 0.05);
+    background: var(--surface-pill-hover);
 }
 
 .type-toggle-btn.active {
     background: var(--accent);
+    border-color: var(--accent);
     color: #ffffff;
-    box-shadow: 0 0 10px var(--accent-glow);
+    box-shadow: 0 2px 8px var(--accent-glow);
     font-weight: 600;
 }
 
