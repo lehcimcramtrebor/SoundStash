@@ -1,5 +1,5 @@
 # SoundStash — Contexte Agent IA (Index Compact)
-**Dernière mise à jour** : 2026-12-20 · **Version** : v7.1.0 · **Phase** : Sortie v7.1.0 — Connexion YouTube intégrée (CDP local) & Exportation de Playlists sur `master`
+**Dernière mise à jour** : 2026-12-21 · **Version** : v7.2.1 · **Phase** : v7.2.1 — Auto-refresh YouTube silencieux au démarrage, Unification esthétique & alignement version
 
 > **Point d'entrée unique pour tout agent IA** reprenant le travail sur SoundStash.
 > Ce fichier est volontairement maintenu **court (< 250 lignes)**. Les détails d'architecture et l'historique complet vivent dans `docs/` et `.gemini/rules/`.
@@ -93,7 +93,7 @@ main.js (Electron) → spawn python_runtime/python.exe -m uvicorn backend.app:ap
 SoundStash/
 ├── AGENT_CONTEXT.md           # Ce fichier (index compact < 250 lignes)
 ├── main.js / preload.js       # Electron 33, Systray, Thumbar, IPC, Updater
-├── package.json               # Version centrale (7.1.0) & scripts npm
+├── package.json               # Version centrale (7.2.1) & scripts npm
 ├── electron-builder.json      # Config packaging portable / NSIS
 ├── Build_Environment.bat      # Bootstrap, tests & menu build
 ├── backend/                   # 25 modules Python + 9 routeurs APIRouter (voir docs/ARCHITECTURE_BACKEND.md)

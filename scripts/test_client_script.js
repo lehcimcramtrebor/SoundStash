@@ -1537,6 +1537,204 @@
             document.documentElement.setAttribute("data-theme", origTheme);
         }
 
+        // 29. Vérification Auto-vérification & Auto-refresh YouTube au démarrage + Version 7.2.1
+        assert(
+            "Version applicative alignée sur 7.2.1 (AppUpdater + DOM #app-installed-version)",
+            window.AppUpdater?.currentVersion === "7.2.1"
+                && (document.getElementById("app-installed-version")?.textContent || "").includes("7.2.1"),
+            `updater=${window.AppUpdater?.currentVersion}, dom=${document.getElementById("app-installed-version")?.textContent}`
+        );
+
+        assert(
+            "window.checkYouTubeSessionOnStartup et _resetStartupCookieCheckState exposés",
+            typeof window.checkYouTubeSessionOnStartup === "function" && typeof window._resetStartupCookieCheckState === "function"
+        );
+
+        if (typeof window.checkYouTubeSessionOnStartup === "function"
+            && typeof window._resetStartupCookieCheckState === "function"
+            && typeof window._resetAutoRefreshYouTubeCookiesState === "function") {
+            const origFetch = window.fetch;
+            const origShowToast = window.showToast;
+            const origSessionState = window.youtubeSessionState;
+            const origStoredStatus = localStorage.getItem("soundstash_yt_session_status");
+            const origPartyLock = window.isPartyLockActive;
+
+            try {
+                let toasts = [];
+                window.showToast = (msg, type, duration) => {
+                    toasts.push({ msg: String(msg || ""), type, duration });
+                };
+
+                // Scénario 1 : Session déjà valide au démarrage -> refreshYouTubeCookies() NON appelé, aucun toast
+                window._resetStartupCookieCheckState();
+                window._resetAutoRefreshYouTubeCookiesState();
+                toasts = [];
+                let refreshCalls = 0;
+                const mockAuthValid = {
+                    refreshYouTubeCookies: async () => {
+                        refreshCalls++;
+                        return { ok: true, authenticated: true, cookieCount: 4, netscapeContent: "# Netscape\n" };
+                    }
+                };
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/cookies/status")) {
+                        return { ok: true, status: 200, json: async () => ({ exists: true, verified_status: "valid", formatted_size: "120 o" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/verify")) {
+                        return { ok: true, status: 200, json: async () => ({ status: "valid", valid: true }) };
+                    }
+                    return origFetch(url, init);
+                };
+                const s1 = await window.checkYouTubeSessionOnStartup({ _authBridge: mockAuthValid });
+                const s1Second = await window.checkYouTubeSessionOnStartup({ _authBridge: mockAuthValid });
+                assert(
+                    "Startup Auto-refresh Cas 1 (Déjà valide) : refreshYouTubeCookies non appelé, aucun toast, garde-fou 1x",
+                    s1?.ok === true && s1?.status === "valid" && s1?.refreshed === false
+                        && s1Second?.skipped === true && s1Second?.reason === "already_done"
+                        && refreshCalls === 0 && toasts.length === 0,
+                    `s1=${JSON.stringify(s1)}, s1Second=${JSON.stringify(s1Second)}, refreshCalls=${refreshCalls}, toasts=${JSON.stringify(toasts)}`
+                );
+
+                // Scénario 2 : Session expirée au démarrage (has_cookies: true, PartyLock actif) -> 1 refresh + upload + badge vert + toast discret + partage mutex
+                window._resetStartupCookieCheckState();
+                window._resetAutoRefreshYouTubeCookiesState();
+                toasts = [];
+                refreshCalls = 0;
+                let uploadCalls = 0;
+                let verifyCalls = 0;
+                window.isPartyLockActive = true;
+                const mockAuthRefreshOk = {
+                    refreshYouTubeCookies: async () => {
+                        refreshCalls++;
+                        await new Promise((r) => setTimeout(r, 40));
+                        return {
+                            ok: true,
+                            authenticated: true,
+                            cookieCount: 6,
+                            netscapeContent: "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1999999999\tSID\trefreshed_sid\n"
+                        };
+                    }
+                };
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/cookies/status")) {
+                        const st = uploadCalls > 0 ? "valid" : "expired";
+                        return { ok: true, status: 200, json: async () => ({ exists: true, is_expired: st === "expired", verified_status: st, formatted_size: "140 o" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/verify")) {
+                        verifyCalls++;
+                        const st = uploadCalls > 0 ? "valid" : "expired";
+                        return { ok: true, status: 200, json: async () => ({ status: st, valid: st === "valid" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/upload")) {
+                        uploadCalls++;
+                        return { ok: true, status: 200, json: async () => ({ success: true, verification: { status: "valid", valid: true } }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/refresh-result")) {
+                        return { ok: true, status: 200, json: async () => ({ success: true }) };
+                    }
+                    return origFetch(url, init);
+                };
+                const startupPromise = window.checkYouTubeSessionOnStartup({ _authBridge: mockAuthRefreshOk });
+                // Simule un téléchargement déclenchant cookie_refresh_request pendant le startup refresh (partage mutex)
+                await new Promise((r) => setTimeout(r, 15));
+                const concurrentDlPromise = window.triggerAutoRefreshYouTubeCookies({ task_id: "t_startup_mutex", _authBridge: mockAuthRefreshOk });
+                const [s2, dlRes] = await Promise.all([startupPromise, concurrentDlPromise]);
+                const cfgBadgeGreen = document.getElementById("cfg-cookies-status-badge")?.classList.contains("badge-success");
+                const searchBadgeGreen = document.getElementById("search-session-status-badge")?.classList.contains("badge-success");
+                const hasDiscreetToast = toasts.some((t) => t.type === "success" && (t.msg.includes("renouvelée automatiquement") || t.msg.includes("refreshed automatically")));
+                assert(
+                    "Startup Auto-refresh Cas 2 (Expirée + PartyLock + Mutex) : 1 refresh, upload, badges verts, toast discret",
+                    s2?.ok === true && s2?.refreshed === true && dlRes?.refreshed === true
+                        && refreshCalls === 1 && uploadCalls === 1 && verifyCalls === 2
+                        && cfgBadgeGreen && searchBadgeGreen && hasDiscreetToast,
+                    `s2=${JSON.stringify(s2)}, refreshCalls=${refreshCalls}, uploadCalls=${uploadCalls}, verifyCalls=${verifyCalls}, cfgGreen=${cfgBadgeGreen}, searchGreen=${searchBadgeGreen}, toasts=${JSON.stringify(toasts)}`
+                );
+                window.isPartyLockActive = origPartyLock;
+
+                // Scénario 3a : Aucun cookie configuré (has_cookies: false) -> refreshYouTubeCookies() NON appelé
+                window._resetStartupCookieCheckState();
+                window._resetAutoRefreshYouTubeCookiesState();
+                toasts = [];
+                refreshCalls = 0;
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/cookies/status")) {
+                        return { ok: true, status: 200, json: async () => ({ exists: false, verified_status: "no_cookies" }) };
+                    }
+                    return origFetch(url, init);
+                };
+                const s3a = await window.checkYouTubeSessionOnStartup({ _authBridge: mockAuthValid });
+
+                // Scénario 3b : Hors Electron (_authBridge: null) même avec cookies expirés -> refreshYouTubeCookies() NON appelé
+                window._resetStartupCookieCheckState();
+                window._resetAutoRefreshYouTubeCookiesState();
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/cookies/status")) {
+                        return { ok: true, status: 200, json: async () => ({ exists: true, is_expired: true, verified_status: "expired" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/verify")) {
+                        return { ok: true, status: 200, json: async () => ({ status: "expired", valid: false }) };
+                    }
+                    return origFetch(url, init);
+                };
+                const s3b = await window.checkYouTubeSessionOnStartup({ _authBridge: null });
+                assert(
+                    "Startup Auto-refresh Cas 3 (Anonyme ou Hors Electron) : refreshYouTubeCookies jamais appelé",
+                    s3a?.status === "no_cookies" && s3a?.refreshed === false
+                        && s3b?.status === "expired" && s3b?.refreshed === false && s3b?.reason === "no_electron_bridge"
+                        && refreshCalls === 0,
+                    `s3a=${JSON.stringify(s3a)}, s3b=${JSON.stringify(s3b)}, refreshCalls=${refreshCalls}`
+                );
+
+                // Scénario 4 : Échec au démarrage (not_logged_in) -> pas de boucle, badge expiré, toast warning clair
+                window._resetStartupCookieCheckState();
+                window._resetAutoRefreshYouTubeCookiesState();
+                toasts = [];
+                refreshCalls = 0;
+                const mockAuthNotLogged = {
+                    refreshYouTubeCookies: async () => {
+                        refreshCalls++;
+                        return { ok: false, authenticated: false, reason: "not_logged_in", netscapeContent: "", cookieCount: 0 };
+                    }
+                };
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/cookies/status")) {
+                        return { ok: true, status: 200, json: async () => ({ exists: true, is_expired: true, verified_status: "expired" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/verify")) {
+                        return { ok: true, status: 200, json: async () => ({ status: "expired", valid: false }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/refresh-result")) {
+                        return { ok: true, status: 200, json: async () => ({ success: true }) };
+                    }
+                    return origFetch(url, init);
+                };
+                const s4 = await window.checkYouTubeSessionOnStartup({ _authBridge: mockAuthNotLogged });
+                const s4Retry = await window.checkYouTubeSessionOnStartup({ _authBridge: mockAuthNotLogged });
+                const hasFailToast = toasts.some((t) => t.type === "warning" && (t.msg.includes("Paramètres → Système") || t.msg.includes("Settings → System")));
+                assert(
+                    "Startup Auto-refresh Cas 4 (Échec not_logged_in) : pas de boucle, badge expiré, toast warning clair",
+                    s4?.refreshed === false && s4?.reason === "not_logged_in"
+                        && s4Retry?.skipped === true
+                        && refreshCalls === 1
+                        && window.youtubeSessionState?.status === "expired"
+                        && hasFailToast,
+                    `s4=${JSON.stringify(s4)}, s4Retry=${JSON.stringify(s4Retry)}, refreshCalls=${refreshCalls}, status=${window.youtubeSessionState?.status}, toasts=${JSON.stringify(toasts)}`
+                );
+            } finally {
+                window._resetStartupCookieCheckState();
+                window._resetAutoRefreshYouTubeCookiesState();
+                window.fetch = origFetch;
+                window.showToast = origShowToast;
+                window.youtubeSessionState = origSessionState;
+                window.isPartyLockActive = origPartyLock;
+                if (origStoredStatus === null) localStorage.removeItem("soundstash_yt_session_status");
+                else localStorage.setItem("soundstash_yt_session_status", origStoredStatus);
+                if (typeof window.updateSessionBadgesUI === "function") {
+                    window.updateSessionBadgesUI("no_cookies", {});
+                }
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

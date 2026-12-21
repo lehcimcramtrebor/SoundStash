@@ -3509,6 +3509,7 @@
     "ytAuth.toastRefreshError": "Unable to refresh session: {error}",
     "ytAuth.toastAutoRefreshStart": "⏳ YouTube session expired: refreshing automatically...",
     "ytAuth.toastAutoRefreshSuccess": "✓ YouTube session refreshed automatically. Resuming download...",
+    "ytAuth.toastStartupAutoRefreshSuccess": "✓ YouTube session refreshed automatically",
     "ytAuth.toastAutoRefreshFailed": "⚠️ Automatic refresh failed: click \"Sign in to YouTube\" in Settings → System.",
     "ytAuth.confirmDeleteTitle": "Delete YouTube session?",
     "ytAuth.confirmDeleteMsg": "Do you want to delete cookies.txt, clear the built-in YouTube session, and return to standard anonymous mode?",

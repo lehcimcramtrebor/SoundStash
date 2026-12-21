@@ -147,6 +147,7 @@
     "ytAuth.toastRefreshError": "Impossible de rafraîchir la session : {error}",
     "ytAuth.toastAutoRefreshStart": "⏳ Session YouTube expirée : renouvellement automatique en cours...",
     "ytAuth.toastAutoRefreshSuccess": "✓ Session YouTube renouvelée automatiquement. Reprise du téléchargement...",
+    "ytAuth.toastStartupAutoRefreshSuccess": "✓ Session YouTube renouvelée automatiquement",
     "ytAuth.toastAutoRefreshFailed": "⚠️ Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système.",
     "ytAuth.confirmDeleteTitle": "Supprimer la session YouTube ?",
     "ytAuth.confirmDeleteMsg": "Souhaitez-vous supprimer le fichier cookies.txt, vider la session YouTube intégrée et repasser en mode anonyme standard ?",

@@ -1,4 +1,4 @@
-# 🎵 SoundStash v7.1.0
+# 🎵 SoundStash v7.2.1
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -11,6 +11,14 @@
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v7.2.1
+
+### 🔄 Renouvellement Automatique de Session YouTube au Démarrage & Unification Esthétique
+- **Auto-vérification & Auto-refresh Silencieux au Démarrage** : 2 secondes après le lancement de l'interface (non bloquant), si une session `cookies.txt` est configurée en mode Electron, SoundStash vérifie en direct sa validité auprès de YouTube et renouvelle silencieusement les cookies expirés via le mutex partagé `_autoRefreshPromise` (toast discret en cas de succès, badges Paramètres + Atelier synchronisés, zéro action hors Electron ou en mode anonyme, compatible Mode Soirée `PartyLock`).
+- **Unification Esthétique Sombre & Clair (v7.2.0 / v7.2.1)** : Harmonisation des tokens `--accent`, suppression du néon cyan dans l'Atelier et les modales, mini-mosaïques de pochettes 2×2 sur Artistes & Genres, registre SVG unifié (`icons.js`) et Mode Ambiance strictement préservé.
 
 ---
 

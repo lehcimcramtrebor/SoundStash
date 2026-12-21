@@ -63,6 +63,11 @@ document.addEventListener("DOMContentLoaded", () => {
     loadConfiguration();
     loadLibrary();
     loadCollectionAlbumsForEditor();
+    setTimeout(() => {
+        if (typeof window.checkYouTubeSessionOnStartup === "function") {
+            window.checkYouTubeSessionOnStartup();
+        }
+    }, 2000);
     setTimeout(() => triggerLibrarySync(), 5000);
 
     // Actualisation discrète au retour de focus Windows (Alt-Tab / retour depuis l'Explorateur)

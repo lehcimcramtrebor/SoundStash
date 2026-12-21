@@ -762,17 +762,20 @@ function setupQuickDestButtons() {
     };
 
     const triggerAutoRefreshYouTubeCookies = (detail = {}) => {
+        const isStartup = Boolean(detail && detail.source === "startup");
         const authBridge = (detail && Object.prototype.hasOwnProperty.call(detail, "_authBridge"))
             ? detail._authBridge
             : window.soundstashAuth;
 
         // Hors Electron (mode navigateur) : ne rien tenter, réveiller immédiatement le backend pour garder le comportement historique
         if (!authBridge || typeof authBridge.refreshYouTubeCookies !== "function") {
-            notifyBackendCookieRefreshResult(false, "no_electron_bridge");
+            if (!isStartup) {
+                notifyBackendCookieRefreshResult(false, "no_electron_bridge");
+            }
             return Promise.resolve({ ok: false, refreshed: false, reason: "no_electron_bridge" });
         }
 
-        // Single-flight mutex : plusieurs signaux simultanés partagent la même promesse (1 seule instance Chrome)
+        // Single-flight mutex : plusieurs signaux simultanés (démarrage + téléchargement) partagent la même promesse (1 seule instance Chrome)
         if (_autoRefreshPromise) {
             return _autoRefreshPromise;
         }
@@ -780,12 +783,14 @@ function setupQuickDestButtons() {
         // Cooldown global anti-boucle (2 minutes après un échec récent)
         const now = Date.now();
         if (_autoRefreshLastFailedAt > 0 && (now - _autoRefreshLastFailedAt) < AUTO_REFRESH_COOLDOWN_MS) {
-            notifyBackendCookieRefreshResult(false, "cooldown");
+            if (!isStartup) {
+                notifyBackendCookieRefreshResult(false, "cooldown");
+            }
             return Promise.resolve({ ok: false, refreshed: false, reason: "cooldown" });
         }
 
         _autoRefreshPromise = (async () => {
-            if (typeof showToast === "function") {
+            if (!isStartup && typeof showToast === "function") {
                 showToast(
                     ytTk("ytAuth.toastAutoRefreshStart", null, "⏳ Session YouTube expirée : renouvellement automatique en cours..."),
                     "info",
@@ -797,7 +802,7 @@ function setupQuickDestButtons() {
                 const refRes = await authBridge.refreshYouTubeCookies();
                 if (refRes && refRes.ok && refRes.authenticated && refRes.netscapeContent) {
                     const uploadData = await uploadNetscapeCookiesContent(refRes.netscapeContent);
-                    await verifyCookiesSession(false, false);
+                    await verifyCookiesSession(false, false, true);
 
                     const verifiedStatus =
                         (window.youtubeSessionState && window.youtubeSessionState.status) ||
@@ -807,11 +812,19 @@ function setupQuickDestButtons() {
                         _autoRefreshLastFailedAt = 0;
                         await notifyBackendCookieRefreshResult(true, "ok");
                         if (typeof showToast === "function") {
-                            showToast(
-                                ytTk("ytAuth.toastAutoRefreshSuccess", null, "✓ Session YouTube renouvelée automatiquement. Reprise du téléchargement..."),
-                                "success",
-                                3500
-                            );
+                            if (isStartup) {
+                                showToast(
+                                    ytTk("ytAuth.toastStartupAutoRefreshSuccess", null, "✓ Session YouTube renouvelée automatiquement"),
+                                    "success",
+                                    3000
+                                );
+                            } else {
+                                showToast(
+                                    ytTk("ytAuth.toastAutoRefreshSuccess", null, "✓ Session YouTube renouvelée automatiquement. Reprise du téléchargement..."),
+                                    "success",
+                                    3500
+                                );
+                            }
                         }
                         return { ok: true, refreshed: true, cookieCount: refRes.cookieCount || 0 };
                     }
@@ -1196,6 +1209,7 @@ window.refreshCookiesStatus = refreshCookiesStatus;
 window._hasShownExpiredCookiesModal = false;
 window._isShowingExpiredCookiesModal = false;
 window._startupCookiesVerifyInFlight = false;
+window._startupCookieCheckDone = false;
 
 async function promptExpiredCookiesModal() {
     if (window._isShowingExpiredCookiesModal) return;
@@ -1227,17 +1241,19 @@ async function promptExpiredCookiesModal() {
 }
 window.promptExpiredCookiesModal = promptExpiredCookiesModal;
 
-async function verifyCookiesSession(isManual = false, showModalOnExpired = false) {
+async function verifyCookiesSession(isManual = false, showModalOnExpired = false, suppressModal = false) {
     const btnTest = document.getElementById("btn-cfg-cookies-test");
     if (btnTest && isManual) {
         btnTest.disabled = true;
         btnTest.innerHTML = `<span class="spinner" style="display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,0.3);border-top-color:#fff;border-radius:50%;animation:spin 0.8s linear infinite;vertical-align:middle;margin-right:5px;"></span> Test en direct...`;
     }
 
+    let verifiedStatus = "error";
     try {
         const res = await fetch("/api/cookies/verify", { method: "POST" });
         if (!res.ok) throw new Error("Erreur serveur lors de la vérification");
         const data = await res.json();
+        verifiedStatus = data.status || "unknown";
 
         const statusRes = await fetch("/api/cookies/status");
         const statusData = statusRes.ok ? await statusRes.json() : {};
@@ -1255,7 +1271,7 @@ async function verifyCookiesSession(isManual = false, showModalOnExpired = false
 
             // Afficher la modale uniquement si demandé explicitement (ex: import manuel)
             // ou si l'Atelier est actuellement ouvert et que l'alerte n'a pas encore été affichée
-            if (showModalOnExpired || (window.isWorkshopDrawerOpen && !isManual && !window._hasShownExpiredCookiesModal)) {
+            if (!suppressModal && (showModalOnExpired || (window.isWorkshopDrawerOpen && !isManual && !window._hasShownExpiredCookiesModal))) {
                 await promptExpiredCookiesModal();
             } else if (isManual && typeof showToast === "function") {
                 showToast("⚠️ Votre session YouTube (cookies.txt) a expiré. Pensez à la réimporter dans les Paramètres.", "warning");
@@ -1284,6 +1300,7 @@ async function verifyCookiesSession(isManual = false, showModalOnExpired = false
             btnTest.innerHTML = `<span class="ui-icon">${ic}</span><span>Tester la session</span>`;
         }
     }
+    return verifiedStatus;
 }
 window.verifyCookiesSession = verifyCookiesSession;
 
@@ -1318,19 +1335,28 @@ async function notifyExpiredCookiesOnWorkshopOpen() {
 }
 window.notifyExpiredCookiesOnWorkshopOpen = notifyExpiredCookiesOnWorkshopOpen;
 
-async function checkYouTubeSessionOnStartup() {
-    if (window._startupCookiesVerifyInFlight) return;
+async function checkYouTubeSessionOnStartup(options = {}) {
+    if (window._startupCookieCheckDone || window._startupCookiesVerifyInFlight) {
+        return { skipped: true, reason: window._startupCookieCheckDone ? "already_done" : "in_flight" };
+    }
+    window._startupCookieCheckDone = true;
     window._startupCookiesVerifyInFlight = true;
+
+    const authBridge = (options && Object.prototype.hasOwnProperty.call(options, "_authBridge"))
+        ? options._authBridge
+        : window.soundstashAuth;
+    const hasElectronAuth = Boolean(authBridge && typeof authBridge.refreshYouTubeCookies === "function");
+
     try {
         const res = await fetch("/api/cookies/status");
-        if (!res.ok) return;
+        if (!res.ok) return { ok: false, status: "error", refreshed: false };
         const statusData = await res.json();
 
         if (!statusData.exists) {
             window._hasShownExpiredCookiesModal = false;
             localStorage.removeItem("soundstash_yt_session_status");
             updateSessionBadgesUI("no_cookies", statusData);
-            return;
+            return { ok: true, status: "no_cookies", refreshed: false };
         }
 
         // Si le cookie existe :
@@ -1342,20 +1368,46 @@ async function checkYouTubeSessionOnStartup() {
         }
 
         // Vérification silencieuse en arrière-plan au démarrage :
-        // N'affiche pas la modale pendant l'écoute musicale (elle ne s'affichera qu'à l'ouverture de l'Atelier)
-        await verifyCookiesSession(false, false);
+        // N'affiche pas la modale pendant l'écoute musicale (ni avant la tentative d'auto-refresh Electron)
+        const verifiedStatus = await verifyCookiesSession(false, false, hasElectronAuth);
+
+        if (verifiedStatus === "valid") {
+            return { ok: true, status: "valid", refreshed: false };
+        }
+
+        // Session expirée en mode Electron : déclenche automatiquement le renouvellement silencieux
+        // en partageant le même mutex single-flight (_autoRefreshPromise) que cookie_refresh_request
+        if (verifiedStatus === "expired" && hasElectronAuth && typeof window.triggerAutoRefreshYouTubeCookies === "function") {
+            const refreshRes = await window.triggerAutoRefreshYouTubeCookies({
+                source: "startup",
+                _authBridge: authBridge
+            });
+            return {
+                ok: Boolean(refreshRes && refreshRes.ok),
+                status: (refreshRes && refreshRes.refreshed) ? "valid" : "expired",
+                refreshed: Boolean(refreshRes && refreshRes.refreshed),
+                reason: (refreshRes && refreshRes.reason) || undefined
+            };
+        }
+
+        return {
+            ok: false,
+            status: verifiedStatus || "unknown",
+            refreshed: false,
+            reason: hasElectronAuth ? undefined : "no_electron_bridge"
+        };
     } catch (err) {
         console.warn("[Cookies Startup] Erreur test session au démarrage:", err);
+        return { ok: false, status: "error", refreshed: false, error: (err && err.message) || String(err) };
     } finally {
         window._startupCookiesVerifyInFlight = false;
     }
 }
 window.checkYouTubeSessionOnStartup = checkYouTubeSessionOnStartup;
-
-// Vérification silencieuse de la session YouTube au démarrage (sans interrompre le lecteur audio)
-setTimeout(() => {
-    checkYouTubeSessionOnStartup();
-}, 400);
+window._resetStartupCookieCheckState = () => {
+    window._startupCookieCheckDone = false;
+    window._startupCookiesVerifyInFlight = false;
+};
 
 async function loadConfiguration() {
     try {
