@@ -1642,11 +1642,12 @@
                 const cfgBadgeGreen = document.getElementById("cfg-cookies-status-badge")?.classList.contains("badge-success");
                 const searchBadgeGreen = document.getElementById("search-session-status-badge")?.classList.contains("badge-success");
                 const hasDiscreetToast = toasts.some((t) => t.type === "success" && (t.msg.includes("renouvelée automatiquement") || t.msg.includes("refreshed automatically")));
+                const hasWarningOrExpiredToast = toasts.some((t) => t.type === "warning" || t.type === "danger" || /expir/i.test(t.msg));
                 assert(
-                    "Startup Auto-refresh Cas 2 (Expirée + PartyLock + Mutex) : 1 refresh, upload, badges verts, toast discret",
+                    "Startup Auto-refresh Cas 2 (Expirée + PartyLock + Mutex) : 1 refresh, upload, badges verts, toast discret, 0 alerte expiré",
                     s2?.ok === true && s2?.refreshed === true && dlRes?.refreshed === true
                         && refreshCalls === 1 && uploadCalls === 1 && verifyCalls === 2
-                        && cfgBadgeGreen && searchBadgeGreen && hasDiscreetToast,
+                        && cfgBadgeGreen && searchBadgeGreen && hasDiscreetToast && !hasWarningOrExpiredToast,
                     `s2=${JSON.stringify(s2)}, refreshCalls=${refreshCalls}, uploadCalls=${uploadCalls}, verifyCalls=${verifyCalls}, cfgGreen=${cfgBadgeGreen}, searchGreen=${searchBadgeGreen}, toasts=${JSON.stringify(toasts)}`
                 );
                 window.isPartyLockActive = origPartyLock;
@@ -1719,6 +1720,34 @@
                         && window.youtubeSessionState?.status === "expired"
                         && hasFailToast,
                     `s4=${JSON.stringify(s4)}, s4Retry=${JSON.stringify(s4Retry)}, refreshCalls=${refreshCalls}, status=${window.youtubeSessionState?.status}, toasts=${JSON.stringify(toasts)}`
+                );
+
+                // Scénario 5 : Erreur réseau / hors-ligne sur /api/cookies/verify -> Chrome NON lancé, statut neutre (non expiré), 0 toast
+                window._resetStartupCookieCheckState();
+                window._resetAutoRefreshYouTubeCookiesState();
+                localStorage.removeItem("soundstash_yt_session_status");
+                toasts = [];
+                refreshCalls = 0;
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/cookies/status")) {
+                        return { ok: true, status: 200, json: async () => ({ exists: true, is_expired: false, verified_status: "valid" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/cookies/verify")) {
+                        throw new Error("Network offline");
+                    }
+                    return origFetch(url, init);
+                };
+                const s5 = await window.checkYouTubeSessionOnStartup({ _authBridge: mockAuthValid });
+                const cfgBadgeIdle = document.getElementById("cfg-cookies-status-badge")?.classList.contains("badge-idle");
+                assert(
+                    "Startup Auto-refresh Cas 5 (Hors-ligne / Erreur réseau) : Chrome non lancé, statut neutre, non marqué expiré, 0 toast",
+                    s5?.status === "unknown" && s5?.refreshed === false && s5?.reason === "network_or_offline"
+                        && refreshCalls === 0
+                        && window.youtubeSessionState?.status === "unknown"
+                        && localStorage.getItem("soundstash_yt_session_status") !== "expired"
+                        && cfgBadgeIdle
+                        && toasts.length === 0,
+                    `s5=${JSON.stringify(s5)}, refreshCalls=${refreshCalls}, state=${window.youtubeSessionState?.status}, ls=${localStorage.getItem("soundstash_yt_session_status")}, idle=${cfgBadgeIdle}, toasts=${JSON.stringify(toasts)}`
                 );
             } finally {
                 window._resetStartupCookieCheckState();

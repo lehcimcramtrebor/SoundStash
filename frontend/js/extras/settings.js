@@ -1150,6 +1150,40 @@ function updateSessionBadgesUI(status, data = {}) {
         if (btnRemove) btnRemove.style.display = "inline-flex";
         if (btnTest) btnTest.style.display = "inline-flex";
         syncElectronYouTubeAuthVisibility(true);
+    } else if (status === "unknown" || status === "offline" || status === "error") {
+        const neutralTk = (key, fallback) => {
+            if (window.I18n && typeof window.I18n.tk === "function") {
+                const v = window.I18n.tk(key);
+                if (v && v !== key) return v;
+            }
+            return fallback;
+        };
+        window.youtubeSessionState.status = "unknown";
+        if (badge) {
+            badge.className = "badge badge-idle";
+            badge.style.background = "";
+            badge.style.color = "";
+            badge.style.borderColor = "";
+            badge.textContent = neutralTk("ytAuth.statusNeutralBadge", "Session YouTube (non vérifiée)");
+            badge.title = neutralTk("ytAuth.statusNeutralDetails", "Vérification impossible hors-ligne ou erreur réseau.");
+        }
+        if (details) {
+            details.textContent = neutralTk("ytAuth.statusNeutralDetails", "Fichier cookies.txt présent mais vérification impossible hors-ligne ou suite à une erreur réseau. La session n'est pas marquée expirée.");
+        }
+        if (searchBadge) {
+            searchBadge.className = "badge badge-idle";
+            searchBadge.style.background = "var(--surface-2, rgba(255, 255, 255, 0.04))";
+            searchBadge.style.color = "var(--text-muted, #888)";
+            searchBadge.style.borderColor = "var(--border-subtle, #333)";
+            searchBadge.innerHTML = `
+                <span class="session-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #888; display: inline-block;"></span>
+                <span class="session-text">${neutralTk("ytAuth.statusNeutralSearchBadge", "Session YouTube : Hors-ligne")}</span>
+            `;
+            searchBadge.title = neutralTk("ytAuth.statusNeutralDetails", "Vérification impossible hors-ligne ou erreur réseau.");
+        }
+        if (btnRemove) btnRemove.style.display = "inline-flex";
+        if (btnTest) btnTest.style.display = "inline-flex";
+        syncElectronYouTubeAuthVisibility(true);
     } else { // "no_cookies", "anonymous"
         if (badge) {
             badge.className = "badge badge-idle";
@@ -1266,14 +1300,17 @@ async function verifyCookiesSession(isManual = false, showModalOnExpired = false
                 showToast("✅ Session YouTube 100% valide et connectée !", "success");
             }
         } else if (data.status === "expired") {
-            localStorage.setItem("soundstash_yt_session_status", "expired");
-            updateSessionBadgesUI("expired", statusData);
+            if (!suppressModal) {
+                localStorage.setItem("soundstash_yt_session_status", "expired");
+                updateSessionBadgesUI("expired", statusData);
+            }
 
             // Afficher la modale uniquement si demandé explicitement (ex: import manuel)
             // ou si l'Atelier est actuellement ouvert et que l'alerte n'a pas encore été affichée
+            // (jamais avant la tentative de rafraîchissement silencieux au démarrage)
             if (!suppressModal && (showModalOnExpired || (window.isWorkshopDrawerOpen && !isManual && !window._hasShownExpiredCookiesModal))) {
                 await promptExpiredCookiesModal();
-            } else if (isManual && typeof showToast === "function") {
+            } else if (!suppressModal && isManual && typeof showToast === "function") {
                 showToast("⚠️ Votre session YouTube (cookies.txt) a expiré. Pensez à la réimporter dans les Paramètres.", "warning");
             }
         } else if (data.status === "no_cookies" || data.status === "anonymous") {
@@ -1305,7 +1342,7 @@ async function verifyCookiesSession(isManual = false, showModalOnExpired = false
 window.verifyCookiesSession = verifyCookiesSession;
 
 async function notifyExpiredCookiesOnWorkshopOpen() {
-    if (window._hasShownExpiredCookiesModal || window._isShowingExpiredCookiesModal) return;
+    if (window._hasShownExpiredCookiesModal || window._isShowingExpiredCookiesModal || window._startupCookiesVerifyInFlight) return;
 
     const currentStatus = (window.youtubeSessionState && window.youtubeSessionState.status) || localStorage.getItem("soundstash_yt_session_status");
     if (currentStatus === "expired") {
@@ -1360,19 +1397,31 @@ async function checkYouTubeSessionOnStartup(options = {}) {
         }
 
         // Si le cookie existe :
-        // Affichage immédiat du statut connu sur les badges (si déjà expiré, aucun scintillement vert !)
-        if (statusData.is_expired || statusData.verified_status === "expired" || localStorage.getItem("soundstash_yt_session_status") === "expired") {
+        // En mode Electron, garder un état d'attente neutre ("checking") jusqu'au résultat de la vérif / auto-refresh
+        // afin de ne jamais marquer la session expirée ni alerter avant tentative de rafraîchissement silencieux
+        if (!hasElectronAuth && (statusData.is_expired || statusData.verified_status === "expired" || localStorage.getItem("soundstash_yt_session_status") === "expired")) {
             updateSessionBadgesUI("expired", statusData);
         } else {
             updateSessionBadgesUI("checking", statusData);
         }
 
         // Vérification silencieuse en arrière-plan au démarrage :
-        // N'affiche pas la modale pendant l'écoute musicale (ni avant la tentative d'auto-refresh Electron)
+        // N'affiche pas la modale ni aucun toast d'alerte expiré avant la tentative d'auto-refresh Electron
         const verifiedStatus = await verifyCookiesSession(false, false, hasElectronAuth);
 
         if (verifiedStatus === "valid") {
             return { ok: true, status: "valid", refreshed: false };
+        }
+
+        // Erreur réseau / hors-ligne sur /api/cookies/verify : ne lance PAS Chrome et laisse le statut neutre (non expiré)
+        if (verifiedStatus === "error" || verifiedStatus === "unknown") {
+            updateSessionBadgesUI("unknown", statusData);
+            return {
+                ok: false,
+                status: "unknown",
+                refreshed: false,
+                reason: "network_or_offline"
+            };
         }
 
         // Session expirée en mode Electron : déclenche automatiquement le renouvellement silencieux
