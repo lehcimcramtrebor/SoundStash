@@ -1195,6 +1195,26 @@ textarea:disabled,
     pointer-events: none !important;
 }
 
+[data-theme="light"] .btn-change-cover-overlay {
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--text-main);
+    border-top: 1px solid var(--border-color);
+    box-shadow: 0 -2px 8px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="light"] .btn-change-cover-overlay:hover:not(:disabled) {
+    background: var(--accent);
+    color: #ffffff;
+    border-top-color: var(--accent);
+}
+
+[data-theme="light"] .btn-change-cover-overlay:disabled {
+    background: rgba(241, 245, 249, 0.94);
+    color: var(--text-muted);
+    border-top-color: var(--border-color);
+    opacity: 0.85 !important;
+}
+
 [data-theme="light"] .reconstitute-audio-bar {
     background: var(--bg-surface-elevated);
     border-top-color: var(--border-color);

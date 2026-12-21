@@ -1182,41 +1182,45 @@ function setupSearch() {
         const list = baseItems || [];
         const hasItems = list.length > 0;
 
+        const _pillIcon = (name, sz = 12) => (typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(name, sz) : "");
+
         const albumLabels = {
-            all: "Tous",
-            lp: "💿 Albums Studio",
-            ep: "📀 EPs",
-            single: "💿 Singles",
-            single_ep: "⚡ Singles & EPs"
+            all: { text: "Tous", icon: "" },
+            lp: { text: "Albums Studio", icon: "albums" },
+            ep: { text: "EPs", icon: "albums" },
+            single: { text: "Singles", icon: "single" },
+            single_ep: { text: "Singles & EPs", icon: "single" }
         };
         albumSubfilterPills.forEach(pill => {
             const sub = pill.getAttribute("data-subfilter") || "all";
-            const baseLabel = albumLabels[sub] || pill.textContent;
+            const meta = albumLabels[sub] || { text: pill.textContent.trim(), icon: "" };
+            const iconHtml = meta.icon ? `<span class="ui-icon">${_pillIcon(meta.icon, 12)}</span>` : "";
             if (!hasItems || !isAlbumFamilyFilter(currentFilter)) {
-                pill.textContent = baseLabel;
+                pill.innerHTML = `${iconHtml}<span>${escapeHtml(meta.text)}</span>`;
                 return;
             }
             const cnt = list.filter(it => matchesAlbumSubfilter(it, sub)).length;
-            pill.textContent = `${baseLabel} (${cnt})`;
+            pill.innerHTML = `${iconHtml}<span>${escapeHtml(meta.text)} (${cnt})</span>`;
         });
 
         const allLabels = {
-            all: "Tout",
-            album: "💿 Albums / EPs",
-            track: "🎵 Titres",
-            video: "🎬 Vidéos",
-            artist: "🎤 Artistes",
-            playlist: "📑 Playlists"
+            all: { text: "Tout", icon: "" },
+            album: { text: "Albums / EPs", icon: "albums" },
+            track: { text: "Titres", icon: "music" },
+            video: { text: "Vidéos", icon: "clips" },
+            artist: { text: "Artistes", icon: "artists" },
+            playlist: { text: "Playlists", icon: "playlists" }
         };
         allSubfilterPills.forEach(pill => {
             const cat = pill.getAttribute("data-catfilter") || "all";
-            const baseLabel = allLabels[cat] || pill.textContent;
+            const meta = allLabels[cat] || { text: pill.textContent.trim(), icon: "" };
+            const iconHtml = meta.icon ? `<span class="ui-icon">${_pillIcon(meta.icon, 12)}</span>` : "";
             if (!hasItems || currentFilter !== "all") {
-                pill.textContent = baseLabel;
+                pill.innerHTML = `${iconHtml}<span>${escapeHtml(meta.text)}</span>`;
                 return;
             }
             const cnt = cat === "all" ? list.length : list.filter(it => it.type === cat).length;
-            pill.textContent = `${baseLabel} (${cnt})`;
+            pill.innerHTML = `${iconHtml}<span>${escapeHtml(meta.text)} (${cnt})</span>`;
             // Masquer les pilules de catégories à 0 élément (sauf 'Tout' et la pilule active) pour épurer l'UI
             pill.style.display = (cnt === 0 && cat !== "all" && currentAllCategorySubfilter !== cat) ? "none" : "";
         });
