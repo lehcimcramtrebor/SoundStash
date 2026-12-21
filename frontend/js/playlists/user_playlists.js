@@ -619,8 +619,6 @@ const UserPlaylists = {
         displayList.forEach((p) => {
             const cover = p.cover_collage || p.cover_url || "/static/placeholder-cover.svg";
             const durStr = p.total_duration_str ? ` • ${p.total_duration_str}` : "";
-            const audioBadge = p.audio_count > 0 ? `<span class="badge-item-audio">🎵 ${p.audio_count}</span>` : "";
-            const videoBadge = p.video_count > 0 ? `<span class="badge-item-video">🎬 ${p.video_count}</span>` : "";
             const count = (p.items_count !== undefined ? p.items_count : (p.track_count || 0));
 
             html += `
@@ -638,10 +636,6 @@ const UserPlaylists = {
                         <div class="playlist-card-title" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</div>
                         <div class="playlist-card-meta">
                             <span>${count} élément${count > 1 ? "s" : ""}${durStr}</span>
-                        </div>
-                        <div class="playlist-card-badges">
-                            ${audioBadge}
-                            ${videoBadge}
                         </div>
                     </div>
                 </div>

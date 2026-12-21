@@ -485,10 +485,13 @@ Object.assign(window.AudioPlayer, {
         const htmlParts = [];
         list.forEach(alb => {
             const coverUrl = alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}${alb.mtime ? `&v=${Math.floor(alb.mtime)}` : ''}`;
-            const yearStr = alb.year ? `<span>📅 ${escapeHtml(String(alb.year))}</span>` : "";
+            const yearStr = alb.year ? `<span>${escapeHtml(String(alb.year))}</span>` : "";
             const tracksStr = `${alb.tracks_count || 0} titre${alb.tracks_count > 1 ? "s" : ""}`;
             const albType = this.getAlbumType(alb);
             const badgeInfo = this.getAlbumTypeBadgeInfo(albType);
+            const typeBadgeHtml = (albType && albType !== "album")
+                ? `<span class="player-card-type-badge ${badgeInfo.class}">${badgeInfo.label}</span>`
+                : "";
             const genreStr = (alb.genre || "").trim();
             const genreTagHtml = genreStr
                 ? `<span class="player-card-genre-tag" title="Genre : ${escapeHtml(genreStr)}"><svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor" class="genre-tag-icon"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg><span>${escapeHtml(genreStr)}</span></span>`
@@ -497,7 +500,7 @@ Object.assign(window.AudioPlayer, {
             htmlParts.push(`
                 <div class="player-album-card" data-path="${escapeHtml(alb.path)}" title="${escapeHtml(alb.artist)} — ${escapeHtml(alb.title)}">
                     <div class="player-card-thumb-wrap">
-                        <span class="player-card-type-badge ${badgeInfo.class}">${badgeInfo.label}</span>
+                        ${typeBadgeHtml}
                         <div class="player-card-edit-overlay col-edit-only">
                             <button type="button" class="btn-card-edit-action is-edit" data-action="edit-album" title="Éditer / Réorganiser cet album">
                                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
@@ -1105,6 +1108,27 @@ Object.assign(window.AudioPlayer, {
         }
     },
 
+    _buildEntityCoverThumbHtml(covers, fallbackHtml, roleClass = "", label = "") {
+        const list = Array.isArray(covers) ? covers.filter(Boolean) : [];
+        const altSafe = escapeHtml(label || "");
+        if (list.length >= 4) {
+            const imgs = list.slice(0, 4).map(url =>
+                `<img src="${escapeHtml(url)}" alt="${altSafe}" loading="lazy" decoding="async" onerror="window.handleCoverError(this);">`
+            ).join("");
+            return `<div class="player-entity-thumb ${roleClass} mosaic-4">${imgs}</div>`;
+        }
+        if (list.length >= 2) {
+            const imgs = list.slice(0, 2).map(url =>
+                `<img src="${escapeHtml(url)}" alt="${altSafe}" loading="lazy" decoding="async" onerror="window.handleCoverError(this);">`
+            ).join("");
+            return `<div class="player-entity-thumb ${roleClass} mosaic-2">${imgs}</div>`;
+        }
+        if (list.length === 1) {
+            return `<div class="player-entity-thumb ${roleClass} mosaic-1"><img src="${escapeHtml(list[0])}" alt="${altSafe}" loading="lazy" decoding="async" onerror="window.handleCoverError(this);"></div>`;
+        }
+        return `<div class="player-entity-thumb ${roleClass} is-fallback">${fallbackHtml}</div>`;
+    },
+
     renderArtistsGrid() {
         const grid = document.getElementById("player-artists-grid");
         const counter = document.getElementById("player-count-indicator");
@@ -1115,16 +1139,22 @@ Object.assign(window.AudioPlayer, {
             grid.classList.toggle("cols-3", currentCols === "3");
         } catch (_) {}
 
-        // Regrouper par artiste
+        // Regrouper par artiste (avec jusqu'à 4 pochettes en cache pour la mini-vignette visuelle)
         const artistMap = new Map();
         this.libraryAlbums.forEach(alb => {
             const art = (alb.artist || "Artiste inconnu").trim();
             if (!artistMap.has(art)) {
-                artistMap.set(art, { name: art, albumCount: 0, trackCount: 0 });
+                artistMap.set(art, { name: art, albumCount: 0, trackCount: 0, covers: [] });
             }
             const data = artistMap.get(art);
             data.albumCount += 1;
             data.trackCount += (alb.tracks_count || 0);
+            if (data.covers.length < 4 && alb.has_cover !== false && (alb.cover_url || alb.path)) {
+                const cUrl = alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}${alb.mtime ? `&v=${Math.floor(alb.mtime)}` : ''}`;
+                if (cUrl && !data.covers.includes(cUrl)) {
+                    data.covers.push(cUrl);
+                }
+            }
         });
 
         let artists = Array.from(artistMap.values());
@@ -1171,44 +1201,39 @@ Object.assign(window.AudioPlayer, {
             return;
         }
 
-        let html = "";
+        const editIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 13)) || "✎";
+        const trashIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 13)) || "✕";
+
+        const htmlParts = [];
         artists.forEach(art => {
             const initials = art.name.substring(0, 2).toUpperCase();
-            html += `
+            const thumbHtml = this._buildEntityCoverThumbHtml(art.covers, `<span>${escapeHtml(initials)}</span>`, "player-artist-avatar", art.name);
+            htmlParts.push(`
                 <div class="player-artist-card" data-artist="${escapeHtml(art.name)}">
-                    <div class="player-artist-avatar">
-                        <span>${escapeHtml(initials)}</span>
-                    </div>
+                    ${thumbHtml}
                     <div class="player-artist-info">
                         <div class="player-artist-name" title="${escapeHtml(art.name)}">${escapeHtml(art.name)}</div>
                         <div class="player-artist-count">${art.albumCount} album${art.albumCount > 1 ? "s" : ""} • ${art.trackCount} titre${art.trackCount > 1 ? "s" : ""}</div>
                     </div>
                     <div style="display: flex; align-items: center; gap: 4px; margin-left: 4px;">
-
                         <button type="button" class="btn-artist-shuffle" title="Lire la discographie de « ${escapeHtml(art.name)} » en aléatoire" data-artist="${escapeHtml(art.name)}">
-
                             <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
-
                                 <path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/>
-
                             </svg>
-
                         </button>
-
                         <button type="button" class="btn-artist-search-online" title="Rechercher les nouveautés de « ${escapeHtml(art.name)} » en ligne (Mode Artiste strict & Non possédés)" data-artist="${escapeHtml(art.name)}">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
-                            <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
-                        </svg>
-                    </button>
-                    <button type="button" class="btn-entity-edit btn-artist-edit col-edit-only" title="Renommer « ${escapeHtml(art.name)} »" data-artist="${escapeHtml(art.name)}">✏️</button>
-                    <button type="button" class="btn-entity-delete btn-artist-delete col-edit-only" title="Supprimer « ${escapeHtml(art.name)} » et tous ses albums" data-artist="${escapeHtml(art.name)}">🗑️</button>
-
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor">
+                                <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/>
+                            </svg>
+                        </button>
+                        <button type="button" class="btn-entity-edit btn-artist-edit col-edit-only" title="Renommer « ${escapeHtml(art.name)} »" data-artist="${escapeHtml(art.name)}">${editIconSvg}</button>
+                        <button type="button" class="btn-entity-delete btn-artist-delete col-edit-only" title="Supprimer « ${escapeHtml(art.name)} » et tous ses albums" data-artist="${escapeHtml(art.name)}">${trashIconSvg}</button>
                     </div>
                 </div>
-            `;
+            `);
         });
 
-        grid.innerHTML = html;
+        grid.innerHTML = htmlParts.join("");
 
         // OPT: Délégation d'événements — 1 seul listener permanent sur la grille artistes
         if (!grid._hasArtistDelegation) {
@@ -1274,17 +1299,23 @@ Object.assign(window.AudioPlayer, {
             grid.classList.remove("cols-3");
         }
 
-        // Regrouper par genre
+        // Regrouper par genre (avec jusqu'à 4 pochettes en cache pour la mini-vignette visuelle)
         const genreMap = new Map();
         this.libraryAlbums.forEach(alb => {
             let g = (alb.genre || "").trim();
             if (!g) g = "Non classé";
             if (!genreMap.has(g)) {
-                genreMap.set(g, { name: g, albumCount: 0, trackCount: 0 });
+                genreMap.set(g, { name: g, albumCount: 0, trackCount: 0, covers: [] });
             }
             const gData = genreMap.get(g);
             gData.albumCount += 1;
             gData.trackCount += (alb.tracks_count || (alb.tracks ? alb.tracks.length : 0));
+            if (gData.covers.length < 4 && alb.has_cover !== false && (alb.cover_url || alb.path)) {
+                const cUrl = alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}${alb.mtime ? `&v=${Math.floor(alb.mtime)}` : ''}`;
+                if (cUrl && !gData.covers.includes(cUrl)) {
+                    gData.covers.push(cUrl);
+                }
+            }
         });
 
         let genres = Array.from(genreMap.values());
@@ -1331,16 +1362,17 @@ Object.assign(window.AudioPlayer, {
             return;
         }
 
-        let html = "";
+        const genreFallbackIcon = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("genres", 20))
+            || `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L3 13V4a1 1 0 0 1 1-1h9l7.59 7.59a2 2 0 0 1 0 2.82z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg>`;
+        const editIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 13)) || "✎";
+
+        const htmlParts = [];
         genres.forEach(g => {
             const isUnclassified = g.name.toLowerCase() === "non classé" || g.name.toLowerCase() === "unclassified";
-            html += `
+            const thumbHtml = this._buildEntityCoverThumbHtml(g.covers, genreFallbackIcon, "player-genre-avatar", g.name);
+            htmlParts.push(`
                 <div class="player-genre-card" data-genre="${escapeHtml(g.name)}">
-                    <div class="player-genre-avatar">
-                        <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                            <path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/>
-                        </svg>
-                    </div>
+                    ${thumbHtml}
                     <div class="player-genre-info">
                         <div class="player-genre-name" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</div>
                         <div class="player-genre-count">${g.albumCount} album${g.albumCount > 1 ? "s" : ""}${g.trackCount ? ` • ${g.trackCount} titre${g.trackCount > 1 ? "s" : ""}` : ""}</div>
@@ -1358,13 +1390,13 @@ Object.assign(window.AudioPlayer, {
                             </svg>
                         </button>
                         ` : ''}
-                        <button type="button" class="btn-entity-edit btn-genre-edit col-edit-only" title="Renommer / attribuer le genre « ${escapeHtml(g.name)} »" data-genre="${escapeHtml(g.name)}">✏️</button>
+                        <button type="button" class="btn-entity-edit btn-genre-edit col-edit-only" title="Renommer / attribuer le genre « ${escapeHtml(g.name)} »" data-genre="${escapeHtml(g.name)}">${editIconSvg}</button>
                     </div>
                 </div>
-            `;
+            `);
         });
 
-        grid.innerHTML = html;
+        grid.innerHTML = htmlParts.join("");
 
         // OPT: Délégation d'événements — 1 seul listener permanent sur la grille genres
         if (!grid._hasGenreDelegation) {

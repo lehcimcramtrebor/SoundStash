@@ -820,16 +820,19 @@ const RadioManager = {
             const countryBadge = s.country || (s.countrycode ? s.countrycode.toUpperCase() : "");
 
             // Badge Déclinaisons (Bouquet) ou Badge sous-label ville/thème
+            const layersIcon = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("layers", 12)) || "";
+            const pinIcon = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("pin", 11)) || "";
+            const tagIcon = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("genres", 11)) || "";
             let topBadgeHtml = "";
             if (s.is_group && s.variants_count > 1) {
                 topBadgeHtml = `
                     <div class="radio-card-bouquet-badge" data-group-id="${escapeHtml(stId)}" title="Explorer les ${s.variants_count} déclinaisons de ce bouquet">
-                        <i class="fas fa-layer-group"></i> ${s.variants_count} déclinaisons
+                        ${layersIcon}<span>${s.variants_count} déclinaisons</span>
                     </div>
                 `;
             } else if (s.sub_label) {
                 const subLabelType = s.sub_label_type || "location";
-                const subIcon = subLabelType === "location" ? "📍" : "🏷️";
+                const subIcon = subLabelType === "location" ? pinIcon : tagIcon;
                 topBadgeHtml = `
                     <div class="radio-card-sublabel-pill is-${escapeHtml(subLabelType)}" title="${escapeHtml(s.name)} : ${escapeHtml(s.sub_label)}">
                         <span class="sublabel-pin">${subIcon}</span>
@@ -846,8 +849,8 @@ const RadioManager = {
                         <select class="radio-card-variant-select" data-group-id="${escapeHtml(stId)}">
                             ${s.variants.map((v, vIdx) => {
                                 const vSub = v.sub_label
-                                    ? (v.sub_label_type === 'location' ? '📍 ' + v.sub_label : v.sub_label)
-                                    : (v.sub_label_type === 'parent' ? '🇫🇷 Direct National' : v.name);
+                                    ? v.sub_label
+                                    : (v.sub_label_type === 'parent' ? 'Direct National' : v.name);
                                 const vFmt = v.bitrate ? `${v.bitrate}k` : (v.codec || "");
                                 return `<option value="${vIdx}">${escapeHtml(vSub)}${vFmt ? ' • ' + escapeHtml(vFmt) : ''}</option>`;
                             }).join('')}
@@ -897,7 +900,7 @@ const RadioManager = {
                         </div>
                         ${variantSelectHtml}
                         <div class="radio-card-meta">
-                            ${countryBadge ? `<span class="radio-meta-country" data-country="${escapeHtml(s.countrycode || '')}" title="Explorer les radios : ${escapeHtml(countryBadge)}">📍 ${escapeHtml(countryBadge)}</span>` : ''}
+                            ${countryBadge ? `<span class="radio-meta-country" data-country="${escapeHtml(s.countrycode || '')}" title="Explorer les radios : ${escapeHtml(countryBadge)}">${pinIcon}<span>${escapeHtml(countryBadge)}</span></span>` : ''}
                             ${rawTags.length > 0 ? `
                                 <div class="radio-meta-tags-list">
                                     ${rawTags.map(t => `<button type="button" class="radio-tag-chip" data-tag="${escapeHtml(t)}" title="Explorer les radios '${escapeHtml(t)}'">${escapeHtml(t)}</button>`).join('')}
@@ -918,19 +921,21 @@ const RadioManager = {
         }).join("");
 
         // Ligne de pagination "Charger plus"
+        const plusIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("plus", 14)) || "+";
+        const checkIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("check", 14)) || "✓";
         if (totalCount > currentLimit) {
             const remaining = totalCount - currentLimit;
             cardsHtml += `
                 <div class="radios-load-more-row">
                     <button type="button" id="btn-radios-load-more" class="radios-load-more-btn">
-                        <i class="fas fa-plus"></i> Charger plus de stations (${remaining} restantes sur ${totalCount})
+                        ${plusIconSvg}<span>Charger plus de stations (${remaining} restantes sur ${totalCount})</span>
                     </button>
                 </div>
             `;
         } else if (totalCount > 40) {
             cardsHtml += `
                 <div class="radios-load-more-row is-complete">
-                    <i class="fas fa-check-circle"></i> Toutes les stations sont affichées (${totalCount} au total)
+                    ${checkIconSvg}<span>Toutes les stations sont affichées (${totalCount} au total)</span>
                 </div>
             `;
         }

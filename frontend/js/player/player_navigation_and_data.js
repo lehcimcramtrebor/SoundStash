@@ -989,64 +989,64 @@ Object.assign(window.AudioPlayer, {
             const isSearchMode = Boolean(this.allSearchQuery && this.allSearchQuery.trim());
             if (isSearchMode) {
                 sortSelect.innerHTML = `
-                    <option value="relevance">🎯 Pertinence (Ordre naturel)</option>
-                    <option value="title-asc">🎵 Titre (A ➔ Z)</option>
-                    <option value="title-desc">🎵 Titre (Z ➔ A)</option>
-                    <option value="artist-asc">🔤 Artiste (A ➔ Z)</option>
-                    <option value="artist-desc">🔤 Artiste (Z ➔ A)</option>
-                    <option value="album-asc">💿 Album (A ➔ Z)</option>
-                    <option value="album-desc">💿 Album (Z ➔ A)</option>
-                    <option value="genre-asc">🏷️ Genre (A ➔ Z)</option>
-                    <option value="genre-desc">🏷️ Genre (Z ➔ A)</option>
-                    <option value="dur-desc">⏱️ Durée (Plus long)</option>
-                    <option value="dur-asc">⏱️ Durée (Plus court)</option>
+                    <option value="relevance">Pertinence (Ordre naturel)</option>
+                    <option value="title-asc">Titre (A → Z)</option>
+                    <option value="title-desc">Titre (Z → A)</option>
+                    <option value="artist-asc">Artiste (A → Z)</option>
+                    <option value="artist-desc">Artiste (Z → A)</option>
+                    <option value="album-asc">Album (A → Z)</option>
+                    <option value="album-desc">Album (Z → A)</option>
+                    <option value="genre-asc">Genre (A → Z)</option>
+                    <option value="genre-desc">Genre (Z → A)</option>
+                    <option value="dur-desc">Durée (Plus long)</option>
+                    <option value="dur-asc">Durée (Plus court)</option>
                 `;
                 sortSelect.value = this.sortModeAllSearch || "relevance";
             } else {
                 sortSelect.innerHTML = `
-                    <option value="artist-asc">🔤 Artiste (A ➔ Z)</option>
-                    <option value="artist-desc">🔤 Artiste (Z ➔ A)</option>
-                    <option value="title-asc">💿 Album (A ➔ Z)</option>
-                    <option value="title-desc">💿 Album (Z ➔ A)</option>
-                    <option value="genre-asc">🏷️ Genre (A ➔ Z)</option>
-                    <option value="genre-desc">🏷️ Genre (Z ➔ A)</option>
-                    <option value="tracks-desc">🎵 Nb de pistes (Décroissant)</option>
-                    <option value="year-desc">📅 Année (Plus récent)</option>
-                    <option value="year-asc">⏳ Année (Plus ancien)</option>
+                    <option value="artist-asc">Artiste (A → Z)</option>
+                    <option value="artist-desc">Artiste (Z → A)</option>
+                    <option value="title-asc">Album (A → Z)</option>
+                    <option value="title-desc">Album (Z → A)</option>
+                    <option value="genre-asc">Genre (A → Z)</option>
+                    <option value="genre-desc">Genre (Z → A)</option>
+                    <option value="tracks-desc">Nb de pistes (Décroissant)</option>
+                    <option value="year-desc">Année (Plus récent)</option>
+                    <option value="year-asc">Année (Plus ancien)</option>
                 `;
                 sortSelect.value = this.sortModeAllCatalog || "artist-asc";
             }
             if (searchInput) searchInput.placeholder = "Rechercher un titre, un artiste, un album...";
         } else if (view === "artists") {
             sortSelect.innerHTML = `
-                <option value="name-asc">🔤 Artiste (A ➔ Z)</option>
-                <option value="name-desc">🔤 Artiste (Z ➔ A)</option>
-                <option value="albums-desc">💿 Nb d'albums (Décroissant)</option>
-                <option value="albums-asc">💿 Nb d'albums (Croissant)</option>
-                <option value="tracks-desc">🎵 Nb de titres (Décroissant)</option>
+                <option value="name-asc">Artiste (A → Z)</option>
+                <option value="name-desc">Artiste (Z → A)</option>
+                <option value="albums-desc">Nb d'albums (Décroissant)</option>
+                <option value="albums-asc">Nb d'albums (Croissant)</option>
+                <option value="tracks-desc">Nb de titres (Décroissant)</option>
             `;
             sortSelect.value = this.sortModeArtists || "name-asc";
             if (searchInput) searchInput.placeholder = "Filtrer les artistes...";
         } else if (view === "genres") {
             sortSelect.innerHTML = `
-                <option value="albums-desc">💿 Nb d'albums (Décroissant)</option>
-                <option value="albums-asc">💿 Nb d'albums (Croissant)</option>
-                <option value="name-asc">🏷️ Genre (A ➔ Z)</option>
-                <option value="name-desc">🏷️ Genre (Z ➔ A)</option>
+                <option value="albums-desc">Nb d'albums (Décroissant)</option>
+                <option value="albums-asc">Nb d'albums (Croissant)</option>
+                <option value="name-asc">Genre (A → Z)</option>
+                <option value="name-desc">Genre (Z → A)</option>
             `;
             sortSelect.value = this.sortModeGenres || "albums-desc";
             if (searchInput) searchInput.placeholder = "Filtrer les genres...";
         } else {
             sortSelect.innerHTML = `
-                <option value="artist-asc">🔤 Artiste (A ➔ Z)</option>
-                <option value="artist-desc">🔤 Artiste (Z ➔ A)</option>
-                <option value="title-asc">💿 Album (A ➔ Z)</option>
-                <option value="title-desc">💿 Album (Z ➔ A)</option>
-                <option value="genre-asc">🏷️ Genre (A ➔ Z)</option>
-                <option value="genre-desc">🏷️ Genre (Z ➔ A)</option>
-                <option value="tracks-desc">🎵 Nb de pistes (Décroissant)</option>
-                <option value="year-desc">📅 Année (Plus récent)</option>
-                <option value="year-asc">⏳ Année (Plus ancien)</option>
+                <option value="artist-asc">Artiste (A → Z)</option>
+                <option value="artist-desc">Artiste (Z → A)</option>
+                <option value="title-asc">Album (A → Z)</option>
+                <option value="title-desc">Album (Z → A)</option>
+                <option value="genre-asc">Genre (A → Z)</option>
+                <option value="genre-desc">Genre (Z → A)</option>
+                <option value="tracks-desc">Nb de pistes (Décroissant)</option>
+                <option value="year-desc">Année (Plus récent)</option>
+                <option value="year-asc">Année (Plus ancien)</option>
             `;
             sortSelect.value = this.sortModeAlbums || this.sortMode || "artist-asc";
             if (searchInput) searchInput.placeholder = "Filtrer dans la collection (artiste, album, genre...)";

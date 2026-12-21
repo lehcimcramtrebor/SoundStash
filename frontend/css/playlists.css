@@ -8,7 +8,7 @@
    ======================================================== */
 .playlists-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
     gap: 18px;
     margin-bottom: 24px;
 }
@@ -21,14 +21,19 @@
     display: flex;
     flex-direction: column;
     cursor: pointer;
-    transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+    transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.16s ease, border-color 0.16s ease;
+    box-shadow: var(--card-shadow);
 }
 
 .playlist-card:hover {
     transform: translateY(-4px);
-    border-color: var(--accent);
-    box-shadow: 0 10px 24px rgba(0,0,0,0.22);
+    border-color: var(--accent-border, var(--accent));
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+}
+
+[data-theme="light"] .playlist-card:hover {
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+    border-color: var(--accent-border, var(--accent));
 }
 
 .playlist-card-cover-box,
@@ -36,7 +41,7 @@
     position: relative;
     width: 100%;
     aspect-ratio: 1 / 1;
-    background: #0f1322;
+    background: var(--bg-input, #12151f);
     overflow: hidden;
     border-radius: var(--radius) var(--radius) 0 0;
 }
@@ -456,8 +461,8 @@ body.party-lock-active .pl-drag-handle {
 
 .pl-track-thumb-wrap:hover {
     transform: scale(1.08);
-    border-color: var(--primary, #00f0ff);
-    box-shadow: 0 0 12px rgba(0, 240, 255, 0.35), 0 2px 8px rgba(0, 0, 0, 0.4);
+    border-color: var(--accent);
+    box-shadow: 0 0 10px var(--accent-soft), 0 2px 8px rgba(0, 0, 0, 0.32);
 }
 
 .pl-track-thumb-img {
@@ -502,37 +507,37 @@ body.party-lock-active .pl-drag-handle {
 
 .pl-track-type-tag.audio {
     background: rgba(15, 23, 42, 0.85);
-    color: var(--accent, #89b4fa);
-    border: 1px solid rgba(137, 180, 250, 0.3);
+    color: #f8fafc;
+    border: 1px solid rgba(255, 255, 255, 0.22);
 }
 
 .pl-track-type-tag.video {
-    background: rgba(220, 38, 38, 0.85);
+    background: rgba(var(--accent-rgb, 255, 42, 75), 0.88);
     color: #ffffff;
-    border: 1px solid rgba(255, 42, 75, 0.4);
+    border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
 [data-theme="light"] .pl-track-thumb-wrap {
-    background: #ffffff;
-    border-color: rgba(0, 0, 0, 0.1);
-    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
+    background: var(--bg-surface-elevated);
+    border-color: var(--border-card);
+    box-shadow: 0 2px 5px rgba(15, 23, 42, 0.08);
 }
 
 [data-theme="light"] .pl-track-thumb-wrap:hover {
-    border-color: var(--primary, #0284c7);
-    box-shadow: 0 0 10px rgba(2, 132, 199, 0.3), 0 2px 6px rgba(0, 0, 0, 0.12);
+    border-color: var(--accent);
+    box-shadow: 0 0 10px var(--accent-soft), 0 2px 6px rgba(15, 23, 42, 0.12);
 }
 
 [data-theme="light"] .pl-track-type-tag.audio {
-    background: rgba(240, 246, 255, 0.9);
-    color: #0284c7;
-    border-color: rgba(2, 132, 199, 0.3);
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--text-main);
+    border-color: var(--border-card);
 }
 
 .badge-item-audio {
-    background: rgba(137, 180, 250, 0.12);
-    border: 1px solid rgba(137, 180, 250, 0.4);
-    color: var(--accent, #89b4fa);
+    background: var(--badge-neutral-bg);
+    border: 1px solid var(--badge-neutral-border);
+    color: var(--badge-neutral-text);
     padding: 2px 7px;
     border-radius: 6px;
     font-size: 0.72rem;
@@ -543,9 +548,9 @@ body.party-lock-active .pl-drag-handle {
 }
 
 .badge-item-video {
-    background: rgba(255, 42, 75, 0.12);
-    border: 1px solid rgba(255, 42, 75, 0.4);
-    color: #ff2a4b;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-text, var(--accent));
     padding: 2px 7px;
     border-radius: 6px;
     font-size: 0.72rem;
@@ -558,8 +563,8 @@ body.party-lock-active .pl-drag-handle {
 /* Boutons d'action des pistes de playlist (Mode Sombre et Clair équilibrés) */
 .btn-pl-item-play,
 .btn-pl-item-delete {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: var(--surface-pill);
+    border: 1px solid var(--border-card);
     color: var(--text-muted);
     border-radius: var(--radius-sm);
     padding: 4px 8px;
@@ -572,9 +577,9 @@ body.party-lock-active .pl-drag-handle {
 }
 
 .btn-pl-item-play:hover {
-    background: rgba(0, 240, 255, 0.15);
-    border-color: rgba(0, 240, 255, 0.4);
-    color: var(--primary, #00f0ff);
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-text, var(--accent));
 }
 
 .btn-pl-item-delete {
@@ -603,20 +608,20 @@ body.party-lock-active .pl-drag-handle {
 
 [data-theme="light"] .btn-pl-item-play,
 [data-theme="light"] .btn-pl-item-delete {
-    background: rgba(0, 0, 0, 0.05);
-    border-color: rgba(0, 0, 0, 0.1);
+    background: var(--surface-pill);
+    border-color: var(--border-card);
 }
 
 [data-theme="light"] .btn-pl-item-play:hover {
-    background: rgba(0, 114, 255, 0.12);
-    border-color: rgba(0, 114, 255, 0.3);
-    color: #0072ff;
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-text, var(--accent));
 }
 
 [data-theme="light"] .btn-pl-item-delete:hover {
-    background: rgba(239, 68, 68, 0.12);
-    border-color: rgba(239, 68, 68, 0.3);
-    color: #dc2626;
+    background: var(--danger-soft, rgba(220, 38, 38, 0.10));
+    border-color: rgba(220, 38, 38, 0.35);
+    color: var(--danger, #dc2626);
 }
 
 /* Modale d'ajout à une playlist */
@@ -807,15 +812,15 @@ body.party-lock-active .pl-drag-handle {
 }
 
 .btn-pl-mode.active {
-    background: var(--primary, #00f0ff);
-    color: #000;
-    box-shadow: 0 2px 8px rgba(0, 240, 255, 0.3);
+    background: var(--accent);
+    color: #ffffff;
+    box-shadow: 0 2px 8px var(--accent-soft);
 }
 
 [data-theme="light"] .btn-pl-mode.active {
-    background: #0072ff;
-    color: #fff;
-    box-shadow: 0 2px 8px rgba(0, 114, 255, 0.3);
+    background: var(--accent);
+    color: #ffffff;
+    box-shadow: 0 2px 8px var(--accent-soft);
 }
 
 /* Barre de filtres de thèmes */
@@ -878,13 +883,13 @@ body.party-lock-active .pl-drag-handle {
 
 .preset-cover-card:hover {
     transform: translateY(-2px);
-    border-color: var(--primary, #00f0ff);
-    box-shadow: 0 4px 12px rgba(0, 240, 255, 0.2);
+    border-color: var(--accent);
+    box-shadow: 0 4px 12px var(--accent-soft);
 }
 
 .preset-cover-card.is-selected {
-    border-color: var(--primary, #00f0ff) !important;
-    box-shadow: 0 0 14px rgba(0, 240, 255, 0.5) !important;
+    border-color: var(--accent) !important;
+    box-shadow: 0 0 12px var(--accent-soft) !important;
     transform: scale(1.03);
 }
 
@@ -906,7 +911,8 @@ body.party-lock-active .pl-drag-handle {
     overflow: hidden;
     text-overflow: ellipsis;
     color: var(--text-main);
-    background: rgba(0, 0, 0, 0.4);
+    background: var(--bg-surface-elevated);
+    border-top: 1px solid var(--border-subtle);
 }
 
 .preset-cover-card .preset-check-badge {
@@ -916,14 +922,14 @@ body.party-lock-active .pl-drag-handle {
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: var(--primary, #00f0ff);
-    color: #000;
+    background: var(--accent);
+    color: #ffffff;
     font-size: 0.7rem;
     display: none;
     align-items: center;
     justify-content: center;
     font-weight: 800;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 .preset-cover-card.is-selected .preset-check-badge {
@@ -962,15 +968,33 @@ body.party-lock-active .pl-drag-handle {
 }
 
 .smart-genre-tag:hover {
-    border-color: var(--primary, #00f0ff);
+    border-color: var(--accent-border, var(--accent));
     color: var(--text-main);
 }
 
 .smart-genre-tag.active {
-    background: rgba(0, 240, 255, 0.18);
-    border-color: var(--primary, #00f0ff);
-    color: var(--primary, #00f0ff);
-    box-shadow: 0 2px 6px rgba(0, 240, 255, 0.2);
+    background: var(--accent-soft);
+    border-color: var(--accent-border, var(--accent));
+    color: var(--accent-text, var(--accent));
+    box-shadow: none;
+}
+
+[data-theme="light"] .playlist-card-cover-box,
+[data-theme="light"] .playlist-card-cover-wrap,
+[data-theme="light"] .add-to-playlist-thumb {
+    background: var(--bg-input);
+}
+
+[data-theme="light"] .playlist-card-delete-btn {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: rgba(220, 38, 38, 0.3);
+    color: #dc2626;
+}
+
+[data-theme="light"] .playlist-card-delete-btn:hover {
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
 }
 
 /* Bouton de retrait de piste de playlist en 2 temps (sécurité anti-clic accidentel) */

@@ -325,8 +325,8 @@ Object.assign(window.AudioPlayer, {
                                 <button type="button" class="player-video-action-btn btn-extract-audio" title="Extraire l'audio en M4A dans ma collection" data-video-idx="${idx}">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                                 </button>
-                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-video-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-video-idx="${idx}">✏️</button>
-                                <button type="button" class="player-video-action-btn btn-col-delete-inline btn-video-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-video-idx="${idx}">🗑️</button>
+                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-video-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-video-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || "✎"}</button>
+                                <button type="button" class="player-video-action-btn btn-col-delete-inline btn-video-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-video-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 14)) || "✕"}</button>
                             </div>
                         </div>
                     </div>
@@ -605,7 +605,7 @@ Object.assign(window.AudioPlayer, {
                 <div class="player-video-card player-concert-card" data-concert-idx="${idx}">
                     <div class="player-video-thumb-wrap">
                         <img class="player-video-thumb" src="${thumbUrl}" alt="${escapeHtml(v.title)}" loading="lazy" onerror="this.onerror=null; this.src='/static/placeholder-cover.svg';">
-                        <span class="player-video-badge-concert">🎸 Concert</span>
+                        <span class="player-video-badge-concert">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("concerts", 11)) || ""}<span>Concert</span></span>
                         <span class="player-video-badge-res ${resClass}">${resBadge}</span>
                         ${durFormatted ? `<span class="player-video-badge-dur" style="font-weight: 700; background: rgba(0,0,0,0.85);">${durFormatted}</span>` : ""}
                         <div class="player-video-play-overlay">
@@ -640,8 +640,8 @@ Object.assign(window.AudioPlayer, {
                                 <button type="button" class="player-video-action-btn btn-extract-concert-audio" title="Extraire l'audio du concert en M4A dans ma collection" data-concert-idx="${idx}">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                                 </button>
-                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-concert-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-concert-idx="${idx}">✏️</button>
-                                <button type="button" class="player-video-action-btn btn-col-delete-inline btn-concert-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-concert-idx="${idx}">🗑️</button>
+                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-concert-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-concert-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || "✎"}</button>
+                                <button type="button" class="player-video-action-btn btn-col-delete-inline btn-concert-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-concert-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 14)) || "✕"}</button>
                             </div>
                         </div>
                     </div>

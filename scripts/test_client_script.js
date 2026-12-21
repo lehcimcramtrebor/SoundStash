@@ -1440,6 +1440,67 @@
                     && Boolean(darkSoft && lightSoft),
                 `dark=${darkPrimary}/${darkAccent}, light=${lightPrimary}/${lightAccent}, lightBg=${lightBg}`
             );
+
+            // 27. Vérification Lot 2 Esthétique (Collection : Albums, Artistes/Genres mosaïques, Playlists, Selects, Radios light)
+            // 27.1 Sélecteurs <select> sans emojis résiduels
+            const sortSelectIds = ["player-sort-select", "player-videos-sort-select", "player-concerts-sort-select"];
+            const emojiRegex = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+            const badSelectOptions = [];
+            sortSelectIds.forEach((id) => {
+                const sel = document.getElementById(id);
+                if (!sel) return;
+                Array.from(sel.options).forEach((opt) => {
+                    if (emojiRegex.test(opt.textContent || "")) {
+                        badSelectOptions.push(`${id}:${opt.textContent}`);
+                    }
+                });
+            });
+            assert(
+                "Menus <select> de tri (Albums, Clips, Concerts) sans emojis résiduels",
+                badSelectOptions.length === 0,
+                `bad=${JSON.stringify(badSelectOptions)}`
+            );
+
+            // 27.2 Mosaïques Artistes & Genres (_buildEntityCoverThumbHtml)
+            if (window.AudioPlayer && typeof window.AudioPlayer._buildEntityCoverThumbHtml === "function") {
+                const m4 = window.AudioPlayer._buildEntityCoverThumbHtml(["/a.jpg", "/b.jpg", "/c.jpg", "/d.jpg"], "AB", "player-artist-avatar", "Test");
+                const m2 = window.AudioPlayer._buildEntityCoverThumbHtml(["/a.jpg", "/b.jpg"], "AB", "player-artist-avatar", "Test");
+                const m1 = window.AudioPlayer._buildEntityCoverThumbHtml(["/a.jpg"], "AB", "player-artist-avatar", "Test");
+                const m0 = window.AudioPlayer._buildEntityCoverThumbHtml([], "AB", "player-artist-avatar", "Test");
+                assert(
+                    "Vignettes Artistes/Genres : mosaïque 2x2, 2 cols, pochette simple et fallback + lazy/async",
+                    m4.includes("mosaic-4") && m4.includes('loading="lazy"') && m4.includes('decoding="async"')
+                        && m2.includes("mosaic-2")
+                        && m1.includes("mosaic-1")
+                        && m0.includes("is-fallback"),
+                    `m4=${m4.includes("mosaic-4")}, m2=${m2.includes("mosaic-2")}, m1=${m1.includes("mosaic-1")}, m0=${m0.includes("is-fallback")}`
+                );
+            }
+
+            // 27.3 Vue Albums : badge ALBUM masqué sur les albums standards
+            const albumCards = Array.from(document.querySelectorAll("#player-albums-grid .player-album-card"));
+            const visibleAlbumBadge = albumCards.some((card) => {
+                const b = card.querySelector(".player-card-type-badge.badge-album");
+                return Boolean(b && window.getComputedStyle(b).display !== "none");
+            });
+            assert("Badge ALBUM masqué sur les jaquettes d'albums standards", !visibleAlbumBadge);
+
+            // 27.4 Vue Playlists : suppression des badges compteurs redondants en bas de carte
+            const redundantPlBadges = document.querySelectorAll("#playlists-grid .playlist-card .playlist-card-badges");
+            assert("Cartes Playlists sans badges compteurs redondants (.playlist-card-badges)", redundantPlBadges.length === 0, `count=${redundantPlBadges.length}`);
+
+            // 27.5 Vue Radios : icônes SVG sur toolbar/pilules + surfaces claires en mode light
+            const radiosTitleSvg = Boolean(document.querySelector("#player-view-radios .radios-title svg"));
+            const radiosAddSvg = Boolean(document.querySelector("#btn-add-custom-radio svg"));
+            const radiosFavSvg = Boolean(document.querySelector('#radios-filter-pills [data-radio-filter="favorites"] svg'));
+            const radiosToolbarEl = document.querySelector("#player-view-radios .radios-toolbar");
+            document.documentElement.setAttribute("data-theme", "light");
+            const radiosToolbarBgLight = radiosToolbarEl ? window.getComputedStyle(radiosToolbarEl).backgroundColor : "";
+            assert(
+                "Vue Radios : icônes SVG sur header/filtres et rendu mode clair actif",
+                radiosTitleSvg && radiosAddSvg && radiosFavSvg && radiosToolbarBgLight !== "rgb(30, 30, 46)",
+                `titleSvg=${radiosTitleSvg}, addSvg=${radiosAddSvg}, favSvg=${radiosFavSvg}, lightBg=${radiosToolbarBgLight}`
+            );
         } finally {
             document.documentElement.setAttribute("data-theme", origTheme);
         }
