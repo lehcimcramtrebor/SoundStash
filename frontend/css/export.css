@@ -754,6 +754,12 @@
     border: 1px solid var(--border-color);
 }
 
+[data-theme="light"] .export-radio-label,
+body.light-mode .export-radio-label {
+    color: var(--text-main);
+    background: var(--bg-surface);
+}
+
 /* Clés USB détectées */
 .export-usb-drives-row {
     display: flex;
