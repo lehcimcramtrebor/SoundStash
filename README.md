@@ -1,4 +1,4 @@
-# 🎵 SoundStash v7.3.1
+# 🎵 SoundStash v7.4.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -14,7 +14,7 @@ Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve tou
 
 ---
 
-## 🚀 Nouveautés v7.3.1
+## 🚀 Nouveautés v7.4.0
 
 ### 📖 Manuel Utilisateur & Assistant d'Accueil Synchronisés (FR / EN)
 - **9 Sections Alignées 1:1** : Refonte complète du manuel intégré en français et en anglais (`userGuideHtml`) avec réparation des ancres de navigation latérale et couverture de toutes les fonctionnalités récentes (stockage portable `.soundstash/`, session YouTube CDP + auto-refresh, Mix local hors-ligne, export de playlists hybrides, Radios Web, Mode Sombre/Clair, Mode Soirée et auto-updater).
