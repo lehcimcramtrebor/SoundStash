@@ -1,4 +1,4 @@
-# 🎵 SoundStash v7.3.0
+# 🎵 SoundStash v7.3.1
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -11,6 +11,14 @@
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v7.3.1
+
+### 📖 Manuel Utilisateur & Assistant d'Accueil Synchronisés (FR / EN)
+- **9 Sections Alignées 1:1** : Refonte complète du manuel intégré en français et en anglais (`userGuideHtml`) avec réparation des ancres de navigation latérale et couverture de toutes les fonctionnalités récentes (stockage portable `.soundstash/`, session YouTube CDP + auto-refresh, Mix local hors-ligne, export de playlists hybrides, Radios Web, Mode Sombre/Clair, Mode Soirée et auto-updater).
+- **Nettoyage Visuel & Icônes SVG** : Suppression des derniers résidus cyan `#00f0ff`, calibration des contrastes sombre/clair et remplacement intégral des emojis texte par des SVG homogènes de `icons.js` (hydratation automatique après bascule FR/EN).
 
 ---
 

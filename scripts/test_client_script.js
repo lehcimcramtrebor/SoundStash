@@ -1537,11 +1537,11 @@
             document.documentElement.setAttribute("data-theme", origTheme);
         }
 
-        // 29. Vérification Auto-vérification & Auto-refresh YouTube au démarrage + Version 7.3.0
+        // 29. Vérification Auto-vérification & Auto-refresh YouTube au démarrage + Version 7.3.1
         assert(
-            "Version applicative alignée sur 7.3.0 (AppUpdater + DOM #app-installed-version)",
-            window.AppUpdater?.currentVersion === "7.3.0"
-                && (document.getElementById("app-installed-version")?.textContent || "").includes("7.3.0"),
+            "Version applicative alignée sur 7.3.1 (AppUpdater + DOM #app-installed-version)",
+            window.AppUpdater?.currentVersion === "7.3.1"
+                && (document.getElementById("app-installed-version")?.textContent || "").includes("7.3.1"),
             `updater=${window.AppUpdater?.currentVersion}, dom=${document.getElementById("app-installed-version")?.textContent}`
         );
 

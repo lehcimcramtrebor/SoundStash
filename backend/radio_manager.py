@@ -878,7 +878,7 @@ class RadioManager:
         if not radios_file.exists():
             try:
                 initial_data = {
-                    "version": "7.3.0",
+                    "version": "7.3.1",
                     "favorites": DEFAULT_CURATED_STATIONS,
                     "custom": []
                 }
