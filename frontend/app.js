@@ -76,10 +76,10 @@ document.addEventListener("DOMContentLoaded", () => {
         const now = Date.now();
         if (now - lastFocusSyncTime < 2500) return; // Anti-rebond 2.5s
         lastFocusSyncTime = now;
-        if (typeof updateTempTabBadge === "function") updateTempTabBadge();
         if (typeof isWorkshopDrawerOpen !== "undefined" && isWorkshopDrawerOpen) {
-            if (typeof loadExternalTempAlbums === "function") loadExternalTempAlbums();
-            if (typeof refreshAlbumNavList === "function") refreshAlbumNavList();
+            if (typeof loadLibrary === "function") loadLibrary();
+        } else if (typeof updateTempTabBadge === "function") {
+            updateTempTabBadge();
         }
     });
 

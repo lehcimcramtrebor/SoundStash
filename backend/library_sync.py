@@ -38,6 +38,7 @@ _sync_stop_requested = threading.Event()
 _global_event_callback: Optional[Callable[[str, str, str], None]] = None
 _global_status_callback: Optional[Callable[[bool, str, str, str], None]] = None
 _global_library_updated_callback: Optional[Callable[[], None]] = None
+_global_temp_updated_callback: Optional[Callable[[], None]] = None
 
 # Empreinte de structure persistée du dernier sync réussi sans action.
 # Permet de sauter les phases heal_* coûteuses si rien n'a changé structurellement,
@@ -92,10 +93,16 @@ def set_sync_status_callback(cb: Callable[[bool, str, str, str], None]):
     global _global_status_callback
     _global_status_callback = cb
 
-def set_library_updated_callback(cb: Callable[[], None]):
+def set_library_updated_callback(cb: Optional[Callable[[], None]]):
     """Définit le callback global déclenché lorsque la bibliothèque musicale est réindexée ou modifiée."""
     global _global_library_updated_callback
     _global_library_updated_callback = cb
+
+
+def set_temp_updated_callback(cb: Optional[Callable[[], None]]):
+    """Définit le callback global déclenché lorsqu'un changement survient uniquement dans le dossier temporaire."""
+    global _global_temp_updated_callback
+    _global_temp_updated_callback = cb
 
 def sanitize_name(s: str) -> str:
     """Nettoie un nom de dossier ou de fichier pour le système de fichiers Windows (y compris noms réservés)."""
@@ -1279,6 +1286,72 @@ class LibraryWatcher(threading.Thread):
         entries.sort()
         return tuple(entries)
 
+    def poll_once(self, settle_delay: bool = True) -> Tuple[bool, bool]:
+        """
+        Effectue un cycle de vérification sur library_dir et temp_downloads.
+        Retourne (lib_changed, temp_changed).
+        Un changement uniquement dans temp_downloads déclenche _global_temp_updated_callback
+        sans jamais déclencher _global_library_updated_callback.
+        """
+        lib_changed = False
+        temp_changed = False
+
+        # 1. Surveillance de la Collection musicale
+        lib_dir = config.library_dir
+        if lib_dir and os.path.isdir(lib_dir):
+            target_path = Path(lib_dir)
+            sig = self.compute_signature(target_path)
+
+            if self._last_signature is None:
+                self._last_signature = sig
+                # Réconciliation proactive au démarrage : vérifier si des fichiers ont été ajoutés/supprimés hors ligne.
+                prev_cnt = len(library_indexer.albums)
+                scan_res = library_indexer.scan(force=False, custom_dir=str(target_path))
+                new_cnt = scan_res.get("albums_count", len(library_indexer.albums))
+                if new_cnt != prev_cnt:
+                    logger.info(f"Réconciliation hors-ligne au démarrage : {prev_cnt} -> {new_cnt} album(s).")
+                    if _global_library_updated_callback:
+                        try:
+                            _global_library_updated_callback()
+                        except Exception:
+                            pass
+                # Exécuter aussi une vérification d'auto-organisation silencieuse si nécessaire
+                synchronize_collection(target_path, is_automatic=True)
+                self._last_signature = self.compute_signature(target_path)
+            elif sig is not None and sig != self._last_signature:
+                lib_changed = True
+                is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
+                logger.info(f"Changement détecté dans la collection musicale (suppression={is_deletion})...")
+                if settle_delay:
+                    if not is_deletion:
+                        time.sleep(1.2)
+                    else:
+                        time.sleep(0.1)
+
+                res = synchronize_collection(target_path, is_automatic=True)
+                if res.get("status") != "in_progress":
+                    self._last_signature = self.compute_signature(target_path)
+
+        # 2. Surveillance du Dossier Temporaire / Sas de Téléchargement de l'Atelier
+        temp_dir = getattr(config, "temp_download_dir", None) or getattr(config, "temp_dir", None)
+        if temp_dir and os.path.isdir(temp_dir):
+            target_temp = Path(temp_dir)
+            temp_sig = self.compute_signature(target_temp)
+            if self._last_temp_signature is None:
+                self._last_temp_signature = temp_sig
+            elif temp_sig != self._last_temp_signature:
+                temp_changed = True
+                logger.info("Changement externe détecté dans le dossier temporaire (temp_downloads)...")
+                self._last_temp_signature = temp_sig
+                cb = _global_temp_updated_callback if _global_temp_updated_callback is not None else _global_library_updated_callback
+                if cb:
+                    try:
+                        cb()
+                    except Exception:
+                        pass
+
+        return lib_changed, temp_changed
+
     def run(self):
         logger.info(f"Démarrage du moniteur d'arrière-plan de collection (intervalle: {self.check_interval}s).")
         # Attendre 2 secondes au démarrage initial pour laisser le serveur et l'indexation s'initialiser
@@ -1288,61 +1361,8 @@ class LibraryWatcher(threading.Thread):
         while self._running:
             had_change = False
             try:
-                # 1. Surveillance de la Collection musicale
-                lib_dir = config.library_dir
-                if lib_dir and os.path.isdir(lib_dir):
-                    target_path = Path(lib_dir)
-                    sig = self.compute_signature(target_path)
-
-                    if self._last_signature is None:
-                        self._last_signature = sig
-                        stable_cycles = 0
-                        # Réconciliation proactive au démarrage : vérifier si des fichiers ont été ajoutés/supprimés hors ligne.
-                        # Phase 125 : on utilise force=False — le scan incrémental détecte les vrais changements via mtime,
-                        # sans relire les fichiers audio des albums inchangés → quasi-instantané si rien n'a changé.
-                        prev_cnt = len(library_indexer.albums)
-                        scan_res = library_indexer.scan(force=False, custom_dir=str(target_path))
-                        new_cnt = scan_res.get("albums_count", len(library_indexer.albums))
-                        if new_cnt != prev_cnt:
-                            logger.info(f"Réconciliation hors-ligne au démarrage : {prev_cnt} -> {new_cnt} album(s).")
-                            if _global_library_updated_callback:
-                                try:
-                                    _global_library_updated_callback()
-                                except Exception:
-                                    pass
-                        # Exécuter aussi une vérification d'auto-organisation silencieuse si nécessaire
-                        synchronize_collection(target_path, is_automatic=True)
-                        self._last_signature = self.compute_signature(target_path)
-                    elif sig is not None and sig != self._last_signature:
-                        had_change = True
-                        is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
-                        logger.info(f"Changement détecté dans la collection musicale (suppression={is_deletion})...")
-                        if not is_deletion:
-                            time.sleep(1.2)
-                        else:
-                            time.sleep(0.1)
-
-                        res = synchronize_collection(target_path, is_automatic=True)
-                        if res.get("status") != "in_progress":
-                            self._last_signature = self.compute_signature(target_path)
-
-                # 2. Surveillance du Dossier Temporaire / Sas de Téléchargement de l'Atelier
-                temp_dir = getattr(config, "temp_download_dir", None) or getattr(config, "temp_dir", None)
-                if temp_dir and os.path.isdir(temp_dir):
-                    target_temp = Path(temp_dir)
-                    temp_sig = self.compute_signature(target_temp)
-                    if self._last_temp_signature is None:
-                        self._last_temp_signature = temp_sig
-                    elif temp_sig != self._last_temp_signature:
-                        had_change = True
-                        logger.info("Changement externe détecté dans le dossier temporaire (temp_downloads)...")
-                        self._last_temp_signature = temp_sig
-                        if _global_library_updated_callback:
-                            try:
-                                _global_library_updated_callback()
-                            except Exception:
-                                pass
-
+                lib_changed, temp_changed = self.poll_once(settle_delay=True)
+                had_change = lib_changed or temp_changed
             except Exception as e:
                 logger.debug(f"Exception dans LibraryWatcher: {e}")
 

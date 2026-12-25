@@ -10,9 +10,254 @@ let ws = null;
 let wsReconnectAttempts = 0;
 let _lastSyncTriggerTime = 0;
 let _isSyncTriggering = false;
+let _wsLibraryUpdatedTimer = null;
+let _wsTempUpdatedTimer = null;
+const WS_LIBRARY_DEBOUNCE_MS = 450;
+const WS_TEMP_DEBOUNCE_MS = 300;
+let _lastKnownTempCount = 0;
+let _inFlightAlbumsFetch = null;
+const MAX_CONSOLE_LOG_LINES = 250;
 
 window.currentTaskIsPlaylist = false;
 window.currentTaskIsSingle = false;
+
+const _tempLiveDownloadState = {
+    active: false,
+    title: "",
+    artist: "",
+    phase: "downloading", // "downloading" | "retry" | "tagging"
+    itemCurrent: null,
+    itemTotal: null,
+    percent: 0,
+    subtitle: "",
+    queuedCount: 0
+};
+
+function _tempLiveTk(key, fallback, vars = null) {
+    if (window.I18n && typeof window.I18n.tk === "function") {
+        const val = window.I18n.tk(key, vars);
+        if (val && val !== key) return val;
+    }
+    if (!vars || typeof vars !== "object") return fallback;
+    return String(fallback).replace(/\{([A-Za-z0-9_]+)\}/g, (m, k) => (
+        Object.prototype.hasOwnProperty.call(vars, k) && vars[k] !== undefined && vars[k] !== null
+            ? String(vars[k])
+            : m
+    ));
+}
+
+function _formatLiveDownloadTitle(itemObj, fallbackTitle = "") {
+    if (!itemObj || typeof itemObj !== "object") {
+        return fallbackTitle || _tempLiveTk("tempLive.badge", "Téléchargement en cours");
+    }
+    const baseTitle = String(itemObj.title || itemObj.custom_album || itemObj.url || fallbackTitle || "").trim();
+    const art = String(itemObj.custom_artist || "").trim();
+    if (
+        art &&
+        art.toLowerCase() !== "artiste inconnu" &&
+        art.toLowerCase() !== "various artists" &&
+        baseTitle &&
+        !baseTitle.toLowerCase().includes(art.toLowerCase())
+    ) {
+        return `${art} — ${baseTitle}`;
+    }
+    return baseTitle || fallbackTitle || _tempLiveTk("tempLive.badge", "Téléchargement en cours");
+}
+
+function fetchTempAlbumsDedup() {
+    if (_inFlightAlbumsFetch) {
+        return _inFlightAlbumsFetch;
+    }
+    _inFlightAlbumsFetch = fetch("/api/albums")
+        .then((res) => {
+            if (!res.ok) throw new Error("HTTP " + res.status);
+            return res.json();
+        })
+        .finally(() => {
+            _inFlightAlbumsFetch = null;
+        });
+    return _inFlightAlbumsFetch;
+}
+window.fetchTempAlbumsDedup = fetchTempAlbumsDedup;
+
+function getTempLiveDownloadState() {
+    return { ..._tempLiveDownloadState };
+}
+window.getTempLiveDownloadState = getTempLiveDownloadState;
+
+function _ensureEmptyStateInTempGrid(tempGrid) {
+    if (!tempGrid) return;
+    const hasTempCards = Boolean(tempGrid.querySelector(".album-card-temp"));
+    const hasLiveCard = Boolean(tempGrid.querySelector("#temp-live-download-card"));
+    const existingEmpty = tempGrid.querySelector(".empty-state");
+    if (!hasTempCards && !hasLiveCard) {
+        if (!existingEmpty) {
+            const emptyDiv = document.createElement("div");
+            emptyDiv.className = "empty-state";
+            emptyDiv.innerHTML = `
+                <div class="empty-state-icon">
+                    <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor">
+                        <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
+                    </svg>
+                </div>
+                <h3 class="empty-state-title">Aucun album en attente</h3>
+                <p class="empty-state-desc">Vos téléchargements apparaîtront ici pour être uniformisés et exportés vers votre bibliothèque.</p>
+            `;
+            tempGrid.appendChild(emptyDiv);
+        }
+    } else if (existingEmpty) {
+        existingEmpty.remove();
+    }
+}
+
+function renderTempLiveDownloadCardInGrid(gridEl = null) {
+    const tempGrid = gridEl || document.getElementById("temp-albums-grid");
+    if (!tempGrid) return;
+
+    let liveCard = tempGrid.querySelector("#temp-live-download-card");
+
+    if (!_tempLiveDownloadState.active) {
+        if (liveCard) {
+            liveCard.remove();
+        }
+        if (tempGrid.dataset.initialized === "1") {
+            _ensureEmptyStateInTempGrid(tempGrid);
+        }
+        return;
+    }
+
+    // Retirer l'état vide ou le texte "Chargement..." initial si présent
+    const staleEmpty = tempGrid.querySelector(".empty-state");
+    if (staleEmpty) staleEmpty.remove();
+    Array.from(tempGrid.children).forEach((ch) => {
+        if (ch.tagName === "P" && ch.classList.contains("text-muted")) {
+            ch.remove();
+        }
+    });
+
+    if (!liveCard) {
+        const wrapper = document.createElement("div");
+        wrapper.innerHTML = `
+            <div id="temp-live-download-card" class="album-card album-card-temp-live">
+                <div>
+                    <div class="temp-live-dl-header">
+                        <span class="temp-live-dl-pill">
+                            <span class="temp-live-dl-dot"></span>
+                            <span class="temp-live-dl-phase-label"></span>
+                        </span>
+                        <span class="temp-live-dl-queue-badge" style="display: none;"></span>
+                    </div>
+                    <h3 class="album-card-title temp-live-dl-title"></h3>
+                    <p class="album-card-meta temp-live-dl-meta"></p>
+                    <div class="temp-live-dl-progress-track">
+                        <div class="temp-live-dl-progress-fill"></div>
+                    </div>
+                </div>
+                <div class="album-card-actions">
+                    <button type="button" class="btn btn-secondary btn-sm btn-temp-live-details"></button>
+                    <button type="button" class="btn btn-danger-subtle btn-sm btn-temp-live-cancel"></button>
+                </div>
+            </div>
+        `;
+        liveCard = wrapper.firstElementChild;
+        const detailsBtn = liveCard.querySelector(".btn-temp-live-details");
+        if (detailsBtn) {
+            detailsBtn.addEventListener("click", () => {
+                if (typeof switchTab === "function") switchTab("tab-download");
+            });
+        }
+        const cancelLiveBtn = liveCard.querySelector(".btn-temp-live-cancel");
+        if (cancelLiveBtn) {
+            cancelLiveBtn.addEventListener("click", async () => {
+                const cancelBtn = document.getElementById("cancel-download-btn");
+                if (cancelBtn) {
+                    cancelBtn.click();
+                } else {
+                    try {
+                        await fetch("/api/queue/cancel-current", { method: "POST" });
+                    } catch (e) {}
+                }
+            });
+        }
+        tempGrid.insertBefore(liveCard, tempGrid.firstChild);
+    } else if (tempGrid.firstElementChild !== liveCard) {
+        tempGrid.insertBefore(liveCard, tempGrid.firstChild);
+    }
+
+    const phaseLabelEl = liveCard.querySelector(".temp-live-dl-phase-label");
+    const queueBadgeEl = liveCard.querySelector(".temp-live-dl-queue-badge");
+    const titleEl = liveCard.querySelector(".temp-live-dl-title");
+    const metaEl = liveCard.querySelector(".temp-live-dl-meta");
+    const fillEl = liveCard.querySelector(".temp-live-dl-progress-fill");
+    const detailsBtn = liveCard.querySelector(".btn-temp-live-details");
+    const cancelLiveBtn = liveCard.querySelector(".btn-temp-live-cancel");
+
+    if (phaseLabelEl) {
+        if (_tempLiveDownloadState.phase === "retry") {
+            phaseLabelEl.textContent = _tempLiveTk("tempLive.badgeRetry", "Rattrapage automatique");
+        } else if (_tempLiveDownloadState.phase === "tagging") {
+            phaseLabelEl.textContent = _tempLiveTk("tempLive.badgeTagging", "Uniformisation des tags");
+        } else {
+            phaseLabelEl.textContent = _tempLiveTk("tempLive.badge", "Téléchargement en cours");
+        }
+    }
+
+    if (queueBadgeEl) {
+        const qCount = Number(_tempLiveDownloadState.queuedCount || 0);
+        if (qCount > 0) {
+            queueBadgeEl.textContent = _tempLiveTk("tempLive.queueMore", "+{count} en file d'attente", { count: qCount });
+            queueBadgeEl.style.display = "inline-flex";
+        } else {
+            queueBadgeEl.style.display = "none";
+        }
+    }
+
+    if (titleEl) {
+        titleEl.textContent = _tempLiveDownloadState.title || _tempLiveTk("tempLive.badge", "Téléchargement en cours");
+    }
+
+    const pctRounded = Math.max(0, Math.min(100, Math.round(Number(_tempLiveDownloadState.percent || 0))));
+    if (metaEl) {
+        if (_tempLiveDownloadState.phase === "retry" && _tempLiveDownloadState.subtitle) {
+            metaEl.textContent = _tempLiveDownloadState.subtitle;
+        } else if (_tempLiveDownloadState.phase === "tagging") {
+            metaEl.textContent = _tempLiveDownloadState.subtitle || _tempLiveTk("tempLive.badgeTagging", "Uniformisation des tags");
+        } else if (_tempLiveDownloadState.itemCurrent && _tempLiveDownloadState.itemTotal) {
+            metaEl.textContent = _tempLiveTk(
+                "tempLive.trackProgress",
+                "Piste {current}/{total} • {percent}%",
+                {
+                    current: _tempLiveDownloadState.itemCurrent,
+                    total: _tempLiveDownloadState.itemTotal,
+                    percent: pctRounded
+                }
+            );
+        } else if (pctRounded > 0) {
+            metaEl.textContent = _tempLiveTk("tempLive.singleProgress", "Progression • {percent}%", { percent: pctRounded });
+        } else {
+            metaEl.textContent = _tempLiveTk("tempLive.preparing", "Préparation du téléchargement…");
+        }
+    }
+
+    if (fillEl) {
+        fillEl.style.width = `${pctRounded}%`;
+    }
+    if (detailsBtn) {
+        detailsBtn.textContent = _tempLiveTk("tempLive.viewDetailsBtn", "Voir la progression");
+    }
+    if (cancelLiveBtn) {
+        cancelLiveBtn.textContent = _tempLiveTk("tempLive.cancelBtn", "Annuler");
+    }
+}
+window.renderTempLiveDownloadCardInGrid = renderTempLiveDownloadCardInGrid;
+
+function updateTempLiveDownloadCard(patch = {}) {
+    if (patch && typeof patch === "object") {
+        Object.assign(_tempLiveDownloadState, patch);
+    }
+    renderTempLiveDownloadCardInGrid();
+}
+window.updateTempLiveDownloadCard = updateTempLiveDownloadCard;
 
 // ===================================================
 // Indicateurs d'état dans les onglets de l'Atelier
@@ -33,14 +278,39 @@ window.setDownloadTabWorking = setDownloadTabWorking;
 
 function updateTempTabBadge(count) {
     const badge = document.getElementById("temp-count-badge");
-    if (!badge) return;
-    if (count > 0) {
-        badge.textContent = count;
-        badge.style.display = "inline-flex";
-        badge.title = `${count} élément(s) en attente dans le dossier temporaire`;
-    } else {
-        badge.style.display = "none";
+    if (typeof count === "number" && Number.isFinite(count)) {
+        const safeCount = Math.max(0, Math.floor(count));
+        _lastKnownTempCount = safeCount;
+        if (badge) {
+            if (safeCount > 0) {
+                badge.textContent = String(safeCount);
+                badge.style.display = "inline-flex";
+                badge.title = `${safeCount} élément(s) en attente dans le dossier temporaire`;
+            } else {
+                badge.textContent = "0";
+                badge.style.display = "none";
+            }
+        }
+        const editorTempBadge = document.getElementById("editor-temp-count-badge");
+        if (editorTempBadge) {
+            editorTempBadge.textContent = String(safeCount);
+        }
+        const playerTempBadge = document.getElementById("player-source-temp-badge");
+        if (playerTempBadge && (typeof AudioPlayer === "undefined" || AudioPlayer.librarySource !== "temp")) {
+            playerTempBadge.textContent = String(safeCount);
+        }
+        return;
     }
+
+    // Appel sans argument numérique : ne JAMAIS masquer la pastille (anti-clignotement).
+    // On effectue un unique fetch("/api/albums") dédupliqué pour rafraîchir le compteur proprement.
+    fetchTempAlbumsDedup()
+        .then((data) => {
+            if (data && Array.isArray(data.temp_albums)) {
+                updateTempTabBadge(data.temp_albums.length);
+            }
+        })
+        .catch(() => {});
 }
 window.updateTempTabBadge = updateTempTabBadge;
 
@@ -86,6 +356,16 @@ function setupWebSocket() {
                     window.currentDownloadQueue = data.queue || [];
                     window.currentDownloadingItem = data.current || null;
                     renderQueue(data.queue, data.current, data.is_downloading);
+                    if (data.is_downloading && data.current) {
+                        updateTempLiveDownloadCard({
+                            active: true,
+                            title: _formatLiveDownloadTitle(data.current),
+                            artist: data.current.custom_artist || "",
+                            queuedCount: (data.queue || []).length
+                        });
+                    } else if (!data.is_downloading) {
+                        updateTempLiveDownloadCard({ active: false, queuedCount: 0 });
+                    }
                     if (typeof AudioPlayer !== "undefined" && typeof AudioPlayer.updateOnlineDownloadButtons === "function") {
                         AudioPlayer.updateOnlineDownloadButtons();
                     }
@@ -178,9 +458,6 @@ function handleWsEvent(data) {
             if (typeof loadLibrary === "function") {
                 loadLibrary();
             }
-            if (typeof refreshAlbumNavList === "function") {
-                refreshAlbumNavList();
-            }
             if (typeof window.refreshSearchBadges === "function") {
                 window.refreshSearchBadges();
             }
@@ -188,7 +465,25 @@ function handleWsEvent(data) {
         return;
     }
 
-let _wsLibraryUpdatedTimer = null;
+    if (data.type === "temp_updated") {
+        if (_wsTempUpdatedTimer) {
+            clearTimeout(_wsTempUpdatedTimer);
+        }
+        _wsTempUpdatedTimer = setTimeout(() => {
+            _wsTempUpdatedTimer = null;
+            if (typeof loadLibrary === "function") {
+                loadLibrary();
+            }
+            if (typeof window.refreshSearchBadges === "function") {
+                window.refreshSearchBadges();
+            }
+            // Un changement dans temp_downloads ne doit JAMAIS invalider la Collection Maître
+            if (typeof AudioPlayer !== "undefined" && AudioPlayer.librarySource === "temp" && typeof AudioPlayer.loadLibraryData === "function") {
+                AudioPlayer.loadLibraryData(true);
+            }
+        }, WS_TEMP_DEBOUNCE_MS);
+        return;
+    }
 
     if (data.type === "library_updated") {
         if (_wsLibraryUpdatedTimer) {
@@ -206,9 +501,6 @@ let _wsLibraryUpdatedTimer = null;
             }
             if (typeof loadLibrary === "function") {
                 loadLibrary();
-            }
-            if (typeof refreshAlbumNavList === "function") {
-                refreshAlbumNavList();
             }
             if (typeof window.refreshSearchBadges === "function") {
                 window.refreshSearchBadges();
@@ -228,13 +520,7 @@ let _wsLibraryUpdatedTimer = null;
             if (typeof ensureLibraryTagSuggestions === "function") {
                 ensureLibraryTagSuggestions(true);
             }
-            if (typeof loadExternalTempAlbums === "function") {
-                loadExternalTempAlbums();
-            }
-            if (typeof updateTempTabBadge === "function") {
-                updateTempTabBadge();
-            }
-        }, 500);
+        }, WS_LIBRARY_DEBOUNCE_MS);
         return;
     }
 
@@ -248,6 +534,16 @@ let _wsLibraryUpdatedTimer = null;
         renderQueue(data.queue, data.current, data.is_downloading);
         const isWorking = Boolean(data.is_downloading || (data.queue && data.queue.length > 0));
         setDownloadTabWorking(isWorking);
+        if (data.is_downloading && data.current) {
+            updateTempLiveDownloadCard({
+                active: true,
+                title: _formatLiveDownloadTitle(data.current),
+                artist: data.current.custom_artist || "",
+                queuedCount: (data.queue || []).length
+            });
+        } else if (!data.is_downloading && !data.current) {
+            updateTempLiveDownloadCard({ active: false, queuedCount: 0 });
+        }
         if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
         if (typeof AudioPlayer !== "undefined" && typeof AudioPlayer.updateOnlineDownloadButtons === "function") {
             AudioPlayer.updateOnlineDownloadButtons();
@@ -258,16 +554,22 @@ let _wsLibraryUpdatedTimer = null;
                 clearTimeout(badgeResetTimer);
                 badgeResetTimer = null;
             }
-            startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg> Ajouter à la file d'attente`;
-            startBtn.className = "btn btn-success btn-large";
-            startBtn.disabled = false;
-            cancelBtn.style.display = "inline-flex";
-            cancelBtn.textContent = "Annuler en cours";
+            if (startBtn) {
+                startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg> Ajouter à la file d'attente`;
+                startBtn.className = "btn btn-success btn-large";
+                startBtn.disabled = false;
+            }
+            if (cancelBtn) {
+                cancelBtn.style.display = "inline-flex";
+                cancelBtn.textContent = "Annuler en cours";
+            }
         } else {
-            startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
-            startBtn.className = "btn btn-primary btn-large";
-            startBtn.disabled = false;
-            cancelBtn.style.display = "none";
+            if (startBtn) {
+                startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
+                startBtn.className = "btn btn-primary btn-large";
+                startBtn.disabled = false;
+            }
+            if (cancelBtn) cancelBtn.style.display = "none";
             if (badge && (badge.classList.contains("badge-downloading") || badge.classList.contains("badge-tagging"))) {
                 badge.className = "badge badge-idle";
                 badge.textContent = "Atelier";
@@ -277,6 +579,9 @@ let _wsLibraryUpdatedTimer = null;
     } else if (data.type === "status") {
         const status = data.status;
         const msg = data.message || "";
+        const progressTitleEl = document.getElementById("progress-title");
+        const progressSubtitleEl = document.getElementById("progress-subtitle");
+        const progressContainerEl = document.getElementById("progress-container");
 
         if (status === "started") {
             if (badgeResetTimer) {
@@ -285,22 +590,41 @@ let _wsLibraryUpdatedTimer = null;
             }
             setDownloadTabWorking(true);
             if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
-            badge.className = "badge badge-downloading";
-            badge.textContent = "Téléchargement";
-            badge.title = "Téléchargement en cours — Cliquer pour voir les détails (Onglet Téléchargement)";
-            document.getElementById("progress-title").textContent = "Téléchargement en cours...";
-            document.getElementById("progress-subtitle").textContent = msg;
-            startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg> Ajouter à la file d'attente`;
-            startBtn.className = "btn btn-success btn-large";
-            startBtn.style.display = "inline-flex";
-            startBtn.disabled = false;
-            cancelBtn.style.display = "inline-flex";
-            cancelBtn.textContent = "Annuler en cours";
-            document.getElementById("progress-container").style.display = "block";
+            if (badge) {
+                badge.className = "badge badge-downloading";
+                badge.textContent = "Téléchargement";
+                badge.title = "Téléchargement en cours — Cliquer pour voir les détails (Onglet Téléchargement)";
+            }
+            if (progressTitleEl) progressTitleEl.textContent = "Téléchargement en cours...";
+            if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
+            if (startBtn) {
+                startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg> Ajouter à la file d'attente`;
+                startBtn.className = "btn btn-success btn-large";
+                startBtn.style.display = "inline-flex";
+                startBtn.disabled = false;
+            }
+            if (cancelBtn) {
+                cancelBtn.style.display = "inline-flex";
+                cancelBtn.textContent = "Annuler en cours";
+            }
+            if (progressContainerEl) progressContainerEl.style.display = "block";
 
             // Détection du type de tâche en cours
             window.currentTaskIsPlaylist = !!data.is_playlist || (typeof isPlaylistUrlOrItem === "function" ? isPlaylistUrlOrItem(null, data.url) : false);
             window.currentTaskIsSingle = !!data.is_single;
+
+            // Carte live dédiée dans le Dossier Temporaire
+            updateTempLiveDownloadCard({
+                active: true,
+                title: _formatLiveDownloadTitle(window.currentDownloadingItem, data.title || data.url || ""),
+                artist: (window.currentDownloadingItem && window.currentDownloadingItem.custom_artist) || "",
+                phase: "downloading",
+                itemCurrent: null,
+                itemTotal: null,
+                percent: 0,
+                subtitle: "",
+                queuedCount: Number(data.remaining_in_queue || (window.currentDownloadQueue ? window.currentDownloadQueue.length : 0))
+            });
 
             // Réinitialisation visuelle de la barre de progression pour la nouvelle tâche
             const fillEl = document.getElementById("progress-fill");
@@ -322,52 +646,142 @@ let _wsLibraryUpdatedTimer = null;
                     itemCountEl.textContent = "Piste -- / --";
                 }
             }
+        } else if (status === "retry") {
+            setDownloadTabWorking(true);
+            if (progressTitleEl) progressTitleEl.textContent = "Rattrapage automatique en cours...";
+            if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
+            updateTempLiveDownloadCard({
+                active: true,
+                phase: "retry",
+                subtitle: msg
+            });
         } else if (status === "tagging") {
             if (badgeResetTimer) {
                 clearTimeout(badgeResetTimer);
                 badgeResetTimer = null;
             }
             setDownloadTabWorking(true);
-            badge.className = "badge badge-tagging";
-            badge.textContent = "Retaggage Kid3";
-            document.getElementById("progress-title").textContent = "Uniformisation des Tags...";
-            document.getElementById("progress-subtitle").textContent = msg;
+            if (badge) {
+                badge.className = "badge badge-tagging";
+                badge.textContent = "Retaggage Kid3";
+            }
+            if (progressTitleEl) progressTitleEl.textContent = "Uniformisation des Tags...";
+            if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
+            updateTempLiveDownloadCard({
+                active: true,
+                phase: "tagging",
+                percent: 100,
+                subtitle: msg
+            });
+        } else if (status === "cancelled") {
+            const remaining = data.remaining_in_queue || 0;
+            if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
+            if (typeof AudioPlayer !== "undefined" && typeof AudioPlayer.updateOnlineDownloadButtons === "function") {
+                if (AudioPlayer.currentAlbum && AudioPlayer.currentAlbum.online_item) {
+                    AudioPlayer.currentAlbum.online_item.status = null;
+                }
+                AudioPlayer.updateOnlineDownloadButtons();
+            }
+            if (remaining === 0) {
+                setDownloadTabWorking(false);
+                updateTempLiveDownloadCard({ active: false, queuedCount: 0, percent: 0, itemCurrent: null, itemTotal: null, subtitle: "" });
+                if (badge) {
+                    badge.className = "badge badge-idle";
+                    badge.textContent = "Atelier";
+                    badge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
+                }
+                if (progressTitleEl) progressTitleEl.textContent = _tempLiveTk("tempLive.toastCancelled", "Téléchargement annulé.");
+                if (progressSubtitleEl) progressSubtitleEl.textContent = "";
+                const fillEl = document.getElementById("progress-fill");
+                if (fillEl) fillEl.style.width = "0%";
+                const pctEl = document.getElementById("progress-percentage");
+                if (pctEl) pctEl.textContent = "0%";
+                if (startBtn) {
+                    startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
+                    startBtn.className = "btn btn-primary btn-large";
+                    startBtn.disabled = false;
+                }
+                if (cancelBtn) cancelBtn.style.display = "none";
+            } else {
+                updateTempLiveDownloadCard({
+                    active: true,
+                    phase: "downloading",
+                    percent: 0,
+                    itemCurrent: null,
+                    itemTotal: null,
+                    queuedCount: remaining
+                });
+            }
+            if (typeof showToast === "function") {
+                showToast(_tempLiveTk("tempLive.toastCancelled", "Téléchargement annulé."), "info");
+            }
         } else if (status === "finished") {
             const remaining = data.remaining_in_queue || 0;
+            if (remaining === 0) {
+                updateTempLiveDownloadCard({ active: false, queuedCount: 0, percent: 100 });
+            } else {
+                updateTempLiveDownloadCard({ active: true, queuedCount: remaining, percent: 100 });
+            }
             if (typeof loadLibrary === "function") loadLibrary();
             if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
 
             const isBusy = (typeof isReconstituteModalOpen === "function" ? isReconstituteModalOpen() : (window.isReconstituteModalOpen ? window.isReconstituteModalOpen() : false));
+            const activeEditorPath = window.currentAlbumPath || (typeof currentAlbumPath !== "undefined" ? currentAlbumPath : null);
+            const hasOpenEditorAlbum = Boolean(activeEditorPath);
+            const hasUnsavedEditorChanges = Boolean(
+                activeEditorPath &&
+                window.editorDirtyState &&
+                window.editorDirtyState[activeEditorPath]
+            );
+            const isOtherEditorSource = Boolean(
+                window.isCollectionEditorMode ||
+                (window.editorSourceMode && window.editorSourceMode !== "temp")
+            );
+            const canAutoLoadInEditor = Boolean(
+                data.album &&
+                data.album.album_dir &&
+                !isBusy &&
+                !isOtherEditorSource &&
+                !hasOpenEditorAlbum &&
+                !hasUnsavedEditorChanges
+            );
 
-            // Ne pas écraser l'album affiché dans l'éditeur si l'utilisateur est en pleine reconstitution
-            if (data.album && data.album.album_dir && !isBusy) {
-                if (typeof loadAlbumInEditor === "function") loadAlbumInEditor(data.album.album_dir);
-                if (typeof refreshAlbumNavList === "function") refreshAlbumNavList();
-            } else {
-                if (typeof refreshAlbumNavList === "function") refreshAlbumNavList();
+            // Ne jamais écraser un album déjà ouvert ou en cours d'édition dans l'Éditeur
+            if (canAutoLoadInEditor && typeof loadAlbumInEditor === "function") {
+                loadAlbumInEditor(data.album.album_dir);
             }
 
             if (remaining > 0) {
                 setDownloadTabWorking(true);
-                badge.className = "badge badge-downloading";
-                badge.textContent = `File (${remaining})`;
-                document.getElementById("progress-title").textContent = "Album terminé ! Enchaînement du suivant...";
-                document.getElementById("progress-subtitle").textContent = `${remaining} album(s) restant(s) dans la file d'attente.`;
-                document.getElementById("progress-fill").style.width = "100%";
-                document.getElementById("progress-percentage").textContent = "100%";
+                if (badge) {
+                    badge.className = "badge badge-downloading";
+                    badge.textContent = `File (${remaining})`;
+                }
+                if (progressTitleEl) progressTitleEl.textContent = "Album terminé ! Enchaînement du suivant...";
+                if (progressSubtitleEl) progressSubtitleEl.textContent = `${remaining} album(s) restant(s) dans la file d'attente.`;
+                const fillEl = document.getElementById("progress-fill");
+                if (fillEl) fillEl.style.width = "100%";
+                const pctEl = document.getElementById("progress-percentage");
+                if (pctEl) pctEl.textContent = "100%";
             } else {
                 setDownloadTabWorking(false);
-                badge.className = "badge badge-finished";
-                badge.textContent = "Prêt à Exporter";
-                badge.title = "Téléchargement terminé — Cliquer pour accéder à l'onglet Téléchargement";
-                document.getElementById("progress-title").textContent = "Téléchargement & uniformisation terminés !";
-                document.getElementById("progress-subtitle").textContent = msg;
-                startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
-                startBtn.className = "btn btn-primary btn-large";
-                startBtn.disabled = false;
-                cancelBtn.style.display = "none";
-                document.getElementById("progress-fill").style.width = "100%";
-                document.getElementById("progress-percentage").textContent = "100%";
+                if (badge) {
+                    badge.className = "badge badge-finished";
+                    badge.textContent = "Prêt à Exporter";
+                    badge.title = "Téléchargement terminé — Cliquer pour accéder à l'onglet Téléchargement";
+                }
+                if (progressTitleEl) progressTitleEl.textContent = "Téléchargement & uniformisation terminés !";
+                if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
+                if (startBtn) {
+                    startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
+                    startBtn.className = "btn btn-primary btn-large";
+                    startBtn.disabled = false;
+                }
+                if (cancelBtn) cancelBtn.style.display = "none";
+                const fillEl = document.getElementById("progress-fill");
+                if (fillEl) fillEl.style.width = "100%";
+                const pctEl = document.getElementById("progress-percentage");
+                if (pctEl) pctEl.textContent = "100%";
                 scheduleBadgeReset(5000);
             }
 
@@ -387,15 +801,10 @@ let _wsLibraryUpdatedTimer = null;
                     showToast(`✓ "${albumName}" téléchargé avec succès !`, "success");
                 }
             }
-            if (typeof loadExternalTempAlbums === "function") loadExternalTempAlbums();
-            if (typeof refreshAlbumNavList === "function") refreshAlbumNavList();
-            if (typeof updateTempTabBadge === "function") updateTempTabBadge();
         } else if (status === "queue_completed") {
             setDownloadTabWorking(false);
+            updateTempLiveDownloadCard({ active: false, queuedCount: 0 });
             if (typeof loadLibrary === "function") loadLibrary();
-            if (typeof refreshAlbumNavList === "function") refreshAlbumNavList();
-            if (typeof loadExternalTempAlbums === "function") loadExternalTempAlbums();
-            if (typeof updateTempTabBadge === "function") updateTempTabBadge();
             if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
             if (typeof AudioPlayer !== "undefined" && typeof AudioPlayer.updateOnlineDownloadButtons === "function") {
                 if (AudioPlayer.currentAlbum && AudioPlayer.currentAlbum.online_item) {
@@ -403,14 +812,18 @@ let _wsLibraryUpdatedTimer = null;
                 }
                 AudioPlayer.updateOnlineDownloadButtons();
             }
-            badge.className = "badge badge-finished";
-            badge.textContent = "File Terminée";
-            document.getElementById("progress-title").textContent = "Tous les téléchargements sont terminés !";
-            document.getElementById("progress-subtitle").textContent = msg;
-            startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
-            startBtn.className = "btn btn-primary btn-large";
-            startBtn.disabled = false;
-            cancelBtn.style.display = "none";
+            if (badge) {
+                badge.className = "badge badge-finished";
+                badge.textContent = "File Terminée";
+            }
+            if (progressTitleEl) progressTitleEl.textContent = "Tous les téléchargements sont terminés !";
+            if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
+            if (startBtn) {
+                startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
+                startBtn.className = "btn btn-primary btn-large";
+                startBtn.disabled = false;
+            }
+            if (cancelBtn) cancelBtn.style.display = "none";
             scheduleBadgeReset(5000);
         } else if (status === "warning") {
             const reason = data.reason;
@@ -481,20 +894,25 @@ let _wsLibraryUpdatedTimer = null;
 
             if (remaining === 0) {
                 setDownloadTabWorking(false);
+                updateTempLiveDownloadCard({ active: false, queuedCount: 0 });
                 if (typeof loadLibrary === "function") loadLibrary();
-                badge.className = "badge badge-idle";
-                badge.textContent = reason === "bot_detected" ? "Anti-Bot" : "Erreur";
-                badge.title = reason === "bot_detected" ? "Téléchargement bloqué par la protection anti-bot YouTube" : "Erreur lors de l'opération";
-                document.getElementById("progress-title").textContent = reason === "bot_detected" ? "Téléchargement bloqué par YouTube (Anti-Bot)" : "Erreur lors de l'opération";
-                document.getElementById("progress-subtitle").textContent = msg;
-                startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
-                startBtn.className = "btn btn-primary btn-large";
-                startBtn.disabled = false;
-                cancelBtn.style.display = "none";
+                if (badge) {
+                    badge.className = "badge badge-idle";
+                    badge.textContent = reason === "bot_detected" ? "Anti-Bot" : "Erreur";
+                    badge.title = reason === "bot_detected" ? "Téléchargement bloqué par la protection anti-bot YouTube" : "Erreur lors de l'opération";
+                }
+                if (progressTitleEl) progressTitleEl.textContent = reason === "bot_detected" ? "Téléchargement bloqué par YouTube (Anti-Bot)" : "Erreur lors de l'opération";
+                if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
+                if (startBtn) {
+                    startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> Lancer le Téléchargement`;
+                    startBtn.className = "btn btn-primary btn-large";
+                    startBtn.disabled = false;
+                }
+                if (cancelBtn) cancelBtn.style.display = "none";
             }
         }
     } else if (data.type === "log") {
-        appendLogLine(data.text);
+        appendLogLine(data.text, Boolean(data.is_progress));
         if (data.progress) {
             updateProgress(data.progress);
         }
@@ -636,22 +1054,38 @@ window.renderQueue = renderQueue;
 // ===================================================
 // Affichage des journaux d'exécution
 // ===================================================
-function appendLogLine(text) {
+function appendLogLine(text, isProgress = false) {
     const consoleBody = document.getElementById("console-output");
     if (!consoleBody) return;
-    const line = document.createElement("div");
-    line.className = "log-line";
+    const rawText = String(text || "");
+    const progressLine = Boolean(isProgress || /^\[download\]\s+\d{1,3}(?:\.\d+)?%/.test(rawText.trim()));
 
-    if (text.includes("[download]") || text.includes("[ExtractAudio]")) {
-        line.classList.add("log-info");
-    } else if (text.includes("ERROR") || text.includes("Erreur") || text.includes("WARNING")) {
-        line.classList.add(text.includes("ERROR") ? "log-error" : "log-warn");
-    } else if (text.includes("Kid3") || text.includes("Succès") || text.includes("SoundStash")) {
-        line.classList.add("log-success");
+    if (progressLine && consoleBody.lastElementChild && consoleBody.lastElementChild.classList.contains("log-line-progress")) {
+        consoleBody.lastElementChild.textContent = rawText;
+        consoleBody.scrollTop = consoleBody.scrollHeight;
+        return;
     }
 
-    line.textContent = text;
+    const line = document.createElement("div");
+    line.className = progressLine ? "log-line log-info log-line-progress" : "log-line";
+
+    if (!progressLine) {
+        if (rawText.includes("[download]") || rawText.includes("[ExtractAudio]")) {
+            line.classList.add("log-info");
+        } else if (rawText.includes("ERROR") || rawText.includes("Erreur") || rawText.includes("WARNING")) {
+            line.classList.add(rawText.includes("ERROR") ? "log-error" : "log-warn");
+        } else if (rawText.includes("Kid3") || rawText.includes("Succès") || rawText.includes("SoundStash")) {
+            line.classList.add("log-success");
+        }
+    }
+
+    line.textContent = rawText;
     consoleBody.appendChild(line);
+
+    while (consoleBody.childElementCount > MAX_CONSOLE_LOG_LINES) {
+        consoleBody.removeChild(consoleBody.firstElementChild);
+    }
+
     consoleBody.scrollTop = consoleBody.scrollHeight;
 }
 window.appendLogLine = appendLogLine;
@@ -660,11 +1094,14 @@ window.appendLogLine = appendLogLine;
 // Progression de téléchargement
 // ===================================================
 function updateProgress(p) {
+    if (!p || typeof p !== "object") return;
+    const livePatch = {};
     if (p.percent !== undefined) {
         const fillEl = document.getElementById("progress-fill");
         const pctEl = document.getElementById("progress-percentage");
         if (fillEl) fillEl.style.width = `${p.percent}%`;
         if (pctEl) pctEl.textContent = `${p.percent.toFixed(1)}%`;
+        livePatch.percent = p.percent;
     }
     if (p.speed) {
         const speedEl = document.getElementById("progress-speed");
@@ -685,6 +1122,16 @@ function updateProgress(p) {
         } else if (window.currentTaskIsPlaylist && (itemCountEl.textContent === "Piste -- / --" || itemCountEl.textContent === "")) {
             itemCountEl.textContent = "Playlist";
         }
+    }
+    if (p.item_current && p.item_total) {
+        livePatch.itemCurrent = p.item_current;
+        livePatch.itemTotal = p.item_total;
+        if (_tempLiveDownloadState.phase === "retry") {
+            livePatch.phase = "downloading";
+        }
+    }
+    if (_tempLiveDownloadState.active && Object.keys(livePatch).length > 0) {
+        updateTempLiveDownloadCard(livePatch);
     }
 }
 window.updateProgress = updateProgress;

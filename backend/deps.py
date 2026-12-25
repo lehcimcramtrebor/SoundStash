@@ -148,7 +148,7 @@ def _build_cover_url(path_or_str: Union[Path, str], cover_file: Optional[str] = 
             pass
     return f"/api/audio/cover?path={encoded}&v={v}" if v else f"/api/audio/cover?path={encoded}"
 
-RESERVED_TEMP_SCAN_EXCLUDES = {"previews", ".cache", "cache", "_cache", "_external", "_hors_analyse", "updates"}
+RESERVED_TEMP_SCAN_EXCLUDES = {"previews", ".cache", "cache", "_cache", "_external", "_hors_analyse", "updates", ".downloading"}
 
 
 def _collect_album_media_files(album_dir: Path, extensions: set) -> List[Path]:

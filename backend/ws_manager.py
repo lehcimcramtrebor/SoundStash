@@ -11,6 +11,7 @@ from backend.library_sync import (
     set_library_updated_callback,
     set_sync_event_callback,
     set_sync_status_callback,
+    set_temp_updated_callback,
 )
 from backend.logger import get_logger
 from backend.video_sync import set_video_status_callback, set_video_sync_callback
@@ -107,6 +108,18 @@ def dispatch_library_updated():
 
 
 set_library_updated_callback(dispatch_library_updated)
+
+
+def dispatch_temp_updated():
+    """Notifie les clients WebSocket d'un changement dans le dossier temporaire sans invalider la collection maître."""
+    payload = {
+        "type": "temp_updated",
+        "timestamp": time.time()
+    }
+    _dispatch_ws_payload(payload, "dispatch_temp_updated")
+
+
+set_temp_updated_callback(dispatch_temp_updated)
 
 
 def dispatch_cover_restoration(payload: dict):

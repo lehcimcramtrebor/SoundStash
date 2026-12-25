@@ -26,14 +26,23 @@ def extract_track_num(track: dict) -> Optional[int]:
     return None
 
 
-def check_track_gaps(tracks: list) -> tuple[list[int], int]:
+def check_track_gaps(tracks: list, expected_total: int = 0) -> tuple[list[int], int]:
     """
     Vérifie s'il y a des trous dans la numérotation des pistes.
     Retourne (liste_des_pistes_manquantes, max_track_num).
     Exemple: pour des pistes 01, 03, 04 -> ([2], 4).
+    Prend également en compte expected_total (ex. depuis .album_meta.json)
+    ainsi que les Singles/EPs de 2 pistes dont 1 seule piste a réussi.
     """
-    if not tracks or len(tracks) <= 1:
-        return [], len(tracks)
+    try:
+        exp_total = max(0, int(expected_total or 0))
+    except (TypeError, ValueError):
+        exp_total = 0
+
+    if not tracks:
+        if 0 < exp_total <= 50:
+            return list(range(1, exp_total + 1)), exp_total
+        return [], 0
 
     track_nums = set()
     total_from_meta = 0
@@ -45,13 +54,24 @@ def check_track_gaps(tracks: list) -> tuple[list[int], int]:
         m = re.match(r"^\d+/(\d+)$", str(tn).strip())
         if m:
             total_from_meta = max(total_from_meta, int(m.group(1)))
+        tt = t.get("total_tracks")
+        if tt is not None and str(tt).strip().isdigit():
+            total_from_meta = max(total_from_meta, int(str(tt).strip()))
+
+    effective_total = max(total_from_meta, exp_total)
 
     if not track_nums:
+        if effective_total > len(tracks) and effective_total <= len(tracks) + 50:
+            return list(range(len(tracks) + 1, effective_total + 1)), effective_total
         return [], len(tracks)
 
     max_num = max(track_nums)
-    if total_from_meta > max_num:
-        max_num = total_from_meta
+    if effective_total > max_num:
+        max_num = effective_total
+
+    # Court-circuit uniquement pour un vrai titre unique (1 piste présente, total attendu <= 1 et numéro <= 1)
+    if len(tracks) <= 1 and max_num <= 1:
+        return [], len(tracks)
 
     # Si max_num est disproportionné par rapport au nombre de pistes
     if max_num > len(tracks) + 50:
@@ -286,22 +306,31 @@ def get_album_info(album_dir: Path | str) -> dict:
             genre = auto_alb_g
 
     # Alignement avec .album_meta.json si présent (priorité tags explicites de l'album)
+    meta_expected_total = 0
     if album_meta_file.exists():
         try:
             with open(album_meta_file, "r", encoding="utf-8") as amf:
                 amd = json.load(amf)
-            if amd.get("year"):
-                year = str(amd["year"]).strip()
-            if amd.get("genre") and (not genre or is_generic_or_empty_genre(genre)):
-                genre = str(amd["genre"]).strip()
-            if amd.get("artist") and (not album_artist or album_artist in ("Artiste inconnu", "Various Artists")):
-                album_artist = str(amd["artist"]).strip()
+            if isinstance(amd, dict):
+                if amd.get("year"):
+                    year = str(amd["year"]).strip()
+                if amd.get("genre") and (not genre or is_generic_or_empty_genre(genre)):
+                    genre = str(amd["genre"]).strip()
+                if amd.get("artist") and (not album_artist or album_artist in ("Artiste inconnu", "Various Artists")):
+                    album_artist = str(amd["artist"]).strip()
+                meta_tracks = amd.get("tracks")
+                raw_expected = amd.get("total_tracks") or (len(meta_tracks) if isinstance(meta_tracks, list) else 0)
+                if raw_expected:
+                    try:
+                        meta_expected_total = max(0, int(raw_expected))
+                    except (TypeError, ValueError):
+                        meta_expected_total = 0
         except Exception:
             pass
 
-    missing_tracks, max_track = check_track_gaps(tracks)
+    missing_tracks, max_track = check_track_gaps(tracks, expected_total=meta_expected_total)
     warning = None
-    if missing_tracks and not is_playlist_folder:
+    if missing_tracks and not is_playlist_folder and not is_single_file_mode:
         missing_str = ", ".join(f"{n:02d}" for n in missing_tracks)
         warning = f"Pistes manquantes détectées ({len(missing_tracks)}) : {missing_str}. L'album ou la playlist semble incomplet sur la source."
 

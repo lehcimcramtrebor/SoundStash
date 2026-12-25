@@ -1815,6 +1815,10 @@ function setupAlbumPreview() {
             const cleanTitles = currentConfig.clean_titles !== false;
 
             const isPlaylist = isPlaylistUrlOrItem(currentPreviewAlbum, currentPreviewAlbum ? currentPreviewAlbum.url : null);
+            const previewAlbumTitle = currentPreviewAlbum && currentPreviewAlbum.title ? String(currentPreviewAlbum.title).trim() : null;
+            const previewRawArtist = currentPreviewAlbum && currentPreviewAlbum.artist ? String(currentPreviewAlbum.artist).trim() : "";
+            const previewAlbumArtist = (previewRawArtist && previewRawArtist.toLowerCase() !== "artiste inconnu") ? previewRawArtist : null;
+            const previewAlbumYear = currentPreviewAlbum && currentPreviewAlbum.year ? String(currentPreviewAlbum.year).trim() : null;
 
             const res = await fetch("/api/download", {
                 method: "POST",
@@ -1828,8 +1832,9 @@ function setupAlbumPreview() {
                     naming_pattern: namingPattern,
                     clean_titles: cleanTitles,
                     is_playlist: isPlaylist,
-                    custom_album: isPlaylist ? currentPreviewAlbum.title : null,
-                    custom_artist: isPlaylist ? currentPreviewAlbum.artist : null,
+                    custom_album: previewAlbumTitle,
+                    custom_artist: previewAlbumArtist,
+                    custom_year: previewAlbumYear,
                     thumbnail_url: currentPreviewAlbum.thumbnail || null
                 })
             });

@@ -158,6 +158,16 @@
     "ytAuth.toastDeleted": "Session YouTube supprimée et déconnectée. Mode anonyme réactivé.",
     "portableStorage.badge": "Sauvegarde portable active (.soundstash)",
     "portableStorage.description": "Playlists, statistiques d'écoute et radios sauvegardées avec la bibliothèque",
-    "portableStorage.tooltip": "Dossier portable actif : {path}"
+    "portableStorage.tooltip": "Dossier portable actif : {path}",
+    "tempLive.badge": "Téléchargement en cours",
+    "tempLive.badgeRetry": "Rattrapage automatique",
+    "tempLive.badgeTagging": "Uniformisation des tags",
+    "tempLive.trackProgress": "Piste {current}/{total} • {percent}%",
+    "tempLive.singleProgress": "Progression • {percent}%",
+    "tempLive.preparing": "Préparation du téléchargement…",
+    "tempLive.queueMore": "+{count} en file d'attente",
+    "tempLive.viewDetailsBtn": "Voir la progression",
+    "tempLive.cancelBtn": "Annuler",
+    "tempLive.toastCancelled": "Téléchargement annulé."
   }
 }

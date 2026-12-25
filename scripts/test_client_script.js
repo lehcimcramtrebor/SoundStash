@@ -1895,6 +1895,241 @@
             }
         }
 
+        // 32. Lot 1 Atelier : Stabilité Pastille Temp, Debounce WS, Protection Éditeur, Carte Live & Console Cap
+        {
+            const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+            const tempBadge = document.getElementById("temp-count-badge");
+            const tempGrid = document.getElementById("temp-albums-grid");
+            const consoleBody = document.getElementById("console-output");
+
+            const origFetchLot1 = window.fetch;
+            const origLoadLibrary = window.loadLibrary;
+            const origLoadAlbumInEditor = window.loadAlbumInEditor;
+            const origRefreshSearchBadges = window.refreshSearchBadges;
+            const origLoadCollectionAlbums = window.loadCollectionAlbumsForEditor;
+            const origLoadGenreBatch = window.loadGenreBatchAlbums;
+            const origLoadCoversGallery = window.loadCoversGalleryAlbums;
+            const origEnsureSuggestions = window.ensureLibraryTagSuggestions;
+            const origShowToastLot1 = window.showToast;
+            const origCurrentAlbumPath = window.currentAlbumPath;
+            const origIsCollectionMode = window.isCollectionEditorMode;
+            const origEditorSourceMode = window.editorSourceMode;
+            const origEditorDirtyState = window.editorDirtyState ? { ...window.editorDirtyState } : {};
+            const origPlayerInvalidate = window.AudioPlayer ? window.AudioPlayer.invalidateAlbumCache : null;
+            const origPlayerLoadLib = window.AudioPlayer ? window.AudioPlayer.loadLibraryData : null;
+            const origPlayerSource = window.AudioPlayer ? window.AudioPlayer.librarySource : "library";
+            const origConsoleHtml = consoleBody ? consoleBody.innerHTML : "";
+            const origBadgeDisplay = tempBadge ? tempBadge.style.display : "";
+            const origBadgeText = tempBadge ? tempBadge.textContent : "";
+
+            try {
+                // 32.1 updateTempTabBadge() sans argument ne masque JAMAIS la pastille et déduplique /api/albums
+                let albumsFetchCount = 0;
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/albums") && !url.includes("/external")) {
+                        albumsFetchCount++;
+                        await waitMs(40);
+                        return {
+                            ok: true,
+                            status: 200,
+                            json: async () => ({
+                                temp_albums: [
+                                    { name: "Album A", path: "C:\\Temp\\Album A", track_count: 10 },
+                                    { name: "Album B", path: "C:\\Temp\\Album B", track_count: 8 },
+                                    { name: "Album C", path: "C:\\Temp\\Album C", track_count: 12 }
+                                ]
+                            })
+                        };
+                    }
+                    return origFetchLot1(url, init);
+                };
+
+                window.updateTempTabBadge(3);
+                const visibleAfterNumeric = Boolean(tempBadge && tempBadge.style.display !== "none" && tempBadge.textContent === "3");
+                // Appels sans argument en rafale -> ne doit JAMAIS masquer la pastille et 1 seul fetch dédupliqué
+                window.updateTempTabBadge();
+                const stillVisibleSync = Boolean(tempBadge && tempBadge.style.display !== "none" && tempBadge.textContent === "3");
+                window.updateTempTabBadge();
+                await waitMs(100);
+                const stillVisibleAfterFetch = Boolean(tempBadge && tempBadge.style.display !== "none" && tempBadge.textContent === "3");
+
+                assert(
+                    "Lot 1 — updateTempTabBadge() sans argument ne masque pas la pastille et déduplique /api/albums",
+                    visibleAfterNumeric && stillVisibleSync && stillVisibleAfterFetch && albumsFetchCount === 1,
+                    `afterNum=${visibleAfterNumeric}, syncVisible=${stillVisibleSync}, postFetch=${stillVisibleAfterFetch}, fetchCount=${albumsFetchCount}`
+                );
+
+                // 32.2 Debounce réel sur temp_updated (sans invalider Collection Maître) et library_updated
+                let loadLibraryCalls = 0;
+                let invalidateCacheCalls = 0;
+                let playerLoadLibCalls = 0;
+                window.loadLibrary = async () => { loadLibraryCalls++; };
+                window.refreshSearchBadges = () => {};
+                window.loadCollectionAlbumsForEditor = () => {};
+                window.loadGenreBatchAlbums = () => {};
+                window.loadCoversGalleryAlbums = () => {};
+                window.ensureLibraryTagSuggestions = () => {};
+                if (window.AudioPlayer) {
+                    window.AudioPlayer.librarySource = "library";
+                    window.AudioPlayer.invalidateAlbumCache = () => { invalidateCacheCalls++; };
+                    window.AudioPlayer.loadLibraryData = () => { playerLoadLibCalls++; };
+                }
+
+                for (let i = 0; i < 5; i++) {
+                    window.handleWsEvent({ type: "temp_updated", timestamp: Date.now() + i });
+                }
+                const zeroBeforeTempDebounce = loadLibraryCalls === 0;
+                await waitMs(450);
+                const singleTempDebounceCall = loadLibraryCalls === 1;
+                const noMasterCacheInvalidation = invalidateCacheCalls === 0 && playerLoadLibCalls === 0;
+
+                assert(
+                    "Lot 1 — Debounce réel sur temp_updated : 5 rafales -> 1 seul refresh, 0 invalidation Collection Maître",
+                    zeroBeforeTempDebounce && singleTempDebounceCall && noMasterCacheInvalidation,
+                    `before=${zeroBeforeTempDebounce}, calls=${loadLibraryCalls}, invalidate=${invalidateCacheCalls}, playerLoad=${playerLoadLibCalls}`
+                );
+
+                loadLibraryCalls = 0;
+                invalidateCacheCalls = 0;
+                playerLoadLibCalls = 0;
+                for (let i = 0; i < 5; i++) {
+                    window.handleWsEvent({ type: "library_updated", timestamp: Date.now() + i });
+                }
+                const zeroBeforeLibDebounce = loadLibraryCalls === 0 && invalidateCacheCalls === 0;
+                await waitMs(600);
+                assert(
+                    "Lot 1 — Debounce réel sur library_updated : 5 rafales regroupées en 1 seule exécution",
+                    zeroBeforeLibDebounce && loadLibraryCalls === 1 && invalidateCacheCalls === 1 && playerLoadLibCalls === 1,
+                    `before=${zeroBeforeLibDebounce}, loadLib=${loadLibraryCalls}, invalidate=${invalidateCacheCalls}, playerLoad=${playerLoadLibCalls}`
+                );
+
+                // 32.3 Non-écrasement d'un album déjà ouvert dans l'Éditeur lors d'un événement 'finished'
+                let editorLoadCalls = [];
+                window.loadAlbumInEditor = (dir) => { editorLoadCalls.push(dir); };
+                window.showToast = () => {};
+                window.isCollectionEditorMode = false;
+                window.editorSourceMode = "temp";
+                window.currentAlbumPath = "C:\\MockTemp\\OpenAlbum";
+                currentAlbumPath = "C:\\MockTemp\\OpenAlbum";
+
+                window.handleWsEvent({
+                    type: "status",
+                    status: "finished",
+                    message: "Terminé",
+                    remaining_in_queue: 0,
+                    album: { album_dir: "C:\\MockTemp\\NewlyDownloaded", album_name: "NewlyDownloaded" }
+                });
+                const protectedOpenEditor = editorLoadCalls.length === 0;
+
+                // En revanche, si aucun album n'est ouvert, auto-chargement autorisé
+                window.currentAlbumPath = null;
+                currentAlbumPath = null;
+                window.handleWsEvent({
+                    type: "status",
+                    status: "finished",
+                    message: "Terminé",
+                    remaining_in_queue: 0,
+                    album: { album_dir: "C:\\MockTemp\\AutoLoaded", album_name: "AutoLoaded" }
+                });
+                const autoLoadedWhenEmpty = editorLoadCalls.length === 1 && editorLoadCalls[0] === "C:\\MockTemp\\AutoLoaded";
+
+                assert(
+                    "Lot 1 — Éditeur protégé : 'finished' n'écrase jamais un album ouvert, auto-charge si vide",
+                    protectedOpenEditor && autoLoadedWhenEmpty,
+                    `protectedOpen=${protectedOpenEditor}, autoLoadedWhenEmpty=${autoLoadedWhenEmpty}, calls=${JSON.stringify(editorLoadCalls)}`
+                );
+
+                // 32.4 Carte live #temp-live-download-card (started -> progress -> cancelled) + Console in-place & cap 250
+                window.handleWsEvent({
+                    type: "queue_update",
+                    is_downloading: true,
+                    current: { id: "lot1t", title: "Live Album", custom_artist: "Live Artist", format: "m4a", quality: "auto" },
+                    queue: []
+                });
+                window.handleWsEvent({
+                    type: "status",
+                    status: "started",
+                    url: "https://music.youtube.com/playlist?list=OLAK5uy_live",
+                    message: "Démarrage...",
+                    remaining_in_queue: 0
+                });
+                window.handleWsEvent({
+                    type: "log",
+                    text: "[download] Downloading item 2 of 4",
+                    is_progress: false,
+                    progress: { item_current: 2, item_total: 4 }
+                });
+                window.handleWsEvent({
+                    type: "log",
+                    text: "[download]  50.0% of 4.00MiB at 2.00MiB/s ETA 00:01",
+                    is_progress: true,
+                    progress: { percent: 50.0, speed: "2.00MiB/s", eta: "00:01" }
+                });
+
+                const liveCardVisible = Boolean(tempGrid && tempGrid.querySelector("#temp-live-download-card"));
+                const liveCardMeta = tempGrid?.querySelector("#temp-live-download-card .temp-live-dl-meta")?.textContent || "";
+                const liveCardShowsTrackAndPct = liveCardMeta.includes("2/4") && liveCardMeta.includes("50%");
+
+                window.handleWsEvent({
+                    type: "status",
+                    status: "cancelled",
+                    message: "Téléchargement annulé.",
+                    remaining_in_queue: 0
+                });
+                const liveCardRemovedOnCancel = Boolean(tempGrid && !tempGrid.querySelector("#temp-live-download-card"));
+
+                let consoleCapOk = true;
+                if (consoleBody) {
+                    consoleBody.innerHTML = "";
+                    for (let i = 0; i < 270; i++) {
+                        window.appendLogLine(`[SoundStash] Ligne ${i}`, false);
+                    }
+                    const countAfterCap = consoleBody.childElementCount;
+                    window.appendLogLine("[download]  10.0% of 5.00MiB", true);
+                    window.appendLogLine("[download]  45.0% of 5.00MiB", true);
+                    window.appendLogLine("[download]  90.0% of 5.00MiB", true);
+                    const countAfterProgress = consoleBody.childElementCount;
+                    const lastLineText = consoleBody.lastElementChild ? consoleBody.lastElementChild.textContent : "";
+                    consoleCapOk = countAfterCap === 250 && countAfterProgress === 250 && lastLineText.includes("90.0%");
+                }
+
+                assert(
+                    "Lot 1 — Carte live temporaire (Piste 2/4 • 50%, retrait sur cancelled) & console plafonnée à 250 lignes en place",
+                    liveCardVisible && liveCardShowsTrackAndPct && liveCardRemovedOnCancel && consoleCapOk,
+                    `visible=${liveCardVisible}, meta='${liveCardMeta}', removedOnCancel=${liveCardRemovedOnCancel}, consoleCapOk=${consoleCapOk}`
+                );
+            } finally {
+                window.fetch = origFetchLot1;
+                window.loadLibrary = origLoadLibrary;
+                window.loadAlbumInEditor = origLoadAlbumInEditor;
+                window.refreshSearchBadges = origRefreshSearchBadges;
+                window.loadCollectionAlbumsForEditor = origLoadCollectionAlbums;
+                window.loadGenreBatchAlbums = origLoadGenreBatch;
+                window.loadCoversGalleryAlbums = origLoadCoversGallery;
+                window.ensureLibraryTagSuggestions = origEnsureSuggestions;
+                window.showToast = origShowToastLot1;
+                window.currentAlbumPath = origCurrentAlbumPath;
+                currentAlbumPath = origCurrentAlbumPath;
+                window.isCollectionEditorMode = origIsCollectionMode;
+                window.editorSourceMode = origEditorSourceMode;
+                window.editorDirtyState = origEditorDirtyState;
+                if (window.AudioPlayer) {
+                    window.AudioPlayer.librarySource = origPlayerSource;
+                    if (origPlayerInvalidate) window.AudioPlayer.invalidateAlbumCache = origPlayerInvalidate;
+                    if (origPlayerLoadLib) window.AudioPlayer.loadLibraryData = origPlayerLoadLib;
+                }
+                if (typeof window.updateTempLiveDownloadCard === "function") {
+                    window.updateTempLiveDownloadCard({ active: false, queuedCount: 0, percent: 0, itemCurrent: null, itemTotal: null, subtitle: "" });
+                }
+                if (consoleBody) consoleBody.innerHTML = origConsoleHtml;
+                if (tempBadge) {
+                    tempBadge.style.display = origBadgeDisplay;
+                    tempBadge.textContent = origBadgeText;
+                }
+                await waitMs(500);
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

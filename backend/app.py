@@ -10,7 +10,7 @@ from starlette.responses import Response
 
 from backend.config import APP_VERSION, FRONTEND_DIR, config
 from backend.deps import sync_portable_storage_managers
-from backend.downloader import download_manager
+from backend.downloader import cleanup_orphan_staging_dirs, download_manager
 from backend.library_indexer import library_indexer
 from backend.library_sync import heal_album_covers, library_watcher
 from backend.logger import get_logger
@@ -51,6 +51,12 @@ async def app_startup_sync_watcher():
             logger.info("Gestionnaire d'exceptions asyncio Windows (anti-WinError 10054 veille) activé.")
         except Exception as e:
             logger.debug(f"Impossible d'activer silence_winerror_10054: {e}")
+    try:
+        purged_staging = await asyncio.to_thread(cleanup_orphan_staging_dirs)
+        if purged_staging > 0:
+            logger.info(f"Nettoyage au démarrage : {purged_staging} dossier(s) de staging orphelin(s) purgé(s).")
+    except Exception as e:
+        logger.debug(f"Erreur nettoyage staging au démarrage: {e}")
     if not library_watcher.is_alive():
         library_watcher.start()
     if getattr(config, "auto_update_yt_dlp", True):

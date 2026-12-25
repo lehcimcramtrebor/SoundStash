@@ -1412,6 +1412,83 @@ textarea:focus {
     border-left: 4px solid var(--warning);
 }
 
+.album-card-temp-live {
+    border-left: 4px solid var(--accent);
+    background: linear-gradient(135deg, var(--bg-surface-elevated) 0%, var(--accent-soft) 100%);
+    border-color: var(--accent-border);
+    box-shadow: 0 6px 20px var(--accent-glow);
+}
+
+.album-card-temp-live:hover {
+    transform: translateY(-2px);
+}
+
+.temp-live-dl-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.temp-live-dl-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent-text, var(--accent));
+}
+
+.temp-live-dl-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent-glow);
+    animation: status-pulse 1.4s infinite ease-in-out;
+}
+
+.temp-live-dl-queue-badge {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: var(--bg-surface);
+    border: 1px solid var(--border-color);
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+.temp-live-dl-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--bg-input);
+    overflow: hidden;
+    margin: 8px 0 12px 0;
+}
+
+.temp-live-dl-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent) 0%, var(--accent-hover) 100%);
+    transition: width 0.2s ease-out;
+}
+
+[data-theme="light"] .album-card-temp-live,
+body.light-mode .album-card-temp-live {
+    background: linear-gradient(135deg, var(--bg-surface-elevated) 0%, var(--accent-soft) 100%);
+    border-color: var(--accent-border);
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
 .album-card-exported {
     border-left: 4px solid var(--success);
 }

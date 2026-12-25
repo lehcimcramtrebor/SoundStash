@@ -225,6 +225,139 @@ function setupLibrary() {
     }
 }
 
+function createTempAlbumCard(album) {
+    const card = document.createElement("div");
+    card.className = "album-card album-card-temp";
+    card.setAttribute("data-path", album.path);
+    card.dataset.path = album.path;
+    card.dataset.trackCount = String(album.track_count || 0);
+    card.dataset.albumName = album.name || "";
+
+    const isVideo = Boolean(album.is_video || (album.name && (album.name.toLowerCase().includes("[vidéo]") || album.name.toLowerCase().includes("[video]") || album.name.toLowerCase().includes("[concert]"))));
+    const isConcert = Boolean(album.is_concert || (album.name && (album.name.toLowerCase().includes("[concert]") || (isVideo && (album.name.toLowerCase().includes("concert") || album.name.toLowerCase().includes("live") || album.name.toLowerCase().includes("tour") || album.name.toLowerCase().includes("bercy"))))));
+
+    card.innerHTML = `
+        <div>
+            <h3 class="album-card-title">${escapeHtml(album.name)}</h3>
+            <p class="album-card-meta">${album.track_count} piste(s) — En attente d'export</p>
+        </div>
+        <div class="album-card-actions">
+            ${isConcert ? `
+                <button class="btn btn-warning btn-sm btn-watch-concert-temp" data-path="${escapeHtml(album.path)}" title="Regarder ce concert vidéo en plein écran">🎸 Regarder le concert</button>
+            ` : isVideo ? `
+                <button class="btn btn-video-accent btn-sm btn-watch-temp" data-path="${escapeHtml(album.path)}" title="Regarder ce clip vidéo en plein écran">🎬 Regarder la vidéo</button>
+            ` : `
+                <button class="btn btn-secondary btn-sm btn-listen-temp" data-path="${escapeHtml(album.path)}" title="Écouter cet album dans le Lecteur Audio">▶ Écouter</button>
+            `}
+            <button class="btn btn-primary btn-sm btn-edit" data-path="${escapeHtml(album.path)}">Éditer / Tags</button>
+            <button class="btn btn-secondary btn-sm btn-temp-export-cart" title="Ajouter cet album ou vidéo au panier d'export de l'Atelier">📦 Exporter</button>
+            <button class="btn btn-secondary btn-sm btn-folder" data-path="${escapeHtml(album.path)}" title="Ouvrir le dossier">Dossier</button>
+            <button class="btn btn-danger btn-sm btn-delete-temp" data-path="${escapeHtml(album.path)}" title="Supprimer du temporaire">Supprimer</button>
+        </div>
+    `;
+
+    const watchBtn = card.querySelector(".btn-watch-concert-temp, .btn-watch-temp");
+    if (watchBtn) {
+        watchBtn.addEventListener("click", async () => {
+            if (typeof window.captureAudioStateBeforeVideo === "function") {
+                window.captureAudioStateBeforeVideo();
+            }
+            try {
+                const res = await fetch(`/api/album/info?path=${encodeURIComponent(album.path)}`);
+                if (res.ok) {
+                    const info = await res.json();
+                    const vidTrack = (info.tracks || []).find(t => t.is_video || t.type === "video" || /\.(mp4|mkv|webm)$/i.test(t.filepath || t.path || "")) || (info.tracks && info.tracks[0]);
+                    if (vidTrack) {
+                        const vPath = vidTrack.filepath || vidTrack.path;
+                        openLocalVideoModal({
+                            title: vidTrack.title || album.name,
+                            artist: vidTrack.artist || info.album_artist || "Artiste",
+                            path: vPath,
+                            rel_path: vPath,
+                            is_concert: isConcert,
+                            thumbnail: `/api/videos/thumbnail?path=${encodeURIComponent(vPath)}`
+                        });
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.warn("Erreur lecture vidéo directe:", e);
+            }
+            AudioPlayer.loadAlbum(album.path, 0, true);
+            switchTab("tab-player");
+        });
+    }
+
+    const listenBtn = card.querySelector(".btn-listen-temp");
+    if (listenBtn) {
+        listenBtn.addEventListener("click", () => {
+            AudioPlayer.loadAlbum(album.path, 0, false);
+            switchTab("tab-player");
+        });
+    }
+
+    const tempCartBtn = card.querySelector(".btn-temp-export-cart");
+    if (tempCartBtn) {
+        tempCartBtn.addEventListener("click", () => {
+            if (typeof window.addToExportCart === "function") {
+                window.addToExportCart({
+                    type: isVideo ? "video" : "album",
+                    path: album.path,
+                    title: card.dataset.albumName || album.name,
+                    artist: album.artist || "Artiste",
+                    album: card.dataset.albumName || album.name,
+                    tracks_count: Number(card.dataset.trackCount || album.track_count || 1)
+                });
+            }
+        });
+    }
+
+    card.querySelector(".btn-edit").addEventListener("click", () => {
+        loadAlbumInEditor(album.path, false);
+        switchTab("tab-editor");
+    });
+
+    card.querySelector(".btn-folder").addEventListener("click", async () => {
+        await fetch("/api/album/open-folder", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ path: album.path })
+        });
+    });
+
+    card.querySelector(".btn-delete-temp").addEventListener("click", async () => {
+        const displayName = card.dataset.albumName || album.name;
+        const confirmed = await showModalConfirm(
+            "Supprimer l'album temporaire",
+            `Supprimer définitivement cet album du dossier temporaire ?\n\n${displayName}`,
+            "Supprimer",
+            true
+        );
+        if (confirmed) {
+            releaseMediaHandlesForPath(album.path);
+            await fetch("/api/album/temp", {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ path: album.path })
+            });
+            if (isPathEqualOrDescendant(currentAlbumPath, album.path)) {
+                resetEditorState();
+                await refreshAlbumNavList();
+                if (tempAlbumsList && tempAlbumsList.length > 0) {
+                    currentAlbumIndex = 0;
+                    await loadAlbumInEditor(tempAlbumsList[0].path);
+                }
+            }
+            loadLibrary();
+            if (typeof currentSearchResults !== "undefined" && currentSearchResults && currentSearchResults.length > 0) {
+                enrichItemsWithLibraryStatus(currentSearchResults);
+            }
+        }
+    });
+
+    return card;
+}
+
 let isLoadingLibrary = false;
 let needsReloadLibrary = false;
 async function loadLibrary() {
@@ -240,15 +373,23 @@ async function loadLibrary() {
         return;
     }
 
-    tempGrid.innerHTML = `<p class="text-muted">Chargement...</p>`;
+    const hasRenderedContent = Boolean(
+        tempGrid.dataset.initialized === "1" ||
+        tempGrid.querySelector(".album-card-temp, #temp-live-download-card, .empty-state")
+    );
+    if (!hasRenderedContent) {
+        tempGrid.innerHTML = `<p class="text-muted">Chargement...</p>`;
+    }
 
     try {
-        const res = await fetch("/api/albums");
-        const data = await res.json();
+        const data = typeof window.fetchTempAlbumsDedup === "function"
+            ? await window.fetchTempAlbumsDedup()
+            : await (await fetch("/api/albums")).json();
 
         // Albums temporaires uniquement
-        const tempAlbums = data.temp_albums || [];
+        const tempAlbums = (data && Array.isArray(data.temp_albums)) ? data.temp_albums : [];
         tempAlbumsList = tempAlbums.filter(a => a.track_count > 0);
+        window.tempAlbumsList = tempAlbumsList;
         updateTempTabBadge(tempAlbums.length);
         const editorTempBadge = document.getElementById("editor-temp-count-badge");
         if (editorTempBadge) editorTempBadge.textContent = tempAlbums.length;
@@ -266,11 +407,47 @@ async function loadLibrary() {
                 libExportAllBtn.title = `Exporter les ${tempAlbums.length} album(s) temporaires`;
             }
         }
+        if (typeof updateAlbumNavUI === "function") updateAlbumNavUI();
         updateEditorInteractiveState();
 
+        tempGrid.dataset.initialized = "1";
+
+        // Retirer les messages de chargement/erreur initiaux sans toucher aux cartes existantes
+        Array.from(tempGrid.children).forEach((ch) => {
+            if (ch.tagName === "P" && (ch.classList.contains("text-muted") || ch.classList.contains("text-danger"))) {
+                ch.remove();
+            }
+        });
+
+        // Maintenir ou injecter la carte live dédiée en tête de grille si un téléchargement est actif
+        if (typeof window.renderTempLiveDownloadCardInGrid === "function") {
+            window.renderTempLiveDownloadCardInGrid(tempGrid);
+        }
+
+        const liveCard = tempGrid.querySelector("#temp-live-download-card");
+
+        // Réconciliation DOM non destructive des cartes par data-path
+        const existingByPath = new Map();
+        Array.from(tempGrid.querySelectorAll(".album-card-temp")).forEach((card) => {
+            const p = card.getAttribute("data-path") || card.dataset.path;
+            if (p) existingByPath.set(p, card);
+            else card.remove();
+        });
+
+        const nextPaths = new Set(tempAlbums.map(a => a.path));
+        existingByPath.forEach((card, pathKey) => {
+            if (!nextPaths.has(pathKey)) {
+                card.remove();
+                existingByPath.delete(pathKey);
+            }
+        });
+
         if (tempAlbums.length === 0) {
-            tempGrid.innerHTML = `
-                <div class="empty-state">
+            const existingEmpty = tempGrid.querySelector(".empty-state");
+            if (!liveCard && !existingEmpty) {
+                const emptyDiv = document.createElement("div");
+                emptyDiv.className = "empty-state";
+                emptyDiv.innerHTML = `
                     <div class="empty-state-icon">
                         <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor">
                             <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
@@ -278,148 +455,62 @@ async function loadLibrary() {
                     </div>
                     <h3 class="empty-state-title">Aucun album en attente</h3>
                     <p class="empty-state-desc">Vos téléchargements apparaîtront ici pour être uniformisés et exportés vers votre bibliothèque.</p>
-                </div>
-            `;
-        } else {
-            tempGrid.innerHTML = "";
-            tempAlbums.forEach(album => {
-                const card = document.createElement("div");
-                card.className = "album-card album-card-temp";
-                const isVideo = Boolean(album.is_video || (album.name && (album.name.toLowerCase().includes("[vidéo]") || album.name.toLowerCase().includes("[video]") || album.name.toLowerCase().includes("[concert]"))));
-                const isConcert = Boolean(album.is_concert || (album.name && (album.name.toLowerCase().includes("[concert]") || (isVideo && (album.name.toLowerCase().includes("concert") || album.name.toLowerCase().includes("live") || album.name.toLowerCase().includes("tour") || album.name.toLowerCase().includes("bercy"))))));
-
-                card.innerHTML = `
-                    <div>
-                        <h3 class="album-card-title">${escapeHtml(album.name)}</h3>
-                        <p class="album-card-meta">${album.track_count} piste(s) — En attente d'export</p>
-                    </div>
-                    <div class="album-card-actions">
-                        ${isConcert ? `
-                            <button class="btn btn-warning btn-sm btn-watch-concert-temp" data-path="${escapeHtml(album.path)}" title="Regarder ce concert vidéo en plein écran">🎸 Regarder le concert</button>
-                        ` : isVideo ? `
-                            <button class="btn btn-video-accent btn-sm btn-watch-temp" data-path="${escapeHtml(album.path)}" title="Regarder ce clip vidéo en plein écran">🎬 Regarder la vidéo</button>
-                        ` : `
-                            <button class="btn btn-secondary btn-sm btn-listen-temp" data-path="${escapeHtml(album.path)}" title="Écouter cet album dans le Lecteur Audio">▶ Écouter</button>
-                        `}
-                        <button class="btn btn-primary btn-sm btn-edit" data-path="${escapeHtml(album.path)}">Éditer / Tags</button>
-                        <button class="btn btn-secondary btn-sm btn-temp-export-cart" title="Ajouter cet album ou vidéo au panier d'export de l'Atelier">📦 Exporter</button>
-                        <button class="btn btn-secondary btn-sm btn-folder" data-path="${escapeHtml(album.path)}" title="Ouvrir le dossier">Dossier</button>
-                        <button class="btn btn-danger btn-sm btn-delete-temp" data-path="${escapeHtml(album.path)}" title="Supprimer du temporaire">Supprimer</button>
-                    </div>
                 `;
+                tempGrid.appendChild(emptyDiv);
+            } else if (liveCard && existingEmpty) {
+                existingEmpty.remove();
+            }
+        } else {
+            const existingEmpty = tempGrid.querySelector(".empty-state");
+            if (existingEmpty) existingEmpty.remove();
 
-                const watchBtn = card.querySelector(".btn-watch-concert-temp, .btn-watch-temp");
-                if (watchBtn) {
-                    watchBtn.addEventListener("click", async () => {
-                        if (typeof window.captureAudioStateBeforeVideo === "function") {
-                            window.captureAudioStateBeforeVideo();
-                        }
-                        try {
-                            const res = await fetch(`/api/album/info?path=${encodeURIComponent(album.path)}`);
-                            if (res.ok) {
-                                const info = await res.json();
-                                const vidTrack = (info.tracks || []).find(t => t.is_video || t.type === "video" || /\.(mp4|mkv|webm)$/i.test(t.filepath || t.path || "")) || (info.tracks && info.tracks[0]);
-                                if (vidTrack) {
-                                    const vPath = vidTrack.filepath || vidTrack.path;
-                                    openLocalVideoModal({
-                                        title: vidTrack.title || album.name,
-                                        artist: vidTrack.artist || info.album_artist || "Artiste",
-                                        path: vPath,
-                                        rel_path: vPath,
-                                        is_concert: isConcert,
-                                        thumbnail: `/api/videos/thumbnail?path=${encodeURIComponent(vPath)}`
-                                    });
-                                    return;
-                                }
-                            }
-                        } catch (e) {
-                            console.warn("Erreur lecture vidéo directe:", e);
-                        }
-                        AudioPlayer.loadAlbum(album.path, 0, true);
-                        switchTab("tab-player");
-                    });
-                }
-
-                const listenBtn = card.querySelector(".btn-listen-temp");
-                if (listenBtn) {
-                    listenBtn.addEventListener("click", () => {
-                        AudioPlayer.loadAlbum(album.path, 0, false);
-                        switchTab("tab-player");
-                    });
-                }
-
-                const tempCartBtn = card.querySelector(".btn-temp-export-cart");
-                if (tempCartBtn) {
-                    tempCartBtn.addEventListener("click", () => {
-                        if (typeof window.addToExportCart === "function") {
-                            window.addToExportCart({
-                                type: isVideo ? "video" : "album",
-                                path: album.path,
-                                title: album.name,
-                                artist: album.artist || "Artiste",
-                                album: album.name,
-                                tracks_count: album.track_count || 1
-                            });
-                        }
-                    });
-                }
-
-                card.querySelector(".btn-edit").addEventListener("click", () => {
-                    loadAlbumInEditor(album.path, false);
-                    switchTab("tab-editor");
-                });
-
-                card.querySelector(".btn-folder").addEventListener("click", async () => {
-                    await fetch("/api/album/open-folder", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ path: album.path })
-                    });
-                });
-
-                card.querySelector(".btn-delete-temp").addEventListener("click", async () => {
-                    const confirmed = await showModalConfirm(
-                        "Supprimer l'album temporaire",
-                        `Supprimer définitivement cet album du dossier temporaire ?\n\n${album.name}`,
-                        "Supprimer",
-                        true
-                    );
-                    if (confirmed) {
-                        releaseMediaHandlesForPath(album.path);
-                        await fetch("/api/album/temp", {
-                            method: "DELETE",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ path: album.path })
-                        });
-                        if (isPathEqualOrDescendant(currentAlbumPath, album.path)) {
-                            resetEditorState();
-                            await refreshAlbumNavList();
-                            if (tempAlbumsList && tempAlbumsList.length > 0) {
-                                currentAlbumIndex = 0;
-                                await loadAlbumInEditor(tempAlbumsList[0].path);
-                            }
-                        }
-                        loadLibrary();
-                        if (typeof currentSearchResults !== "undefined" && currentSearchResults && currentSearchResults.length > 0) {
-                            enrichItemsWithLibraryStatus(currentSearchResults);
-                        }
+            let anchorNode = liveCard || null;
+            tempAlbums.forEach((album) => {
+                let card = existingByPath.get(album.path);
+                if (card) {
+                    const nextCountStr = String(album.track_count || 0);
+                    const nextName = album.name || "";
+                    if (card.dataset.albumName !== nextName) {
+                        card.dataset.albumName = nextName;
+                        const titleEl = card.querySelector(".album-card-title");
+                        if (titleEl) titleEl.textContent = nextName;
                     }
-                });
+                    if (card.dataset.trackCount !== nextCountStr) {
+                        card.dataset.trackCount = nextCountStr;
+                        const metaEl = card.querySelector(".album-card-meta");
+                        if (metaEl) metaEl.textContent = `${album.track_count} piste(s) — En attente d'export`;
+                    }
+                } else {
+                    card = createTempAlbumCard(album);
+                }
 
-                tempGrid.appendChild(card);
+                const expectedNext = anchorNode ? anchorNode.nextElementSibling : tempGrid.firstElementChild;
+                if (expectedNext !== card) {
+                    if (anchorNode) {
+                        tempGrid.insertBefore(card, anchorNode.nextSibling);
+                    } else {
+                        tempGrid.insertBefore(card, tempGrid.firstChild);
+                    }
+                }
+                anchorNode = card;
             });
         }
     } catch (err) {
-        updateTempTabBadge(0);
-        tempAlbumsList = [];
-        const libExportAllBtn = document.getElementById("export-all-btn");
-        if (libExportAllBtn) {
-            libExportAllBtn.disabled = true;
-            libExportAllBtn.classList.add("btn-disabled-state");
-            libExportAllBtn.title = "Dossier temporaire vide (aucun album à exporter)";
+        if (!hasRenderedContent) {
+            updateTempTabBadge(0);
+            tempAlbumsList = [];
+            window.tempAlbumsList = [];
+            const libExportAllBtn = document.getElementById("export-all-btn");
+            if (libExportAllBtn) {
+                libExportAllBtn.disabled = true;
+                libExportAllBtn.classList.add("btn-disabled-state");
+                libExportAllBtn.title = "Dossier temporaire vide (aucun album à exporter)";
+            }
+            updateEditorInteractiveState();
+            tempGrid.innerHTML = `<p class="text-danger">Erreur: ${escapeHtml(err.message)}</p>`;
+        } else {
+            console.warn("loadLibrary (rafraîchissement non destructif ignoré suite erreur):", err);
         }
-        updateEditorInteractiveState();
-        tempGrid.innerHTML = `<p class="text-danger">Erreur: ${escapeHtml(err.message)}</p>`;
     } finally {
         isLoadingLibrary = false;
         loadExternalTempAlbums();

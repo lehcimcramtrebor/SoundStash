@@ -17,7 +17,7 @@ from backend.library_sync import synchronize_collection, heal_imports_folder
 from backend.video_indexer import video_indexer
 from backend.playlist_manager import playlist_manager
 from backend.playback_stats import playback_stats
-from backend.ws_manager import dispatch_sync_notification, dispatch_library_updated
+from backend.ws_manager import dispatch_sync_notification, dispatch_library_updated, dispatch_temp_updated
 from backend.schemas import ActionPathRequest, ClearEditorDraftRequest, ExportAllRequest, ExportCustomRequest, ExportRequest, LocalImportRequest, MusicBrainzLookupRequest, MusicBrainzReleaseDetailRequest, ReconstituteRequest, RetagRequest, SaveEditorDraftRequest, SavePendingSubstitutesRequest, SetAlbumTypeRequest
 from backend.deps import _get_allowed_media_roots, _is_safe_audio_path, _build_cover_url, _collect_album_media_files, _scan_albums_in_dir, ALL_SUPPORTED_MEDIA, _is_tag_valid
 
@@ -583,12 +583,17 @@ async def delete_temp_endpoint(req: ActionPathRequest):
     resolved_album = album_p.resolve()
     ext_dir = (temp_dir / "_external").resolve()
     hors_dir = (temp_dir / "_Hors_Analyse").resolve()
-    if resolved_album in (temp_dir, ext_dir, hors_dir) or not resolved_album.is_relative_to(temp_dir):
+    staging_dir = (temp_dir / ".downloading").resolve()
+    if (
+        resolved_album in (temp_dir, ext_dir, hors_dir, staging_dir)
+        or resolved_album.is_relative_to(staging_dir)
+        or not resolved_album.is_relative_to(temp_dir)
+    ):
         raise HTTPException(status_code=400, detail="Seuls les sous-dossiers d'albums temporaires peuvent être supprimés.")
     
     res = delete_temp_album(album_p)
     if res.get("success"):
-        dispatch_library_updated()
+        dispatch_temp_updated()
     return res
 
 
@@ -685,7 +690,7 @@ async def clear_all_temp_endpoint():
             if not t_dir.exists():
                 continue
             for item in t_dir.iterdir():
-                if item.name.startswith(".library_cache"):
+                if item.name.startswith(".library_cache") or item.name == ".downloading":
                     continue
                 if item.is_dir():
                     safe_rmtree(item)
@@ -693,7 +698,7 @@ async def clear_all_temp_endpoint():
                 elif item.is_file():
                     item.unlink()
                     deleted_count += 1
-        dispatch_library_updated()
+        dispatch_temp_updated()
         return {"success": True, "deleted_count": deleted_count, "message": f"{deleted_count} élément(s) supprimé(s) du dossier temporaire."}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erreur lors du nettoyage : {str(e)}")

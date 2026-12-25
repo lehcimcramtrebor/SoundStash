@@ -3547,6 +3547,16 @@
     "ytAuth.toastDeleted": "YouTube session deleted and signed out. Anonymous mode restored.",
     "portableStorage.badge": "Portable backup active (.soundstash)",
     "portableStorage.description": "Playlists, listening stats, and radios saved alongside the library",
-    "portableStorage.tooltip": "Active portable folder: {path}"
+    "portableStorage.tooltip": "Active portable folder: {path}",
+    "tempLive.badge": "Downloading",
+    "tempLive.badgeRetry": "Auto-retrying track",
+    "tempLive.badgeTagging": "Tag uniformization",
+    "tempLive.trackProgress": "Track {current}/{total} • {percent}%",
+    "tempLive.singleProgress": "Progress • {percent}%",
+    "tempLive.preparing": "Preparing download…",
+    "tempLive.queueMore": "+{count} in queue",
+    "tempLive.viewDetailsBtn": "View progress",
+    "tempLive.cancelBtn": "Cancel",
+    "tempLive.toastCancelled": "Download cancelled."
   }
 }

@@ -451,15 +451,17 @@ function releaseMediaHandlesForPath(targetPath) {
 
 async function refreshAlbumNavList() {
     try {
-        const res = await fetch("/api/albums");
-        const data = await res.json();
-        const allTemp = data.temp_albums || [];
+        const data = typeof window.fetchTempAlbumsDedup === "function"
+            ? await window.fetchTempAlbumsDedup()
+            : await (await fetch("/api/albums")).json();
+        const allTemp = (data && data.temp_albums) ? data.temp_albums : [];
         tempAlbumsList = allTemp.filter(a => a.track_count > 0);
-        updateTempTabBadge(allTemp.length);
+        window.tempAlbumsList = tempAlbumsList;
+        if (typeof updateTempTabBadge === "function") {
+            updateTempTabBadge(allTemp.length);
+        }
     } catch (e) {
         console.warn("refreshAlbumNavList:", e);
-        tempAlbumsList = [];
-        updateTempTabBadge(0);
     }
     updateAlbumNavUI();
     updateEditorInteractiveState();
