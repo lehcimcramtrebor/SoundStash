@@ -285,6 +285,17 @@ const AudioPlayer = {
             this.savePlaybackSession(true);
         });
 
+        a.addEventListener("playing", () => {
+            clearOnlinePlayBtnLoading();
+            if (typeof this._prefetchNextOnlineTrack === "function") {
+                this._prefetchNextOnlineTrack();
+            }
+        });
+
+        a.addEventListener("canplay", () => {
+            clearOnlinePlayBtnLoading();
+        });
+
         a.addEventListener("pause", () => {
             this.isPlaying = false;
             this.updatePlayStateUI();
@@ -378,6 +389,7 @@ const AudioPlayer = {
         });
 
         a.addEventListener("error", (e) => {
+            clearOnlinePlayBtnLoading();
             if (!a.getAttribute("src") || !a.src || a.src === window.location.href || a.src.endsWith("/") || a.src === "") {
                 return;
             }
@@ -2415,6 +2427,8 @@ const AudioPlayer = {
             let streamUrl = trk.stream_url || (trkPath ? `/api/audio/stream-local?path=${encodeURIComponent(trkPath)}` : (trk.videoId || trk.id ? `/api/stream?id=${encodeURIComponent(trk.videoId || trk.id)}` : ""));
             if (streamUrl && streamUrl.includes("/api/stream?id=")) {
                 streamUrl = streamUrl.replace(/&_t=\d+/, "") + `&_t=${Date.now()}`;
+            } else {
+                clearOnlinePlayBtnLoading();
             }
             this.audio.src = streamUrl;
             this.audio.load();
@@ -2614,6 +2628,138 @@ function setupAudioPlayer() {
     AudioPlayer.init();
 }
 
+// =========================================================
+// Pré-résolution asynchrone (prefetch) des flux audio en ligne
+// =========================================================
+const _ONLINE_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const _ONLINE_PREFETCH_TTL_MS = 30 * 60 * 1000;
+const _ONLINE_PREFETCH_MAX_ENTRIES = 256;
+const _prefetchedStreamCache = new Map();
+let _pendingOnlinePlayBtn = null;
+let _pendingOnlinePlayTimer = null;
+
+function _extractOnlineVideoId(trk) {
+    if (!trk || typeof trk !== "object") return "";
+    const direct = String(trk.video_id || trk.videoId || trk.id || "").trim();
+    if (_ONLINE_VIDEO_ID_RE.test(direct) && (trk.is_online || (trk.stream_url && trk.stream_url.includes("/api/stream")))) {
+        return direct;
+    }
+    const streamUrl = String(trk.stream_url || "");
+    if (streamUrl.includes("/api/stream")) {
+        const m = streamUrl.match(/[?&]id=([a-zA-Z0-9_-]{11})(?:&|$)/);
+        if (m && m[1]) return m[1];
+    }
+    return "";
+}
+
+function prefetchOnlineTrack(videoId) {
+    const id = String(videoId || "").trim();
+    if (!_ONLINE_VIDEO_ID_RE.test(id)) return Promise.resolve(false);
+    const now = Date.now();
+    const lastTs = _prefetchedStreamCache.get(id);
+    if (typeof lastTs === "number" && (now - lastTs) < _ONLINE_PREFETCH_TTL_MS) {
+        return Promise.resolve(true);
+    }
+    _prefetchedStreamCache.set(id, now);
+    if (_prefetchedStreamCache.size > _ONLINE_PREFETCH_MAX_ENTRIES) {
+        const oldestKey = _prefetchedStreamCache.keys().next().value;
+        if (oldestKey !== undefined) _prefetchedStreamCache.delete(oldestKey);
+    }
+    return fetch("/api/stream/prefetch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_id: id })
+    })
+        .then((res) => {
+            if (!res || !res.ok) {
+                _prefetchedStreamCache.delete(id);
+                return false;
+            }
+            return true;
+        })
+        .catch(() => {
+            _prefetchedStreamCache.delete(id);
+            return false;
+        });
+}
+
+function bindOnlinePrefetchHover(el, videoId, delayMs = 150) {
+    if (!el || !videoId) return;
+    const id = String(videoId).trim();
+    if (!_ONLINE_VIDEO_ID_RE.test(id)) return;
+    if (el.dataset.prefetchBound === id) return;
+    el.dataset.prefetchBound = id;
+    let hoverTimer = null;
+    const schedule = () => {
+        if (hoverTimer !== null) clearTimeout(hoverTimer);
+        hoverTimer = setTimeout(() => {
+            hoverTimer = null;
+            prefetchOnlineTrack(id);
+        }, delayMs);
+    };
+    const cancel = () => {
+        if (hoverTimer !== null) {
+            clearTimeout(hoverTimer);
+            hoverTimer = null;
+        }
+    };
+    el.addEventListener("mouseenter", schedule);
+    el.addEventListener("focus", schedule);
+    el.addEventListener("mouseleave", cancel);
+    el.addEventListener("blur", cancel);
+}
+
+function clearOnlinePlayBtnLoading() {
+    if (_pendingOnlinePlayTimer !== null) {
+        clearTimeout(_pendingOnlinePlayTimer);
+        _pendingOnlinePlayTimer = null;
+    }
+    if (_pendingOnlinePlayBtn) {
+        _pendingOnlinePlayBtn.classList.remove("is-loading-stream");
+        _pendingOnlinePlayBtn.removeAttribute("aria-busy");
+        _pendingOnlinePlayBtn = null;
+    }
+}
+
+function setOnlinePlayBtnLoading(btnEl) {
+    clearOnlinePlayBtnLoading();
+    if (!btnEl) return;
+    _pendingOnlinePlayBtn = btnEl;
+    btnEl.classList.add("is-loading-stream");
+    btnEl.setAttribute("aria-busy", "true");
+    _pendingOnlinePlayTimer = setTimeout(() => {
+        clearOnlinePlayBtnLoading();
+    }, 30000);
+}
+
+function _resetOnlinePrefetchCache() {
+    _prefetchedStreamCache.clear();
+    clearOnlinePlayBtnLoading();
+}
+
+AudioPlayer._prefetchNextOnlineTrack = function () {
+    if (this.isRadioPlaying) return;
+    const curTrk = this.currentTrack || (this.playlist && this.playlist[this.currentIndex]);
+    const curId = _extractOnlineVideoId(curTrk);
+    if (!curId) return;
+
+    let nextTrk = null;
+    if (Array.isArray(this.userQueue) && this.userQueue.length > 0) {
+        nextTrk = this.userQueue[0];
+    } else if (Array.isArray(this.playlist) && this.playlist.length > 1) {
+        const nextIdx = this.currentIndex + 1;
+        if (nextIdx >= 0 && nextIdx < this.playlist.length) {
+            nextTrk = this.playlist[nextIdx];
+        } else if (this.repeatMode === "all") {
+            nextTrk = this.playlist[0];
+        }
+    }
+    const nextId = _extractOnlineVideoId(nextTrk);
+    if (nextId && nextId !== curId) {
+        prefetchOnlineTrack(nextId);
+    }
+};
+
 function playTrack(title, artist, thumb, videoId, albumName = "", albumUrl = "", itemObj = null, options = {}) {
     AudioPlayer.playOnlineTrack(title, artist, thumb, videoId, albumName, albumUrl, itemObj, options);
 }
@@ -2643,6 +2789,8 @@ async function playOnlineAlbumFromItem(item, btnEl = null, startIndex = 0, optio
             showToast("Aucune piste disponible à l'écoute pour cet album.", "warning");
             return;
         }
+
+        if (btnEl) setOnlinePlayBtnLoading(btnEl);
 
         AudioPlayer.playOnlineAlbum(
             {
@@ -2678,4 +2826,9 @@ async function playOnlineAlbumFromItem(item, btnEl = null, startIndex = 0, optio
 window.AudioPlayer = AudioPlayer;
 window.setupAudioPlayer = setupAudioPlayer;
 window.playTrack = playTrack;
+window.prefetchOnlineTrack = prefetchOnlineTrack;
+window.bindOnlinePrefetchHover = bindOnlinePrefetchHover;
+window.setOnlinePlayBtnLoading = setOnlinePlayBtnLoading;
+window.clearOnlinePlayBtnLoading = clearOnlinePlayBtnLoading;
+window._resetOnlinePrefetchCache = _resetOnlinePrefetchCache;
 window.playOnlineAlbumFromItem = playOnlineAlbumFromItem;

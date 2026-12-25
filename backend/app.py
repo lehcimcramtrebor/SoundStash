@@ -26,6 +26,7 @@ from backend.routers import (
     videos_router,
     workshop_albums_router,
 )
+from backend.routers.streaming_covers_router import close_stream_http_client
 from backend.tool_updater import background_startup_check
 from backend.ytm_client import close_ytm_http_client
 from backend.ws_manager import (
@@ -91,6 +92,10 @@ async def app_shutdown_sync_watcher():
         pass
     try:
         await close_ytm_http_client()
+    except Exception:
+        pass
+    try:
+        await close_stream_http_client()
     except Exception:
         pass
 

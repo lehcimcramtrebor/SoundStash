@@ -1196,11 +1196,15 @@ function setupSearch() {
         // Clic sur l'icône casque : pré-écoute in-place dans la barre de lecture SANS fermer l'Atelier
         const btnSendPlayer = card.querySelector(".btn-send-to-player");
         if (btnSendPlayer) {
+            if (item.type !== "album" && item.type !== "playlist" && item.id && typeof window.bindOnlinePrefetchHover === "function") {
+                window.bindOnlinePrefetchHover(btnSendPlayer, item.id, 150);
+            }
             btnSendPlayer.addEventListener("click", async (e) => {
                 e.stopPropagation();
                 if (item.type === "album" || item.type === "playlist") {
                     await playOnlineAlbumFromItem(item, btnSendPlayer, 0, { keepWorkshopOpen: true });
                 } else {
+                    if (typeof window.setOnlinePlayBtnLoading === "function") window.setOnlinePlayBtnLoading(btnSendPlayer);
                     playTrack(item.title, item.artist, thumbSrc, item.id, item.album, item.url, item, { keepWorkshopOpen: true });
                 }
             });
@@ -1217,7 +1221,11 @@ function setupSearch() {
         // Clic sur "▶ Écouter" : pré-écoute in-place sans fermer l'Atelier
         const playBtn = card.querySelector(".search-card-play-btn");
         if (playBtn) {
+            if (item.id && typeof window.bindOnlinePrefetchHover === "function") {
+                window.bindOnlinePrefetchHover(playBtn, item.id, 150);
+            }
             playBtn.addEventListener("click", () => {
+                if (typeof window.setOnlinePlayBtnLoading === "function") window.setOnlinePlayBtnLoading(playBtn);
                 playTrack(item.title, item.artist, thumbSrc, item.id, item.album, item.url, item, { keepWorkshopOpen: true });
             });
         }
@@ -2386,6 +2394,12 @@ async function openAlbumPreview(album) {
             downloadMissingBtn.style.display = "none";
         }
 
+        // Pré-chauffage automatique de la 1re piste disponible dès l'ouverture de la modale « Pistes »
+        const firstPlayableTrack = data.tracks.find(tr => tr.is_available && tr.video_id);
+        if (firstPlayableTrack && typeof window.prefetchOnlineTrack === "function") {
+            window.prefetchOnlineTrack(firstPlayableTrack.video_id);
+        }
+
         // Rendu de chaque piste
         data.tracks.forEach(t => {
             const isOwned = Boolean(t.is_owned);
@@ -2489,7 +2503,13 @@ async function openAlbumPreview(album) {
             if (t.is_available && t.video_id) {
                 const playBtn = row.querySelector(".btn-track-play");
                 if (playBtn) {
+                    if (typeof window.bindOnlinePrefetchHover === "function") {
+                        window.bindOnlinePrefetchHover(playBtn, t.video_id, 150);
+                    }
                     playBtn.addEventListener("click", () => {
+                        if (typeof window.setOnlinePlayBtnLoading === "function") {
+                            window.setOnlinePlayBtnLoading(playBtn);
+                        }
                         const availableTracks = data.tracks.filter(tr => tr.is_available && tr.video_id);
                         const trackIdx = availableTracks.findIndex(tr => tr.video_id === t.video_id);
                         AudioPlayer.playOnlineAlbum(

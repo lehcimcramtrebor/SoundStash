@@ -181,6 +181,9 @@ class SearchEnrichCountItem(BaseModel):
 class SearchEnrichCountsRequest(BaseModel):
     items: List[SearchEnrichCountItem]
 
+class StreamPrefetchRequest(BaseModel):
+    video_id: str
+
 class HarmonizeRequest(BaseModel):
     fixes: List[dict]
 

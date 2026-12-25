@@ -1,6 +1,8 @@
 from fastapi import APIRouter
 from backend.logger import get_logger
 import asyncio
+from collections import OrderedDict
+import json
 import os
 import re
 import time
@@ -11,23 +13,387 @@ from pathlib import Path
 from typing import Optional
 import httpx
 from fastapi import HTTPException, Query, Request
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from concurrent.futures import ThreadPoolExecutor
 from starlette.responses import Response
-from backend.config import config, FRONTEND_DIR, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, PREVIEW_CACHE_DIR
+from backend.config import (
+    config,
+    FRONTEND_DIR,
+    YT_DLP_PATH,
+    FFMPEG_PATH,
+    KID3_CLI_PATH,
+    TEMP_DOWNLOAD_DIR,
+    PREVIEW_CACHE_DIR,
+    get_effective_cookies_file,
+)
 from backend.tagger import AUDIO_EXTENSIONS, extract_embedded_cover, consolidate_album_cover, invalidate_album_cache, embed_cover_with_kid3
 from backend.ytm_client import search_ytm_innertube
 from backend.library_indexer import library_indexer
 from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS, generate_rip_audio_cover
 from backend.ws_manager import ws_manager, dispatch_library_updated
-from backend.schemas import ApplyCoverRequest
+from backend.schemas import ApplyCoverRequest, StreamPrefetchRequest
 from backend.deps import AUDIO_MIME_TYPES, _is_safe_audio_path, _validate_public_http_url, _serve_cover_file, _build_cover_url, RESERVED_TEMP_SCAN_EXCLUDES, _collect_album_media_files
 
 logger = get_logger(__name__)
 router = APIRouter()
 
+_VIDEO_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{11}$")
+_STREAM_URL_CACHE_MAX_SIZE = 256
+_STREAM_URL_CACHE_TTL_SEC = 3600.0
+_PREFETCH_MAX_CONCURRENCY = 2
+_STREAM_DEFAULT_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+)
+_STREAM_STRIPPED_HEADERS = {"host", "range", "content-length", "connection"}
 
-_audio_stream_url_cache = {}
+# Cache LRU borné : video_id -> {"url": str, "headers": dict[str, str], "expires_at": float}
+_audio_stream_url_cache: "OrderedDict[str, dict]" = OrderedDict()
+
+# Coordination single-flight des résolutions yt-dlp en cours
+_inflight_stream_resolutions: dict[str, asyncio.Task] = {}
+_queued_prefetch_ids: set[str] = set()
+_prefetch_bg_tasks: set[asyncio.Task] = set()
+_prefetch_semaphore: Optional[asyncio.Semaphore] = None
+_prefetch_semaphore_loop: Optional[asyncio.AbstractEventLoop] = None
+
+# Pool httpx.AsyncClient partagé (keep-alive TLS vers Google Video)
+_SHARED_STREAM_CLIENT: Optional[httpx.AsyncClient] = None
+_SHARED_STREAM_CLIENT_LOOP: Optional[asyncio.AbstractEventLoop] = None
+
+
+def get_stream_http_client() -> httpx.AsyncClient:
+    """
+    Retourne un httpx.AsyncClient partagé et persistant (keep-alive TLS)
+    pour le proxy /api/stream, lié à la boucle d'événements asyncio courante.
+    """
+    global _SHARED_STREAM_CLIENT, _SHARED_STREAM_CLIENT_LOOP
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+
+    if (
+        _SHARED_STREAM_CLIENT is not None
+        and not _SHARED_STREAM_CLIENT.is_closed
+        and (_SHARED_STREAM_CLIENT_LOOP is None or _SHARED_STREAM_CLIENT_LOOP is current_loop)
+    ):
+        if _SHARED_STREAM_CLIENT_LOOP is None and current_loop is not None:
+            _SHARED_STREAM_CLIENT_LOOP = current_loop
+        return _SHARED_STREAM_CLIENT
+
+    _SHARED_STREAM_CLIENT = httpx.AsyncClient(
+        timeout=httpx.Timeout(20.0, connect=8.0, read=25.0),
+        limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
+        follow_redirects=True,
+    )
+    _SHARED_STREAM_CLIENT_LOOP = current_loop
+    return _SHARED_STREAM_CLIENT
+
+
+async def close_stream_http_client() -> None:
+    """Ferme proprement le pool HTTP partagé /api/stream à l'arrêt du serveur."""
+    global _SHARED_STREAM_CLIENT, _SHARED_STREAM_CLIENT_LOOP
+    client = _SHARED_STREAM_CLIENT
+    _SHARED_STREAM_CLIENT = None
+    _SHARED_STREAM_CLIENT_LOOP = None
+    if client is not None and not client.is_closed:
+        try:
+            await client.aclose()
+        except Exception:
+            pass
+
+
+def _get_prefetch_semaphore() -> asyncio.Semaphore:
+    global _prefetch_semaphore, _prefetch_semaphore_loop
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+    if _prefetch_semaphore is None or (
+        _prefetch_semaphore_loop is not None and _prefetch_semaphore_loop is not current_loop
+    ):
+        _prefetch_semaphore = asyncio.Semaphore(_PREFETCH_MAX_CONCURRENCY)
+        _prefetch_semaphore_loop = current_loop
+    return _prefetch_semaphore
+
+
+def _find_preview_disk_cache(video_id: str) -> Optional[tuple[Path, str]]:
+    preview_dir = Path(PREVIEW_CACHE_DIR)
+    if not preview_dir.exists():
+        return None
+    for ext, mtype in ((".webm", "audio/webm"), (".opus", "audio/ogg"), (".m4a", "audio/mp4")):
+        cached = preview_dir / f"{video_id}{ext}"
+        if cached.exists() and cached.stat().st_size > 50000:
+            return cached, mtype
+    return None
+
+
+def _cache_get_stream_entry(video_id: str) -> Optional[dict]:
+    entry = _audio_stream_url_cache.get(video_id)
+    if entry is None:
+        return None
+    now = time.time()
+    if now >= float(entry.get("expires_at", 0)):
+        _audio_stream_url_cache.pop(video_id, None)
+        return None
+    _audio_stream_url_cache.move_to_end(video_id)
+    return {
+        "url": entry["url"],
+        "headers": dict(entry.get("headers") or {}),
+        "expires_at": entry["expires_at"],
+    }
+
+
+def _cache_set_stream_entry(video_id: str, url: str, headers: Optional[dict] = None, ttl: float = _STREAM_URL_CACHE_TTL_SEC) -> dict:
+    now = time.time()
+    # Purge opportuniste des entrées expirées avant éviction LRU
+    expired_keys = [k for k, v in _audio_stream_url_cache.items() if now >= float(v.get("expires_at", 0))]
+    for k in expired_keys:
+        _audio_stream_url_cache.pop(k, None)
+
+    clean_headers = _sanitize_stream_headers(headers)
+    entry = {
+        "url": url,
+        "headers": clean_headers,
+        "expires_at": now + ttl,
+    }
+    _audio_stream_url_cache[video_id] = entry
+    _audio_stream_url_cache.move_to_end(video_id)
+    while len(_audio_stream_url_cache) > _STREAM_URL_CACHE_MAX_SIZE:
+        _audio_stream_url_cache.popitem(last=False)
+    return {
+        "url": entry["url"],
+        "headers": dict(entry["headers"]),
+        "expires_at": entry["expires_at"],
+    }
+
+
+def _cache_delete_stream_entry(video_id: str) -> None:
+    _audio_stream_url_cache.pop(video_id, None)
+
+
+def _sanitize_stream_headers(raw_headers: Optional[dict]) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    if isinstance(raw_headers, dict):
+        for k, v in raw_headers.items():
+            if not k or v is None:
+                continue
+            ks = str(k).strip()
+            vs = str(v).strip()
+            if not ks or not vs:
+                continue
+            if ks.lower() in _STREAM_STRIPPED_HEADERS:
+                continue
+            headers[ks] = vs
+    if not any(k.lower() == "user-agent" for k in headers):
+        headers["User-Agent"] = _STREAM_DEFAULT_UA
+    return headers
+
+
+def _extract_stream_info_from_ytdlp_json(raw_stdout: str) -> Optional[dict]:
+    """Extrait l'URL audio directe et les http_headers associés depuis la sortie JSON de yt-dlp."""
+    lines = [line.strip() for line in (raw_stdout or "").splitlines() if line.strip().startswith("{")]
+    if not lines:
+        return None
+    data = json.loads(lines[-1])
+    if not isinstance(data, dict):
+        return None
+
+    stream_url = data.get("url")
+    merged_headers: dict[str, str] = {}
+    if isinstance(data.get("http_headers"), dict):
+        merged_headers.update(data["http_headers"])
+
+    if not stream_url:
+        req_formats = data.get("requested_formats")
+        if isinstance(req_formats, list) and req_formats:
+            chosen = next(
+                (
+                    fmt
+                    for fmt in req_formats
+                    if isinstance(fmt, dict)
+                    and fmt.get("url")
+                    and fmt.get("acodec") not in (None, "none")
+                    and fmt.get("vcodec") in (None, "none")
+                ),
+                None,
+            ) or next((fmt for fmt in req_formats if isinstance(fmt, dict) and fmt.get("url")), None)
+            if chosen:
+                stream_url = chosen.get("url")
+                if isinstance(chosen.get("http_headers"), dict):
+                    merged_headers.update(chosen["http_headers"])
+
+    if not stream_url or not str(stream_url).startswith("http"):
+        return None
+
+    return {
+        "url": str(stream_url),
+        "headers": _sanitize_stream_headers(merged_headers),
+    }
+
+
+def _build_ytdlp_stream_base_args(include_cookies: bool = True) -> list[str]:
+    args = [
+        YT_DLP_PATH,
+        "-4",
+        "--no-playlist",
+        "--no-warnings",
+        "--quiet",
+        "--extractor-args",
+        "youtube:player_client=web_music,web",
+        "-f",
+        "ba/251/140/b",
+    ]
+    if include_cookies:
+        effective_cookies = get_effective_cookies_file()
+        if effective_cookies:
+            args += ["--cookies", str(effective_cookies)]
+    return args
+
+
+async def _fetch_audio_stream_url_via_ytdlp(video_id: str) -> Optional[dict]:
+    cmd = _build_ytdlp_stream_base_args(include_cookies=True)
+    cmd += ["-j", f"https://www.youtube.com/watch?v={video_id}"]
+    proc = await asyncio.create_subprocess_exec(
+        *cmd,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
+    raw = stdout.decode("utf-8", errors="ignore").strip()
+    extracted = None
+    try:
+        extracted = _extract_stream_info_from_ytdlp_json(raw)
+    except json.JSONDecodeError:
+        extracted = None
+
+    if extracted:
+        return extracted
+
+    err_msg = stderr.decode("utf-8", errors="ignore").strip()
+    if err_msg:
+        logger.warning(f"Flux audio introuvable pour {video_id}: {err_msg}")
+    return None
+
+
+def _consume_abandoned_task_exception(task: asyncio.Task) -> None:
+    if task.cancelled():
+        return
+    try:
+        task.exception()
+    except Exception:
+        pass
+
+
+async def resolve_audio_stream_url(video_id: str, force_refresh: bool = False) -> Optional[dict]:
+    """
+    Résout l'URL audio directe + headers Google Video pour un video_id via yt-dlp.
+    Protégé par single-flight : deux appels concurrents sur le même video_id
+    (ex. prefetch + clic immédiat) ne lancent qu'un seul sous-processus yt-dlp.
+    """
+    vid = (video_id or "").strip()
+    if not _VIDEO_ID_RE.match(vid):
+        raise ValueError("Identifiant média invalide.")
+
+    if force_refresh:
+        _cache_delete_stream_entry(vid)
+    else:
+        cached = _cache_get_stream_entry(vid)
+        if cached:
+            return cached
+
+    current_loop = asyncio.get_running_loop()
+    existing_task = _inflight_stream_resolutions.get(vid)
+    if (
+        not force_refresh
+        and existing_task is not None
+        and not existing_task.done()
+        and existing_task.get_loop() is current_loop
+    ):
+        res = await asyncio.shield(existing_task)
+        if not res:
+            return None
+        return {
+            "url": res["url"],
+            "headers": dict(res.get("headers") or {}),
+            "expires_at": res["expires_at"],
+        }
+
+    async def _runner() -> Optional[dict]:
+        extracted = await _fetch_audio_stream_url_via_ytdlp(vid)
+        if not extracted:
+            return None
+        return _cache_set_stream_entry(vid, extracted["url"], extracted.get("headers"))
+
+    task = asyncio.create_task(_runner())
+    task.add_done_callback(_consume_abandoned_task_exception)
+    _inflight_stream_resolutions[vid] = task
+
+    try:
+        res = await asyncio.shield(task)
+        if not res:
+            return None
+        return {
+            "url": res["url"],
+            "headers": dict(res.get("headers") or {}),
+            "expires_at": res["expires_at"],
+        }
+    finally:
+        if task.done() and _inflight_stream_resolutions.get(vid) is task:
+            _inflight_stream_resolutions.pop(vid, None)
+        elif not task.done():
+            def _cleanup(done_task: asyncio.Task, key: str = vid) -> None:
+                if _inflight_stream_resolutions.get(key) is done_task:
+                    _inflight_stream_resolutions.pop(key, None)
+            task.add_done_callback(_cleanup)
+
+
+@router.post("/api/stream/prefetch")
+async def prefetch_stream_track_endpoint(payload: StreamPrefetchRequest):
+    """
+    Pré-résout en tâche de fond l'URL directe d'une piste audio (concurrence limitée à 2).
+    Retourne immédiatement 202 avec {"status": "cached" | "queued"}.
+    """
+    video_id = (payload.video_id or "").strip()
+    if not _VIDEO_ID_RE.match(video_id):
+        raise HTTPException(status_code=400, detail="Identifiant média invalide.")
+
+    if _find_preview_disk_cache(video_id) is not None or _cache_get_stream_entry(video_id) is not None:
+        return JSONResponse(status_code=202, content={"status": "cached", "video_id": video_id})
+
+    current_loop = asyncio.get_running_loop()
+    existing_task = _inflight_stream_resolutions.get(video_id)
+    if (
+        (existing_task is not None and not existing_task.done() and existing_task.get_loop() is current_loop)
+        or video_id in _queued_prefetch_ids
+    ):
+        return JSONResponse(status_code=202, content={"status": "queued", "video_id": video_id})
+
+    _queued_prefetch_ids.add(video_id)
+
+    async def _prefetch_worker() -> None:
+        try:
+            async with _get_prefetch_semaphore():
+                if _find_preview_disk_cache(video_id) is not None or _cache_get_stream_entry(video_id) is not None:
+                    return
+                await resolve_audio_stream_url(video_id)
+        except Exception as e:
+            logger.debug(f"[Prefetch] Échec pré-résolution {video_id}: {e}")
+        finally:
+            _queued_prefetch_ids.discard(video_id)
+
+    bg_task = asyncio.create_task(_prefetch_worker())
+    _prefetch_bg_tasks.add(bg_task)
+    bg_task.add_done_callback(_prefetch_bg_tasks.discard)
+    return JSONResponse(status_code=202, content={"status": "queued", "video_id": video_id})
+
+
+def _build_upstream_headers(base_headers: Optional[dict], range_header: Optional[str]) -> dict[str, str]:
+    headers = _sanitize_stream_headers(base_headers)
+    # Crucial pour Google Video : sans Range, les flux audio YouTube retournent 403 Forbidden
+    headers["Range"] = range_header or "bytes=0-"
+    return headers
 
 
 @router.get("/api/stream")
@@ -37,128 +403,72 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
     Proxifie le flux vers 127.0.0.1 pour éliminer la censure CORS du Web Audio API (égaliseur / visualiseur).
     """
     video_id = id.strip()
-    if not re.match(r'^[a-zA-Z0-9_-]{11}$', video_id):
+    if not _VIDEO_ID_RE.match(video_id):
         raise HTTPException(status_code=400, detail="Identifiant média invalide.")
 
     # 1. Vérifier si le morceau ou clip est déjà présent dans le cache disque
-    preview_dir = Path(PREVIEW_CACHE_DIR)
-    if preview_dir.exists():
-        for ext, mtype in [(".webm", "audio/webm"), (".opus", "audio/ogg"), (".m4a", "audio/mp4")]:
-            cached = preview_dir / f"{video_id}{ext}"
-            if cached.exists() and cached.stat().st_size > 50000:
-                return FileResponse(path=str(cached), media_type=mtype, filename=f"{video_id}{ext}")
+    disk_hit = _find_preview_disk_cache(video_id)
+    if disk_hit is not None:
+        cached_path, mtype = disk_hit
+        return FileResponse(path=str(cached_path), media_type=mtype, filename=cached_path.name)
 
-    # 2. Récupérer l'URL directe du flux audio (mise en cache mémoire de 1 heure)
-    now = time.time()
-    stream_url = None
-    if video_id in _audio_stream_url_cache:
-        cached_url, exp = _audio_stream_url_cache[video_id]
-        if now < exp:
-            stream_url = cached_url
-        else:
-            del _audio_stream_url_cache[video_id]
+    # 2. Récupérer l'URL directe du flux audio et ses http_headers (cache LRU + single-flight)
+    was_cached = _cache_get_stream_entry(video_id) is not None
+    try:
+        stream_entry = await resolve_audio_stream_url(video_id)
+    except asyncio.TimeoutError:
+        logger.error(f"Timeout (25s) lors de l'extraction audio de {video_id}")
+        raise HTTPException(status_code=504, detail="Délai d'attente dépassé pour l'extraction audio.")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Erreur d'extraction audio {video_id}: {e}")
+        raise HTTPException(status_code=500, detail=f"Erreur d'extraction audio : {str(e)}")
 
-    if not stream_url:
-        cmd = [
-            YT_DLP_PATH,
-            "-4",
-            "--no-warnings",
-            "--quiet",
-            "-g",
-            "-f", "ba/251/140/b",
-            f"https://www.youtube.com/watch?v={video_id}"
-        ]
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
-            raw = stdout.decode("utf-8", errors="ignore").strip()
-            stream_url = next((line.strip() for line in raw.splitlines() if line.strip().startswith("http")), None)
-            if stream_url:
-                _audio_stream_url_cache[video_id] = (stream_url, now + 3600)
-            else:
-                err_msg = stderr.decode("utf-8", errors="ignore").strip()
-                logger.warning(f"Flux audio introuvable pour {video_id}: {err_msg}")
-                raise HTTPException(status_code=404, detail="Flux audio introuvable.")
-        except asyncio.TimeoutError:
-            logger.error(f"Timeout (25s) lors de l'extraction audio de {video_id}")
-            raise HTTPException(status_code=504, detail="Délai d'attente dépassé pour l'extraction audio.")
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error(f"Erreur d'extraction audio {video_id}: {e}")
-            raise HTTPException(status_code=500, detail=f"Erreur d'extraction audio : {str(e)}")
+    if not stream_entry or not stream_entry.get("url"):
+        raise HTTPException(status_code=404, detail="Flux audio introuvable.")
 
-    # 3. Proxification locale HTTP avec transmission transparente des plages d'octets (Range/Seeking)
-    upstream_headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    }
+    stream_url = stream_entry["url"]
     range_header = request.headers.get("range")
-    if range_header:
-        upstream_headers["Range"] = range_header
-    else:
-        # Crucial pour Google Video : sans Range, les flux audio YouTube retournent 403 Forbidden
-        upstream_headers["Range"] = "bytes=0-"
+    upstream_headers = _build_upstream_headers(stream_entry.get("headers"), range_header)
 
-    client = httpx.AsyncClient(timeout=20.0, follow_redirects=True)
+    # 3. Proxification locale HTTP avec pool partagé et transmission transparente des plages (Range/Seeking)
+    client = get_stream_http_client()
     resp = None
     try:
         req = client.build_request("GET", stream_url, headers=upstream_headers)
         resp = await client.send(req, stream=True)
 
-        # Si le flux mis en cache a expiré ou a été rejeté (ex: 403 Forbidden), invalider et renouveler
-        if resp.status_code >= 400 and video_id in _audio_stream_url_cache:
+        # Si une URL issue du cache a expiré ou a été rejetée (ex: 403 Forbidden), invalider et renouveler une fois
+        if resp.status_code >= 400 and was_cached:
             logger.warning(f"URL de flux audio expirée/rejetée ({resp.status_code}) pour {video_id}, renouvellement...")
-            del _audio_stream_url_cache[video_id]
             await resp.aclose()
             resp = None
-            cmd = [
-                YT_DLP_PATH,
-                "-4",
-                "--no-warnings",
-                "--quiet",
-                "-g",
-                "-f", "ba/251/140/b",
-                f"https://www.youtube.com/watch?v={video_id}"
-            ]
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL
-            )
-            stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=25.0)
-            raw = stdout.decode("utf-8", errors="ignore").strip()
-            fresh_url = next((line.strip() for line in raw.splitlines() if line.strip().startswith("http")), None)
-            if fresh_url:
-                _audio_stream_url_cache[video_id] = (fresh_url, time.time() + 3600)
-                req = client.build_request("GET", fresh_url, headers=upstream_headers)
+            try:
+                fresh_entry = await resolve_audio_stream_url(video_id, force_refresh=True)
+            except Exception as refresh_err:
+                logger.warning(f"Échec renouvellement URL audio {video_id}: {refresh_err}")
+                fresh_entry = None
+            if fresh_entry and fresh_entry.get("url"):
+                fresh_headers = _build_upstream_headers(fresh_entry.get("headers"), range_header)
+                req = client.build_request("GET", fresh_entry["url"], headers=fresh_headers)
                 resp = await client.send(req, stream=True)
 
-        # Repli ultime infaillible : si le flux direct Google Video échoue (code >= 400), diffuser directement via le pipe stdout de yt-dlp
+        # Repli ultime infaillible : si le flux direct Google Video échoue encore (code >= 400), diffuser via pipe yt-dlp
         if resp is None or resp.status_code >= 400:
             code = resp.status_code if resp is not None else "unavailable"
             logger.warning(f"Repli sur streaming yt-dlp direct pour {video_id} (code {code})")
             if resp is not None:
                 await resp.aclose()
                 resp = None
-            await client.aclose()
-            dlp_cmd = [
-                YT_DLP_PATH,
-                "-4",
-                "--no-warnings",
-                "--quiet",
-                "-f", "ba/251/140/b",
-                "-o", "-",
-                f"https://www.youtube.com/watch?v={video_id}"
-            ]
+            dlp_cmd = _build_ytdlp_stream_base_args(include_cookies=True)
+            dlp_cmd += ["-o", "-", f"https://www.youtube.com/watch?v={video_id}"]
             dlp_proc = await asyncio.create_subprocess_exec(
                 *dlp_cmd,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL
+                stderr=asyncio.subprocess.DEVNULL,
             )
+
             async def aiter_dlp_stream():
                 try:
                     while True:
@@ -182,13 +492,13 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
                 "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
                 "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
                 "Pragma": "no-cache",
-                "Expires": "0"
+                "Expires": "0",
             }
             return StreamingResponse(
                 aiter_dlp_stream(),
                 status_code=200,
                 media_type="audio/webm",
-                headers=dlp_headers
+                headers=dlp_headers,
             )
 
         resp_headers = {
@@ -197,7 +507,7 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
             "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
             "Cache-Control": "no-cache, no-store, must-revalidate, max-age=0",
             "Pragma": "no-cache",
-            "Expires": "0"
+            "Expires": "0",
         }
         for h in ["content-range", "content-length", "content-type"]:
             if h in resp.headers:
@@ -211,13 +521,12 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
                     yield chunk
             finally:
                 await resp.aclose()
-                await client.aclose()
 
         return StreamingResponse(
             aiter_stream(),
             status_code=resp.status_code,
             media_type=media_type,
-            headers=resp_headers
+            headers=resp_headers,
         )
     except Exception as e:
         if resp is not None:
@@ -225,10 +534,6 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
                 await resp.aclose()
             except Exception:
                 pass
-        try:
-            await client.aclose()
-        except Exception:
-            pass
         logger.error(f"Erreur proxy streaming audio {video_id}: {e}")
         raise HTTPException(status_code=502, detail=f"Erreur passerelle audio : {str(e)}")
 

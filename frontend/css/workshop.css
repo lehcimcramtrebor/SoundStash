@@ -2613,6 +2613,53 @@ body.light-mode .search-card-listen-btn:hover {
     color: var(--accent-text, var(--accent));
 }
 
+/* Indicateur discret de chargement du flux en ligne sur les boutons Play / Casque */
+.btn-track-play.is-loading-stream,
+.search-card-listen-btn.is-loading-stream,
+.search-card-play-btn.is-loading-stream {
+    position: relative;
+    pointer-events: none;
+}
+
+.btn-track-play.is-loading-stream > svg,
+.search-card-listen-btn.is-loading-stream > svg,
+.search-card-play-btn.is-loading-stream > svg,
+.search-card-play-btn.is-loading-stream > span {
+    opacity: 0;
+}
+
+.btn-track-play.is-loading-stream::after,
+.search-card-listen-btn.is-loading-stream::after,
+.search-card-play-btn.is-loading-stream::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 13px;
+    height: 13px;
+    margin-top: -6.5px;
+    margin-left: -6.5px;
+    border: 2px solid var(--border-color);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+}
+
+.btn-track-play.is-loading-stream:hover::after {
+    border-color: rgba(255, 255, 255, 0.35);
+    border-top-color: #ffffff;
+}
+
+[data-theme="light"] .btn-track-play.is-loading-stream::after,
+[data-theme="light"] .search-card-listen-btn.is-loading-stream::after,
+[data-theme="light"] .search-card-play-btn.is-loading-stream::after,
+body.light-mode .btn-track-play.is-loading-stream::after,
+body.light-mode .search-card-listen-btn.is-loading-stream::after,
+body.light-mode .search-card-play-btn.is-loading-stream::after {
+    border-color: rgba(0, 0, 0, 0.16);
+    border-top-color: var(--accent);
+}
+
 .btn-preview-play-all {
     background: var(--accent-soft) !important;
     border: 1px solid var(--accent-border) !important;

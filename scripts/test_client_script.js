@@ -2446,6 +2446,93 @@
             }
         }
 
+        // 34. Fast Online Stream Prefetch (debounce survol 150ms, cache 30min, spinner discret, N+1)
+        {
+            const waitMsPf = (ms) => new Promise(r => setTimeout(r, ms));
+            const origFetchPf = window.fetch;
+            const origPlaylistPf = window.AudioPlayer ? window.AudioPlayer.playlist : null;
+            const origIdxPf = window.AudioPlayer ? window.AudioPlayer.currentIndex : 0;
+            const origCurTrkPf = window.AudioPlayer ? window.AudioPlayer.currentTrack : null;
+            const origUserQueuePf = window.AudioPlayer ? window.AudioPlayer.userQueue : null;
+            const origRadioPf = window.AudioPlayer ? window.AudioPlayer.isRadioPlaying : false;
+            const prefetchCalls = [];
+            try {
+                if (typeof window._resetOnlinePrefetchCache === "function") window._resetOnlinePrefetchCache();
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/stream/prefetch")) {
+                        prefetchCalls.push(JSON.parse((init && init.body) || "{}").video_id);
+                        return { ok: true, status: 202, json: async () => ({ status: "queued" }) };
+                    }
+                    return origFetchPf(url, init);
+                };
+
+                // 34.1 Déclenchement direct + cache TTL + rejet ID invalide
+                const badPf = await window.prefetchOnlineTrack("bad");
+                const okPf1 = await window.prefetchOnlineTrack("PfTrack0001");
+                const okPf2 = await window.prefetchOnlineTrack("PfTrack0001");
+                assert(
+                    "Stream Prefetch — validation ID, appel POST /api/stream/prefetch et cache anti-spam",
+                    badPf === false && okPf1 === true && okPf2 === true && prefetchCalls.length === 1 && prefetchCalls[0] === "PfTrack0001",
+                    `calls=${JSON.stringify(prefetchCalls)}`
+                );
+
+                // 34.2 Debounce survol 150 ms (annulé si mouseleave avant 150 ms)
+                const hoverBtn = document.createElement("button");
+                hoverBtn.className = "btn-track-play";
+                hoverBtn.innerHTML = `<svg viewBox="0 0 24 24" width="14" height="14"><path d="M8 5v14l11-7z"/></svg>`;
+                document.body.appendChild(hoverBtn);
+                window.bindOnlinePrefetchHover(hoverBtn, "HoverTrk123", 150);
+
+                hoverBtn.dispatchEvent(new Event("mouseenter"));
+                await waitMsPf(70);
+                hoverBtn.dispatchEvent(new Event("mouseleave"));
+                await waitMsPf(130);
+                const cancelledBeforeDelay = !prefetchCalls.includes("HoverTrk123");
+
+                hoverBtn.dispatchEvent(new Event("mouseenter"));
+                await waitMsPf(200);
+                const firedAfterDelay = prefetchCalls.filter(id => id === "HoverTrk123").length === 1;
+
+                // 34.3 Spinner discret (.is-loading-stream) posé au clic et retiré sur canplay
+                window.setOnlinePlayBtnLoading(hoverBtn);
+                const spinnerAdded = hoverBtn.classList.contains("is-loading-stream") && hoverBtn.getAttribute("aria-busy") === "true";
+                window.AudioPlayer.audio.dispatchEvent(new Event("canplay"));
+                const spinnerCleared = !hoverBtn.classList.contains("is-loading-stream") && !hoverBtn.hasAttribute("aria-busy");
+                hoverBtn.remove();
+
+                // 34.4 Pré-chauffage automatique de la piste en ligne N+1
+                if (window.AudioPlayer) {
+                    window.AudioPlayer.isRadioPlaying = false;
+                    window.AudioPlayer.userQueue = [];
+                    window.AudioPlayer.playlist = [
+                        { title: "T1", video_id: "CurTrack001", is_online: true, stream_url: "/api/stream?id=CurTrack001" },
+                        { title: "T2", video_id: "NextTrack02", is_online: true, stream_url: "/api/stream?id=NextTrack02" }
+                    ];
+                    window.AudioPlayer.currentIndex = 0;
+                    window.AudioPlayer.currentTrack = window.AudioPlayer.playlist[0];
+                    window.AudioPlayer._prefetchNextOnlineTrack();
+                    await waitMsPf(30);
+                }
+                const nextPrefetched = prefetchCalls.includes("NextTrack02");
+
+                assert(
+                    "Stream Prefetch — debounce 150ms, spinner discret canplay & auto-prefetch N+1",
+                    cancelledBeforeDelay && firedAfterDelay && spinnerAdded && spinnerCleared && nextPrefetched,
+                    `cancelled=${cancelledBeforeDelay}, fired=${firedAfterDelay}, spinAdd=${spinnerAdded}, spinClr=${spinnerCleared}, next=${nextPrefetched}, calls=${JSON.stringify(prefetchCalls)}`
+                );
+            } finally {
+                window.fetch = origFetchPf;
+                if (typeof window._resetOnlinePrefetchCache === "function") window._resetOnlinePrefetchCache();
+                if (window.AudioPlayer) {
+                    if (origPlaylistPf !== null) window.AudioPlayer.playlist = origPlaylistPf;
+                    window.AudioPlayer.currentIndex = origIdxPf;
+                    window.AudioPlayer.currentTrack = origCurTrkPf;
+                    if (origUserQueuePf !== null) window.AudioPlayer.userQueue = origUserQueuePf;
+                    window.AudioPlayer.isRadioPlaying = origRadioPf;
+                }
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];
