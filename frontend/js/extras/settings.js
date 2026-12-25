@@ -384,6 +384,14 @@ function setupSettings() {
             if (res.ok) {
                 showToast("Paramètres enregistrés avec succès.", "success");
                 await loadConfiguration();
+                if (libraryDir !== initialLibDir || videoLibraryDir !== initialVidDir) {
+                    if (window.UserPlaylists && typeof window.UserPlaylists.loadAndRenderPlaylists === "function") {
+                        window.UserPlaylists.loadAndRenderPlaylists();
+                    }
+                    if (window.RadioManager && typeof window.RadioManager.loadFavorites === "function") {
+                        window.RadioManager.loadFavorites();
+                    }
+                }
             } else {
                 const errData = await res.json().catch(() => ({}));
                 throw new Error(errData.detail || errData.message || `Erreur HTTP ${res.status}`);
@@ -1458,11 +1466,51 @@ window._resetStartupCookieCheckState = () => {
     window._startupCookiesVerifyInFlight = false;
 };
 
+function updatePortableStorageIndicatorUI(cfgData) {
+    const indicator = document.getElementById("cfg-portable-storage-indicator");
+    if (!indicator) return;
+
+    const data = cfgData || window.currentConfig || {};
+    const isActive = Boolean(data && data.portable_storage_active && data.portable_storage_dir);
+    const portableDir = isActive ? String(data.portable_storage_dir) : "";
+
+    if (typeof window.hydrateUiIcons === "function") {
+        const iconSpan = indicator.querySelector(".ui-icon");
+        if (iconSpan && !iconSpan.querySelector("svg")) {
+            window.hydrateUiIcons(indicator);
+        }
+    }
+
+    const badgeEl = document.getElementById("cfg-portable-storage-badge");
+    const descEl = document.getElementById("cfg-portable-storage-desc");
+    const tkFn = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+
+    if (badgeEl && tkFn) {
+        badgeEl.textContent = tkFn("portableStorage.badge");
+    }
+    if (descEl && tkFn) {
+        descEl.textContent = tkFn("portableStorage.description");
+    }
+
+    indicator.dataset.portableActive = isActive ? "true" : "false";
+    indicator.dataset.portableDir = portableDir;
+    indicator.style.display = isActive ? "inline-flex" : "none";
+    indicator.title = (isActive && portableDir && tkFn)
+        ? tkFn("portableStorage.tooltip", { path: portableDir })
+        : portableDir;
+}
+window.updatePortableStorageIndicatorUI = updatePortableStorageIndicatorUI;
+
+window.addEventListener("soundstash-language-changed", () => {
+    updatePortableStorageIndicatorUI(window.currentConfig);
+});
+
 async function loadConfiguration() {
     try {
         const res = await fetch("/api/config");
         const data = await res.json();
         currentConfig = data;
+        updatePortableStorageIndicatorUI(data);
 
         // Mise à jour synchrone de la version installée affichée
         if (data.app_version) {

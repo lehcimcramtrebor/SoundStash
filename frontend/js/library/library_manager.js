@@ -877,6 +877,12 @@ async function autoConfigureAndScanLibrary(dirPath) {
             }
             showToast(`Collection indexée : ${data.albums_count} album(s) et ${data.artists_count} artiste(s) trouvés !`, "success");
             updateSmartExportUIState();
+            if (typeof loadConfiguration === "function") {
+                loadConfiguration();
+            }
+            if (window.UserPlaylists && typeof window.UserPlaylists.loadAndRenderPlaylists === "function") {
+                window.UserPlaylists.loadAndRenderPlaylists();
+            }
             if (typeof AudioPlayer !== "undefined" && AudioPlayer.loadLibraryData) {
                 AudioPlayer.loadLibraryData();
             }

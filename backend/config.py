@@ -1,9 +1,15 @@
 import os
 import shutil
 import json
+import time
+import uuid
+import urllib.parse
 from pathlib import Path
-from typing import Optional, List
+from typing import Optional, List, Any, Dict
 from pydantic import BaseModel, validator
+from backend.logger import get_logger
+
+_cfg_logger = get_logger(__name__)
 
 # Chemins de base du projet
 if os.environ.get("SOUNDSTASH_PROJECT_ROOT"):
@@ -64,13 +70,56 @@ CONFIG_FILE = Path(os.environ["SOUNDSTASH_CONFIG_FILE"]).resolve() if os.environ
 
 COOKIES_FILE = CONFIG_DIR / "cookies.txt"
 COOKIES_STATUS_FILE = CONFIG_DIR / "cookies_status.json"
+PLAYLISTS_DIR = CONFIG_DIR / "playlists"
+STATS_FILE = CONFIG_DIR / "playback_stats.json"
+RADIOS_CONFIG_FILE = CONFIG_DIR / "radios.json"
+
+
+def atomic_write_json(path: Path | str, data: Any, indent: int = 2) -> None:
+    """
+    Écrit un objet JSON sur disque de façon atomique (fichier .tmp dans le même dossier
+    + flush + os.fsync + os.replace avec court retry Windows / Google Drive).
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.parent / f".{target.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    try:
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=indent)
+            f.flush()
+            os.fsync(f.fileno())
+
+        delays = (0.05, 0.075, 0.1, 0.125, 0.15)
+        last_err: Optional[Exception] = None
+        for attempt in range(len(delays) + 1):
+            try:
+                os.replace(str(tmp_path), str(target))
+                last_err = None
+                break
+            except PermissionError as exc:
+                last_err = exc
+                if attempt < len(delays):
+                    time.sleep(delays[attempt])
+            except OSError as exc:
+                if getattr(exc, "winerror", None) in (5, 32) and attempt < len(delays):
+                    last_err = exc
+                    time.sleep(delays[attempt])
+                else:
+                    raise
+        if last_err is not None:
+            raise last_err
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except Exception:
+                pass
+
 
 def save_cached_cookies_verification(data: dict):
     """Sauvegarde le statut de vérification de session YouTube dans le cache local."""
     try:
-        COOKIES_STATUS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(COOKIES_STATUS_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        atomic_write_json(COOKIES_STATUS_FILE, data, indent=2)
     except Exception:
         pass
 
@@ -242,13 +291,414 @@ def load_config() -> AppConfig:
 def save_config(cfg: AppConfig):
     """Sauvegarde la config dans config.json de façon atomique et sécurisée."""
     try:
-        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
-            json.dump(cfg.dict(), f, indent=2, ensure_ascii=False)
+        atomic_write_json(CONFIG_FILE, cfg.dict(), indent=2)
     except Exception as e:
         print(f"WARNING: Impossible de sauvegarder config.json dans {CONFIG_FILE}: {e}")
 
 config = load_config()
+
+
+def get_effective_video_dir(cfg: Optional[AppConfig] = None) -> str:
+    """Retourne le dossier vidéo actif (video_library_dir prioritaire sur video_export_dir)."""
+    c = cfg if cfg is not None else config
+    return str(getattr(c, "video_library_dir", None) or getattr(c, "video_export_dir", "") or "").strip()
+
+
+def get_portable_storage_dir(cfg: Optional[AppConfig] = None) -> Optional[Path]:
+    """
+    Retourne Path(cfg.library_dir) / '.soundstash' uniquement si library_dir est renseigné
+    et existe sur disque ; sinon None (repli transparent sur CONFIG_DIR).
+    """
+    c = cfg if cfg is not None else config
+    lib_dir = str(getattr(c, "library_dir", None) or "").strip()
+    if not lib_dir:
+        return None
+    try:
+        p = Path(lib_dir)
+        if p.exists() and p.is_dir():
+            return p.resolve() / ".soundstash"
+    except Exception:
+        pass
+    return None
+
+
+def get_effective_playlists_dir(cfg: Optional[AppConfig] = None) -> Path:
+    """Retourne .soundstash/playlists si le stockage portable est actif, sinon CONFIG_DIR/playlists."""
+    portable = get_portable_storage_dir(cfg)
+    return (portable / "playlists") if portable is not None else PLAYLISTS_DIR
+
+
+def get_effective_stats_file(cfg: Optional[AppConfig] = None) -> Path:
+    """Retourne .soundstash/playback_stats.json si le stockage portable est actif, sinon CONFIG_DIR/playback_stats.json."""
+    portable = get_portable_storage_dir(cfg)
+    return (portable / "playback_stats.json") if portable is not None else STATS_FILE
+
+
+def get_effective_radios_file(cfg: Optional[AppConfig] = None) -> Path:
+    """Retourne .soundstash/radios.json si le stockage portable est actif, sinon CONFIG_DIR/radios.json."""
+    portable = get_portable_storage_dir(cfg)
+    return (portable / "radios.json") if portable is not None else RADIOS_CONFIG_FILE
+
+
+def _norm_fs_prefix_path(raw: str) -> str:
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    try:
+        s = str(Path(s).resolve())
+    except Exception:
+        s = os.path.normpath(s)
+    return s.replace("\\", "/").rstrip("/")
+
+
+def to_portable_path(raw_path: str, library_dir: str, video_dir: str = "") -> str:
+    """
+    Convertit un chemin local absolu situé sous library_dir ou video_dir en jeton portable
+    '@library/<relatif/en/slashs>' ou '@video/<relatif/en/slashs>'.
+    Retourne raw_path tel quel s'il est hors de ces dossiers ou déjà portable.
+    """
+    if not raw_path or not isinstance(raw_path, str):
+        return raw_path or ""
+    stripped = raw_path.strip()
+    if not stripped:
+        return raw_path
+    slash_Check = stripped.replace("\\", "/")
+    if slash_Check in ("@library", "@video") or slash_Check.startswith(("@library/", "@video/")):
+        return slash_Check
+    if stripped.startswith(("http://", "https://", "data:", "/static/", "/api/", "/playlist_covers/")):
+        return raw_path
+
+    raw_norm = _norm_fs_prefix_path(stripped)
+    if not raw_norm:
+        return raw_path
+    raw_low = raw_norm.lower()
+
+    for base_dir, token in ((library_dir, "@library"), (video_dir, "@video")):
+        if not base_dir or not str(base_dir).strip():
+            continue
+        base_norm = _norm_fs_prefix_path(str(base_dir))
+        if not base_norm:
+            continue
+        base_low = base_norm.lower()
+        if raw_low == base_low:
+            return token
+        if raw_low.startswith(base_low + "/"):
+            rel = raw_norm[len(base_norm) + 1:]
+            return f"{token}/{rel}"
+
+    return raw_path
+
+
+def from_portable_path(stored_path: str, library_dir: str, video_dir: str = "") -> str:
+    """
+    Reconstruit le chemin local absolu depuis '@library/...' ou '@video/...'.
+    Rétrocompatible : retourne tout ancien chemin absolu tel quel.
+    """
+    if not stored_path or not isinstance(stored_path, str):
+        return stored_path or ""
+    stripped = stored_path.strip()
+    if not stripped:
+        return stored_path
+    s_slash = stripped.replace("\\", "/")
+
+    if s_slash == "@library" or s_slash.startswith("@library/"):
+        if not library_dir or not str(library_dir).strip():
+            return stored_path
+        rel = s_slash[len("@library"):].lstrip("/")
+        base = Path(str(library_dir).strip())
+        full = (base / Path(*rel.split("/"))) if rel else base
+        return os.path.normpath(str(full))
+
+    if s_slash == "@video" or s_slash.startswith("@video/"):
+        if not video_dir or not str(video_dir).strip():
+            return stored_path
+        rel = s_slash[len("@video"):].lstrip("/")
+        base = Path(str(video_dir).strip())
+        full = (base / Path(*rel.split("/"))) if rel else base
+        return os.path.normpath(str(full))
+
+    return stored_path
+
+
+def to_portable_media_url(url: Optional[str], library_dir: str, video_dir: str = "") -> Optional[str]:
+    """
+    Convertit le paramètre ?path=... d'une URL locale de pochette/miniature
+    (/api/audio/cover?path=..., /api/videos/thumbnail?path=...) vers @library/... ou @video/...
+    sans toucher aux presets (/static/playlist_covers/...) ni aux URLs HTTP(S).
+    """
+    if not url or not isinstance(url, str):
+        return url
+    s = url.strip()
+    if not s or "?" not in s or s.startswith(("http://", "https://", "data:")):
+        return url
+    try:
+        sp = urllib.parse.urlsplit(s)
+        if sp.scheme in ("http", "https", "data") or not sp.query:
+            return url
+        qsl = urllib.parse.parse_qsl(sp.query, keep_blank_values=True)
+        changed = False
+        new_qsl = []
+        for k, v in qsl:
+            if k == "path" and v:
+                conv = to_portable_path(v, library_dir, video_dir)
+                if conv != v:
+                    changed = True
+                new_qsl.append((k, conv))
+            else:
+                new_qsl.append((k, v))
+        if not changed:
+            return url
+        new_query = urllib.parse.urlencode(new_qsl, quote_via=urllib.parse.quote)
+        return urllib.parse.urlunsplit((sp.scheme, sp.netloc, sp.path, new_query, sp.fragment))
+    except Exception:
+        return url
+
+
+def from_portable_media_url(url: Optional[str], library_dir: str, video_dir: str = "") -> Optional[str]:
+    """Restaure le paramètre ?path=... d'une URL locale de pochette/miniature en chemin local absolu."""
+    if not url or not isinstance(url, str):
+        return url
+    s = url.strip()
+    if not s or "?" not in s or s.startswith(("http://", "https://", "data:")):
+        return url
+    try:
+        sp = urllib.parse.urlsplit(s)
+        if sp.scheme in ("http", "https", "data") or not sp.query:
+            return url
+        qsl = urllib.parse.parse_qsl(sp.query, keep_blank_values=True)
+        changed = False
+        new_qsl = []
+        for k, v in qsl:
+            if k == "path" and v:
+                restored = from_portable_path(v, library_dir, video_dir)
+                if restored != v:
+                    changed = True
+                new_qsl.append((k, restored))
+            else:
+                new_qsl.append((k, v))
+        if not changed:
+            return url
+        new_query = urllib.parse.urlencode(new_qsl, quote_via=urllib.parse.quote)
+        return urllib.parse.urlunsplit((sp.scheme, sp.netloc, sp.path, new_query, sp.fragment))
+    except Exception:
+        return url
+
+
+def serialize_playlist_for_storage(data: Dict[str, Any], library_dir: str, video_dir: str = "") -> Dict[str, Any]:
+    """Retourne une copie sérialisable sur disque d'une playlist avec chemins @library/ et @video/."""
+    out = dict(data)
+    if out.get("cover_url"):
+        out["cover_url"] = to_portable_media_url(out["cover_url"], library_dir, video_dir)
+    if out.get("cover_collage"):
+        out["cover_collage"] = to_portable_media_url(out["cover_collage"], library_dir, video_dir)
+
+    raw_items = out.get("items")
+    if isinstance(raw_items, list):
+        ser_items = []
+        for it in raw_items:
+            if not isinstance(it, dict):
+                ser_items.append(it)
+                continue
+            it_copy = dict(it)
+            for p_field in ("path", "filepath", "album_path"):
+                if it_copy.get(p_field):
+                    it_copy[p_field] = to_portable_path(str(it_copy[p_field]), library_dir, video_dir)
+            for u_field in ("cover_url", "thumbnail_url"):
+                if it_copy.get(u_field):
+                    it_copy[u_field] = to_portable_media_url(str(it_copy[u_field]), library_dir, video_dir)
+            ser_items.append(it_copy)
+        out["items"] = ser_items
+    return out
+
+
+def hydrate_playlist_from_storage(data: Dict[str, Any], library_dir: str, video_dir: str = "") -> Dict[str, Any]:
+    """Hydrate une playlist lue depuis le disque en résolvant @library/ et @video/ vers les chemins locaux."""
+    out = dict(data)
+    if out.get("cover_url"):
+        out["cover_url"] = from_portable_media_url(out["cover_url"], library_dir, video_dir)
+    if out.get("cover_collage"):
+        out["cover_collage"] = from_portable_media_url(out["cover_collage"], library_dir, video_dir)
+
+    raw_items = out.get("items")
+    if isinstance(raw_items, list):
+        hyd_items = []
+        for it in raw_items:
+            if not isinstance(it, dict):
+                hyd_items.append(it)
+                continue
+            it_copy = dict(it)
+            for p_field in ("path", "filepath", "album_path"):
+                if it_copy.get(p_field):
+                    it_copy[p_field] = from_portable_path(str(it_copy[p_field]), library_dir, video_dir)
+            for u_field in ("cover_url", "thumbnail_url"):
+                if it_copy.get(u_field):
+                    it_copy[u_field] = from_portable_media_url(str(it_copy[u_field]), library_dir, video_dir)
+            hyd_items.append(it_copy)
+        out["items"] = hyd_items
+    return out
+
+
+def serialize_stats_for_storage(cache: Dict[str, Dict[str, Any]], library_dir: str, video_dir: str = "") -> Dict[str, Dict[str, Any]]:
+    """Retourne un dictionnaire de stats portable (@library/ et @video/) prêt pour écriture disque."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for mem_key, entry in (cache or {}).items():
+        if not isinstance(entry, dict):
+            continue
+        raw_p = str(entry.get("path") or "").strip()
+        portable_p = to_portable_path(raw_p, library_dir, video_dir) if raw_p else ""
+        if portable_p in ("@library", "@video") or portable_p.startswith(("@library/", "@video/")):
+            disk_key = portable_p.lower()
+        elif portable_p:
+            try:
+                disk_key = str(Path(portable_p).resolve()).lower()
+            except Exception:
+                disk_key = os.path.normpath(portable_p).lower()
+        else:
+            disk_key = str(mem_key).lower()
+
+        entry_copy = dict(entry)
+        if raw_p:
+            entry_copy["path"] = portable_p
+        out[disk_key] = entry_copy
+    return out
+
+
+def hydrate_stats_from_storage(raw_data: Dict[str, Any], library_dir: str, video_dir: str = "") -> Dict[str, Dict[str, Any]]:
+    """Hydrate un dictionnaire de stats lu depuis le disque vers des clés et chemins locaux absolus."""
+    out: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(raw_data, dict):
+        return out
+    for raw_key, raw_entry in raw_data.items():
+        if not isinstance(raw_entry, dict):
+            continue
+        stored_p = str(raw_entry.get("path") or "").strip()
+        if not stored_p and (str(raw_key).startswith(("@library/", "@video/")) or os.path.isabs(str(raw_key))):
+            stored_p = str(raw_key).strip()
+
+        resolved_p = from_portable_path(stored_p, library_dir, video_dir) if stored_p else ""
+        if resolved_p and not resolved_p.startswith(("@library", "@video")):
+            try:
+                mem_key = str(Path(resolved_p).resolve()).lower()
+            except Exception:
+                mem_key = os.path.normpath(resolved_p).lower()
+        elif resolved_p:
+            mem_key = resolved_p.replace("\\", "/").lower()
+        else:
+            mem_key = str(raw_key).lower()
+
+        entry_copy = dict(raw_entry)
+        if resolved_p:
+            entry_copy["path"] = resolved_p
+
+        if mem_key in out:
+            prev = out[mem_key]
+            entry_copy["play_count"] = max(int(prev.get("play_count", 0)), int(entry_copy.get("play_count", 0)))
+            entry_copy["last_played"] = max(int(prev.get("last_played", 0)), int(entry_copy.get("last_played", 0)))
+            fp_candidates = [int(x) for x in (prev.get("first_played"), entry_copy.get("first_played")) if x]
+            if fp_candidates:
+                entry_copy["first_played"] = min(fp_candidates)
+        out[mem_key] = entry_copy
+    return out
+
+
+def ensure_portable_storage_migrated(cfg: Optional[AppConfig] = None) -> Dict[str, Any]:
+    """
+    Initialise de façon idempotente et 100 % non destructive le dossier portable
+    '<library_dir>/.soundstash/' en copiant (sans jamais supprimer ni déplacer les sources
+    de CONFIG_DIR, et sans jamais écraser un fichier existant dans .soundstash/) :
+    - playlists/*.json (converties au format @library/ et @video/)
+    - playback_stats.json (clés et chemins convertis au format @library/ et @video/)
+    - radios.json
+    """
+    c = cfg if cfg is not None else config
+    portable_dir = get_portable_storage_dir(c)
+    summary: Dict[str, Any] = {
+        "active": False,
+        "portable_dir": "",
+        "migrated_playlists": 0,
+        "migrated_stats": False,
+        "migrated_radios": False,
+    }
+    if portable_dir is None:
+        return summary
+
+    lib_dir = str(getattr(c, "library_dir", None) or "").strip()
+    vid_dir = get_effective_video_dir(c)
+    target_pl_dir = portable_dir / "playlists"
+    target_stats = portable_dir / "playback_stats.json"
+    target_radios = portable_dir / "radios.json"
+
+    try:
+        portable_dir.mkdir(parents=True, exist_ok=True)
+        target_pl_dir.mkdir(parents=True, exist_ok=True)
+        summary["active"] = True
+        summary["portable_dir"] = str(portable_dir)
+    except Exception as exc:
+        _cfg_logger.warning(f"[PortableStorage] Impossible de créer {portable_dir} : {exc}")
+        return summary
+
+    # 1. Playlists : copie non destructive uniquement si .soundstash/playlists/ ne contient aucun .json
+    try:
+        has_target_playlists = any(target_pl_dir.glob("*.json"))
+        if not has_target_playlists and PLAYLISTS_DIR.is_dir() and PLAYLISTS_DIR.resolve() != target_pl_dir.resolve():
+            src_files = sorted(PLAYLISTS_DIR.glob("*.json"))
+            copied_count = 0
+            for src_file in src_files:
+                dest_file = target_pl_dir / src_file.name
+                if dest_file.exists():
+                    continue
+                try:
+                    with open(src_file, "r", encoding="utf-8") as f:
+                        pl_data = json.load(f)
+                    if isinstance(pl_data, dict):
+                        portable_pl = serialize_playlist_for_storage(pl_data, lib_dir, vid_dir)
+                        atomic_write_json(dest_file, portable_pl, indent=2)
+                        copied_count += 1
+                except Exception as pl_exc:
+                    _cfg_logger.warning(f"[PortableStorage] Échec copie playlist {src_file.name} : {pl_exc}")
+            if copied_count > 0:
+                summary["migrated_playlists"] = copied_count
+                _cfg_logger.info(
+                    f"[PortableStorage] {copied_count} playlist(s) copiée(s) non destructivement depuis {PLAYLISTS_DIR} vers {target_pl_dir}."
+                )
+    except Exception as exc:
+        _cfg_logger.warning(f"[PortableStorage] Erreur migration playlists : {exc}")
+
+    # 2. Statistiques d'écoute : copie non destructive uniquement si .soundstash/playback_stats.json est absent
+    try:
+        if not target_stats.exists() and STATS_FILE.is_file() and STATS_FILE.resolve() != target_stats.resolve():
+            with open(STATS_FILE, "r", encoding="utf-8") as f:
+                raw_stats = json.load(f)
+            if isinstance(raw_stats, dict):
+                hydrated = hydrate_stats_from_storage(raw_stats, lib_dir, vid_dir)
+                portable_stats = serialize_stats_for_storage(hydrated, lib_dir, vid_dir)
+                atomic_write_json(target_stats, portable_stats, indent=2)
+                summary["migrated_stats"] = True
+                _cfg_logger.info(
+                    f"[PortableStorage] Statistiques d'écoute ({len(portable_stats)} entrées) copiées non destructivement vers {target_stats}."
+                )
+    except Exception as exc:
+        _cfg_logger.warning(f"[PortableStorage] Erreur migration playback_stats.json : {exc}")
+
+    # 3. Radios perso / favoris : copie non destructive uniquement si .soundstash/radios.json est absent
+    try:
+        if not target_radios.exists() and RADIOS_CONFIG_FILE.is_file() and RADIOS_CONFIG_FILE.resolve() != target_radios.resolve():
+            with open(RADIOS_CONFIG_FILE, "r", encoding="utf-8") as f:
+                raw_radios = json.load(f)
+            if isinstance(raw_radios, dict):
+                atomic_write_json(target_radios, raw_radios, indent=2)
+                summary["migrated_radios"] = True
+                _cfg_logger.info(
+                    f"[PortableStorage] Configuration radios copiée non destructivement depuis {RADIOS_CONFIG_FILE} vers {target_radios}."
+                )
+    except Exception as exc:
+        _cfg_logger.warning(f"[PortableStorage] Erreur migration radios.json : {exc}")
+
+    return summary
+
+
+# Migration non destructive initiale dès le chargement de la configuration si library_dir est déjà actif
+ensure_portable_storage_migrated(config)
 
 def get_effective_cookies_file() -> Optional[Path]:
     """

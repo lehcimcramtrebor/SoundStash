@@ -17,13 +17,20 @@ import urllib.parse
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 
-from backend.config import CONFIG_DIR
+from backend.config import (
+    CONFIG_DIR,
+    PLAYLISTS_DIR,
+    atomic_write_json,
+    config,
+    get_effective_playlists_dir,
+    get_effective_video_dir,
+    hydrate_playlist_from_storage,
+    serialize_playlist_for_storage,
+)
 from backend.logger import get_logger
 from backend.playback_stats import playback_stats
 
 logger = get_logger(__name__)
-
-PLAYLISTS_DIR = CONFIG_DIR / "playlists"
 
 def _format_sec_to_time(seconds: float) -> str:
     """Formate des secondes en 'M:SS' ou 'H:MM:SS'."""
@@ -82,21 +89,53 @@ def item_file_exists(item: Dict[str, Any]) -> bool:
         return False
 
 class PlaylistManager:
-    """Gestionnaire central des playlists utilisateur."""
+    """Gestionnaire central des playlists utilisateur (supporte le dossier portable .soundstash/playlists)."""
 
-    def __init__(self):
-        self.playlists_dir = PLAYLISTS_DIR
+    def __init__(self, cfg: Any = None):
+        self._cfg = cfg
+        self.playlists_dir = get_effective_playlists_dir(cfg)
         self._ensure_dir()
 
+    def _sync_playlists_dir(self) -> Path:
+        self.playlists_dir = get_effective_playlists_dir(self._cfg)
+        return self.playlists_dir
+
+    def _get_path_roots(self) -> Tuple[str, str]:
+        c = self._cfg if self._cfg is not None else config
+        lib_dir = str(getattr(c, "library_dir", None) or "").strip()
+        vid_dir = get_effective_video_dir(c)
+        return lib_dir, vid_dir
+
     def _ensure_dir(self):
+        self._sync_playlists_dir()
         try:
             self.playlists_dir.mkdir(parents=True, exist_ok=True)
         except Exception as e:
             logger.warning(f"Impossible de créer le dossier playlists : {e}")
 
+    def reload_storage(self, cfg: Any = None) -> Path:
+        """Rebascule à chaud le dossier de stockage des playlists sans redémarrer le backend."""
+        self._cfg = cfg
+        self._ensure_dir()
+        return self.playlists_dir
+
     def _get_playlist_path(self, playlist_id: str) -> Path:
+        self._sync_playlists_dir()
         safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '', playlist_id)
         return self.playlists_dir / f"{safe_id}.json"
+
+    def _read_playlist_file(self, p_file: Path) -> Dict[str, Any]:
+        with open(p_file, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            return {}
+        lib_dir, vid_dir = self._get_path_roots()
+        return hydrate_playlist_from_storage(raw, lib_dir, vid_dir)
+
+    def _write_playlist_file(self, p_file: Path, data: Dict[str, Any]) -> None:
+        lib_dir, vid_dir = self._get_path_roots()
+        serialized = serialize_playlist_for_storage(data, lib_dir, vid_dir)
+        atomic_write_json(p_file, serialized, indent=2)
 
     def list_playlists(self, library_albums: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
         """Retourne la liste résumée de toutes les playlists existantes."""
@@ -115,8 +154,7 @@ class PlaylistManager:
 
         for p_file in self.playlists_dir.glob("*.json"):
             try:
-                with open(p_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data = self._read_playlist_file(p_file)
                 
                 items = data.get("items", [])
 
@@ -137,8 +175,7 @@ class PlaylistManager:
                         data["items"] = items
                         data["updated_at"] = int(time.time())
                         try:
-                            with open(p_file, "w", encoding="utf-8") as f_out:
-                                json.dump(data, f_out, ensure_ascii=False, indent=2)
+                            self._write_playlist_file(p_file, data)
                         except Exception:
                             pass
 
@@ -185,8 +222,7 @@ class PlaylistManager:
             return None
 
         try:
-            with open(p_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = self._read_playlist_file(p_file)
 
             items = data.get("items", [])
             for it in items:
@@ -244,8 +280,7 @@ class PlaylistManager:
                         items = valid_items
                         data["items"] = items
                         data["updated_at"] = int(time.time())
-                        with open(p_file, "w", encoding="utf-8") as f:
-                            json.dump(data, f, ensure_ascii=False, indent=2)
+                        self._write_playlist_file(p_file, data)
 
             audio_count = sum(1 for it in items if it.get("type") == "audio")
             video_count = sum(1 for it in items if it.get("type") == "video")
@@ -312,8 +347,7 @@ class PlaylistManager:
         }
 
         p_file = self._get_playlist_path(pl_id)
-        with open(p_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        self._write_playlist_file(p_file, data)
 
         logger.info(f"Playlist créée : '{clean_name}' ({pl_id}) avec {len(processed_items)} pistes (cover: {resolved_cover})")
         return self.get_playlist(pl_id) or data
@@ -355,8 +389,7 @@ class PlaylistManager:
 
         data["updated_at"] = now
         p_file = self._get_playlist_path(playlist_id)
-        with open(p_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        self._write_playlist_file(p_file, data)
 
         logger.info(f"Playlist mise à jour : '{data['name']}' ({playlist_id})")
         return self.get_playlist(playlist_id)
@@ -479,8 +512,7 @@ class PlaylistManager:
         data["total_duration_str"] = _format_sec_to_time(total_duration)
 
         p_file = self._get_playlist_path(playlist_id)
-        with open(p_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        self._write_playlist_file(p_file, data)
 
         logger.info(f"{added_count} piste(s) ajoutée(s) ({duplicates_count} doublons ignorés) à la playlist '{data['name']}' ({playlist_id})")
         return {
@@ -518,8 +550,7 @@ class PlaylistManager:
             data["cover_url"] = cover_url
 
         p_file = self._get_playlist_path(playlist_id)
-        with open(p_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        self._write_playlist_file(p_file, data)
 
         logger.info(f"Piste {item_id} retirée de la playlist '{data['name']}'")
         return self.get_playlist(playlist_id)
@@ -547,8 +578,7 @@ class PlaylistManager:
         data["updated_at"] = int(time.time())
 
         p_file = self._get_playlist_path(playlist_id)
-        with open(p_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        self._write_playlist_file(p_file, data)
 
         return self.get_playlist(playlist_id)
 
@@ -916,8 +946,7 @@ class PlaylistManager:
             return None
 
         try:
-            with open(p_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = self._read_playlist_file(p_file)
         except Exception as e:
             logger.error(f"Erreur lecture {playlist_id} pour refresh: {e}")
             return None
@@ -939,8 +968,7 @@ class PlaylistManager:
             data["description"] = desc
         data["updated_at"] = int(time.time())
 
-        with open(p_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        self._write_playlist_file(p_file, data)
 
         logger.info(f"Smart Playlist actualisée sur place (sans doublon) : '{data['name']}' ({playlist_id}) avec {len(new_items)} pistes")
         return self.get_playlist(playlist_id, library_albums=library_albums, video_indexer=video_indexer, _skip_refresh=True)
@@ -963,8 +991,7 @@ class PlaylistManager:
 
         for p_file in self.playlists_dir.glob("*.json"):
             try:
-                with open(p_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data = self._read_playlist_file(p_file)
 
                 items = data.get("items", [])
                 has_changed = False
@@ -987,8 +1014,7 @@ class PlaylistManager:
                 if has_changed:
                     data["items"] = items
                     data["updated_at"] = int(time.time())
-                    with open(p_file, "w", encoding="utf-8") as f:
-                        json.dump(data, f, ensure_ascii=False, indent=2)
+                    self._write_playlist_file(p_file, data)
                     modified_playlists += 1
             except Exception as e:
                 logger.warning(f"Erreur remappage chemins playlist {p_file.name}: {e}")
@@ -1025,8 +1051,7 @@ class PlaylistManager:
 
         for p_file in self.playlists_dir.glob("*.json"):
             try:
-                with open(p_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data = self._read_playlist_file(p_file)
 
                 items = data.get("items", [])
                 has_changed = False
@@ -1064,8 +1089,7 @@ class PlaylistManager:
                 if has_changed:
                     data["items"] = items
                     data["updated_at"] = int(time.time())
-                    with open(p_file, "w", encoding="utf-8") as f:
-                        json.dump(data, f, ensure_ascii=False, indent=2)
+                    self._write_playlist_file(p_file, data)
                     modified_playlists += 1
             except Exception as e:
                 logger.warning(f"Erreur remappage fichiers playlist {p_file.name}: {e}")
@@ -1109,8 +1133,7 @@ class PlaylistManager:
 
         for p_file in self.playlists_dir.glob("*.json"):
             try:
-                with open(p_file, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data = self._read_playlist_file(p_file)
 
                 items = data.get("items", [])
                 kept = []
@@ -1125,8 +1148,7 @@ class PlaylistManager:
                 if removed_here > 0:
                     data["items"] = kept
                     data["updated_at"] = int(time.time())
-                    with open(p_file, "w", encoding="utf-8") as f:
-                        json.dump(data, f, ensure_ascii=False, indent=2)
+                    self._write_playlist_file(p_file, data)
                     removed_total += removed_here
             except Exception as e:
                 logger.warning(f"Erreur purge chemins supprimés dans playlist {p_file.name}: {e}")

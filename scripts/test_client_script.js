@@ -1764,6 +1764,66 @@
             }
         }
 
+        // 30. Vérification Stockage Portable (.soundstash) : API /api/config + indicateur UI Paramètres + i18n FR/EN
+        const cfgCheckRes = await fetch("/api/config");
+        const cfgCheckData = await cfgCheckRes.json();
+        assert(
+            "API GET /api/config expose portable_storage_active et portable_storage_dir",
+            typeof cfgCheckData.portable_storage_active === "boolean" && typeof cfgCheckData.portable_storage_dir === "string",
+            `active=${cfgCheckData.portable_storage_active}, dir=${cfgCheckData.portable_storage_dir}`
+        );
+
+        const portableInd = document.getElementById("cfg-portable-storage-indicator");
+        const portableBadge = document.getElementById("cfg-portable-storage-badge");
+        const portableDesc = document.getElementById("cfg-portable-storage-desc");
+        assert(
+            "Indicateur UI #cfg-portable-storage-indicator présent dans Paramètres → Collection Musique",
+            Boolean(portableInd && portableBadge && portableDesc && typeof window.updatePortableStorageIndicatorUI === "function")
+        );
+
+        if (portableInd && typeof window.updatePortableStorageIndicatorUI === "function") {
+            const prevLangPref = window.I18n && typeof window.I18n.getPreference === "function" ? window.I18n.getPreference() : "fr";
+            try {
+                window.updatePortableStorageIndicatorUI({ portable_storage_active: false, portable_storage_dir: "" });
+                const hiddenWhenInactive = portableInd.style.display === "none";
+
+                if (window.I18n && typeof window.I18n.setLanguage === "function") {
+                    await window.I18n.setLanguage("fr", false);
+                }
+                window.updatePortableStorageIndicatorUI({
+                    portable_storage_active: true,
+                    portable_storage_dir: "D:\\Musique\\.soundstash"
+                });
+                const visibleWhenActive = portableInd.style.display === "inline-flex";
+                const hasSvgIcon = Boolean(portableInd.querySelector(".ui-icon svg"));
+                const frBadgeText = portableBadge.textContent || "";
+                const frTitleText = portableInd.title || "";
+
+                if (window.I18n && typeof window.I18n.setLanguage === "function") {
+                    await window.I18n.setLanguage("en", false);
+                }
+                window.updatePortableStorageIndicatorUI({
+                    portable_storage_active: true,
+                    portable_storage_dir: "D:\\Musique\\.soundstash"
+                });
+                const enBadgeText = portableBadge.textContent || "";
+                const enTitleText = portableInd.title || "";
+
+                assert(
+                    "Indicateur stockage portable (.soundstash) : affichage conditionnel, SVG et traduction FR/EN",
+                    hiddenWhenInactive && visibleWhenActive && hasSvgIcon
+                        && frBadgeText.includes(".soundstash") && frTitleText.includes("D:\\Musique\\.soundstash")
+                        && enBadgeText.includes("Portable") && enTitleText.includes("Active portable folder"),
+                    `hidden=${hiddenWhenInactive}, visible=${visibleWhenActive}, svg=${hasSvgIcon}, fr=${frBadgeText}, en=${enBadgeText}`
+                );
+            } finally {
+                if (window.I18n && typeof window.I18n.setLanguage === "function") {
+                    await window.I18n.setLanguage(prevLangPref, false);
+                }
+                window.updatePortableStorageIndicatorUI(cfgCheckData);
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

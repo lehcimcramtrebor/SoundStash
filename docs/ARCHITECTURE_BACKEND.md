@@ -19,6 +19,16 @@ main.js (Electron) → spawn python_runtime/python.exe -m uvicorn backend.app:ap
 - **Mode développement** (`_is_packaged == False`) : `CONFIG_DIR = PROJECT_ROOT`.
 - **Mode packagé** (`resources`, `app.asar.unpacked`, dossier temp ou variable `SOUNDSTASH_CONFIG_DIR`) : `CONFIG_DIR = %APPDATA%\SoundStash` (fallback `~/.soundstash`), avec migration automatique depuis `PROJECT_ROOT/config.json` si absent.
 - **Variables d'environnement de surcharge** : `SOUNDSTASH_PROJECT_ROOT`, `SOUNDSTASH_CONFIG_DIR`, `SOUNDSTASH_CONFIG_FILE`, `SOUNDSTASH_TEMP_DIR`, `SOUNDSTASH_CACHE_DIR` (anciens préfixes `STASH_*` / `YTM_*` encore acceptés).
+- **Stockage Portable de Collection (`<library_dir>/.soundstash/`) & Écritures Atomiques** :
+  - Dès que `library_dir` est renseigné et pointe vers un dossier existant (`get_portable_storage_dir()`), SoundStash stocke automatiquement les données utilisateur portables dans `<library_dir>/.soundstash/` :
+    - `.soundstash/playlists/*.json` (`get_effective_playlists_dir()`)
+    - `.soundstash/playback_stats.json` (`get_effective_stats_file()`)
+    - `.soundstash/radios.json` (`get_effective_radios_file()`)
+  - **Migration 100 % non destructive (`ensure_portable_storage_migrated()`)** : copie initiale depuis `CONFIG_DIR` uniquement si la cible est absente dans `.soundstash/` (ne supprime ni ne déplace jamais les fichiers de `CONFIG_DIR`, et n'écrase jamais un `.soundstash/` existant sur un nouveau PC).
+  - **Chemins relatifs multi-PC (`to_portable_path` / `from_portable_path`)** : sérialise les pistes et paramètres `?path=...` sous forme `@library/<chemin/relatif>` et `@video/<chemin/relatif>` sur disque tout en hydratant les chemins locaux absolus en mémoire et dans les réponses API.
+  - **Écriture atomique compatible Google Drive (`atomic_write_json`)** : écriture `.tmp` dans le même répertoire + `flush()` + `os.fsync()` + `os.replace()` avec retry court (50–150 ms) sur `PermissionError` / verrou transitoire Win32.
+  - **Rechargement à chaud (`sync_portable_storage_managers()`)** : déclenché au démarrage et lors de toute modification de `library_dir` / `video_library_dir` (`POST /api/config`, `POST /api/library/scan`, `POST /api/app/reset`) sans redémarrer le backend.
+  - **Données machine conservées en local dans `CONFIG_DIR`** : `config.json`, `cookies.txt`, `cookies_status.json`, `stations_cache/`, `.sync_fingerprint.json`, `.cache/previews/`, `video_thumbs/`.
 - **Cookies YouTube** : `get_effective_cookies_file()` vérifie dans l'ordre `config.cookies_file`, `COOKIES_FILE` (`CONFIG_DIR / "cookies.txt"`), puis `_resolve_user_data_dir() / "cookies.txt"`.
 - **Priorité absolue aux outils embarqués (`bin/`)** via `resolve_tool()` : `yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe`, `kid3/kid3-cli.exe` (repli sur `PATH` si absent).
 

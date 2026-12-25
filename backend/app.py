@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
 from backend.config import APP_VERSION, FRONTEND_DIR, config
+from backend.deps import sync_portable_storage_managers
 from backend.downloader import download_manager
 from backend.library_indexer import library_indexer
 from backend.library_sync import heal_album_covers, library_watcher
@@ -43,6 +44,7 @@ app = FastAPI(title="SoundStash API", version=APP_VERSION)
 async def app_startup_sync_watcher():
     loop = asyncio.get_running_loop()
     set_main_loop(loop)
+    sync_portable_storage_managers(config)
     if sys.platform.startswith("win"):
         try:
             loop.set_exception_handler(silence_winerror_10054)

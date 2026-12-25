@@ -24,12 +24,19 @@ import collections
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 
-from backend.config import CONFIG_DIR, TEMP_DOWNLOAD_DIR, FFMPEG_PATH
+from backend.config import (
+    CONFIG_DIR,
+    FFMPEG_PATH,
+    RADIOS_CONFIG_FILE,
+    TEMP_DOWNLOAD_DIR,
+    atomic_write_json,
+    ensure_portable_storage_migrated,
+    get_effective_radios_file,
+)
 from backend.logger import get_logger
 
 logger = get_logger(__name__)
 
-RADIOS_CONFIG_FILE = CONFIG_DIR / "radios.json"
 STATIONS_CACHE_DIR = CONFIG_DIR / "stations_cache"
 MAX_BUFFER_SECONDS = 1800  # 30 minutes de contrôle du direct (Timeshift)
 
@@ -844,32 +851,47 @@ class RadioStreamManager:
 
 
 class RadioManager:
-    """Gestionnaire principal des radios (Catalogue, Favoris, Sauvegarde Atelier)."""
+    """Gestionnaire principal des radios (Catalogue, Favoris, Sauvegarde Atelier, compatible stockage portable .soundstash)."""
 
-    def __init__(self):
+    def __init__(self, cfg: Any = None):
+        self._cfg = cfg
+        self.radios_file: Path = get_effective_radios_file(cfg)
         self.stream_manager = RadioStreamManager()
         self._ensure_config()
 
+    def _get_radios_file(self) -> Path:
+        self.radios_file = get_effective_radios_file(self._cfg)
+        return self.radios_file
+
+    def reload_storage(self, cfg: Any = None) -> Path:
+        """Rebascule à chaud le fichier radios.json (.soundstash/radios.json ou CONFIG_DIR/radios.json)."""
+        self._cfg = cfg
+        self.radios_file = get_effective_radios_file(cfg)
+        self._ensure_config()
+        return self.radios_file
+
     def _ensure_config(self):
-        """Initialise le fichier radios.json si absent."""
-        if not RADIOS_CONFIG_FILE.exists():
+        """Initialise le fichier radios.json si absent (après migration non destructive éventuelle)."""
+        radios_file = self._get_radios_file()
+        if not radios_file.exists():
+            ensure_portable_storage_migrated(self._cfg)
+        if not radios_file.exists():
             try:
-                RADIOS_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
                 initial_data = {
                     "version": "7.2.1",
                     "favorites": DEFAULT_CURATED_STATIONS,
                     "custom": []
                 }
-                with open(RADIOS_CONFIG_FILE, "w", encoding="utf-8") as f:
-                    json.dump(initial_data, f, indent=2, ensure_ascii=False)
+                atomic_write_json(radios_file, initial_data, indent=2)
             except Exception as e:
-                logger.error(f"[RadioManager] Échec création de radios.json: {e}")
+                logger.error(f"[RadioManager] Échec création de {radios_file}: {e}")
 
     def load_radios(self) -> Dict[str, Any]:
-        """Charge les favoris et radios personnalisées depuis le fichier local et auto-répare les URLs obsolètes."""
+        """Charge les favoris et radios personnalisées depuis le fichier actif et auto-répare les URLs obsolètes."""
         self._ensure_config()
+        radios_file = self._get_radios_file()
         try:
-            with open(RADIOS_CONFIG_FILE, "r", encoding="utf-8") as f:
+            with open(radios_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
 
             # Auto-réparation des URLs obsolètes des stations par défaut si existantes
@@ -899,20 +921,20 @@ class RadioManager:
 
             if modified:
                 self.save_radios(data)
-                logger.info("[RadioManager] URLs et favicons des stations par défaut synchronisés dans radios.json.")
+                logger.info(f"[RadioManager] URLs et favicons des stations par défaut synchronisés dans {radios_file.name}.")
 
             return data
         except Exception as e:
-            logger.error(f"[RadioManager] Erreur lecture radios.json: {e}")
+            logger.error(f"[RadioManager] Erreur lecture {radios_file}: {e}")
             return {"favorites": DEFAULT_CURATED_STATIONS, "custom": []}
 
     def save_radios(self, data: Dict[str, Any]):
-        """Enregistre les radios dans le fichier local."""
+        """Enregistre les radios dans le fichier actif de façon atomique."""
+        radios_file = self._get_radios_file()
         try:
-            with open(RADIOS_CONFIG_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
+            atomic_write_json(radios_file, data, indent=2)
         except Exception as e:
-            logger.error(f"[RadioManager] Erreur écriture radios.json: {e}")
+            logger.error(f"[RadioManager] Erreur écriture {radios_file}: {e}")
 
     def toggle_favorite(self, station: Dict[str, Any]) -> bool:
         """Ajoute ou retire une station des favoris."""

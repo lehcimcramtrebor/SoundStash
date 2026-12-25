@@ -8,53 +8,91 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
-from backend.config import CONFIG_DIR
+from backend.config import (
+    CONFIG_DIR,
+    STATS_FILE,
+    atomic_write_json,
+    config,
+    from_portable_path,
+    get_effective_stats_file,
+    get_effective_video_dir,
+    hydrate_stats_from_storage,
+    serialize_stats_for_storage,
+)
 from backend.logger import get_logger
 
 logger = get_logger(__name__)
 
-STATS_FILE = CONFIG_DIR / "playback_stats.json"
 
 class PlaybackStatsManager:
-    """Gestionnaire persistant des écoutes et du classement des morceaux."""
+    """Gestionnaire persistant des écoutes et du classement des morceaux (compatible stockage portable .soundstash)."""
 
-    def __init__(self):
-        self.stats_file = STATS_FILE
+    def __init__(self, cfg: Any = None):
+        self._cfg = cfg
+        self.stats_file = get_effective_stats_file(cfg)
         self._cache: Dict[str, Dict[str, Any]] = {}
         self._load()
 
+    @property
+    def _stats(self) -> Dict[str, Dict[str, Any]]:
+        """Alias mémoire pointant vers le dictionnaire hydraté des statistiques."""
+        return self._cache
+
+    def _get_path_roots(self) -> Tuple[str, str]:
+        c = self._cfg if self._cfg is not None else config
+        lib_dir = str(getattr(c, "library_dir", None) or "").strip()
+        vid_dir = get_effective_video_dir(c)
+        return lib_dir, vid_dir
+
     def _load(self):
+        self.stats_file = get_effective_stats_file(self._cfg)
         if self.stats_file.exists():
             try:
                 with open(self.stats_file, "r", encoding="utf-8") as f:
-                    self._cache = json.load(f)
+                    raw = json.load(f)
+                lib_dir, vid_dir = self._get_path_roots()
+                self._cache = hydrate_stats_from_storage(raw, lib_dir, vid_dir)
             except Exception as e:
-                logger.warning(f"Impossible de lire playback_stats.json : {e}")
+                logger.warning(f"Impossible de lire {self.stats_file} : {e}")
                 self._cache = {}
         else:
             self._cache = {}
 
     def _save(self):
         try:
-            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            with open(self.stats_file, "w", encoding="utf-8") as f:
-                json.dump(self._cache, f, ensure_ascii=False, indent=2)
+            self.stats_file = get_effective_stats_file(self._cfg)
+            lib_dir, vid_dir = self._get_path_roots()
+            portable_data = serialize_stats_for_storage(self._cache, lib_dir, vid_dir)
+            atomic_write_json(self.stats_file, portable_data, indent=2)
         except Exception as e:
-            logger.error(f"Erreur sauvegarde playback_stats.json : {e}")
+            logger.error(f"Erreur sauvegarde {self.stats_file} : {e}")
+
+    def reload_storage(self, cfg: Any = None) -> Path:
+        """Rebascule à chaud le fichier de statistiques et recharge les entrées hydratées."""
+        self._cfg = cfg
+        self.stats_file = get_effective_stats_file(cfg)
+        self._load()
+        return self.stats_file
+
+    def get_stats(self) -> Dict[str, Dict[str, Any]]:
+        """Retourne une copie superficielle du dictionnaire mémoire hydraté."""
+        return dict(self._cache)
 
     def record_play(self, path: str, title: str = "", artist: str = "", album: str = "", genre: str = "", duration: float = 0.0, media_type: str = "audio") -> Dict[str, Any]:
         """Incrémente le compteur de lecture pour une piste donnée."""
+        lib_dir, vid_dir = self._get_path_roots()
+        resolved_input = from_portable_path(path, lib_dir, vid_dir) if path else ""
         try:
-            norm_key = str(Path(path).resolve()).lower() if path else f"{artist.strip().lower()} - {title.strip().lower()}"
+            norm_key = str(Path(resolved_input).resolve()).lower() if resolved_input else f"{artist.strip().lower()} - {title.strip().lower()}"
         except Exception:
-            norm_key = str(path).lower() if path else f"{artist.strip().lower()} - {title.strip().lower()}"
+            norm_key = os.path.normpath(resolved_input).lower() if resolved_input else f"{artist.strip().lower()} - {title.strip().lower()}"
 
         now = int(time.time())
 
         entry = self._cache.get(norm_key, {
-            "path": path,
+            "path": resolved_input or path,
             "type": media_type or "audio",
             "title": title or "Titre inconnu",
             "artist": artist or "Artiste inconnu",
@@ -65,6 +103,8 @@ class PlaybackStatsManager:
             "first_played": now,
             "last_played": now
         })
+        if resolved_input:
+            entry["path"] = resolved_input
 
         entry["play_count"] = entry.get("play_count", 0) + 1
         entry["last_played"] = now
@@ -127,13 +167,15 @@ class PlaybackStatsManager:
         """Retourne le nombre d'écoutes d'une piste en normalisant le chemin (insensible à la casse sous Windows)."""
         if not path:
             return 0
+        lib_dir, vid_dir = self._get_path_roots()
+        resolved = from_portable_path(path, lib_dir, vid_dir)
         try:
-            norm_key = str(Path(path).resolve()).lower()
+            norm_key = str(Path(resolved).resolve()).lower()
         except Exception:
-            norm_key = str(path).lower()
+            norm_key = os.path.normpath(resolved).lower()
         entry = self._cache.get(norm_key)
-        if not entry and str(path) != norm_key:
-            entry = self._cache.get(str(path))
+        if not entry and str(resolved) != norm_key:
+            entry = self._cache.get(str(resolved))
         return int(entry.get("play_count", 0)) if entry else 0
 
     def remap_album_paths(self, old_dir: str | Path, new_dir: str | Path) -> int:

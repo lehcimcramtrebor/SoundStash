@@ -65,6 +65,12 @@
                                 <p class="text-muted" id="library-status-text" style="font-size: 0.82rem; margin-top: 6px;">
                                     Permet de marquer les albums déjà possédés avec le badge <code>💿 Dans ma collection</code> et de détecter les albums manquants.
                                 </p>
+                                <div id="cfg-portable-storage-indicator" class="portable-storage-indicator" style="display: none; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 8px; padding: 6px 11px; border-radius: 8px; background: var(--surface-pill, rgba(255, 255, 255, 0.04)); border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1)); font-size: 0.8rem; color: var(--text-muted);">
+                                    <span class="ui-icon" data-ui-icon="save" data-ui-icon-size="14" style="color: var(--success, #2ecc71); display: inline-flex; flex-shrink: 0;"></span>
+                                    <span id="cfg-portable-storage-badge" data-i18n="portableStorage.badge" style="font-weight: 600; color: var(--text-primary, inherit);"></span>
+                                    <span aria-hidden="true" style="opacity: 0.5;">&bull;</span>
+                                    <span id="cfg-portable-storage-desc" data-i18n="portableStorage.description"></span>
+                                </div>
                             </div>
 
                             <!-- Accordéon pliable Tag-First (discret et propre) -->

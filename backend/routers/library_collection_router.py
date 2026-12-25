@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Optional
 from fastapi import HTTPException, Query
 from backend.config import config, TEMP_DOWNLOAD_DIR, DEFAULT_VIDEO_EXPORT_DIR, save_config
+from backend.deps import sync_portable_storage_managers
 from backend.downloader import download_manager
 from backend.tagger import get_album_info, AUDIO_EXTENSIONS, clean_artist_name, parse_track_filename, invalidate_album_cache, sanitize_folder_name, classify_album_type
 from backend.library_indexer import library_indexer, smart_matcher, DISC_SUBFOLDER_RE, COVER_NAMES, extract_album_tags_priority
@@ -40,8 +41,11 @@ async def scan_library_endpoint(req: Optional[LibraryScanRequest] = None):
     if req and req.library_dir and req.library_dir.strip():
         clean_dir = req.library_dir.strip()
         if os.path.isdir(clean_dir):
+            prev_lib = config.library_dir
             config.library_dir = clean_dir
             save_config(config)
+            if clean_dir != prev_lib:
+                sync_portable_storage_managers(config)
             target_dir = clean_dir
         else:
             return {

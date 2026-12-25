@@ -3517,6 +3517,9 @@
     "ytAuth.confirmDeleteTitle": "Delete YouTube session?",
     "ytAuth.confirmDeleteMsg": "Do you want to delete cookies.txt, clear the built-in YouTube session, and return to standard anonymous mode?",
     "ytAuth.confirmDeleteBtn": "Delete session",
-    "ytAuth.toastDeleted": "YouTube session deleted and signed out. Anonymous mode restored."
+    "ytAuth.toastDeleted": "YouTube session deleted and signed out. Anonymous mode restored.",
+    "portableStorage.badge": "Portable backup active (.soundstash)",
+    "portableStorage.description": "Playlists, listening stats, and radios saved alongside the library",
+    "portableStorage.tooltip": "Active portable folder: {path}"
   }
 }

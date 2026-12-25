@@ -12,7 +12,8 @@ from pathlib import Path
 from fastapi import HTTPException
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from backend.config import config, AppConfig, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, DESKTOP_EXPORT_DIR, DOWNLOADS_EXPORT_DIR, MUSIC_EXPORT_DIR, PREVIEW_CACHE_DIR, DESKTOP_VIDEO_EXPORT_DIR, DOWNLOADS_VIDEO_EXPORT_DIR, VIDEOS_SYSTEM_EXPORT_DIR, COOKIES_FILE, COOKIES_STATUS_FILE, get_effective_cookies_file, save_cached_cookies_verification, load_cached_cookies_verification, save_config, APP_VERSION
+from backend.config import config, AppConfig, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, DESKTOP_EXPORT_DIR, DOWNLOADS_EXPORT_DIR, MUSIC_EXPORT_DIR, PREVIEW_CACHE_DIR, DESKTOP_VIDEO_EXPORT_DIR, DOWNLOADS_VIDEO_EXPORT_DIR, VIDEOS_SYSTEM_EXPORT_DIR, COOKIES_FILE, COOKIES_STATUS_FILE, get_effective_cookies_file, get_effective_video_dir, get_portable_storage_dir, save_cached_cookies_verification, load_cached_cookies_verification, save_config, APP_VERSION
+from backend.deps import sync_portable_storage_managers
 from backend.downloader import download_manager
 from backend.tagger import open_in_explorer, safe_rmtree
 from backend.logger import get_log_info, clear_log_file, get_logger
@@ -31,12 +32,15 @@ router = APIRouter()
 
 @router.get("/api/config")
 async def get_configuration():
+    portable_dir = get_portable_storage_dir(config)
     return {
         "temp_download_dir": config.temp_download_dir,
         "export_dir": config.export_dir,
         "video_export_dir": config.video_export_dir,
         "video_library_dir": config.video_library_dir,
         "library_dir": config.library_dir,
+        "portable_storage_active": portable_dir is not None,
+        "portable_storage_dir": str(portable_dir) if portable_dir is not None else "",
         "smart_export": config.smart_export,
         "smart_export_conflict_policy": config.smart_export_conflict_policy,
         "default_format": config.default_format,
@@ -84,6 +88,9 @@ async def get_configuration():
 
 @router.post("/api/config")
 async def update_configuration(req: UpdateConfigRequest):
+    prev_library_dir = config.library_dir
+    prev_video_dir = get_effective_video_dir(config)
+
     if req.export_dir is not None and req.export_dir.strip():
         config.export_dir = req.export_dir.strip()
     if req.video_export_dir is not None and req.video_export_dir.strip():
@@ -141,7 +148,15 @@ async def update_configuration(req: UpdateConfigRequest):
     if req.local_mix_allow_same_album is not None:
         config.local_mix_allow_same_album = req.local_mix_allow_same_album
     save_config(config)
-    return {"success": True, "config": config.dict()}
+    if config.library_dir != prev_library_dir or get_effective_video_dir(config) != prev_video_dir:
+        sync_portable_storage_managers(config)
+    portable_dir = get_portable_storage_dir(config)
+    return {
+        "success": True,
+        "config": config.dict(),
+        "portable_storage_active": portable_dir is not None,
+        "portable_storage_dir": str(portable_dir) if portable_dir is not None else "",
+    }
 
 
 @router.get("/api/cookies/status")
@@ -435,6 +450,7 @@ async def reset_application():
         for k, v in default_cfg.dict().items():
             setattr(config, k, v)
         save_config(config)
+        sync_portable_storage_managers(config)
 
         deleted_drafts = 0
         draft_names = {".editor_draft.json", ".reconstitute_pending.json"}

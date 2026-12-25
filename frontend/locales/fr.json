@@ -155,6 +155,9 @@
     "ytAuth.confirmDeleteTitle": "Supprimer la session YouTube ?",
     "ytAuth.confirmDeleteMsg": "Souhaitez-vous supprimer le fichier cookies.txt, vider la session YouTube intégrée et repasser en mode anonyme standard ?",
     "ytAuth.confirmDeleteBtn": "Supprimer la session",
-    "ytAuth.toastDeleted": "Session YouTube supprimée et déconnectée. Mode anonyme réactivé."
+    "ytAuth.toastDeleted": "Session YouTube supprimée et déconnectée. Mode anonyme réactivé.",
+    "portableStorage.badge": "Sauvegarde portable active (.soundstash)",
+    "portableStorage.description": "Playlists, statistiques d'écoute et radios sauvegardées avec la bibliothèque",
+    "portableStorage.tooltip": "Dossier portable actif : {path}"
   }
 }

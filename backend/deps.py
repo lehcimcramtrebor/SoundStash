@@ -217,3 +217,21 @@ def _is_tag_valid(art: Optional[str], alb: Optional[str]):
     if not alb_ok:
         missing.append("Titre")
     return (art_ok and alb_ok), missing
+
+
+def sync_portable_storage_managers(cfg=None) -> dict:
+    """
+    Exécute la migration non destructive vers <library_dir>/.soundstash/ si applicable,
+    puis recharge à chaud les 3 managers (playlists, statistiques d'écoute et radios).
+    """
+    from backend.config import config as active_cfg, ensure_portable_storage_migrated
+    from backend.playback_stats import playback_stats
+    from backend.playlist_manager import playlist_manager
+    from backend.radio_manager import radio_manager
+
+    target_cfg = cfg if cfg is not None else active_cfg
+    summary = ensure_portable_storage_migrated(target_cfg)
+    playback_stats.reload_storage(target_cfg)
+    playlist_manager.reload_storage(target_cfg)
+    radio_manager.reload_storage(target_cfg)
+    return summary
