@@ -481,6 +481,7 @@ function setupEditorActions() {
                 delete editorDirtyState[oldAlbumPath];
                 delete editorDirtyState[currentAlbumPath];
                 clearEditorDirty();
+                window._lastRetaggedAlbumPath = currentAlbumPath;
 
                 if (window.AudioPlayer && typeof window.AudioPlayer.remapAlbumPaths === "function" && oldAlbumPath !== currentAlbumPath) {
                     window.AudioPlayer.remapAlbumPaths(oldAlbumPath, currentAlbumPath, {

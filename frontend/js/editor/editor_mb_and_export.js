@@ -554,7 +554,8 @@ function setupEditorExportActions() {
 
             try {
                 // Étape 1 : Sauvegarde transparente des tags (sans numérotation) et renommage propre
-                await fetch("/api/album/retag", {
+                let videoRetagSucceeded = false;
+                const retagRes = await fetch("/api/album/retag", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
@@ -565,8 +566,17 @@ function setupEditorExportActions() {
                         custom_album_type: "video"
                     })
                 });
+                try {
+                    const retagData = await retagRes.json();
+                    if (retagRes.ok && retagData && retagData.success) {
+                        videoRetagSucceeded = true;
+                        if (retagData.album_dir) {
+                            currentAlbumPath = retagData.album_dir;
+                        }
+                    }
+                } catch (_) {}
 
-                // Étape 2 : Exportation directe dans la Vidéothèque (destination <target_base_dir>/<Artiste>/<Titre>.mp4)
+                // Étape 2 : Exportation directe dans la Vidéothèque (sans relancer kid3-cli si retag vient de réussir)
                 const res = await fetch("/api/album/export", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -578,7 +588,8 @@ function setupEditorExportActions() {
                         custom_artist: albumArtist,
                         custom_tracks: customTracks,
                         custom_album_type: "video",
-                        conflict_policy: "overwrite"
+                        conflict_policy: "overwrite",
+                        skip_uniformize: videoRetagSucceeded
                     })
                 });
 
@@ -784,6 +795,11 @@ function setupEditorExportActions() {
         });
 
         let exportWithCustomTags = true;
+        let justRetaggedForExport = Boolean(
+            window._lastRetaggedAlbumPath &&
+            window._lastRetaggedAlbumPath === currentAlbumPath &&
+            !editorDirtyState[currentAlbumPath]
+        );
         // Vérifier si des modifications de tags n'ont pas été sauvegardées
         if (editorDirtyState[currentAlbumPath]) {
             const choice = await showModalChoice3(
@@ -828,6 +844,8 @@ function setupEditorExportActions() {
                         delete editorDirtyState[oldP];
                         delete editorDirtyState[currentAlbumPath];
                         clearEditorDirty();
+                        window._lastRetaggedAlbumPath = currentAlbumPath;
+                        justRetaggedForExport = true;
                     } else {
                         showToast("Avertissement : la sauvegarde préalable des tags a échoué (" + saveResult.message + ").", "warning");
                     }
@@ -837,6 +855,7 @@ function setupEditorExportActions() {
                 exportWithCustomTags = true;
             } else if (choice === "extra") {
                 exportWithCustomTags = false;
+                justRetaggedForExport = true;
             }
         }
 
@@ -890,7 +909,8 @@ function setupEditorExportActions() {
                     is_playlist: currentAlbumIsPlaylist,
                     is_concert: currentAlbumIsConcert,
                     conflict_policy: conflictPolicy,
-                    custom_album_type: effectiveAlbumType
+                    custom_album_type: effectiveAlbumType,
+                    skip_uniformize: justRetaggedForExport
                 })
             });
 

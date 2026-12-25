@@ -2098,6 +2098,55 @@
                     liveCardVisible && liveCardShowsTrackAndPct && liveCardRemovedOnCancel && consoleCapOk,
                     `visible=${liveCardVisible}, meta='${liveCardMeta}', removedOnCancel=${liveCardRemovedOnCancel}, consoleCapOk=${consoleCapOk}`
                 );
+
+                // 32.5 Lot 2 — skip_uniformize transmis à /api/album/export après /api/album/retag
+                let capturedExportPayload = null;
+                let retagCallCountLot2 = 0;
+                const confirmExportBtnLot2 = document.getElementById("confirm-export-btn");
+                const editAlbNameEl = document.getElementById("edit-album-name");
+                const editAlbArtistEl = document.getElementById("edit-album-artist");
+                const origNameVal = editAlbNameEl ? editAlbNameEl.value : "";
+                const origArtistVal = editAlbArtistEl ? editAlbArtistEl.value : "";
+                const origLastRetagged = window._lastRetaggedAlbumPath;
+                const origShowModalAlertLot2 = window.showModalAlert;
+                try {
+                    window.showModalAlert = async () => {};
+                    window.fetch = async (url, init) => {
+                        if (typeof url === "string" && url.includes("/api/album/retag")) {
+                            retagCallCountLot2++;
+                            return { ok: true, status: 200, json: async () => ({ success: true, album_dir: "C:\\MockTemp\\RetaggedAlb" }) };
+                        }
+                        if (typeof url === "string" && url.includes("/api/album/export")) {
+                            capturedExportPayload = JSON.parse((init && init.body) || "{}");
+                            return { ok: true, status: 200, json: async () => ({ success: true, export_dir: "C:\\MockLib\\Artist\\Alb", files_count: 2 }) };
+                        }
+                        if (typeof url === "string" && url.includes("/api/album/clear-draft")) {
+                            return { ok: true, status: 200, json: async () => ({ success: true }) };
+                        }
+                        return origFetchLot1(url, init);
+                    };
+                    if (editAlbNameEl) editAlbNameEl.value = "Alb";
+                    if (editAlbArtistEl) editAlbArtistEl.value = "Artist";
+                    window.currentAlbumPath = "C:\\MockTemp\\RetaggedAlb";
+                    currentAlbumPath = "C:\\MockTemp\\RetaggedAlb";
+                    window._lastRetaggedAlbumPath = "C:\\MockTemp\\RetaggedAlb";
+                    window.editorDirtyState["C:\\MockTemp\\RetaggedAlb"] = false;
+
+                    if (confirmExportBtnLot2) {
+                        confirmExportBtnLot2.click();
+                        await waitMs(120);
+                    }
+                    assert(
+                        "Lot 2 — Export Éditeur transmet skip_uniformize:true après un retag récent (0 double passe Kid3)",
+                        Boolean(capturedExportPayload && capturedExportPayload.skip_uniformize === true && retagCallCountLot2 === 0),
+                        `payload=${JSON.stringify(capturedExportPayload)}, retagCalls=${retagCallCountLot2}`
+                    );
+                } finally {
+                    window.showModalAlert = origShowModalAlertLot2;
+                    window._lastRetaggedAlbumPath = origLastRetagged;
+                    if (editAlbNameEl) editAlbNameEl.value = origNameVal;
+                    if (editAlbArtistEl) editAlbArtistEl.value = origArtistVal;
+                }
             } finally {
                 window.fetch = origFetchLot1;
                 window.loadLibrary = origLoadLibrary;

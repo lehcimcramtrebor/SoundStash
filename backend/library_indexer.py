@@ -4,12 +4,13 @@ import json
 import time
 import shutil
 import struct
+import threading
 import unicodedata
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
 from pydantic import BaseModel
 
-from backend.config import config, TEMP_DOWNLOAD_DIR, CONFIG_DIR
+from backend.config import config, TEMP_DOWNLOAD_DIR, CONFIG_DIR, atomic_write_json
 from backend.logger import get_logger
 
 logger = get_logger(__name__)
@@ -647,6 +648,7 @@ class LibraryIndexer:
     """
     def __init__(self):
         self.cache_file = CONFIG_DIR / ".library_cache.json"
+        self._cache_lock = threading.RLock()
         self.albums: List[IndexedAlbum] = []
         self.artists_map: Dict[str, List[IndexedAlbum]] = {}
         self._tracks_by_title: Dict[str, List[Tuple[IndexedAlbum, IndexedTrack]]] = {}
@@ -708,32 +710,37 @@ class LibraryIndexer:
             self._rebuild_index()
 
     def _save_to_cache(self):
-        """Sauvegarde les albums indexés dans le fichier cache."""
-        try:
-            self.cache_file.parent.mkdir(parents=True, exist_ok=True)
-            data = {
-                "scanned_at": self.last_scanned_at,
-                "albums": [a.dict() for a in self.albums]
-            }
-            with open(self.cache_file, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            logger.info(f"Cache de la collection persisté dans {self.cache_file} ({len(self.albums)} albums).")
-
-            # Maintenir également synchronisé le cache AppData uniquement pour le cache officiel
-            import tempfile
+        """Sauvegarde atomique et thread-safe des albums indexés dans le fichier cache (.library_cache.json)."""
+        with self._cache_lock:
             try:
-                is_temp_cache = self.cache_file.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
-            except Exception:
-                is_temp_cache = False
-            if self.cache_file.name == ".library_cache.json" and not is_temp_cache:
-                appdata_cache = Path.home() / "AppData/Roaming/SoundStash/.library_cache.json"
-                if self.cache_file.resolve() != appdata_cache.resolve() and appdata_cache.parent.exists():
-                    try:
-                        shutil.copy2(self.cache_file, appdata_cache)
-                    except Exception:
-                        pass
-        except Exception as e:
-            logger.warning(f"Erreur écriture cache bibliothèque : {e}")
+                self.cache_file.parent.mkdir(parents=True, exist_ok=True)
+                albums_snapshot = list(self.albums)
+                data = {
+                    "scanned_at": self.last_scanned_at,
+                    "albums": [a.dict() for a in albums_snapshot]
+                }
+                atomic_write_json(self.cache_file, data, indent=2)
+                logger.info(f"Cache de la collection persisté dans {self.cache_file} ({len(albums_snapshot)} albums).")
+
+                # Maintenir également synchronisé le cache AppData uniquement pour le cache officiel
+                import tempfile
+                try:
+                    is_temp_cache = self.cache_file.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+                except Exception:
+                    is_temp_cache = False
+                if self.cache_file.name == ".library_cache.json" and not is_temp_cache:
+                    appdata_cache = Path.home() / "AppData/Roaming/SoundStash/.library_cache.json"
+                    if self.cache_file.resolve() != appdata_cache.resolve() and appdata_cache.parent.exists():
+                        try:
+                            atomic_write_json(appdata_cache, data, indent=2)
+                        except Exception:
+                            pass
+            except Exception as e:
+                logger.warning(f"Erreur écriture cache bibliothèque : {e}")
+
+    def save_cache(self) -> None:
+        """Persiste explicitement l'état courant de l'indexothèque sur disque."""
+        self._save_to_cache()
 
     def get_all_albums(self) -> List[IndexedAlbum]:
         """Retourne la liste complète des albums indexés."""
@@ -1245,12 +1252,17 @@ class LibraryIndexer:
                             dest_dir = sub
                             break
 
-        # 3. Gestion de conflit si le dossier de destination existe déjà
+        # 3. Gestion de conflit si le dossier de destination existe déjà (y compris Multi-CD)
         conflict = False
         existing_tracks_count = 0
         if dest_dir.exists() and not is_single:
             try:
                 existing_tracks = [f for f in dest_dir.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+                for sub in dest_dir.iterdir():
+                    if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
+                        existing_tracks.extend(
+                            sf for sf in sub.iterdir() if sf.is_file() and sf.suffix.lower() in AUDIO_EXTENSIONS
+                        )
                 if existing_tracks:
                     conflict = True
                     existing_tracks_count = len(existing_tracks)
@@ -1278,10 +1290,10 @@ class LibraryIndexer:
             "conflict_policy": conflict_policy
         }
 
-    def add_or_update_album(self, album_path: Path | str) -> Optional[IndexedAlbum]:
+    def add_or_update_album(self, album_path: Path | str, defer_cache_save: bool = False) -> Optional[IndexedAlbum]:
         """
         Met à jour ou ajoute un album dans l'index en mémoire et sauvegarde le cache
-        immédiatement de façon incrémentale (~2ms). Zéro latence !
+        immédiatement de façon incrémentale (~2ms), sauf si defer_cache_save=True (export par lot).
         """
         p = Path(album_path)
         if not p.exists() or not p.is_dir():
@@ -1356,12 +1368,14 @@ class LibraryIndexer:
             tracks=indexed_tracks
         )
 
-        resolved_str = str(p.resolve())
-        self.albums = [a for a in self.albums if str(Path(a.path).resolve()) != resolved_str]
-        self.albums.append(indexed)
-        self._rebuild_index()
-        self._save_to_cache()
-        logger.info(f"Indexothèque : Album mis à jour instantanément dans le cache -> {album_name} ({len(audio_files)} pistes)")
+        with self._cache_lock:
+            resolved_str = str(p.resolve())
+            self.albums = [a for a in self.albums if str(Path(a.path).resolve()) != resolved_str]
+            self.albums.append(indexed)
+            self._rebuild_index()
+            if not defer_cache_save:
+                self._save_to_cache()
+        logger.info(f"Indexothèque : Album mis à jour instantanément dans le cache -> {album_name} ({len(audio_files)} pistes, defer={defer_cache_save})")
         return indexed
 
     def remove_album_by_path(self, album_path: Path | str):

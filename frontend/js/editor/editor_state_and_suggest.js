@@ -596,6 +596,7 @@ function updateEditorDirtyUI(isDirty) {
 
 function markEditorDirty() {
     if (!currentAlbumPath) return;
+    window._lastRetaggedAlbumPath = null;
     editorDirtyState[currentAlbumPath] = true;
     updateEditorDirtyUI(true);
     saveCurrentEditorDraft();

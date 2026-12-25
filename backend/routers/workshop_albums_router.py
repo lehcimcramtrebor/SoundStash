@@ -499,17 +499,29 @@ async def reconstitute_album(req: ReconstituteRequest):
     }
 
 
+RESERVED_TEMP_CLEANUP_EXCLUDES = {
+    "_external", "_hors_analyse", "updates", "previews", ".downloading", ".cache", "cache", "_cache"
+}
+
+
+def _is_reserved_or_hidden_temp_entry(item: Path) -> bool:
+    name = item.name
+    return name.startswith(".") or name.lower() in RESERVED_TEMP_CLEANUP_EXCLUDES
+
+
 def purge_all_temp_files():
     temp_dir = Path(config.temp_download_dir)
     if temp_dir.exists():
         for item in temp_dir.iterdir():
+            if _is_reserved_or_hidden_temp_entry(item):
+                continue
             try:
                 if item.is_dir():
                     safe_rmtree(item)
                 elif item.is_file():
                     item.unlink()
             except Exception as e:
-                print(f"Erreur purge temp {item}: {e}")
+                logger.warning(f"Erreur purge temp {item}: {e}")
 
 
 @router.post("/api/album/export")
@@ -541,9 +553,9 @@ async def export_album_endpoint(req: ExportRequest):
             )
 
     try:
-        
         target_base = Path(req.target_base_dir) if req.target_base_dir else None
-        res = export_album(
+        res = await asyncio.to_thread(
+            export_album,
             album_dir=album_p,
             target_base_dir=target_base,
             delete_temp=req.delete_temp,
@@ -555,20 +567,14 @@ async def export_album_endpoint(req: ExportRequest):
             is_playlist=req.is_playlist,
             is_concert=req.is_concert,
             conflict_policy=req.conflict_policy,
-            custom_album_type=req.custom_album_type
+            custom_album_type=req.custom_album_type,
+            skip_uniformize=bool(req.skip_uniformize),
         )
-        # Actualiser immédiatement la bibliothèque et supprimer le dossier source si demandé
+        # export_album() met déjà à jour library_indexer et supprime le dossier source uniquement si copy_errors == 0
         if res.get("success"):
-            if res.get("export_dir"):
-                try:
-                    library_indexer.add_or_update_album(res["export_dir"])
-                except Exception as e:
-                    logger.warning(f"Erreur actualisation indexothèque post-export : {e}")
-            if req.delete_temp and album_p.exists():
-                import gc
-                gc.collect()
-                safe_rmtree(album_p)
             dispatch_library_updated()
+            if req.delete_temp:
+                dispatch_temp_updated()
         return res
     except Exception as e:
         return {"success": False, "message": f"Erreur lors de l'export : {str(e)}"}
@@ -690,7 +696,7 @@ async def clear_all_temp_endpoint():
             if not t_dir.exists():
                 continue
             for item in t_dir.iterdir():
-                if item.name.startswith(".library_cache") or item.name == ".downloading":
+                if _is_reserved_or_hidden_temp_entry(item):
                     continue
                 if item.is_dir():
                     safe_rmtree(item)
@@ -708,14 +714,17 @@ async def clear_all_temp_endpoint():
 async def export_all_temp_endpoint(req: ExportAllRequest):
     target_base = Path(req.target_base_dir) if req.target_base_dir else None
     temp_dir = Path(config.temp_download_dir)
-    res = export_all_temp_albums(
+    res = await asyncio.to_thread(
+        export_all_temp_albums,
         temp_base_dir=temp_dir,
         target_base_dir=target_base,
         delete_temp=req.delete_temp,
         conflict_policy=req.conflict_policy
     )
-    if res.get("success"):
+    if res.get("success") or res.get("exported_albums_count", 0) > 0:
         dispatch_library_updated()
+        if req.delete_temp:
+            dispatch_temp_updated()
     return res
 
 

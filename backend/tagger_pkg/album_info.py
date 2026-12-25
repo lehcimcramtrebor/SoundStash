@@ -317,7 +317,16 @@ def get_album_info(album_dir: Path | str) -> dict:
                 if amd.get("genre") and (not genre or is_generic_or_empty_genre(genre)):
                     genre = str(amd["genre"]).strip()
                 if amd.get("artist") and (not album_artist or album_artist in ("Artiste inconnu", "Various Artists")):
-                    album_artist = str(amd["artist"]).strip()
+                    album_artist = clean_artist_name(str(amd["artist"]).strip())
+                meta_alb_title = str(amd.get("album") or amd.get("title") or "").strip()
+                if (
+                    meta_alb_title
+                    and not is_playlist_folder
+                    and not is_video_folder
+                    and not is_single_file_mode
+                    and not real_albums
+                ):
+                    album_name = meta_alb_title
                 meta_tracks = amd.get("tracks")
                 raw_expected = amd.get("total_tracks") or (len(meta_tracks) if isinstance(meta_tracks, list) else 0)
                 if raw_expected:

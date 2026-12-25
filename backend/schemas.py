@@ -103,6 +103,7 @@ class ExportRequest(BaseModel):
     is_concert: Optional[bool] = None
     conflict_policy: Optional[str] = None
     custom_album_type: Optional[str] = None
+    skip_uniformize: bool = False
 
 class ExportAllRequest(BaseModel):
     target_base_dir: Optional[str] = None

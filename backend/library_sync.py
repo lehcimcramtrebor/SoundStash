@@ -10,6 +10,7 @@ des métadonnées audio :
 5. Émission d'événements de synchronisation pour les notifications flottantes (orange/vert).
 """
 
+import contextlib
 import os
 import re
 import time
@@ -17,7 +18,7 @@ import stat
 import shutil
 import threading
 from pathlib import Path
-from typing import Optional, Callable, Dict, List, Tuple, Any
+from typing import Optional, Callable, Dict, List, Tuple, Any, Iterator
 
 import json
 from backend.config import config, CONFIG_DIR
@@ -35,6 +36,8 @@ logger = get_logger(__name__)
 
 _sync_lock = threading.Lock()
 _sync_stop_requested = threading.Event()
+_watcher_suspend_lock = threading.Lock()
+_watcher_suspend_count = 0
 _global_event_callback: Optional[Callable[[str, str, str], None]] = None
 _global_status_callback: Optional[Callable[[bool, str, str, str], None]] = None
 _global_library_updated_callback: Optional[Callable[[], None]] = None
@@ -108,6 +111,61 @@ def sanitize_name(s: str) -> str:
     """Nettoie un nom de dossier ou de fichier pour le système de fichiers Windows (y compris noms réservés)."""
     res = sanitize_folder_name(s)
     return res if res else "Inconnu"
+
+
+def _format_canonical_track_filename(track_num: Optional[int], clean_title: str, ext: str) -> str:
+    """
+    Formate le nom de fichier d'une piste selon le pattern canonique de config.py / uniformize.py
+    (par défaut '{track:02d} {title}', ex: '01 Titre.m4a'), garantissant la cohérence entre _imports et l'Atelier.
+    """
+    safe_title = sanitize_name(clean_title)
+    if track_num and track_num > 0:
+        pattern = str(getattr(config, "naming_pattern", "{track:02d} {title}") or "{track:02d} {title}")
+        try:
+            stem = pattern.format(track=track_num, title=safe_title).strip()
+            stem = sanitize_name(stem)
+        except Exception:
+            stem = f"{track_num:02d} {safe_title}"
+        return f"{stem}{ext}"
+    return f"{safe_title}{ext}"
+
+
+def is_library_watcher_suspended() -> bool:
+    """Indique si la surveillance automatique LibraryWatcher est temporairement suspendue (ex. export en cours)."""
+    with _watcher_suspend_lock:
+        return _watcher_suspend_count > 0
+
+
+@contextlib.contextmanager
+def suspend_library_watcher(refresh_signatures: bool = True) -> Iterator[None]:
+    """
+    Context manager réentrant et thread-safe suspendant LibraryWatcher pendant une intégration
+    transactionnelle vers la collection (évite toute course avec synchronize_collection / kid3-cli).
+    Rafraîchit les signatures à la sortie du dernier bloc imbriqué pour éviter un double scan inutile.
+    """
+    global _watcher_suspend_count, _last_clean_sync_signature
+    with _watcher_suspend_lock:
+        _watcher_suspend_count += 1
+    try:
+        yield
+    finally:
+        should_refresh = False
+        with _watcher_suspend_lock:
+            _watcher_suspend_count = max(0, _watcher_suspend_count - 1)
+            if _watcher_suspend_count == 0 and refresh_signatures:
+                should_refresh = True
+        if should_refresh:
+            try:
+                if "library_watcher" in globals() and library_watcher is not None:
+                    library_watcher.refresh_signatures()
+                lib_dir = getattr(config, "library_dir", None)
+                if lib_dir and os.path.isdir(lib_dir):
+                    fp = _compute_structure_fingerprint(Path(lib_dir))
+                    if fp is not None:
+                        _last_clean_sync_signature = fp
+                        _save_persisted_fingerprint(fp)
+            except Exception as e:
+                logger.debug(f"Rafraîchissement signature post-export: {e}")
 
 def _is_file_accessible(path: Path) -> bool:
     """Vérifie si un fichier n'est pas verrouillé par une copie Windows en cours."""
@@ -485,10 +543,7 @@ def heal_imports_folder(
                 clean_title = clean_track_title(raw_title)
 
                 ext = src_file.suffix.lower()
-                if track_num and track_num > 0:
-                    dest_filename = f"{track_num:02d} - {sanitize_name(clean_title)}{ext}"
-                else:
-                    dest_filename = f"{sanitize_name(clean_title)}{ext}"
+                dest_filename = _format_canonical_track_filename(track_num, clean_title, ext)
 
                 dest_file_path = target_album_dir / dest_filename
                 if dest_file_path.exists() and dest_file_path.resolve() != src_file.resolve():
@@ -653,10 +708,7 @@ def heal_loose_tracks(
                 clean_title = clean_track_title(raw_title)
 
                 ext = src_file.suffix.lower()
-                if track_num and track_num > 0:
-                    dest_filename = f"{track_num:02d} - {sanitize_name(clean_title)}{ext}"
-                else:
-                    dest_filename = f"{sanitize_name(clean_title)}{ext}"
+                dest_filename = _format_canonical_track_filename(track_num, clean_title, ext)
 
                 dest_file_path = target_album_dir / dest_filename
                 
@@ -1286,13 +1338,32 @@ class LibraryWatcher(threading.Thread):
         entries.sort()
         return tuple(entries)
 
+    def refresh_signatures(self) -> None:
+        """Recalcule et mémorise silencieusement les signatures courantes de library_dir et temp_downloads."""
+        try:
+            lib_dir = config.library_dir
+            if lib_dir and os.path.isdir(lib_dir):
+                self._last_signature = self.compute_signature(Path(lib_dir))
+        except Exception:
+            pass
+        try:
+            temp_dir = getattr(config, "temp_download_dir", None) or getattr(config, "temp_dir", None)
+            if temp_dir and os.path.isdir(temp_dir):
+                self._last_temp_signature = self.compute_signature(Path(temp_dir))
+        except Exception:
+            pass
+
     def poll_once(self, settle_delay: bool = True) -> Tuple[bool, bool]:
         """
         Effectue un cycle de vérification sur library_dir et temp_downloads.
         Retourne (lib_changed, temp_changed).
         Un changement uniquement dans temp_downloads déclenche _global_temp_updated_callback
         sans jamais déclencher _global_library_updated_callback.
+        Si suspend_library_watcher() est actif, le cycle est immédiatement court-circuité.
         """
+        if is_library_watcher_suspended():
+            return False, False
+
         lib_changed = False
         temp_changed = False
 
@@ -1301,6 +1372,9 @@ class LibraryWatcher(threading.Thread):
         if lib_dir and os.path.isdir(lib_dir):
             target_path = Path(lib_dir)
             sig = self.compute_signature(target_path)
+
+            if is_library_watcher_suspended():
+                return False, False
 
             if self._last_signature is None:
                 self._last_signature = sig
@@ -1319,14 +1393,17 @@ class LibraryWatcher(threading.Thread):
                 synchronize_collection(target_path, is_automatic=True)
                 self._last_signature = self.compute_signature(target_path)
             elif sig is not None and sig != self._last_signature:
-                lib_changed = True
-                is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
-                logger.info(f"Changement détecté dans la collection musicale (suppression={is_deletion})...")
                 if settle_delay:
+                    is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
                     if not is_deletion:
                         time.sleep(1.2)
                     else:
                         time.sleep(0.1)
+                if is_library_watcher_suspended():
+                    return False, False
+                lib_changed = True
+                is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
+                logger.info(f"Changement détecté dans la collection musicale (suppression={is_deletion})...")
 
                 res = synchronize_collection(target_path, is_automatic=True)
                 if res.get("status") != "in_progress":
