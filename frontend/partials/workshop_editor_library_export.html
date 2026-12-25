@@ -566,187 +566,306 @@
             <!-- ONGLET 4 : EXPORT USB / EXTERNE & BALADEUR -->
             <section id="tab-export" class="tab-pane">
                 <div class="card export-card">
-                    <!-- En-tête -->
+                    <!-- En-tête + Sélecteur de portée propre (Panier vs Collection entière) -->
                     <div class="export-header">
                         <div class="export-title-group">
                             <h2>
-                                <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-                                Export USB / Externe &amp; Baladeur
+                                <span class="ui-icon" data-ui-icon="usb" data-ui-icon-size="21" style="color: var(--accent);"></span>
+                                <span data-i18n="usbExport.title">Export USB / Externe &amp; Baladeur</span>
                             </h2>
-                            <p>Copiez ou convertissez vos albums, morceaux et vidéos vers une clé USB, un dossier externe ou un baladeur (distinct de l'intégration dans Ma Collection).</p>
+                            <p data-i18n="usbExport.subtitle">Préparez une clé USB autoradio (FAT32 / MP3 ID3v2.3) ou exportez vos playlists, albums et vidéos vers un support externe.</p>
                         </div>
-                        <div style="display: flex; align-items: center; gap: 10px;">
-                            <label class="export-radio-label export-all-lib-pill">
-                                <input type="checkbox" id="export-all-library-checkbox">
-                                <span class="ui-icon" data-ui-icon="single" data-ui-icon-size="14"></span>
-                                <span>Exporter toute ma collection</span>
-                            </label>
+                        <div class="export-scope-switch-wrap">
+                            <div class="export-segmented-control export-scope-segmented" id="export-scope-segmented" role="tablist" aria-label="Contenu à exporter">
+                                <button type="button" id="export-scope-cart-btn" class="export-segment-btn active" data-scope="cart">
+                                    <span class="ui-icon" data-ui-icon="box" data-ui-icon-size="13"></span>
+                                    <span data-i18n="usbExport.scopeCart">Mon panier</span>
+                                    <span class="export-scope-count-pill" id="export-scope-cart-count">0</span>
+                                </button>
+                                <button type="button" id="export-scope-library-btn" class="export-segment-btn" data-scope="library">
+                                    <span class="ui-icon" data-ui-icon="collection" data-ui-icon-size="13"></span>
+                                    <span data-i18n="usbExport.scopeAllLibrary">Toute ma collection</span>
+                                </button>
+                            </div>
+                            <input type="checkbox" id="export-all-library-checkbox" style="display: none;" aria-hidden="true">
+                        </div>
+                    </div>
+
+                    <!-- Bandeau affiché lorsque la portée est « Toute ma collection » -->
+                    <div class="export-all-lib-banner" id="export-all-lib-banner" style="display: none;">
+                        <span class="ui-icon" data-ui-icon="collection" data-ui-icon-size="18" style="color: var(--accent); flex-shrink: 0;"></span>
+                        <div style="flex: 1; min-width: 0;">
+                            <strong data-i18n="usbExport.allLibBannerTitle">Export intégral de Ma Collection sélectionné</strong>
+                            <div class="text-muted" style="font-size: 0.80rem;" data-i18n="usbExport.allLibBannerDesc">Tous les albums audio indexés dans votre bibliothèque maître seront exportés (votre panier reste conservé intact).</div>
                         </div>
                     </div>
 
                     <!-- Zone Panier d'Exportation -->
                     <div class="export-section-card" id="export-cart-section-card">
                         <div class="export-section-title">
-                            <span style="display: inline-flex; align-items: center; gap: 8px;"><span class="ui-icon" data-ui-icon="box" data-ui-icon-size="16" style="color: var(--accent);"></span><span>Panier d'exportation</span></span>
-                            <div style="display: flex; align-items: center; gap: 8px;">
-                                <button type="button" id="export-open-picker-btn" class="btn btn-secondary btn-sm" title="Ajouter des albums, morceaux ou vidéos au panier">
+                            <span style="display: inline-flex; align-items: center; gap: 8px;">
+                                <span class="ui-icon" data-ui-icon="box" data-ui-icon-size="16" style="color: var(--accent);"></span>
+                                <span data-i18n="usbExport.cartTitle">Contenu sélectionné</span>
+                            </span>
+                            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                                <button type="button" id="export-open-picker-btn" class="btn btn-primary btn-sm" title="Choisir des playlists, albums, morceaux ou vidéos">
                                     <span class="ui-icon" data-ui-icon="plus" data-ui-icon-size="14"></span>
-                                    <span>Ajouter du contenu...</span>
+                                    <span data-i18n="usbExport.addContentBtn">Ajouter du contenu...</span>
                                 </button>
-                                <button type="button" id="export-clear-cart-btn" class="btn btn-secondary btn-sm" title="Vider le panier d'export">
+                                <button type="button" id="export-clear-cart-btn" class="btn btn-secondary btn-sm" title="Vider la sélection">
                                     <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14"></span>
-                                    <span>Vider</span>
+                                    <span data-i18n="usbExport.clearCartBtn">Vider</span>
                                 </button>
                             </div>
                         </div>
 
                         <div class="export-cart-summary-bar">
                             <div class="export-cart-badges">
-                                <span class="cart-pill audio-pill"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13"></span> <span id="export-cart-albums-count">0</span> album(s)</span>
-                                <span class="cart-pill audio-pill"><span class="ui-icon" data-ui-icon="music" data-ui-icon-size="13"></span> <span id="export-cart-audio-count">0</span> morceau(x)</span>
-                                <span class="cart-pill video-pill"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13"></span> <span id="export-cart-video-count">0</span> vidéo(s)</span>
+                                <span class="cart-pill playlist-pill"><span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="13"></span> <span id="export-cart-playlists-count">0</span> <span data-i18n="usbExport.pillPlaylists">playlist(s)</span></span>
+                                <span class="cart-pill audio-pill"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13"></span> <span id="export-cart-albums-count">0</span> <span data-i18n="usbExport.pillAlbums">album(s)</span></span>
+                                <span class="cart-pill audio-pill"><span class="ui-icon" data-ui-icon="music" data-ui-icon-size="13"></span> <span id="export-cart-audio-count">0</span> <span data-i18n="usbExport.pillTracks">piste(s)</span></span>
+                                <span class="cart-pill video-pill"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13"></span> <span id="export-cart-video-count">0</span> <span data-i18n="usbExport.pillVideos">vidéo(s)</span></span>
                             </div>
-                            <span class="text-muted" style="font-size: 0.80rem; display: inline-flex; align-items: center; gap: 5px;"><span class="ui-icon" data-ui-icon="save" data-ui-icon-size="13"></span><span>Panier persistant sauvegardé automatiquement</span></span>
+                            <span class="text-muted" style="font-size: 0.79rem; display: inline-flex; align-items: center; gap: 5px;">
+                                <span class="ui-icon" data-ui-icon="save" data-ui-icon-size="13"></span>
+                                <span data-i18n="usbExport.cartSavedNote">Sélection mémorisée automatiquement</span>
+                            </span>
                         </div>
 
                         <!-- Liste déroulante des éléments dans le panier -->
                         <div class="export-cart-items-list" id="export-cart-items-list"></div>
                         <div class="export-cart-empty-state" id="export-cart-empty-state">
-                            <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor" style="opacity: 0.4;"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-                            <span>Votre panier d'exportation est actuellement vide.</span>
-                            <span style="font-size: 0.80rem; opacity: 0.75;">Cliquez sur <strong>« Ajouter du contenu... »</strong> ou cochez <strong>« Exporter toute ma collection »</strong> ci-dessus.</span>
+                            <span class="ui-icon" data-ui-icon="usb" data-ui-icon-size="28" style="opacity: 0.45;"></span>
+                            <span data-i18n="usbExport.cartEmptyTitle">Aucun contenu sélectionné pour l'export.</span>
+                            <span style="font-size: 0.80rem; opacity: 0.78;" data-i18n="usbExport.cartEmptyHint">Cliquez sur « Ajouter du contenu... » pour choisir une playlist ou des albums, ou basculez sur « Toute ma collection ».</span>
                         </div>
                     </div>
 
                     <!-- Formulaire de paramétrage (masqué pendant l'exportation en cours) -->
                     <div id="export-settings-form-panel" style="display: flex; flex-direction: column; gap: 16px;">
-                        <div class="export-grid-settings">
-                            <!-- Nom de l'export -->
-                            <div class="export-form-group">
-                                <label for="export-name-input">1. Nom de l'exportation :</label>
-                                <input type="text" id="export-name-input" class="export-input" placeholder="Ex: Voyage 2026, Clé USB Voiture..." value="Export SoundStash">
-                                <span class="text-muted" style="font-size: 0.76rem;">Créera un dossier <code>Export SoundStash [Nom]</code> contenant les dossiers <code>Audio</code> et <code>Video</code>.</span>
-                            </div>
 
-                            <!-- Destination -->
-                            <div class="export-form-group">
-                                <label for="export-dest-input">2. Dossier de destination :</label>
-                                <div class="export-dest-input-wrap">
-                                    <input type="text" id="export-dest-input" class="export-input" placeholder="Par défaut : Bureau\Export SoundStash">
-                                    <button type="button" id="export-browse-dest-btn" class="btn btn-secondary btn-sm" title="Parcourir vos disques ou clés USB">Parcourir...</button>
-                                </div>
-                                <div class="quick-dest-group" style="margin-top: 4px;">
-                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="desktop" title="Bureau">Bureau</button>
-                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="music" title="Dossier Musique">Musique</button>
-                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="downloads" title="Téléchargements">Téléchargements</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="export-grid-settings">
-                            <!-- Traitement Audio -->
-                            <div class="export-section-card">
-                                <label class="export-section-title">3. Traitement Audio :</label>
-                                <div class="export-segmented-control">
-                                    <button type="button" id="export-audio-mode-copy" class="export-segment-btn active" title="Copie ultra-rapide sans perte des fichiers originaux">
-                                        <span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span>
-                                        <span>Fichiers originaux (Tel quel)</span>
-                                    </button>
-                                    <button type="button" id="export-audio-mode-convert" class="export-segment-btn" title="Reconvertir dans un format et débit spécifiques pour votre appareil">
-                                        <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="13"></span>
-                                        <span>Reconvertir</span>
-                                    </button>
-                                </div>
-
-                                <div id="export-audio-convert-options" style="display: none; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap;">
-                                    <div style="flex: 1; min-width: 120px;">
-                                        <label for="export-audio-format-select" style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Format cible :</label>
-                                        <select id="export-audio-format-select" class="form-control" style="font-size: 0.84rem; padding: 5px 8px;">
-                                            <option value="mp3" selected>MP3 (.mp3)</option>
-                                            <option value="aac">AAC (.m4a)</option>
-                                            <option value="ogg">OGG Vorbis (.ogg)</option>
-                                            <option value="flac">FLAC (.flac)</option>
-                                            <option value="opus">Opus (.opus)</option>
-                                        </select>
-                                    </div>
-                                    <div style="flex: 1; min-width: 120px;">
-                                        <label for="export-audio-bitrate-select" style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 2px;">Qualité / Débit :</label>
-                                        <select id="export-audio-bitrate-select" class="form-control" style="font-size: 0.84rem; padding: 5px 8px;">
-                                            <option value="320k" selected>320 kbps (Qualité Maximale)</option>
-                                            <option value="256k">256 kbps (Très haute qualité)</option>
-                                            <option value="192k">192 kbps (Haute qualité standard)</option>
-                                            <option value="128k">128 kbps (Économie d'espace)</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <!-- Traitement Vidéo -->
-                            <div class="export-section-card">
-                                <label class="export-section-title">4. Traitement Vidéo :</label>
-                                <div class="export-radio-options">
-                                    <label class="export-radio-label">
-                                        <input type="radio" name="export_video_mode" id="export-video-mode-copy" value="copy" checked>
-                                        <span>Conserver le format vidéo original (Dossier <code>Video</code>)</span>
-                                    </label>
-                                    <label class="export-radio-label">
-                                        <input type="radio" name="export_video_mode" id="export-video-mode-extract" value="extract_audio">
-                                        <span>Extraire l'audio en MP3 320k (Dossier <code>Audio</code>)</span>
-                                    </label>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Organisation des dossiers -->
+                        <!-- 1. Choix du profil en 1 clic -->
                         <div class="export-section-card">
-                            <label class="export-section-title">5. Organisation des dossiers audio :</label>
-                            <div class="export-radio-options" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px;">
-                                <label class="export-radio-label">
-                                    <input type="radio" name="export_folder_structure" value="artist_album_track" checked>
-                                    <div>
-                                        <div style="font-weight: 600;">Artiste / Album / 01 - Titre</div>
-                                        <div style="font-size: 0.76rem; color: var(--text-muted);">Structure hiérarchique classique</div>
+                            <div class="export-section-title">
+                                <span style="display: inline-flex; align-items: center; gap: 8px;">
+                                    <span class="ui-icon" data-ui-icon="car" data-ui-icon-size="16" style="color: var(--accent);"></span>
+                                    <span data-i18n="usbExport.profilesTitle">Profil d'exportation</span>
+                                </span>
+                            </div>
+
+                            <div class="export-profiles-grid" id="export-profiles-grid" role="radiogroup" aria-label="Profil d'exportation">
+                                <button type="button" class="export-profile-card active" id="export-profile-autoradio" data-profile="autoradio" role="radio" aria-checked="true">
+                                    <div class="export-profile-card-top">
+                                        <span class="export-profile-icon"><span class="ui-icon" data-ui-icon="car" data-ui-icon-size="18"></span></span>
+                                        <span class="export-profile-badge" data-i18n="usbExport.profileCarBadge">Recommandé voiture</span>
                                     </div>
+                                    <div class="export-profile-name" data-i18n="usbExport.profileCarName">Autoradio Universel</div>
+                                    <div class="export-profile-desc" data-i18n="usbExport.profileCarDesc">MP3 320k ID3v2.3 • Noms FAT32/ASCII • Racine directe 001 - • Pochettes 500×500 • .m3u &amp; clips en audio</div>
+                                </button>
+
+                                <button type="button" class="export-profile-card" id="export-profile-original" data-profile="original" role="radio" aria-checked="false">
+                                    <div class="export-profile-card-top">
+                                        <span class="export-profile-icon"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="18"></span></span>
+                                        <span class="export-profile-badge is-neutral" data-i18n="usbExport.profileOrigBadge">Sans perte</span>
+                                    </div>
+                                    <div class="export-profile-name" data-i18n="usbExport.profileOrigName">Qualité Originale / Baladeur</div>
+                                    <div class="export-profile-desc" data-i18n="usbExport.profileOrigDesc">Copie directe ultra-rapide • Dossiers Artiste / Album • Playlist .m3u8 UTF-8 &amp; cover.jpg</div>
+                                </button>
+
+                                <button type="button" class="export-profile-card" id="export-profile-custom" data-profile="custom" role="radio" aria-checked="false">
+                                    <div class="export-profile-card-top">
+                                        <span class="export-profile-icon"><span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="18"></span></span>
+                                        <span class="export-profile-badge is-neutral" data-i18n="usbExport.profileCustomBadge">Sur mesure</span>
+                                    </div>
+                                    <div class="export-profile-name" data-i18n="usbExport.profileCustomName">Personnalisé</div>
+                                    <div class="export-profile-desc" data-i18n="usbExport.profileCustomDesc">Choisissez le format (MP3, AAC .m4a, FLAC, Opus…), le débit, l'arborescence et les options vidéo</div>
+                                </button>
+                            </div>
+
+                            <!-- Deux options clés accessibles directement -->
+                            <div class="export-quick-toggles-row">
+                                <label class="export-radio-label export-quick-toggle-pill">
+                                    <input type="checkbox" id="export-incremental-checkbox" checked>
+                                    <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="14" style="color: var(--accent);"></span>
+                                    <span data-i18n="usbExport.incrementalLabel">Mise à jour rapide (ignorer les pistes déjà présentes)</span>
                                 </label>
-                                <label class="export-radio-label">
-                                    <input type="radio" name="export_folder_structure" value="artist_album_combined">
-                                    <div>
-                                        <div style="font-weight: 600;">Artiste - Album / 01 - Titre</div>
-                                        <div style="font-size: 0.76rem; color: var(--text-muted);">Un seul niveau de dossier par album</div>
-                                    </div>
-                                </label>
-                                <label class="export-radio-label">
-                                    <input type="radio" name="export_folder_structure" value="flat">
-                                    <div>
-                                        <div style="font-weight: 600;">Tous les fichiers à la racine</div>
-                                        <div style="font-size: 0.76rem; color: var(--text-muted);">Format plat pour anciens autoradios</div>
-                                    </div>
+                                <label class="export-radio-label export-quick-toggle-pill">
+                                    <input type="checkbox" id="export-normalize-volume-checkbox">
+                                    <span class="ui-icon" data-ui-icon="volume" data-ui-icon-size="14" style="color: var(--text-muted);"></span>
+                                    <span data-i18n="usbExport.normalizeLabel">Normaliser le volume (encodage plus lent)</span>
                                 </label>
                             </div>
                         </div>
 
-                        <!-- Options supplémentaires -->
-                        <div style="display: flex; gap: 20px; flex-wrap: wrap; padding: 4px 6px;">
-                            <label class="export-radio-label" style="background: transparent;">
-                                <input type="checkbox" id="export-copy-cover-checkbox" checked>
-                                <span>Copier la jaquette (<code>cover.jpg</code>) dans chaque dossier d'album</span>
-                            </label>
-                            <label class="export-radio-label" style="background: transparent;">
-                                <input type="checkbox" id="export-generate-playlist-checkbox" checked>
-                                <span>Générer une playlist (<code>.m3u8</code>) compatible autoradios &amp; baladeurs</span>
-                            </label>
+                        <!-- 2. Support USB / Dossier de destination -->
+                        <div class="export-section-card">
+                            <div class="export-section-title">
+                                <span style="display: inline-flex; align-items: center; gap: 8px;">
+                                    <span class="ui-icon" data-ui-icon="usb" data-ui-icon-size="16" style="color: var(--accent);"></span>
+                                    <span data-i18n="usbExport.destSectionTitle">Clé USB ou dossier de destination</span>
+                                </span>
+                                <button type="button" id="export-refresh-drives-btn" class="btn btn-ghost btn-sm" title="Actualiser la détection des clés USB branchées">
+                                    <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="13"></span>
+                                    <span data-i18n="usbExport.refreshUsbBtn">Actualiser USB</span>
+                                </button>
+                            </div>
+
+                            <!-- Clés USB amovibles détectées -->
+                            <div class="export-usb-drives-row" id="export-usb-drives-row">
+                                <div class="export-usb-drives-list" id="export-usb-drives-list"></div>
+                            </div>
+
+                            <div class="export-dest-input-wrap">
+                                <input type="text" id="export-dest-input" class="export-input" placeholder="Ex : E:\ ou C:\Users\...\Desktop\Export SoundStash">
+                                <button type="button" id="export-browse-dest-btn" class="btn btn-secondary btn-sm" title="Parcourir vos disques ou clés USB">
+                                    <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
+                                    <span data-i18n="usbExport.browseBtn">Parcourir...</span>
+                                </button>
+                            </div>
+
+                            <div class="export-dest-footer-row">
+                                <div class="quick-dest-group">
+                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="desktop" title="Bureau" data-i18n="usbExport.quickDesktop">Bureau</button>
+                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="music" title="Dossier Musique" data-i18n="usbExport.quickMusic">Musique</button>
+                                    <button type="button" class="btn quick-dest-btn export-quick-dest-btn" data-dest="downloads" title="Téléchargements" data-i18n="usbExport.quickDownloads">Téléchargements</button>
+                                </div>
+                                <span class="text-muted" style="font-size: 0.76rem;" data-i18n="usbExport.directWriteHint">Écriture directe dans le dossier ou la racine USB choisie (sans sous-dossier enveloppe).</span>
+                            </div>
                         </div>
 
-                        <!-- Carte de lancement -->
+                        <!-- 3. Panneau repliable : Réglages avancés -->
+                        <div class="export-advanced-wrap" id="export-advanced-wrap">
+                            <button type="button" class="export-advanced-toggle-btn" id="export-advanced-toggle-btn" aria-expanded="false" aria-controls="export-advanced-panel">
+                                <span style="display: inline-flex; align-items: center; gap: 8px;">
+                                    <span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="14"></span>
+                                    <span data-i18n="usbExport.advancedToggle">Réglages avancés</span>
+                                    <span class="export-advanced-summary-chip" id="export-advanced-summary-chip">MP3 320k • Racine FAT32 • .m3u</span>
+                                </span>
+                                <span class="ui-icon export-advanced-chevron" data-ui-icon="chevronDown" data-ui-icon-size="14"></span>
+                            </button>
+
+                            <div class="export-advanced-panel" id="export-advanced-panel" style="display: none;">
+                                <div class="export-grid-settings">
+                                    <!-- Traitement Audio -->
+                                    <div class="export-section-card export-subcard">
+                                        <label class="export-section-title" data-i18n="usbExport.audioModeTitle">Traitement Audio</label>
+                                        <div class="export-segmented-control">
+                                            <button type="button" id="export-audio-mode-copy" class="export-segment-btn" title="Copie sans perte des fichiers originaux">
+                                                <span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span>
+                                                <span data-i18n="usbExport.audioCopyBtn">Fichiers originaux</span>
+                                            </button>
+                                            <button type="button" id="export-audio-mode-convert" class="export-segment-btn active" title="Transcoder dans un format et débit cibles">
+                                                <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="13"></span>
+                                                <span data-i18n="usbExport.audioConvertBtn">Transcoder</span>
+                                            </button>
+                                        </div>
+
+                                        <div id="export-audio-convert-options" style="display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap;">
+                                            <div style="flex: 1; min-width: 120px;">
+                                                <label for="export-audio-format-select" style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 2px;" data-i18n="usbExport.formatLabel">Format cible :</label>
+                                                <select id="export-audio-format-select" class="form-control" style="font-size: 0.84rem; padding: 5px 8px;">
+                                                    <option value="mp3" selected>MP3 (.mp3)</option>
+                                                    <option value="aac">AAC (.m4a)</option>
+                                                    <option value="ogg">OGG Vorbis (.ogg)</option>
+                                                    <option value="flac">FLAC (.flac)</option>
+                                                    <option value="opus">Opus (.opus)</option>
+                                                </select>
+                                            </div>
+                                            <div style="flex: 1; min-width: 120px;">
+                                                <label for="export-audio-bitrate-select" style="font-size: 0.78rem; color: var(--text-muted); display: block; margin-bottom: 2px;" data-i18n="usbExport.bitrateLabel">Qualité / Débit :</label>
+                                                <select id="export-audio-bitrate-select" class="form-control" style="font-size: 0.84rem; padding: 5px 8px;">
+                                                    <option value="320k" selected>320 kbps (Qualité Maximale)</option>
+                                                    <option value="256k">256 kbps (Très haute qualité)</option>
+                                                    <option value="192k">192 kbps (Haute qualité standard)</option>
+                                                    <option value="128k">128 kbps (Économie d'espace)</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Traitement Vidéo & Nom -->
+                                    <div class="export-section-card export-subcard">
+                                        <label class="export-section-title" data-i18n="usbExport.videoModeTitle">Clips vidéo dans la sélection</label>
+                                        <div class="export-radio-options">
+                                            <label class="export-radio-label">
+                                                <input type="radio" name="export_video_mode" id="export-video-mode-extract" value="extract_audio" checked>
+                                                <span data-i18n="usbExport.videoExtractLabel">Convertir en piste audio au format choisi (inclus dans la playlist)</span>
+                                            </label>
+                                            <label class="export-radio-label">
+                                                <input type="radio" name="export_video_mode" id="export-video-mode-copy" value="copy">
+                                                <span data-i18n="usbExport.videoCopyLabel">Copier le fichier vidéo original (.mp4)</span>
+                                            </label>
+                                        </div>
+
+                                        <div class="export-form-group" style="margin-top: 4px;">
+                                            <label for="export-name-input" style="font-size: 0.78rem;" data-i18n="usbExport.exportNameLabel">Nom de playlist globale (albums hors playlist) :</label>
+                                            <input type="text" id="export-name-input" class="export-input" placeholder="Ex: Selection Voiture" value="Export SoundStash">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Organisation des dossiers -->
+                                <div class="export-section-card export-subcard">
+                                    <label class="export-section-title" data-i18n="usbExport.folderStructTitle">Organisation des fichiers sur le support</label>
+                                    <div class="export-radio-options" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px;">
+                                        <label class="export-radio-label">
+                                            <input type="radio" name="export_folder_structure" value="flat" checked>
+                                            <div>
+                                                <div style="font-weight: 600;" data-i18n="usbExport.structFlatTitle">Racine directe (001 - Artiste - Titre)</div>
+                                                <div style="font-size: 0.76rem; color: var(--text-muted);" data-i18n="usbExport.structFlatDesc">Idéal autoradios : ordre garanti même sans .m3u</div>
+                                            </div>
+                                        </label>
+                                        <label class="export-radio-label">
+                                            <input type="radio" name="export_folder_structure" value="artist_album_track">
+                                            <div>
+                                                <div style="font-weight: 600;" data-i18n="usbExport.structTreeTitle">Artiste / Album / 01 - Titre</div>
+                                                <div style="font-size: 0.76rem; color: var(--text-muted);" data-i18n="usbExport.structTreeDesc">Hiérarchie complète pour baladeurs &amp; PC</div>
+                                            </div>
+                                        </label>
+                                        <label class="export-radio-label">
+                                            <input type="radio" name="export_folder_structure" value="artist_album_combined">
+                                            <div>
+                                                <div style="font-weight: 600;" data-i18n="usbExport.structCombinedTitle">Artiste - Album / 01 - Titre</div>
+                                                <div style="font-size: 0.76rem; color: var(--text-muted);" data-i18n="usbExport.structCombinedDesc">Un seul niveau de sous-dossier par album</div>
+                                            </div>
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <!-- Options de compatibilité & playlists -->
+                                <div class="export-advanced-checks-row">
+                                    <label class="export-radio-label">
+                                        <input type="checkbox" id="export-car-safe-checkbox" checked>
+                                        <span data-i18n="usbExport.carSafeLabel">Compatibilité stricte Autoradio FAT32 (noms ASCII, ID3v2.3 forcé, pochettes JPEG 500×500, .m3u)</span>
+                                    </label>
+                                    <label class="export-radio-label">
+                                        <input type="checkbox" id="export-generate-playlist-checkbox" checked>
+                                        <span data-i18n="usbExport.genPlaylistLabel">Générer un fichier playlist (.m3u / .m3u8) par playlist exportée</span>
+                                    </label>
+                                    <label class="export-radio-label">
+                                        <input type="checkbox" id="export-copy-cover-checkbox" checked>
+                                        <span data-i18n="usbExport.copyCoverLabel">Inclure cover.jpg dans chaque sous-dossier d'album</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 4. Carte de lancement & Jauge visuelle d'occupation -->
                         <div class="export-launch-card">
-                            <div class="export-estimate-bar">
-                                <div class="export-estimate-metric" id="export-estimate-text">
-                                    Calcul de l'estimation en cours...
+                            <div class="export-storage-gauge-wrap" id="export-storage-gauge-wrap">
+                                <div class="export-storage-gauge-header">
+                                    <div class="export-estimate-metric" id="export-estimate-text">
+                                        Sélectionnez du contenu pour estimer l'espace requis.
+                                    </div>
+                                    <div class="export-storage-capacity-meta" id="export-storage-capacity-meta"></div>
+                                </div>
+                                <div class="export-storage-bar-track" id="export-storage-bar-track">
+                                    <div class="export-storage-bar-fill" id="export-storage-bar-fill" style="width: 0%;"></div>
                                 </div>
                             </div>
                             <button type="button" id="export-launch-btn" class="btn btn-primary export-launch-btn" disabled>
-                                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-                                <span>Lancer l'Exportation</span>
+                                <span class="ui-icon" data-ui-icon="export" data-ui-icon-size="18"></span>
+                                <span data-i18n="usbExport.launchBtn">Lancer l'exportation</span>
                             </button>
                         </div>
                     </div>
@@ -755,8 +874,8 @@
                     <div id="export-progress-panel" class="export-progress-panel" style="display: none;">
                         <div style="display: flex; justify-content: space-between; align-items: center;">
                             <div style="display: flex; align-items: center; gap: 8px;">
-                                <div class="spinner-small"></div>
-                                <strong style="font-size: 0.96rem; color: var(--accent-text, var(--accent));">Exportation en cours...</strong>
+                                <div class="spinner" style="width: 16px; height: 16px; border-width: 2px;"></div>
+                                <strong style="font-size: 0.96rem; color: var(--accent-text, var(--accent));" data-i18n="usbExport.progressRunning">Exportation en cours...</strong>
                             </div>
                             <span id="export-progress-count-label" style="font-family: var(--font-mono); font-size: 0.88rem; font-weight: 600;">0 / 0</span>
                         </div>
@@ -773,7 +892,7 @@
                         <div style="display: flex; justify-content: flex-end; margin-top: 6px;">
                             <button type="button" id="export-cancel-btn" class="btn btn-secondary btn-sm" style="border-color: var(--danger); color: var(--danger);">
                                 <span class="ui-icon" data-ui-icon="stop" data-ui-icon-size="13"></span>
-                                <span>Interrompre l'export</span>
+                                <span data-i18n="usbExport.cancelBtn">Interrompre l'export</span>
                             </button>
                         </div>
                     </div>

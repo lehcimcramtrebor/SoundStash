@@ -211,17 +211,23 @@
         </div>
     </div>
 
-    <!-- Modale Confirmation Fin d'Exportation Réussie (v5.0.4) -->
+    <!-- Modale Confirmation Fin d'Exportation Réussie -->
     <div id="export-result-modal-backdrop" class="modal-backdrop" style="display: none;">
-        <div class="modal-dialog" style="max-width: 520px; text-align: center; padding: 28px 24px;">
-            <div style="font-size: 3rem; margin-bottom: 8px;">🎉</div>
-            <h3 class="modal-title" style="font-size: 1.3rem; margin-bottom: 6px;">Exportation Terminée avec Succès !</h3>
-            <p id="export-result-modal-summary" style="font-size: 0.90rem; color: var(--text-secondary); margin-bottom: 14px;">Tous vos fichiers ont été exportés et convertis.</p>
-            <div style="background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; font-family: var(--font-mono); font-size: 0.80rem; word-break: break-all; color: var(--accent-text, var(--accent)); margin-bottom: 20px;" id="export-result-modal-dest">
+        <div class="modal-dialog export-result-modal-dialog" style="max-width: 540px; text-align: center; padding: 28px 24px;">
+            <div class="export-result-icon-ring" aria-hidden="true">
+                <span class="ui-icon" data-ui-icon="check" data-ui-icon-size="28"></span>
+            </div>
+            <h3 class="modal-title" style="font-size: 1.25rem; margin-bottom: 6px;" data-i18n="usbExport.resultTitle">Exportation terminée</h3>
+            <p id="export-result-modal-summary" style="font-size: 0.90rem; color: var(--text-secondary); margin-bottom: 14px;">Tous vos fichiers ont été exportés.</p>
+            <div class="export-result-dest-box" id="export-result-modal-dest">
                 C:\Users\...
             </div>
-            <div style="display: flex; gap: 10px; justify-content: center;">
-                <button type="button" id="export-result-modal-close-btn" class="btn btn-primary" style="min-width: 140px; font-weight: 600;">
+            <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
+                <button type="button" id="export-result-open-folder-btn" class="btn btn-secondary" style="min-width: 150px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 7px;">
+                    <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="15"></span>
+                    <span data-i18n="usbExport.openFolderBtn">Ouvrir le dossier</span>
+                </button>
+                <button type="button" id="export-result-modal-close-btn" class="btn btn-primary" style="min-width: 130px; font-weight: 600;" data-i18n="usbExport.closeBtn">
                     Fermer
                 </button>
             </div>

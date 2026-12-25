@@ -2672,6 +2672,118 @@
             }
         }
 
+        // 36. Export USB / Externe v7.4+ : 3 profils, accordéon Réglages avancés, Ouvrir le dossier, 0 #00f0ff & 0 emoji
+        {
+            const origFetchUsb = window.fetch;
+            const origProfileUsb = window.Exporter && typeof window.Exporter.getProfile === "function"
+                ? window.Exporter.getProfile()
+                : "autoradio";
+            try {
+                const cardCar = document.getElementById("export-profile-autoradio");
+                const cardOrig = document.getElementById("export-profile-original");
+                const cardCustom = document.getElementById("export-profile-custom");
+                const advToggle = document.getElementById("export-advanced-toggle-btn");
+                const advPanel = document.getElementById("export-advanced-panel");
+                const incCheck = document.getElementById("export-incremental-checkbox");
+                const normCheck = document.getElementById("export-normalize-volume-checkbox");
+                const openFolderBtn = document.getElementById("export-result-open-folder-btn");
+                const formPanel = document.getElementById("export-settings-form-panel");
+
+                // 36.1 État initial : profil Autoradio actif, Réglages avancés repliés, incrémental coché, loudnorm décoché
+                window.Exporter.applyProfile("autoradio", { expandCustom: false, triggerEstimate: false });
+                const initCarActive = Boolean(cardCar && cardCar.classList.contains("active"));
+                const initAdvCollapsed = Boolean(advToggle && advToggle.getAttribute("aria-expanded") === "false" && advPanel && advPanel.style.display === "none");
+                const togglesDefaultOk = Boolean(incCheck && incCheck.checked === true && normCheck && normCheck.checked === false);
+
+                // 36.2 Bascule Personnalisé -> déplie Réglages avancés ; Bascule Qualité Originale -> replie + mode copy
+                cardCustom.click();
+                const customExpandsOk = Boolean(
+                    cardCustom.classList.contains("active")
+                    && advToggle.getAttribute("aria-expanded") === "true"
+                    && advPanel.style.display === "flex"
+                );
+
+                cardOrig.click();
+                const origCollapsesAndCopyOk = Boolean(
+                    cardOrig.classList.contains("active")
+                    && advToggle.getAttribute("aria-expanded") === "false"
+                    && advPanel.style.display === "none"
+                    && document.getElementById("export-audio-mode-copy")?.classList.contains("active")
+                    && document.getElementById("export-car-safe-checkbox")?.checked === false
+                );
+
+                cardCar.click();
+                const backToCarOk = Boolean(
+                    cardCar.classList.contains("active")
+                    && document.getElementById("export-audio-mode-convert")?.classList.contains("active")
+                    && document.getElementById("export-car-safe-checkbox")?.checked === true
+                );
+
+                assert(
+                    "Export USB — 3 profils 1-clic (Autoradio par défaut, Original, Personnalisé) & repli/dépli Réglages avancés",
+                    initCarActive && initAdvCollapsed && togglesDefaultOk && customExpandsOk && origCollapsesAndCopyOk && backToCarOk,
+                    `initCar=${initCarActive}, initCollapsed=${initAdvCollapsed}, toggles=${togglesDefaultOk}, customExp=${customExpandsOk}, orig=${origCollapsesAndCopyOk}, backCar=${backToCarOk}`
+                );
+
+                // 36.3 Bouton Ouvrir le dossier dans la modale de fin + restauration display:flex + 0 #00f0ff / 0 emoji
+                let openedFolderPayload = null;
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/export/open-folder")) {
+                        openedFolderPayload = JSON.parse((init && init.body) || "{}");
+                        return { ok: true, status: 200, json: async () => ({ success: true }) };
+                    }
+                    return origFetchUsb(url, init);
+                };
+
+                window.dispatchEvent(new CustomEvent("ws_export_progress", {
+                    detail: {
+                        is_running: false,
+                        status: "completed",
+                        destination_dir: "E:\\",
+                        audio_exported_count: 5,
+                        video_exported_count: 0,
+                        skipped_count: 2,
+                        removed_obsolete_count: 1,
+                        errors_count: 0,
+                        elapsed_sec: 1.4
+                    }
+                }));
+                // Simuler la fin alors qu'aucun run local n'était armé : vérifier l'affichage flex du formulaire et le bouton Ouvrir le dossier
+                const formDisplayFlexOk = Boolean(formPanel && window.getComputedStyle(formPanel).display === "flex");
+
+                // Tester le clic sur Ouvrir le dossier après remplissage de #export-dest-input
+                const destInp = document.getElementById("export-dest-input");
+                const prevDestVal = destInp ? destInp.value : "";
+                if (destInp) destInp.value = "E:\\";
+                if (openFolderBtn) {
+                    openFolderBtn.click();
+                    await new Promise((r) => setTimeout(r, 40));
+                }
+                if (destInp) destInp.value = prevDestVal;
+                const openFolderWiredOk = Boolean(openFolderBtn && openedFolderPayload && openedFolderPayload.folder_path === "E:\\");
+
+                // Zéro #00f0ff et zéro emoji texte dans #tab-export et #export-result-modal-backdrop
+                const tabExportEl = document.getElementById("tab-export");
+                const resModalEl = document.getElementById("export-result-modal-backdrop");
+                const exportMarkup = `${tabExportEl ? tabExportEl.innerHTML : ""} ${resModalEl ? resModalEl.innerHTML : ""}`;
+                const exportText = `${tabExportEl ? tabExportEl.textContent : ""} ${resModalEl ? resModalEl.textContent : ""}`;
+                const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{23F0}-\u{23FF}]/u;
+                const zeroCyanOk = !exportMarkup.toLowerCase().includes("#00f0ff");
+                const zeroEmojiOk = !emojiRe.test(exportText);
+
+                assert(
+                    "Export USB — bouton Ouvrir le dossier branché, formulaire flex préservé, 0 #00f0ff et 0 emoji",
+                    Boolean(openFolderBtn) && openFolderWiredOk && formDisplayFlexOk && zeroCyanOk && zeroEmojiOk,
+                    `btn=${Boolean(openFolderBtn)}, wired=${openFolderWiredOk}, flex=${formDisplayFlexOk}, noCyan=${zeroCyanOk}, noEmoji=${zeroEmojiOk}`
+                );
+            } finally {
+                window.fetch = origFetchUsb;
+                if (window.Exporter && typeof window.Exporter.applyProfile === "function") {
+                    window.Exporter.applyProfile(origProfileUsb, { expandCustom: false, triggerEstimate: false });
+                }
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

@@ -574,3 +574,413 @@
     cursor: not-allowed;
     filter: grayscale(0.5);
 }
+
+/* ==========================================================================
+   REFONTE v7.4+ : PROFILS 1-CLIC, CLÉS USB DÉTECTÉES & JAUGE D'OCCUPATION
+   ========================================================================== */
+
+.export-scope-switch-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.export-scope-segmented {
+    min-width: 280px;
+}
+
+.export-scope-count-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 19px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: var(--accent-soft);
+    color: var(--accent-text, var(--accent));
+    border: 1px solid var(--accent-border);
+}
+
+.export-all-lib-banner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: var(--radius-md, 10px);
+    background: var(--accent-subtle, rgba(239, 68, 68, 0.07));
+    border: 1px solid var(--accent-border);
+    color: var(--text-main);
+    font-size: 0.88rem;
+}
+
+.cart-pill.playlist-pill {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-text, var(--accent));
+}
+
+.export-cart-item-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: var(--surface-pill);
+    border: 1px solid var(--border-color);
+    color: var(--accent-text, var(--accent));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+/* Grille 3 profils prêts à l'emploi */
+.export-profiles-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+@media (max-width: 860px) {
+    .export-profiles-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.export-profile-card {
+    text-align: left;
+    padding: 14px 15px;
+    border-radius: var(--radius-md, 10px);
+    background: var(--surface-pill);
+    border: 1.5px solid var(--border-color);
+    color: var(--text-main);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: border-color 0.18s ease, background 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+}
+
+.export-profile-card:hover {
+    border-color: var(--accent-border);
+    background: var(--surface-pill-hover);
+    transform: translateY(-1px);
+}
+
+.export-profile-card.active {
+    background: var(--accent-subtle, var(--accent-soft));
+    border-color: var(--accent);
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.14);
+}
+
+[data-theme="light"] .export-profile-card {
+    background: var(--bg-surface);
+    border-color: var(--border-color);
+}
+
+[data-theme="light"] .export-profile-card.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}
+
+.export-profile-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.export-profile-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.export-profile-card.active .export-profile-icon {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+.export-profile-badge {
+    font-size: 0.69rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent-text, var(--accent));
+    border: 1px solid var(--accent-border);
+    white-space: nowrap;
+}
+
+.export-profile-badge.is-neutral {
+    background: var(--badge-neutral-bg);
+    color: var(--badge-neutral-text);
+    border-color: var(--badge-neutral-border);
+}
+
+.export-profile-name {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--text-main);
+    margin-top: 2px;
+}
+
+.export-profile-desc {
+    font-size: 0.77rem;
+    line-height: 1.38;
+    color: var(--text-muted);
+}
+
+.export-quick-toggles-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 2px;
+}
+
+.export-quick-toggle-pill {
+    flex: 1;
+    min-width: 240px;
+    border: 1px solid var(--border-color);
+}
+
+/* Clés USB détectées */
+.export-usb-drives-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.export-usb-drives-list {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    width: 100%;
+}
+
+.export-usb-drive-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    background: var(--surface-pill);
+    border: 1.5px solid var(--border-color);
+    color: var(--text-main);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.export-usb-drive-pill:hover {
+    border-color: var(--accent-border);
+    background: var(--surface-pill-hover);
+}
+
+.export-usb-drive-pill.active {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--accent-text, var(--accent));
+}
+
+.export-usb-drive-meta {
+    font-size: 0.74rem;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+
+.export-usb-empty-hint {
+    font-size: 0.79rem;
+    color: var(--text-muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 2px;
+}
+
+.export-dest-footer-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+/* Panneau repliable Réglages avancés */
+.export-advanced-wrap {
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md, 10px);
+    background: var(--bg-surface-elevated, rgba(255, 255, 255, 0.02));
+    overflow: hidden;
+}
+
+.export-advanced-toggle-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 11px 16px;
+    background: transparent;
+    border: none;
+    color: var(--text-main);
+    font-size: 0.87rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.export-advanced-toggle-btn:hover {
+    background: var(--surface-pill-hover);
+}
+
+.export-advanced-summary-chip {
+    font-size: 0.73rem;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--badge-neutral-bg);
+    color: var(--badge-neutral-text);
+    border: 1px solid var(--badge-neutral-border);
+}
+
+.export-advanced-chevron {
+    transition: transform 0.2s ease;
+    color: var(--text-muted);
+}
+
+.export-advanced-toggle-btn[aria-expanded="true"] .export-advanced-chevron {
+    transform: rotate(180deg);
+}
+
+.export-advanced-panel {
+    padding: 14px 16px 16px;
+    border-top: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.export-subcard {
+    padding: 13px 15px;
+    background: var(--surface-pill);
+}
+
+[data-theme="light"] .export-subcard {
+    background: var(--bg-surface);
+}
+
+.export-advanced-checks-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* Jauge visuelle d'occupation USB */
+.export-storage-gauge-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.export-storage-gauge-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 0.87rem;
+}
+
+.export-storage-capacity-meta {
+    font-family: var(--font-mono);
+    font-size: 0.80rem;
+    color: var(--text-secondary);
+}
+
+.export-storage-bar-track {
+    width: 100%;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    overflow: hidden;
+}
+
+.export-storage-bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent) 0%, var(--accent-hover, var(--accent)) 100%);
+    transition: width 0.25s ease, background-color 0.2s ease;
+}
+
+.export-storage-bar-fill.is-warning {
+    background: #f59e0b;
+}
+
+.export-storage-bar-fill.is-insufficient {
+    background: var(--danger, #ef4444);
+}
+
+/* Modale résultat d'export */
+.export-result-icon-ring {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    margin: 0 auto 12px;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1.5px solid rgba(16, 185, 129, 0.45);
+    color: #10b981;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.export-result-dest-box {
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 0.80rem;
+    word-break: break-all;
+    color: var(--accent-text, var(--accent));
+    margin-bottom: 18px;
+}
+
+/* Cartes album dans le sélecteur : compatibles mode clair */
+.export-picker-album-card {
+    background: var(--bg-surface-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    margin-bottom: 8px;
+    padding: 10px 12px;
+}
+
+[data-theme="light"] .export-picker-album-card {
+    background: var(--bg-surface);
+}
+
+.export-picker-tracks-container {
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: var(--bg-input);
+    border-radius: 6px;
+    border-left: 2px solid var(--accent);
+    max-height: 220px;
+    overflow-y: auto;
+}

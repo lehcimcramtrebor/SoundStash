@@ -332,17 +332,26 @@ class ExportEstimateRequest(BaseModel):
     items: List[dict] = []
     export_all_library: bool = False
     destination_dir: str = ""
+    audio_mode: str = "convert"  # copy | convert
+    audio_format: str = "mp3"  # mp3, aac, ogg, flac, opus
+    audio_bitrate: str = "320k"
+    video_mode: str = "extract_audio"  # copy | extract_audio
+    car_safe: bool = True
 
 class ExportStartRequest(BaseModel):
     export_name: str = "Export SoundStash"
     destination_dir: str = ""
-    audio_mode: str = "copy"  # copy | convert
+    profile: str = "autoradio"  # autoradio | original | custom
+    audio_mode: str = "convert"  # copy | convert
     audio_format: str = "mp3"  # mp3, aac, ogg, flac, opus
     audio_bitrate: str = "320k"
-    video_mode: str = "copy"  # copy | extract_audio
-    folder_structure: str = "artist_album_track"  # artist_album_track | artist_album_combined | flat
+    video_mode: str = "extract_audio"  # copy | extract_audio
+    folder_structure: str = "flat"  # artist_album_track | artist_album_combined | flat
     copy_cover_art: bool = True
     generate_playlist: bool = True
+    car_safe: bool = True
+    incremental: bool = True
+    normalize_volume: bool = False
     items: List[dict] = []
     export_all_library: bool = False
 

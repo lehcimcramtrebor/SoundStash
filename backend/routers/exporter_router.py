@@ -4,7 +4,7 @@ import sys
 import subprocess
 from pathlib import Path
 from fastapi import HTTPException
-from backend.exporter import export_manager, get_default_desktop_export_dir
+from backend.exporter import export_manager, get_default_desktop_export_dir, list_removable_drives
 from backend.schemas import ExportEstimateRequest, ExportOpenFolderRequest, ExportStartRequest
 
 router = APIRouter()
@@ -26,6 +26,11 @@ def get_export_default_destination(name: str = ""):
     }
 
 
+@router.get("/api/export/removable-drives")
+def get_removable_drives():
+    return {"drives": list_removable_drives()}
+
+
 @router.get("/api/export/resolve-playlist/{playlist_id}")
 def resolve_playlist_for_export(playlist_id: str):
     res = export_manager.resolve_playlist_for_export(playlist_id)
@@ -39,13 +44,19 @@ def estimate_export(req: ExportEstimateRequest):
     return export_manager.estimate_selection(
         items=req.items,
         export_all_library=req.export_all_library,
-        destination_dir=req.destination_dir
+        destination_dir=req.destination_dir,
+        audio_mode=req.audio_mode,
+        audio_format=req.audio_format,
+        audio_bitrate=req.audio_bitrate,
+        video_mode=req.video_mode,
+        car_safe=req.car_safe,
     )
 
 
 @router.post("/api/export/start")
 def start_export_job(req: ExportStartRequest):
-    res = export_manager.start_export(req.dict())
+    payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+    res = export_manager.start_export(payload)
     if not res.get("success"):
         raise HTTPException(status_code=400, detail=res.get("detail", "Erreur lors du lancement de l'exportation"))
     return res

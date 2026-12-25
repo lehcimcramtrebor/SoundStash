@@ -1,34 +1,236 @@
 /**
- * SoundStash v5.0.0 - Module d'Exportation & Baladeur (Audio & Vidéo)
- * Gestion du panier persistant, estimation d'espace disque, conversion et arborescence.
+ * SoundStash v7.4+ - Module Export USB / Externe & Baladeur
+ * Profils 1-clic (Autoradio FAT32/ID3v2.3, Qualité Originale, Personnalisé),
+ * détection des clés USB amovibles, jauge d'occupation réelle, export incrémental & SVG purs.
  */
 
 (function () {
     const CART_STORAGE_KEY = "soundstash_export_cart_v1";
+    const PROFILE_STORAGE_KEY = "soundstash_export_profile_v2";
     let exportCart = [];
+    let currentProfile = "autoradio"; // "autoradio" | "original" | "custom"
+    let detectedUsbDrives = [];
     let isExportRunning = false;
     let pollTimer = null;
+    let lastCompletedDestDir = "";
+    let estimateReqSeq = 0;
 
-    const escapeHtml = window.escapeHtml || function(str) {
+    const escapeHtml = window.escapeHtml || function (str) {
         if (!str) return "";
-        return String(str).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m]);
+        return String(str).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[m]);
     };
 
-    function tk(key, vars = null) {
+    function tk(key, vars = null, fallback = "") {
         if (window.I18n && typeof window.I18n.tk === "function") {
-            return window.I18n.tk(key, vars);
+            const val = window.I18n.tk(key, vars);
+            if (val && val !== key) return val;
+        }
+        if (fallback) {
+            let out = fallback;
+            if (vars && typeof vars === "object") {
+                Object.keys(vars).forEach((k) => {
+                    out = out.replace(new RegExp(`\\{${k}\\}`, "g"), String(vars[k]));
+                });
+            }
+            return out;
         }
         return key;
+    }
+
+    function svgIcon(name, size = 14) {
+        if (typeof window.getUiIconSvg === "function") {
+            return window.getUiIconSvg(name, size) || "";
+        }
+        return "";
+    }
+
+    function guardPartyLock(actionPrompt, callback) {
+        if (window.isPartyLockActive) {
+            if (window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+                window.PartyLock.requestUnlock(actionPrompt, callback);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    function formatBytesHuman(bytes) {
+        const b = Number(bytes) || 0;
+        if (b <= 0) return "0 Mo";
+        const mb = b / (1024 * 1024);
+        if (mb >= 1024) {
+            return `${(b / (1024 * 1024 * 1024)).toFixed(2)} Go`;
+        }
+        return `${mb.toFixed(1)} Mo`;
     }
 
     function formatPlaylistCounts(audioCount, videoCount, totalCount) {
         const a = Number(audioCount) || 0;
         const v = Number(videoCount) || 0;
         const tot = Number(totalCount) || (a + v);
-        if (a > 0 && v > 0) return tk("exportPlaylist.countsMixed", { audio: a, video: v });
-        if (a > 0) return tk("exportPlaylist.countsAudio", { count: a });
-        if (v > 0) return tk("exportPlaylist.countsVideo", { count: v });
-        return tk("exportPlaylist.countsTotal", { count: tot });
+        if (a > 0 && v > 0) return tk("exportPlaylist.countsMixed", { audio: a, video: v }, "{audio} audio • {video} vidéo");
+        if (a > 0) return tk("exportPlaylist.countsAudio", { count: a }, "{count} piste(s) audio");
+        if (v > 0) return tk("exportPlaylist.countsVideo", { count: v }, "{count} vidéo(s)");
+        return tk("exportPlaylist.countsTotal", { count: tot }, "{count} élément(s)");
+    }
+
+    function isWebSocketConnected() {
+        return Boolean(window.ws && window.ws.readyState === WebSocket.OPEN);
+    }
+
+    // Lecture de la configuration courante du formulaire
+    function readFormExportSettings() {
+        const segAudioConvert = document.getElementById("export-audio-mode-convert");
+        const formatSelect = document.getElementById("export-audio-format-select");
+        const bitrateSelect = document.getElementById("export-audio-bitrate-select");
+        const videoExtractRadio = document.getElementById("export-video-mode-extract");
+        const structSelect = document.querySelector('input[name="export_folder_structure"]:checked');
+        const carSafeCheck = document.getElementById("export-car-safe-checkbox");
+        const coverCheck = document.getElementById("export-copy-cover-checkbox");
+        const playlistCheck = document.getElementById("export-generate-playlist-checkbox");
+        const incrementalCheck = document.getElementById("export-incremental-checkbox");
+        const normalizeCheck = document.getElementById("export-normalize-volume-checkbox");
+        const allLibCheck = document.getElementById("export-all-library-checkbox");
+        const destInput = document.getElementById("export-dest-input");
+        const nameInput = document.getElementById("export-name-input");
+
+        const isConvert = Boolean(segAudioConvert && segAudioConvert.classList.contains("active"));
+        const carSafe = carSafeCheck ? Boolean(carSafeCheck.checked) : (currentProfile === "autoradio");
+
+        return {
+            profile: currentProfile,
+            export_name: (nameInput ? nameInput.value.trim() : "") || "Export SoundStash",
+            destination_dir: destInput ? destInput.value.trim() : "",
+            audio_mode: isConvert ? "convert" : "copy",
+            audio_format: formatSelect ? formatSelect.value : "mp3",
+            audio_bitrate: bitrateSelect ? bitrateSelect.value : "320k",
+            video_mode: (videoExtractRadio && videoExtractRadio.checked) ? "extract_audio" : "copy",
+            folder_structure: structSelect ? structSelect.value : "flat",
+            car_safe: carSafe,
+            copy_cover_art: coverCheck ? Boolean(coverCheck.checked) : true,
+            generate_playlist: playlistCheck ? Boolean(playlistCheck.checked) : true,
+            incremental: incrementalCheck ? Boolean(incrementalCheck.checked) : true,
+            normalize_volume: normalizeCheck ? Boolean(normalizeCheck.checked) : false,
+            export_all_library: allLibCheck ? Boolean(allLibCheck.checked) : false,
+        };
+    }
+
+    function updateAdvancedSummaryChip() {
+        const chip = document.getElementById("export-advanced-summary-chip");
+        if (!chip) return;
+        const cfg = readFormExportSettings();
+        const fmtPart = (cfg.audio_mode === "copy" && !cfg.car_safe)
+            ? tk("usbExport.chipOriginal", null, "Fichiers originaux")
+            : `${(cfg.audio_format === "aac" ? "AAC .m4a" : cfg.audio_format.toUpperCase())}${(cfg.audio_format === "flac") ? "" : " " + cfg.audio_bitrate}`;
+        const structPart = cfg.folder_structure === "flat"
+            ? (cfg.car_safe ? "Racine FAT32" : "Racine directe")
+            : (cfg.folder_structure === "artist_album_combined" ? "Artiste - Album" : "Artiste / Album");
+        const plPart = cfg.generate_playlist ? (cfg.car_safe ? ".m3u" : ".m3u8") : tk("usbExport.chipNoPlaylist", null, "Sans playlist");
+        chip.textContent = `${fmtPart} • ${structPart} • ${plPart}`;
+    }
+
+    function setAdvancedPanelExpanded(expanded) {
+        const toggleBtn = document.getElementById("export-advanced-toggle-btn");
+        const panel = document.getElementById("export-advanced-panel");
+        if (!toggleBtn || !panel) return;
+        toggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+        panel.style.display = expanded ? "flex" : "none";
+    }
+
+    function applyExportProfile(profileName, { expandCustom = true, triggerEstimate = true } = {}) {
+        const validProfile = ["autoradio", "original", "custom"].includes(profileName) ? profileName : "autoradio";
+        currentProfile = validProfile;
+        try {
+            localStorage.setItem(PROFILE_STORAGE_KEY, validProfile);
+        } catch (e) {}
+
+        document.querySelectorAll("#export-profiles-grid .export-profile-card").forEach((card) => {
+            const isMatch = card.getAttribute("data-profile") === validProfile;
+            card.classList.toggle("active", isMatch);
+            card.setAttribute("aria-checked", isMatch ? "true" : "false");
+        });
+
+        const segAudioCopy = document.getElementById("export-audio-mode-copy");
+        const segAudioConvert = document.getElementById("export-audio-mode-convert");
+        const convertOptionsWrap = document.getElementById("export-audio-convert-options");
+        const formatSelect = document.getElementById("export-audio-format-select");
+        const bitrateSelect = document.getElementById("export-audio-bitrate-select");
+        const videoExtractRadio = document.getElementById("export-video-mode-extract");
+        const videoCopyRadio = document.getElementById("export-video-mode-copy");
+        const carSafeCheck = document.getElementById("export-car-safe-checkbox");
+        const coverCheck = document.getElementById("export-copy-cover-checkbox");
+        const playlistCheck = document.getElementById("export-generate-playlist-checkbox");
+
+        if (validProfile === "autoradio") {
+            if (segAudioConvert && segAudioCopy) {
+                segAudioConvert.classList.add("active");
+                segAudioCopy.classList.remove("active");
+            }
+            if (convertOptionsWrap) convertOptionsWrap.style.display = "flex";
+            if (formatSelect) formatSelect.value = "mp3";
+            if (bitrateSelect) bitrateSelect.value = "320k";
+            if (videoExtractRadio) videoExtractRadio.checked = true;
+            const flatRadio = document.querySelector('input[name="export_folder_structure"][value="flat"]');
+            if (flatRadio) flatRadio.checked = true;
+            if (carSafeCheck) carSafeCheck.checked = true;
+            if (playlistCheck) playlistCheck.checked = true;
+            if (coverCheck) coverCheck.checked = false;
+            setAdvancedPanelExpanded(false);
+        } else if (validProfile === "original") {
+            if (segAudioCopy && segAudioConvert) {
+                segAudioCopy.classList.add("active");
+                segAudioConvert.classList.remove("active");
+            }
+            if (convertOptionsWrap) convertOptionsWrap.style.display = "none";
+            if (videoCopyRadio) videoCopyRadio.checked = true;
+            const treeRadio = document.querySelector('input[name="export_folder_structure"][value="artist_album_track"]');
+            if (treeRadio) treeRadio.checked = true;
+            if (carSafeCheck) carSafeCheck.checked = false;
+            if (playlistCheck) playlistCheck.checked = true;
+            if (coverCheck) coverCheck.checked = true;
+            setAdvancedPanelExpanded(false);
+        } else if (expandCustom) {
+            setAdvancedPanelExpanded(true);
+        }
+
+        updateAdvancedSummaryChip();
+        if (triggerEstimate) refreshEstimate();
+    }
+
+    function markProfileAsCustomFromManualEdit() {
+        if (currentProfile !== "custom") {
+            currentProfile = "custom";
+            try {
+                localStorage.setItem(PROFILE_STORAGE_KEY, "custom");
+            } catch (e) {}
+            document.querySelectorAll("#export-profiles-grid .export-profile-card").forEach((card) => {
+                const isCustom = card.getAttribute("data-profile") === "custom";
+                card.classList.toggle("active", isCustom);
+                card.setAttribute("aria-checked", isCustom ? "true" : "false");
+            });
+        }
+        updateAdvancedSummaryChip();
+        refreshEstimate();
+    }
+
+    function syncScopeUI(isAllLibrary) {
+        const allLibCheck = document.getElementById("export-all-library-checkbox");
+        const scopeCartBtn = document.getElementById("export-scope-cart-btn");
+        const scopeLibBtn = document.getElementById("export-scope-library-btn");
+        const cartCard = document.getElementById("export-cart-section-card");
+        const allLibBanner = document.getElementById("export-all-lib-banner");
+
+        if (allLibCheck) allLibCheck.checked = Boolean(isAllLibrary);
+        if (scopeCartBtn) scopeCartBtn.classList.toggle("active", !isAllLibrary);
+        if (scopeLibBtn) scopeLibBtn.classList.toggle("active", Boolean(isAllLibrary));
+        if (cartCard) {
+            cartCard.style.display = isAllLibrary ? "none" : "flex";
+            cartCard.style.opacity = "1";
+            cartCard.style.pointerEvents = "auto";
+        }
+        if (allLibBanner) {
+            allLibBanner.style.display = isAllLibrary ? "flex" : "none";
+        }
     }
 
     // Charger le panier persistant
@@ -53,13 +255,18 @@
         refreshEstimate();
     }
 
-    // Mettre à jour le badge de l'onglet dans l'Atelier
+    // Mettre à jour le badge de l'onglet dans l'Atelier + compteur du sélecteur de portée
     function updateCartBadge() {
-        const badge = document.getElementById("export-cart-badge");
-        if (!badge) return;
         const count = exportCart.length;
-        badge.textContent = count;
-        badge.style.display = count > 0 ? "inline-flex" : "none";
+        const badge = document.getElementById("export-cart-badge");
+        if (badge) {
+            badge.textContent = count;
+            badge.style.display = count > 0 ? "inline-flex" : "none";
+        }
+        const scopeCount = document.getElementById("export-scope-cart-count");
+        if (scopeCount) {
+            scopeCount.textContent = count;
+        }
     }
 
     // Ajouter des éléments au panier
@@ -69,20 +276,19 @@
         let addedCount = 0;
         let skippedCount = 0;
 
-        arr.forEach(it => {
+        arr.forEach((it) => {
             if (!it || !it.path) return;
-            // Éviter les doublons stricts de chemin
-            const exists = exportCart.some(c => c.path === it.path && c.type === it.type);
+            const exists = exportCart.some((c) => c.path === it.path && c.type === it.type);
             if (!exists) {
                 const entry = {
-                    type: it.type || "album", // "album" | "track" | "video" | "playlist"
+                    type: it.type || "album",
                     path: it.path,
                     title: it.title || "Titre",
                     artist: it.artist || "Artiste",
                     album: it.album || "",
                     year: it.year || "",
                     genre: it.genre || "",
-                    tracks_count: it.tracks_count || 1
+                    tracks_count: it.tracks_count || 1,
                 };
                 if (entry.type === "playlist") {
                     entry.id = it.id || it.playlist_id || String(it.path).replace(/^playlist:/, "");
@@ -102,15 +308,14 @@
         if (addedCount > 0) {
             saveCart();
             if (!opts.silent) {
-                showToast(`${addedCount} élément(s) ajouté(s) au panier d'export.`, "success");
+                showToast(tk("usbExport.toastItemsAdded", { count: addedCount }, "{count} élément(s) ajouté(s) au panier d'export."), "success");
             }
         } else if (!opts.silent) {
-            showToast("Les éléments sélectionnés sont déjà dans le panier d'export.", "info");
+            showToast(tk("usbExport.toastItemsAlreadyInCart", null, "Les éléments sélectionnés sont déjà dans le panier d'export."), "info");
         }
         return { addedCount, skippedCount };
     }
 
-    // Supprimer un élément du panier
     function removeFromExportCart(index) {
         if (index >= 0 && index < exportCart.length) {
             exportCart.splice(index, 1);
@@ -118,48 +323,49 @@
         }
     }
 
-    // Supprimer un élément du panier par son chemin et son type
     function removePathFromExportCart(path, type) {
         if (!path) return false;
         const initialLen = exportCart.length;
-        exportCart = exportCart.filter(c => !(c.path === path && (!type || c.type === type)));
+        exportCart = exportCart.filter((c) => !(c.path === path && (!type || c.type === type)));
         if (exportCart.length !== initialLen) {
             saveCart();
-            showToast("Élément retiré du panier d'export.", "info");
+            showToast(tk("usbExport.toastItemRemoved", null, "Élément retiré du panier d'export."), "info");
             return true;
         }
         return false;
     }
 
-    // Vider le panier
     function clearExportCart() {
         if (exportCart.length === 0) return;
         exportCart = [];
         saveCart();
-        showToast("Le panier d'export a été vidé.", "info");
+        showToast(tk("usbExport.toastCartCleared", null, "Le panier d'export a été vidé."), "info");
     }
 
-    // Rendu de l'interface du panier
+    // Rendu de l'interface du panier (100 % SVG, zéro emoji)
     function renderCartUI() {
         const listEl = document.getElementById("export-cart-items-list");
         const emptyEl = document.getElementById("export-cart-empty-state");
+        const playlistsCountEl = document.getElementById("export-cart-playlists-count");
         const audioCountEl = document.getElementById("export-cart-audio-count");
         const videoCountEl = document.getElementById("export-cart-video-count");
         const albumsCountEl = document.getElementById("export-cart-albums-count");
 
         if (!listEl) return;
 
+        let playlistsCount = 0;
         let totalAudioCount = 0;
         let videoCount = 0;
         let albumsCount = 0;
 
-        exportCart.forEach(it => {
+        exportCart.forEach((it) => {
             if (it.type === "album") {
                 albumsCount++;
-                totalAudioCount += (Number(it.tracks_count) || 0);
+                totalAudioCount += Number(it.tracks_count) || 0;
             } else if (it.type === "playlist") {
-                totalAudioCount += (Number(it.audio_count) || 0);
-                videoCount += (Number(it.video_count) || 0);
+                playlistsCount++;
+                totalAudioCount += Number(it.audio_count) || 0;
+                videoCount += Number(it.video_count) || 0;
             } else if (it.type === "video") {
                 videoCount++;
             } else {
@@ -167,6 +373,7 @@
             }
         });
 
+        if (playlistsCountEl) playlistsCountEl.textContent = playlistsCount;
         if (audioCountEl) audioCountEl.textContent = totalAudioCount;
         if (videoCountEl) videoCountEl.textContent = videoCount;
         if (albumsCountEl) albumsCountEl.textContent = albumsCount;
@@ -184,34 +391,34 @@
             const row = document.createElement("div");
             row.className = "export-cart-item-row";
 
-            let iconHtml = "💿";
+            let iconName = "albums";
             let subDetails = "";
             if (item.type === "playlist") {
-                iconHtml = "📑";
+                iconName = "playlists";
                 const countsTxt = formatPlaylistCounts(item.audio_count, item.video_count, item.tracks_count);
-                subDetails = `${escapeHtml(tk("exportPlaylist.cartPrefix"))} • ${escapeHtml(countsTxt)}`;
+                subDetails = `${escapeHtml(tk("exportPlaylist.cartPrefix", null, "Playlist"))} • ${escapeHtml(countsTxt)}`;
             } else if (item.type === "video") {
-                iconHtml = "🎬";
+                iconName = "clips";
                 subDetails = escapeHtml(item.artist || "Vidéo");
             } else if (item.type === "track") {
-                iconHtml = "🎵";
-                subDetails = `${escapeHtml(item.artist)}${item.album ? ` • ${escapeHtml(item.album)}` : ''}${item.track_num ? ` (Piste ${item.track_num})` : ''}`;
+                iconName = "music";
+                subDetails = `${escapeHtml(item.artist)}${item.album ? ` • ${escapeHtml(item.album)}` : ""}${item.track_num ? ` (Piste ${item.track_num})` : ""}`;
             } else {
-                iconHtml = "💿";
-                const countStr = item.tracks_count ? ` • Album complet (${item.tracks_count} pistes)` : ' • Album complet';
+                iconName = "albums";
+                const countStr = item.tracks_count ? ` • Album complet (${item.tracks_count} pistes)` : " • Album complet";
                 subDetails = `${escapeHtml(item.artist)}${countStr}`;
             }
 
             row.innerHTML = `
                 <div class="export-cart-item-info">
-                    <span style="font-size: 1.1rem; flex-shrink: 0;">${iconHtml}</span>
+                    <span class="export-cart-item-icon">${svgIcon(iconName, 15)}</span>
                     <div style="min-width: 0; flex: 1;">
                         <div class="export-cart-item-title">${escapeHtml(item.title)}</div>
                         <div class="export-cart-item-sub">${subDetails}</div>
                     </div>
                 </div>
-                <button type="button" class="btn btn-sm btn-danger btn-cart-remove" data-index="${idx}" title="Retirer du panier" style="padding: 3px 8px; font-size: 0.75rem;">
-                    ✕
+                <button type="button" class="btn btn-sm btn-ghost btn-cart-remove" data-index="${idx}" title="Retirer de la sélection" style="padding: 4px 7px; color: var(--text-muted);">
+                    ${svgIcon("x", 14)}
                 </button>
             `;
 
@@ -223,47 +430,170 @@
         });
     }
 
-    // Rafraîchir l'estimation de taille et d'espace disque
+    // Détection et affichage des clés USB amovibles
+    function renderRemovableDrivesUI() {
+        const listEl = document.getElementById("export-usb-drives-list");
+        const destInput = document.getElementById("export-dest-input");
+        if (!listEl) return;
+
+        const curDest = (destInput ? destInput.value.trim() : "").toLowerCase().replace(/\//g, "\\");
+
+        if (!Array.isArray(detectedUsbDrives) || detectedUsbDrives.length === 0) {
+            listEl.innerHTML = `
+                <span class="export-usb-empty-hint">
+                    ${svgIcon("usb", 13)}
+                    <span>${escapeHtml(tk("usbExport.noUsbDetected", null, "Aucune clé USB amovible détectée — branchez une clé ou choisissez un dossier ci-dessous."))}</span>
+                </span>
+            `;
+            return;
+        }
+
+        listEl.innerHTML = "";
+        detectedUsbDrives.forEach((drv) => {
+            const drvPath = String(drv.path || "");
+            const drvNorm = drvPath.toLowerCase().replace(/\//g, "\\").replace(/\\+$/, "");
+            const curNorm = curDest.replace(/\\+$/, "");
+            const isSelected = Boolean(drvNorm && (curNorm === drvNorm || curNorm.startsWith(drvNorm + "\\")));
+            const fsBadge = drv.filesystem ? ` (${drv.filesystem})` : "";
+
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `export-usb-drive-pill${isSelected ? " active" : ""}`;
+            btn.setAttribute("data-drive-path", drvPath);
+            btn.innerHTML = `
+                ${svgIcon("usb", 14)}
+                <span>${escapeHtml(drv.drive_letter || drvPath)} ${escapeHtml(drv.label || "Clé USB")}</span>
+                <span class="export-usb-drive-meta">• ${escapeHtml(String(drv.free_gb ?? 0))} Go libres${escapeHtml(fsBadge)}</span>
+            `;
+            btn.addEventListener("click", () => {
+                if (destInput) {
+                    destInput.value = drvPath;
+                    destInput.dataset.manual = "true";
+                }
+                renderRemovableDrivesUI();
+                refreshEstimate();
+            });
+            listEl.appendChild(btn);
+        });
+    }
+
+    async function refreshRemovableDrives({ autoSelectFirstIfDefault = false } = {}) {
+        try {
+            const res = await fetch(`/api/export/removable-drives?_t=${Date.now()}`);
+            if (!res.ok) return;
+            const data = await res.json();
+            detectedUsbDrives = Array.isArray(data.drives) ? data.drives : [];
+            const destInput = document.getElementById("export-dest-input");
+            if (
+                autoSelectFirstIfDefault
+                && detectedUsbDrives.length > 0
+                && destInput
+                && (!destInput.dataset.manual || destInput.dataset.manual === "false")
+            ) {
+                destInput.value = detectedUsbDrives[0].path;
+                destInput.dataset.manual = "true";
+                refreshEstimate();
+            }
+            renderRemovableDrivesUI();
+        } catch (e) {
+            detectedUsbDrives = [];
+            renderRemovableDrivesUI();
+        }
+    }
+
+    // Rafraîchir l'estimation réaliste (selon format/bitrate cible) et la jauge visuelle USB
     async function refreshEstimate() {
         const estText = document.getElementById("export-estimate-text");
+        const capMeta = document.getElementById("export-storage-capacity-meta");
+        const barFill = document.getElementById("export-storage-bar-fill");
         const launchBtn = document.getElementById("export-launch-btn");
-        const destInput = document.getElementById("export-dest-input");
-        const allLibCheck = document.getElementById("export-all-library-checkbox");
         const audioCountEl = document.getElementById("export-cart-audio-count");
         const videoCountEl = document.getElementById("export-cart-video-count");
 
-        const isAllLib = allLibCheck ? allLibCheck.checked : false;
+        const cfg = readFormExportSettings();
+        const isAllLib = cfg.export_all_library;
 
         if (exportCart.length === 0 && !isAllLib) {
-            if (estText) estText.innerHTML = "Panier vide • 0 Mo";
+            if (estText) estText.textContent = tk("usbExport.estimateEmpty", null, "Sélection vide • 0 Mo");
+            if (capMeta) capMeta.textContent = "";
+            if (barFill) {
+                barFill.style.width = "0%";
+                barFill.className = "export-storage-bar-fill";
+            }
             if (launchBtn) launchBtn.disabled = true;
             return;
         }
 
+        const mySeq = ++estimateReqSeq;
         try {
             const payload = {
                 items: exportCart,
                 export_all_library: isAllLib,
-                destination_dir: destInput ? destInput.value.trim() : ""
+                destination_dir: cfg.destination_dir,
+                audio_mode: cfg.audio_mode,
+                audio_format: cfg.audio_format,
+                audio_bitrate: cfg.audio_bitrate,
+                video_mode: cfg.video_mode,
+                car_safe: cfg.car_safe,
             };
             const res = await fetch("/api/export/estimate", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
+                body: JSON.stringify(payload),
             });
-            if (!res.ok) return;
+            if (!res.ok || mySeq !== estimateReqSeq) return;
             const data = await res.json();
+            if (mySeq !== estimateReqSeq) return;
+
+            const estHuman = formatBytesHuman(data.estimated_size_bytes);
+            const extras = [];
+            if (data.duplicates_skipped > 0) extras.push(tk("exportPlaylist.estimateDups", { count: data.duplicates_skipped }, "{count} doublon(s) ignoré(s)"));
+            if (data.missing_count > 0) extras.push(tk("exportPlaylist.estimateMissing", { count: data.missing_count }, "{count} fichier(s) manquant(s)"));
+
+            if (data.destination_valid === false) {
+                if (estText) {
+                    estText.innerHTML = `<span style="color: var(--danger, #ef4444); font-weight: 600;">${escapeHtml(data.destination_error || tk("usbExport.destInvalid", null, "Support de destination inaccessible"))}</span>`;
+                }
+                if (capMeta) capMeta.textContent = `~${estHuman}`;
+                if (barFill) {
+                    barFill.style.width = "100%";
+                    barFill.className = "export-storage-bar-fill is-insufficient";
+                }
+                if (launchBtn) launchBtn.disabled = true;
+                return;
+            }
 
             if (estText) {
-                const extras = [];
-                if (data.duplicates_skipped > 0) extras.push(tk("exportPlaylist.estimateDups", { count: data.duplicates_skipped }));
-                if (data.missing_count > 0) extras.push(tk("exportPlaylist.estimateMissing", { count: data.missing_count }));
-                const extraHtml = extras.length > 0 ? ` • <span style="color: var(--warning, #f59e0b);">${escapeHtml(extras.join(" • "))}</span>` : "";
+                const extraHtml = extras.length > 0
+                    ? ` • <span style="color: var(--warning, #f59e0b);">${escapeHtml(extras.join(" • "))}</span>`
+                    : "";
+                const spaceWarnHtml = !data.has_enough_space
+                    ? ` • <span style="color: var(--danger, #ef4444); font-weight: 600;">${escapeHtml(tk("usbExport.notEnoughSpace", null, "Espace insuffisant sur le support"))}</span>`
+                    : "";
                 estText.innerHTML = `
-                    <strong>${data.total_items} élément(s)</strong> (${data.audio_count} audio, ${data.video_count} vidéo)
-                    • ~<strong>${data.estimated_size_mb > 1024 ? (data.estimated_size_gb + " Go") : (data.estimated_size_mb + " Mo")}</strong>
-                    • Disque cible : <strong>${data.destination_free_gb} Go libres</strong>${extraHtml}
+                    <strong>${data.total_items}</strong> ${escapeHtml(tk("usbExport.itemsUnit", null, "fichier(s)"))}
+                    (${data.audio_count} audio${data.video_count > 0 ? `, ${data.video_count} vidéo` : ""})
+                    • ~<strong>${escapeHtml(estHuman)}</strong>${extraHtml}${spaceWarnHtml}
                 `;
+            }
+
+            const freeBytes = Number(data.destination_free_bytes) || 0;
+            const estBytes = Number(data.estimated_size_bytes) || 0;
+            const freeHuman = formatBytesHuman(freeBytes);
+            if (capMeta) {
+                capMeta.textContent = `~${estHuman} / ${freeHuman} ${tk("usbExport.freeUnit", null, "libres")}`;
+            }
+
+            if (barFill) {
+                let ratioPct = freeBytes > 0 ? (estBytes / freeBytes) * 100 : (estBytes > 0 ? 100 : 0);
+                if (estBytes > 0 && ratioPct < 2) ratioPct = 2;
+                barFill.style.width = `${Math.min(100, Math.max(0, ratioPct)).toFixed(1)}%`;
+                barFill.className = "export-storage-bar-fill";
+                if (!data.has_enough_space) {
+                    barFill.classList.add("is-insufficient");
+                } else if (ratioPct >= 82) {
+                    barFill.classList.add("is-warning");
+                }
             }
 
             if (audioCountEl && typeof data.audio_count === "number" && !isAllLib) {
@@ -274,11 +604,16 @@
             }
 
             if (launchBtn) {
-                launchBtn.disabled = !data.has_enough_space || data.total_items === 0;
+                launchBtn.disabled = !data.destination_valid || !data.has_enough_space || data.total_items === 0;
             }
         } catch (e) {
             console.warn("Erreur calcul estimation export:", e);
         }
+    }
+
+    function setLaunchBtnIdleUI(launchBtn) {
+        if (!launchBtn) return;
+        launchBtn.innerHTML = `${svgIcon("export", 18)} <span>${escapeHtml(tk("usbExport.launchBtn", null, "Lancer l'exportation"))}</span>`;
     }
 
     // Initialisation complète de l'interface d'export
@@ -286,14 +621,91 @@
         loadCart();
         renderCartUI();
 
-        // 1. Bouton Vider le panier
+        let savedProfile = "autoradio";
+        try {
+            const sp = localStorage.getItem(PROFILE_STORAGE_KEY);
+            if (sp && ["autoradio", "original", "custom"].includes(sp)) {
+                savedProfile = sp;
+            }
+        } catch (e) {}
+        applyExportProfile(savedProfile, { expandCustom: false, triggerEstimate: false });
+
+        // 1. Sélecteur de portée (Mon panier vs Toute ma collection)
+        const scopeCartBtn = document.getElementById("export-scope-cart-btn");
+        const scopeLibBtn = document.getElementById("export-scope-library-btn");
+        const allLibCheck = document.getElementById("export-all-library-checkbox");
+        if (scopeCartBtn && scopeLibBtn) {
+            scopeCartBtn.addEventListener("click", () => {
+                syncScopeUI(false);
+                refreshEstimate();
+            });
+            scopeLibBtn.addEventListener("click", () => {
+                syncScopeUI(true);
+                refreshEstimate();
+            });
+        }
+        if (allLibCheck) {
+            allLibCheck.addEventListener("change", () => {
+                syncScopeUI(allLibCheck.checked);
+                refreshEstimate();
+            });
+        }
+
+        // 2. Cartes des 3 profils
+        document.querySelectorAll("#export-profiles-grid .export-profile-card").forEach((card) => {
+            card.addEventListener("click", () => {
+                const prof = card.getAttribute("data-profile") || "autoradio";
+                applyExportProfile(prof, { expandCustom: true, triggerEstimate: true });
+            });
+        });
+
+        // 3. Accordéon Réglages avancés
+        const advToggleBtn = document.getElementById("export-advanced-toggle-btn");
+        if (advToggleBtn) {
+            advToggleBtn.addEventListener("click", () => {
+                const isOpen = advToggleBtn.getAttribute("aria-expanded") === "true";
+                setAdvancedPanelExpanded(!isOpen);
+            });
+        }
+
+        // 4. Contrôles experts dans Réglages avancés
+        const segAudioCopy = document.getElementById("export-audio-mode-copy");
+        const segAudioConvert = document.getElementById("export-audio-mode-convert");
+        const convertOptionsWrap = document.getElementById("export-audio-convert-options");
+        if (segAudioCopy && segAudioConvert) {
+            segAudioCopy.addEventListener("click", () => {
+                segAudioCopy.classList.add("active");
+                segAudioConvert.classList.remove("active");
+                if (convertOptionsWrap) convertOptionsWrap.style.display = "none";
+                markProfileAsCustomFromManualEdit();
+            });
+            segAudioConvert.addEventListener("click", () => {
+                segAudioConvert.classList.add("active");
+                segAudioCopy.classList.remove("active");
+                if (convertOptionsWrap) convertOptionsWrap.style.display = "flex";
+                markProfileAsCustomFromManualEdit();
+            });
+        }
+
+        ["export-audio-format-select", "export-audio-bitrate-select", "export-car-safe-checkbox", "export-copy-cover-checkbox", "export-generate-playlist-checkbox"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) {
+                el.addEventListener("change", () => markProfileAsCustomFromManualEdit());
+            }
+        });
+        document.querySelectorAll('input[name="export_video_mode"], input[name="export_folder_structure"]').forEach((radio) => {
+            radio.addEventListener("change", () => markProfileAsCustomFromManualEdit());
+        });
+
+        // 5. Bouton Vider le panier
         const clearBtn = document.getElementById("export-clear-cart-btn");
         if (clearBtn) {
             clearBtn.addEventListener("click", async () => {
+                if (guardPartyLock(tk("exportPlaylist.partyLockPrompt", null, "Saisissez votre code PIN."), () => clearBtn.click())) return;
                 const confirmed = await showModalConfirm(
-                    "Vider le panier",
-                    "Voulez-vous vraiment vider tout le panier d'exportation ?",
-                    "Vider",
+                    tk("usbExport.clearConfirmTitle", null, "Vider la sélection"),
+                    tk("usbExport.clearConfirmMsg", null, "Voulez-vous retirer tous les éléments sélectionnés pour l'export ?"),
+                    tk("usbExport.clearCartBtn", null, "Vider"),
                     true
                 );
                 if (confirmed) {
@@ -302,80 +714,61 @@
             });
         }
 
-        // 2. Bouton Parcourir pour choisir la destination
+        // 6. Clés USB amovibles & Destination
+        const refreshUsbBtn = document.getElementById("export-refresh-drives-btn");
+        if (refreshUsbBtn) {
+            refreshUsbBtn.addEventListener("click", () => {
+                refreshRemovableDrives({ autoSelectFirstIfDefault: false });
+            });
+        }
+
+        const navExportTab = document.getElementById("nav-tab-export");
+        if (navExportTab) {
+            navExportTab.addEventListener("click", () => {
+                refreshRemovableDrives({ autoSelectFirstIfDefault: false });
+                refreshEstimate();
+            });
+        }
+
         const browseBtn = document.getElementById("export-browse-dest-btn");
         const destInput = document.getElementById("export-dest-input");
         if (browseBtn) {
             browseBtn.addEventListener("click", async () => {
                 if (typeof browseFolder === "function") {
                     await browseFolder("export-dest-input");
+                    if (destInput) destInput.dataset.manual = "true";
+                    renderRemovableDrivesUI();
                     refreshEstimate();
                 }
             });
         }
 
-        // 3. Raccourcis de destination (Bureau, Musique, Téléchargements)
-        document.querySelectorAll(".export-quick-dest-btn").forEach(btn => {
+        document.querySelectorAll(".export-quick-dest-btn").forEach((btn) => {
             btn.addEventListener("click", async () => {
                 const destType = btn.getAttribute("data-dest");
                 const nameInput = document.getElementById("export-name-input");
-                const expName = nameInput ? nameInput.value.trim() : "Export";
-
+                const expName = nameInput ? nameInput.value.trim() : "Export SoundStash";
                 try {
                     const res = await fetch(`/api/export/default-dest?name=${encodeURIComponent(expName)}`);
                     const d = await res.json();
                     if (destInput) {
                         destInput.value = (destType && d[destType]) ? d[destType] : (d.default_full_path || d.desktop);
                         destInput.dataset.manual = "true";
+                        renderRemovableDrivesUI();
                         refreshEstimate();
                     }
                 } catch (e) {}
             });
         });
 
-        // 4. Case "Exporter toute la collection"
-        const allLibCheck = document.getElementById("export-all-library-checkbox");
-        if (allLibCheck) {
-            allLibCheck.addEventListener("change", () => {
-                const cartCard = document.getElementById("export-cart-section-card");
-                if (cartCard) {
-                    cartCard.style.opacity = allLibCheck.checked ? "0.45" : "1";
-                    cartCard.style.pointerEvents = allLibCheck.checked ? "none" : "auto";
-                }
-                refreshEstimate();
-            });
-        }
-
-        // 5. Segments Audio : Copie directe vs Reconvertir
-        const segAudioCopy = document.getElementById("export-audio-mode-copy");
-        const segAudioConvert = document.getElementById("export-audio-mode-convert");
-        const convertOptionsWrap = document.getElementById("export-audio-convert-options");
-
-        if (segAudioCopy && segAudioConvert) {
-            segAudioCopy.addEventListener("click", () => {
-                segAudioCopy.classList.add("active");
-                segAudioConvert.classList.remove("active");
-                if (convertOptionsWrap) convertOptionsWrap.style.display = "none";
-                refreshEstimate();
-            });
-
-            segAudioConvert.addEventListener("click", () => {
-                segAudioConvert.classList.add("active");
-                segAudioCopy.classList.remove("active");
-                if (convertOptionsWrap) convertOptionsWrap.style.display = "flex";
-                refreshEstimate();
-            });
-        }
-
-        // 6. Changement du nom d'export -> mise à jour automatique de la destination par défaut
         const nameInput = document.getElementById("export-name-input");
         if (nameInput) {
             nameInput.addEventListener("input", () => {
                 if (destInput && (!destInput.dataset.manual || destInput.dataset.manual === "false")) {
-                    const val = nameInput.value.trim() || "Export";
+                    const val = nameInput.value.trim() || "Export SoundStash";
                     fetch(`/api/export/default-dest?name=${encodeURIComponent(val)}`)
-                        .then(r => r.json())
-                        .then(d => {
+                        .then((r) => r.json())
+                        .then((d) => {
                             if (destInput && (!destInput.dataset.manual || destInput.dataset.manual === "false")) {
                                 destInput.value = d.default_full_path;
                             }
@@ -388,27 +781,29 @@
         if (destInput) {
             destInput.addEventListener("input", () => {
                 destInput.dataset.manual = "true";
+                renderRemovableDrivesUI();
                 refreshEstimate();
             });
         }
 
-        // 7. Bouton Ajouter du contenu (Modal sélecteur)
+        // 7. Bouton Ajouter du contenu
         const openPickerBtn = document.getElementById("export-open-picker-btn");
         if (openPickerBtn) {
             openPickerBtn.addEventListener("click", () => {
+                if (guardPartyLock(tk("exportPlaylist.partyLockPrompt", null, "Saisissez votre code PIN."), () => openExportItemPicker())) return;
                 openExportItemPicker();
             });
         }
 
-        // 8. Bouton Lancer l'exportation
+        // 8. Boutons Lancer & Interrompre
         const launchBtn = document.getElementById("export-launch-btn");
         if (launchBtn) {
             launchBtn.addEventListener("click", () => {
+                if (guardPartyLock(tk("exportPlaylist.partyLockPrompt", null, "Saisissez votre code PIN."), () => startExportProcess())) return;
                 startExportProcess();
             });
         }
 
-        // 9. Bouton Interrompre l'exportation
         const cancelBtn = document.getElementById("export-cancel-btn");
         if (cancelBtn) {
             cancelBtn.addEventListener("click", () => {
@@ -416,7 +811,7 @@
             });
         }
 
-        // 10. Fermeture des modales (Croix, boutons et clic en arrière-plan)
+        // 9. Modales Sélecteur & Résultat (+ bouton Ouvrir le dossier)
         const pickerModal = document.getElementById("export-picker-modal-backdrop");
         const pickerCloseBtn = document.getElementById("export-picker-modal-close-btn");
         const pickerCloseFooterBtn = document.getElementById("export-picker-modal-close-footer-btn");
@@ -430,35 +825,67 @@
 
         const resultModal = document.getElementById("export-result-modal-backdrop");
         const resultCloseBtn = document.getElementById("export-result-modal-close-btn");
+        const resultOpenFolderBtn = document.getElementById("export-result-open-folder-btn");
         if (resultCloseBtn) resultCloseBtn.onclick = () => closeModalBackdrop(resultModal);
         if (resultModal) {
             resultModal.onclick = (e) => {
                 if (e.target === resultModal) closeModalBackdrop(resultModal);
             };
         }
-
-        // Charger destination par défaut au démarrage
-        if (destInput && !destInput.value) {
-            fetch("/api/export/default-dest")
-                .then(r => r.json())
-                .then(d => {
-                    if (destInput && !destInput.value) {
-                        destInput.value = d.default_full_path;
-                        refreshEstimate();
+        if (resultOpenFolderBtn) {
+            resultOpenFolderBtn.addEventListener("click", async () => {
+                const targetPath = lastCompletedDestDir || (destInput ? destInput.value.trim() : "");
+                if (!targetPath) return;
+                try {
+                    const res = await fetch("/api/export/open-folder", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ folder_path: targetPath }),
+                    });
+                    if (!res.ok) {
+                        const errData = await res.json().catch(() => ({}));
+                        showToast(errData.detail || tk("usbExport.openFolderError", null, "Impossible d'ouvrir le dossier."), "warning");
                     }
-                })
-                .catch(() => {});
+                } catch (e) {
+                    showToast(tk("usbExport.openFolderError", null, "Impossible d'ouvrir le dossier."), "warning");
+                }
+            });
         }
 
-        refreshEstimate();
+        // Destination initiale : détecter d'abord une éventuelle clé USB, sinon dossier Bureau par défaut
+        if (destInput && !destInput.value) {
+            fetch("/api/export/default-dest")
+                .then((r) => r.json())
+                .then((d) => {
+                    if (destInput && !destInput.value) {
+                        destInput.value = d.default_full_path;
+                    }
+                    return refreshRemovableDrives({ autoSelectFirstIfDefault: true });
+                })
+                .then(() => refreshEstimate())
+                .catch(() => refreshEstimate());
+        } else {
+            refreshRemovableDrives({ autoSelectFirstIfDefault: false });
+            refreshEstimate();
+        }
     }
 
     let pickerPlaylists = [];
     let pickerAlbums = [];
     let pickerVideos = [];
-    let pickerSourceFilter = "all"; // "all" | "playlists" | "albums" | "videos"
+    let pickerSourceFilter = "all";
 
-    // Rendu filtré du sélecteur d'éléments (Playlists, Albums complets, pistes individuelles, vidéos)
+    function _renderPickerBtnContent(inCart, defaultLabel, isDangerHover = false) {
+        if (inCart && isDangerHover) {
+            return `${svgIcon("x", 12)} <span>${escapeHtml(tk("exportPlaylist.removeBtn", null, "Retirer"))}</span>`;
+        }
+        if (inCart) {
+            return `${svgIcon("check", 12)} <span>${escapeHtml(tk("exportPlaylist.addedBtn", null, "Ajouté"))}</span>`;
+        }
+        return `${svgIcon("plus", 12)} <span>${escapeHtml(defaultLabel)}</span>`;
+    }
+
+    // Rendu filtré du sélecteur d'éléments (100 % SVG, zéro cyan néon, zéro emoji)
     function renderPickerList(filterText = "") {
         const listContainer = document.getElementById("export-picker-modal-list");
         if (!listContainer) return;
@@ -470,47 +897,57 @@
         const showAlbums = pickerSourceFilter === "all" || pickerSourceFilter === "albums";
         const showVideos = pickerSourceFilter === "all" || pickerSourceFilter === "videos";
 
-        const filteredPlaylists = showPlaylists ? pickerPlaylists.filter(pl => {
-            if (!q) return true;
-            return (pl.name && pl.name.toLowerCase().includes(q)) ||
-                   (pl.description && pl.description.toLowerCase().includes(q));
-        }) : [];
+        const filteredPlaylists = showPlaylists
+            ? pickerPlaylists.filter((pl) => {
+                  if (!q) return true;
+                  return (pl.name && pl.name.toLowerCase().includes(q)) || (pl.description && pl.description.toLowerCase().includes(q));
+              })
+            : [];
 
-        const filteredAlbums = showAlbums ? pickerAlbums.filter(a => {
-            if (!q) return true;
-            return (a.title && a.title.toLowerCase().includes(q)) ||
-                   (a.artist && a.artist.toLowerCase().includes(q)) ||
-                   (a.path && a.path.toLowerCase().includes(q));
-        }) : [];
+        const filteredAlbums = showAlbums
+            ? pickerAlbums.filter((a) => {
+                  if (!q) return true;
+                  return (
+                      (a.title && a.title.toLowerCase().includes(q)) ||
+                      (a.artist && a.artist.toLowerCase().includes(q)) ||
+                      (a.path && a.path.toLowerCase().includes(q))
+                  );
+              })
+            : [];
 
-        const filteredVideos = showVideos ? pickerVideos.filter(v => {
-            if (!q) return true;
-            return (v.title && v.title.toLowerCase().includes(q)) ||
-                   (v.filename && v.filename.toLowerCase().includes(q)) ||
-                   (v.artist && v.artist.toLowerCase().includes(q));
-        }) : [];
+        const filteredVideos = showVideos
+            ? pickerVideos.filter((v) => {
+                  if (!q) return true;
+                  return (
+                      (v.title && v.title.toLowerCase().includes(q)) ||
+                      (v.filename && v.filename.toLowerCase().includes(q)) ||
+                      (v.artist && v.artist.toLowerCase().includes(q))
+                  );
+              })
+            : [];
 
         if (filteredPlaylists.length === 0 && filteredAlbums.length === 0 && filteredVideos.length === 0) {
-            listContainer.innerHTML = `<div style="text-align: center; padding: 24px; color: var(--text-muted);">${escapeHtml(q ? tk("exportPlaylist.noMatch", { query: filterText }) : tk("exportPlaylist.noItemsInSource"))}</div>`;
+            listContainer.innerHTML = `<div style="text-align: center; padding: 24px; color: var(--text-muted);">${escapeHtml(q ? tk("exportPlaylist.noMatch", { query: filterText }, "Aucun résultat.") : tk("exportPlaylist.noItemsInSource", null, "Aucun élément disponible."))}</div>`;
             return;
         }
 
         // Section Playlists
         if (filteredPlaylists.length > 0) {
             const plHeader = document.createElement("div");
-            plHeader.style.cssText = "font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--primary, #00f0ff); margin: 6px 0 8px 4px;";
-            plHeader.textContent = tk("exportPlaylist.sectionHeader", { count: filteredPlaylists.length });
+            plHeader.style.cssText = "font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent-text, var(--accent)); margin: 6px 0 8px 4px;";
+            plHeader.textContent = tk("exportPlaylist.sectionHeader", { count: filteredPlaylists.length }, `Playlists personnalisées (${filteredPlaylists.length})`);
             listContainer.appendChild(plHeader);
 
-            filteredPlaylists.forEach(pl => {
+            filteredPlaylists.forEach((pl) => {
                 const plPath = `playlist:${pl.id}`;
                 const totalCnt = Number(pl.items_count) || 0;
                 const audCnt = Number(pl.audio_count) || 0;
                 const vidCnt = Number(pl.video_count) || 0;
                 const isEmpty = totalCnt === 0;
-                const isInCart = exportCart.some(c => c.path === plPath && c.type === "playlist");
+                const isInCart = exportCart.some((c) => c.path === plPath && c.type === "playlist");
                 const coverSrc = pl.cover_url || pl.cover_collage || "/static/placeholder-cover.svg";
-                const countsTxt = isEmpty ? tk("exportPlaylist.emptyBadge") : formatPlaylistCounts(audCnt, vidCnt, totalCnt);
+                const countsTxt = isEmpty ? tk("exportPlaylist.emptyBadge", null, "Playlist vide") : formatPlaylistCounts(audCnt, vidCnt, totalCnt);
+                const addLbl = tk("exportPlaylist.addBtn", null, "Ajouter");
 
                 const row = document.createElement("div");
                 row.className = "export-picker-playlist-card";
@@ -520,44 +957,38 @@
                         <img class="export-picker-playlist-cover" src="${escapeHtml(coverSrc)}" alt="" onerror="this.src='/static/placeholder-cover.svg';">
                         <div style="min-width: 0; flex: 1;">
                             <div style="font-weight: 600; color: var(--text-main); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
-                                ${escapeHtml(pl.name || "Playlist")}${pl.is_smart ? `<span class="export-picker-playlist-smart">✨ Smart</span>` : ""}
+                                ${escapeHtml(pl.name || "Playlist")}${pl.is_smart ? `<span class="export-picker-playlist-smart">${svgIcon("sparkles", 11)} <span>Smart</span></span>` : ""}
                             </div>
                             <div style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(countsTxt)}</div>
                         </div>
                     </div>
-                    <button type="button" class="btn btn-sm ${isInCart ? 'btn-secondary btn-in-cart' : 'btn-primary'} btn-add-playlist" ${isEmpty ? "disabled" : ""} title="${escapeHtml(isEmpty ? tk("exportPlaylist.emptyTooltip") : (isInCart ? tk("exportPlaylist.removeFromCart") : tk("exportPlaylist.addToCart")))}">
-                        ${isInCart ? escapeHtml(tk("exportPlaylist.addedBtn")) : escapeHtml(tk("exportPlaylist.addBtn"))}
+                    <button type="button" class="btn btn-sm ${isInCart ? "btn-secondary btn-in-cart" : "btn-primary"} btn-add-playlist" style="display: inline-flex; align-items: center; gap: 5px;" ${isEmpty ? "disabled" : ""} title="${escapeHtml(isEmpty ? tk("exportPlaylist.emptyTooltip") : (isInCart ? tk("exportPlaylist.removeFromCart") : tk("exportPlaylist.addToCart")))}">
+                        ${_renderPickerBtnContent(isInCart, addLbl)}
                     </button>
                 `;
 
                 const btn = row.querySelector(".btn-add-playlist");
                 if (btn && !isEmpty) {
                     const syncPlBtnUI = () => {
-                        const inCart = exportCart.some(c => c.path === plPath && c.type === "playlist");
-                        if (inCart) {
-                            btn.className = "btn btn-sm btn-secondary btn-in-cart btn-add-playlist";
-                            btn.textContent = tk("exportPlaylist.addedBtn");
-                            btn.title = tk("exportPlaylist.removeFromCart");
-                        } else {
-                            btn.className = "btn btn-sm btn-primary btn-add-playlist";
-                            btn.textContent = tk("exportPlaylist.addBtn");
-                            btn.title = tk("exportPlaylist.addToCart");
-                        }
+                        const inCart = exportCart.some((c) => c.path === plPath && c.type === "playlist");
+                        btn.className = `btn btn-sm ${inCart ? "btn-secondary btn-in-cart" : "btn-primary"} btn-add-playlist`;
+                        btn.innerHTML = _renderPickerBtnContent(inCart, addLbl);
+                        btn.title = inCart ? tk("exportPlaylist.removeFromCart") : tk("exportPlaylist.addToCart");
                     };
                     btn.addEventListener("mouseenter", () => {
-                        if (exportCart.some(c => c.path === plPath && c.type === "playlist")) {
-                            btn.textContent = tk("exportPlaylist.removeBtn");
+                        if (exportCart.some((c) => c.path === plPath && c.type === "playlist")) {
+                            btn.innerHTML = _renderPickerBtnContent(true, addLbl, true);
                             btn.classList.add("btn-danger-hover");
                         }
                     });
                     btn.addEventListener("mouseleave", () => {
-                        if (exportCart.some(c => c.path === plPath && c.type === "playlist")) {
-                            btn.textContent = tk("exportPlaylist.addedBtn");
+                        if (exportCart.some((c) => c.path === plPath && c.type === "playlist")) {
+                            btn.innerHTML = _renderPickerBtnContent(true, addLbl, false);
                             btn.classList.remove("btn-danger-hover");
                         }
                     });
                     btn.addEventListener("click", () => {
-                        const inCart = exportCart.some(c => c.path === plPath && c.type === "playlist");
+                        const inCart = exportCart.some((c) => c.path === plPath && c.type === "playlist");
                         if (inCart) {
                             removePathFromExportCart(plPath, "playlist");
                         } else {
@@ -572,7 +1003,7 @@
                                 audio_count: audCnt,
                                 video_count: vidCnt,
                                 is_smart: Boolean(pl.is_smart),
-                                cover_url: coverSrc
+                                cover_url: coverSrc,
                             });
                         }
                         syncPlBtnUI();
@@ -586,16 +1017,15 @@
         // Section Albums
         if (filteredAlbums.length > 0) {
             const albHeader = document.createElement("div");
-            albHeader.style.cssText = "font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent); margin: 6px 0 8px 4px;";
-            albHeader.textContent = `Albums de la collection (${filteredAlbums.length})`;
+            albHeader.style.cssText = "font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent-text, var(--accent)); margin: 12px 0 8px 4px;";
+            albHeader.textContent = tk("usbExport.pickerAlbumsHeader", { count: filteredAlbums.length }, `Albums de la collection (${filteredAlbums.length})`);
             listContainer.appendChild(albHeader);
 
-            filteredAlbums.forEach(alb => {
+            filteredAlbums.forEach((alb) => {
                 const itemBlock = document.createElement("div");
                 itemBlock.className = "export-picker-album-card";
-                itemBlock.style.cssText = "background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border-color); border-radius: 8px; margin-bottom: 8px; padding: 10px 12px;";
-
-                const isAlbumInCart = exportCart.some(c => c.path === alb.path && c.type === "album");
+                const isAlbumInCart = exportCart.some((c) => c.path === alb.path && c.type === "album");
+                const fullAlbLbl = tk("usbExport.addFullAlbumBtn", null, "Tout l'album");
 
                 itemBlock.innerHTML = `
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
@@ -603,56 +1033,46 @@
                             <img src="${alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}`}" style="width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex-shrink: 0;" onerror="this.src='/static/placeholder-cover.svg';">
                             <div style="min-width: 0; flex: 1;">
                                 <div style="font-weight: 600; color: var(--text-main); text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">${escapeHtml(alb.title)}</div>
-                                <div style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(alb.artist)}${alb.tracks_count ? ` • ${alb.tracks_count} pistes` : ''}</div>
+                                <div style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(alb.artist)}${alb.tracks_count ? ` • ${alb.tracks_count} pistes` : ""}</div>
                             </div>
                         </div>
                         <div style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-                            <button type="button" class="btn btn-sm btn-ghost btn-toggle-album-tracks" style="font-size: 0.78rem; padding: 4px 8px; display: inline-flex; align-items: center; gap: 4px;" title="Afficher les pistes pour choisir des morceaux précis">
-                                <span>🎵 Pistes</span>
-                                <span class="chevron-icon">▾</span>
+                            <button type="button" class="btn btn-sm btn-ghost btn-toggle-album-tracks" style="font-size: 0.78rem; padding: 4px 8px; display: inline-flex; align-items: center; gap: 5px;" title="Afficher les pistes">
+                                ${svgIcon("music", 13)}
+                                <span>${escapeHtml(tk("usbExport.tracksToggleBtn", null, "Pistes"))}</span>
+                                <span class="chevron-icon">${svgIcon("chevronDown", 12)}</span>
                             </button>
-                            <button type="button" class="btn btn-sm ${isAlbumInCart ? 'btn-secondary btn-in-cart' : 'btn-primary'} btn-add-full-album" title="${isAlbumInCart ? 'Cliquer pour retirer cet album du panier' : 'Ajouter tout l\'album au panier'}">
-                                ${isAlbumInCart ? '✓ Ajouté' : '➕ Tout l\'album'}
+                            <button type="button" class="btn btn-sm ${isAlbumInCart ? "btn-secondary btn-in-cart" : "btn-primary"} btn-add-full-album" style="display: inline-flex; align-items: center; gap: 5px;">
+                                ${_renderPickerBtnContent(isAlbumInCart, fullAlbLbl)}
                             </button>
                         </div>
                     </div>
-                    <div class="export-picker-tracks-container" style="display: none; margin-top: 10px; padding: 8px 10px; background: rgba(0, 0, 0, 0.2); border-radius: 6px; border-left: 2px solid var(--accent); max-height: 220px; overflow-y: auto;">
+                    <div class="export-picker-tracks-container" style="display: none;">
                         <div class="tracks-loading" style="font-size: 0.8rem; color: var(--text-muted); padding: 6px;">Chargement des pistes...</div>
                     </div>
                 `;
 
-                // Clic & Toggle "Tout l'album"
                 const addAlbBtn = itemBlock.querySelector(".btn-add-full-album");
-
-                function syncAlbumBtnUI() {
-                    const inCart = exportCart.some(c => c.path === alb.path && c.type === "album");
-                    if (inCart) {
-                        addAlbBtn.className = "btn btn-sm btn-secondary btn-in-cart btn-add-full-album";
-                        addAlbBtn.textContent = "✓ Ajouté";
-                        addAlbBtn.title = "Cliquer pour retirer cet album du panier";
-                    } else {
-                        addAlbBtn.className = "btn btn-sm btn-primary btn-add-full-album";
-                        addAlbBtn.textContent = "➕ Tout l'album";
-                        addAlbBtn.title = "Ajouter tout l'album au panier";
-                    }
-                }
+                const syncAlbumBtnUI = () => {
+                    const inCart = exportCart.some((c) => c.path === alb.path && c.type === "album");
+                    addAlbBtn.className = `btn btn-sm ${inCart ? "btn-secondary btn-in-cart" : "btn-primary"} btn-add-full-album`;
+                    addAlbBtn.innerHTML = _renderPickerBtnContent(inCart, fullAlbLbl);
+                };
 
                 addAlbBtn.addEventListener("mouseenter", () => {
-                    if (exportCart.some(c => c.path === alb.path && c.type === "album")) {
-                        addAlbBtn.textContent = "✕ Retirer";
+                    if (exportCart.some((c) => c.path === alb.path && c.type === "album")) {
+                        addAlbBtn.innerHTML = _renderPickerBtnContent(true, fullAlbLbl, true);
                         addAlbBtn.classList.add("btn-danger-hover");
                     }
                 });
-
                 addAlbBtn.addEventListener("mouseleave", () => {
-                    if (exportCart.some(c => c.path === alb.path && c.type === "album")) {
-                        addAlbBtn.textContent = "✓ Ajouté";
+                    if (exportCart.some((c) => c.path === alb.path && c.type === "album")) {
+                        addAlbBtn.innerHTML = _renderPickerBtnContent(true, fullAlbLbl, false);
                         addAlbBtn.classList.remove("btn-danger-hover");
                     }
                 });
-
                 addAlbBtn.addEventListener("click", () => {
-                    const inCart = exportCart.some(c => c.path === alb.path && c.type === "album");
+                    const inCart = exportCart.some((c) => c.path === alb.path && c.type === "album");
                     if (inCart) {
                         removePathFromExportCart(alb.path, "album");
                     } else {
@@ -661,13 +1081,12 @@
                             path: alb.path,
                             title: alb.title,
                             artist: alb.artist,
-                            tracks_count: alb.tracks_count
+                            tracks_count: alb.tracks_count,
                         });
                     }
                     syncAlbumBtnUI();
                 });
 
-                // Clic "Pistes ▾"
                 const toggleBtn = itemBlock.querySelector(".btn-toggle-album-tracks");
                 const tracksContainer = itemBlock.querySelector(".export-picker-tracks-container");
                 let tracksLoaded = false;
@@ -675,7 +1094,6 @@
                 toggleBtn.addEventListener("click", async () => {
                     const isOpening = tracksContainer.style.display === "none";
                     tracksContainer.style.display = isOpening ? "block" : "none";
-                    toggleBtn.querySelector(".chevron-icon").textContent = isOpening ? "▴" : "▾";
 
                     if (isOpening && !tracksLoaded) {
                         try {
@@ -688,54 +1106,44 @@
                                 tracksContainer.innerHTML = `<div style="font-size: 0.8rem; color: var(--text-muted); padding: 4px;">Aucune piste audio trouvée.</div>`;
                             } else {
                                 tracksContainer.innerHTML = "";
+                                const trkLbl = tk("usbExport.addTrackBtn", null, "Piste");
                                 tracks.forEach((t, idx) => {
                                     const tPath = t.filepath || t.path;
-                                    const isTrackInCart = exportCart.some(c => c.path === tPath && c.type === "track");
+                                    const isTrackInCart = exportCart.some((c) => c.path === tPath && c.type === "track");
 
                                     const tRow = document.createElement("div");
-                                    tRow.style.cssText = "display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; border-bottom: 1px dashed rgba(255,255,255,0.06); font-size: 0.82rem;";
+                                    tRow.style.cssText = "display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 6px; border-bottom: 1px solid var(--border-subtle, rgba(128,128,128,0.12)); font-size: 0.82rem;";
                                     tRow.innerHTML = `
                                         <div style="min-width: 0; flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap;">
-                                            <span style="font-weight: 600; color: var(--accent); margin-right: 6px;">${String(t.track_number || idx + 1).padStart(2, '0')}</span>
+                                            <span style="font-weight: 600; color: var(--accent-text, var(--accent)); margin-right: 6px;">${String(t.track_number || idx + 1).padStart(2, "0")}</span>
                                             <span style="color: var(--text-main);">${escapeHtml(t.title || t.filename)}</span>
                                             <span style="color: var(--text-muted); font-size: 0.76rem; margin-left: 6px;">${escapeHtml(t.artist || alb.artist)}</span>
                                         </div>
-                                        <button type="button" class="btn btn-sm ${isTrackInCart ? 'btn-secondary btn-in-cart' : 'btn-primary'} btn-add-single-track" title="${isTrackInCart ? 'Cliquer pour retirer cette piste du panier' : 'Ajouter cette piste au panier'}" style="padding: 2px 8px; font-size: 0.74rem; flex-shrink: 0;">
-                                            ${isTrackInCart ? '✓ Ajouté' : '➕ Piste'}
+                                        <button type="button" class="btn btn-sm ${isTrackInCart ? "btn-secondary btn-in-cart" : "btn-primary"} btn-add-single-track" style="padding: 2px 8px; font-size: 0.74rem; flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;">
+                                            ${_renderPickerBtnContent(isTrackInCart, trkLbl)}
                                         </button>
                                     `;
 
                                     const addTrkBtn = tRow.querySelector(".btn-add-single-track");
-
-                                    function syncTrackBtnUI() {
-                                        const inCart = exportCart.some(c => c.path === tPath && c.type === "track");
-                                        if (inCart) {
-                                            addTrkBtn.className = "btn btn-sm btn-secondary btn-in-cart btn-add-single-track";
-                                            addTrkBtn.textContent = "✓ Ajouté";
-                                            addTrkBtn.title = "Cliquer pour retirer cette piste du panier";
-                                        } else {
-                                            addTrkBtn.className = "btn btn-sm btn-primary btn-add-single-track";
-                                            addTrkBtn.textContent = "➕ Piste";
-                                            addTrkBtn.title = "Ajouter cette piste au panier";
-                                        }
-                                    }
-
+                                    const syncTrackBtnUI = () => {
+                                        const inCart = exportCart.some((c) => c.path === tPath && c.type === "track");
+                                        addTrkBtn.className = `btn btn-sm ${inCart ? "btn-secondary btn-in-cart" : "btn-primary"} btn-add-single-track`;
+                                        addTrkBtn.innerHTML = _renderPickerBtnContent(inCart, trkLbl);
+                                    };
                                     addTrkBtn.addEventListener("mouseenter", () => {
-                                        if (exportCart.some(c => c.path === tPath && c.type === "track")) {
-                                            addTrkBtn.textContent = "✕ Retirer";
+                                        if (exportCart.some((c) => c.path === tPath && c.type === "track")) {
+                                            addTrkBtn.innerHTML = _renderPickerBtnContent(true, trkLbl, true);
                                             addTrkBtn.classList.add("btn-danger-hover");
                                         }
                                     });
-
                                     addTrkBtn.addEventListener("mouseleave", () => {
-                                        if (exportCart.some(c => c.path === tPath && c.type === "track")) {
-                                            addTrkBtn.textContent = "✓ Ajouté";
+                                        if (exportCart.some((c) => c.path === tPath && c.type === "track")) {
+                                            addTrkBtn.innerHTML = _renderPickerBtnContent(true, trkLbl, false);
                                             addTrkBtn.classList.remove("btn-danger-hover");
                                         }
                                     });
-
                                     addTrkBtn.addEventListener("click", () => {
-                                        const inCart = exportCart.some(c => c.path === tPath && c.type === "track");
+                                        const inCart = exportCart.some((c) => c.path === tPath && c.type === "track");
                                         if (inCart) {
                                             removePathFromExportCart(tPath, "track");
                                         } else {
@@ -747,7 +1155,7 @@
                                                 album: alb.title,
                                                 year: alb.year || "",
                                                 genre: t.genre || alb.genre || "",
-                                                track_num: t.track_number || (idx + 1)
+                                                track_num: t.track_number || idx + 1,
                                             });
                                         }
                                         syncTrackBtnUI();
@@ -758,7 +1166,7 @@
                             }
                             tracksLoaded = true;
                         } catch (err) {
-                            tracksContainer.innerHTML = `<div style="font-size: 0.8rem; color: var(--color-danger); padding: 4px;">Impossible de charger les pistes : ${err.message}</div>`;
+                            tracksContainer.innerHTML = `<div style="font-size: 0.8rem; color: var(--danger); padding: 4px;">Impossible de charger les pistes : ${escapeHtml(err.message)}</div>`;
                         }
                     }
                 });
@@ -770,59 +1178,50 @@
         // Section Vidéos
         if (filteredVideos.length > 0) {
             const vidHeader = document.createElement("div");
-            vidHeader.style.cssText = "font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #f87171; margin: 14px 0 8px 4px;";
-            vidHeader.textContent = `Vidéos & Clips (${filteredVideos.length})`;
+            vidHeader.style.cssText = "font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent-text, var(--accent)); margin: 14px 0 8px 4px;";
+            vidHeader.textContent = tk("usbExport.pickerVideosHeader", { count: filteredVideos.length }, `Vidéos & Clips (${filteredVideos.length})`);
             listContainer.appendChild(vidHeader);
 
-            filteredVideos.forEach(vid => {
+            const addVidLbl = tk("exportPlaylist.addBtn", null, "Ajouter");
+            filteredVideos.forEach((vid) => {
                 const row = document.createElement("div");
                 row.className = "export-selector-row";
-                const isAlreadyInCart = exportCart.some(c => c.path === vid.filepath && c.type === "video");
+                const isAlreadyInCart = exportCart.some((c) => c.path === vid.filepath && c.type === "video");
 
                 row.innerHTML = `
                     <div style="display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1;">
-                        <span style="font-size: 1.4rem;">🎬</span>
+                        <span class="export-cart-item-icon">${svgIcon("clips", 15)}</span>
                         <div style="min-width: 0;">
                             <div style="font-weight: 600; color: var(--text-main);">${escapeHtml(vid.title || vid.filename)}</div>
-                            <div style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(vid.artist || "Artiste")} • ${vid.duration_str || "Vidéo"}</div>
+                            <div style="font-size: 0.78rem; color: var(--text-muted);">${escapeHtml(vid.artist || "Artiste")} • ${escapeHtml(vid.duration_str || "Vidéo")}</div>
                         </div>
                     </div>
-                    <button type="button" class="btn btn-sm ${isAlreadyInCart ? 'btn-secondary btn-in-cart' : 'btn-primary'} btn-add-video" title="${isAlreadyInCart ? 'Cliquer pour retirer cette vidéo du panier' : 'Ajouter cette vidéo au panier'}">
-                        ${isAlreadyInCart ? '✓ Ajouté' : '➕ Ajouter'}
+                    <button type="button" class="btn btn-sm ${isAlreadyInCart ? "btn-secondary btn-in-cart" : "btn-primary"} btn-add-video" style="display: inline-flex; align-items: center; gap: 5px;">
+                        ${_renderPickerBtnContent(isAlreadyInCart, addVidLbl)}
                     </button>
                 `;
 
                 const btn = row.querySelector(".btn-add-video");
-
-                function syncVideoBtnUI() {
-                    const inCart = exportCart.some(c => c.path === vid.filepath && c.type === "video");
-                    if (inCart) {
-                        btn.className = "btn btn-sm btn-secondary btn-in-cart btn-add-video";
-                        btn.textContent = "✓ Ajouté";
-                        btn.title = "Cliquer pour retirer cette vidéo du panier";
-                    } else {
-                        btn.className = "btn btn-sm btn-primary btn-add-video";
-                        btn.textContent = "➕ Ajouter";
-                        btn.title = "Ajouter cette vidéo au panier";
-                    }
-                }
+                const syncVideoBtnUI = () => {
+                    const inCart = exportCart.some((c) => c.path === vid.filepath && c.type === "video");
+                    btn.className = `btn btn-sm ${inCart ? "btn-secondary btn-in-cart" : "btn-primary"} btn-add-video`;
+                    btn.innerHTML = _renderPickerBtnContent(inCart, addVidLbl);
+                };
 
                 btn.addEventListener("mouseenter", () => {
-                    if (exportCart.some(c => c.path === vid.filepath && c.type === "video")) {
-                        btn.textContent = "✕ Retirer";
+                    if (exportCart.some((c) => c.path === vid.filepath && c.type === "video")) {
+                        btn.innerHTML = _renderPickerBtnContent(true, addVidLbl, true);
                         btn.classList.add("btn-danger-hover");
                     }
                 });
-
                 btn.addEventListener("mouseleave", () => {
-                    if (exportCart.some(c => c.path === vid.filepath && c.type === "video")) {
-                        btn.textContent = "✓ Ajouté";
+                    if (exportCart.some((c) => c.path === vid.filepath && c.type === "video")) {
+                        btn.innerHTML = _renderPickerBtnContent(true, addVidLbl, false);
                         btn.classList.remove("btn-danger-hover");
                     }
                 });
-
                 btn.addEventListener("click", () => {
-                    const inCart = exportCart.some(c => c.path === vid.filepath && c.type === "video");
+                    const inCart = exportCart.some((c) => c.path === vid.filepath && c.type === "video");
                     if (inCart) {
                         removePathFromExportCart(vid.filepath, "video");
                     } else {
@@ -830,7 +1229,7 @@
                             type: "video",
                             path: vid.filepath,
                             title: vid.title || vid.filename,
-                            artist: vid.artist || "Artiste"
+                            artist: vid.artist || "Artiste",
                         });
                     }
                     syncVideoBtnUI();
@@ -841,11 +1240,10 @@
         }
     }
 
-    // Gestionnaires d'ouverture / fermeture conformes aux standards de SoundStash (classe .active)
     function openModalBackdrop(modalEl) {
         if (!modalEl) return;
         modalEl.style.display = "flex";
-        void modalEl.offsetWidth; // Forcer le reflow du DOM
+        void modalEl.offsetWidth;
         modalEl.classList.add("active");
     }
 
@@ -857,7 +1255,6 @@
         }, 200);
     }
 
-    // Modal Sélecteur d'éléments pour ajouter des playlists / albums / pistes / vidéos au panier
     async function openExportItemPicker() {
         const modalBackdrop = document.getElementById("export-picker-modal-backdrop");
         const listContainer = document.getElementById("export-picker-modal-list");
@@ -867,13 +1264,13 @@
 
         pickerSourceFilter = "all";
         if (sourceTabs) {
-            sourceTabs.querySelectorAll(".export-picker-source-tab").forEach(btn => {
+            sourceTabs.querySelectorAll(".export-picker-source-tab").forEach((btn) => {
                 btn.classList.toggle("active", btn.getAttribute("data-source") === "all");
                 if (!btn.dataset.listening) {
                     btn.dataset.listening = "true";
                     btn.addEventListener("click", () => {
                         pickerSourceFilter = btn.getAttribute("data-source") || "all";
-                        sourceTabs.querySelectorAll(".export-picker-source-tab").forEach(b => {
+                        sourceTabs.querySelectorAll(".export-picker-source-tab").forEach((b) => {
                             b.classList.toggle("active", b === btn);
                         });
                         renderPickerList(searchInput ? searchInput.value : "");
@@ -883,17 +1280,17 @@
         }
 
         openModalBackdrop(modalBackdrop);
-        listContainer.innerHTML = `<div style="text-align: center; padding: 24px; color: var(--text-muted);">${escapeHtml(tk("exportPlaylist.loadingSources"))}</div>`;
+        listContainer.innerHTML = `<div style="text-align: center; padding: 24px; color: var(--text-muted);">${escapeHtml(tk("exportPlaylist.loadingSources", null, "Chargement..."))}</div>`;
         if (searchInput) searchInput.value = "";
 
         try {
             const [playlistsRes, albumsRes, videosRes] = await Promise.all([
-                fetch(`/api/playlists?_t=${Date.now()}`).then(r => r.json()).catch(() => ({ playlists: [] })),
-                fetch(`/api/library/albums?source=all&_t=${Date.now()}`).then(r => r.json()).catch(() => ({ albums: [] })),
-                fetch(`/api/videos/catalog?_t=${Date.now()}`).then(r => r.json()).catch(() => ({ catalog: [], videos: [] }))
+                fetch(`/api/playlists?_t=${Date.now()}`).then((r) => r.json()).catch(() => ({ playlists: [] })),
+                fetch(`/api/library/albums?source=all&_t=${Date.now()}`).then((r) => r.json()).catch(() => ({ albums: [] })),
+                fetch(`/api/videos/catalog?_t=${Date.now()}`).then((r) => r.json()).catch(() => ({ catalog: [], videos: [] })),
             ]);
 
-            pickerPlaylists = (playlistsRes.playlists || []).filter(p => p && p.id && !String(p.id).startsWith("system:"));
+            pickerPlaylists = (playlistsRes.playlists || []).filter((p) => p && p.id && !String(p.id).startsWith("system:"));
             pickerAlbums = albumsRes.albums || [];
             pickerVideos = videosRes.videos || videosRes.catalog || [];
 
@@ -906,27 +1303,21 @@
                 });
             }
         } catch (e) {
-            listContainer.innerHTML = `<div style="color: var(--color-danger); padding: 16px;">Erreur lors du chargement : ${e.message}</div>`;
+            listContainer.innerHTML = `<div style="color: var(--danger); padding: 16px;">Erreur lors du chargement : ${escapeHtml(e.message)}</div>`;
         }
     }
 
-    // Ajouter directement une playlist au panier d'export et ouvrir l'onglet Exportation
     async function addPlaylistToExport(playlistId, { openExportTab = true } = {}) {
         if (!playlistId) return { success: false };
 
-        if (window.isPartyLockActive) {
-            if (window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
-                window.PartyLock.requestUnlock(tk("exportPlaylist.partyLockPrompt"), () => {
-                    addPlaylistToExport(playlistId, { openExportTab });
-                });
-            }
+        if (guardPartyLock(tk("exportPlaylist.partyLockPrompt", null, "Saisissez votre code PIN."), () => addPlaylistToExport(playlistId, { openExportTab }))) {
             return { success: false, blockedByPartyLock: true };
         }
 
         try {
             const res = await fetch(`/api/export/resolve-playlist/${encodeURIComponent(playlistId)}`);
             if (!res.ok) {
-                showToast(tk("exportPlaylist.toastError"), "danger");
+                showToast(tk("exportPlaylist.toastError", null, "Impossible de préparer cette playlist."), "danger");
                 return { success: false };
             }
             const resolved = await res.json();
@@ -935,44 +1326,44 @@
 
             if (totalValid === 0) {
                 showToast(
-                    missingCount > 0 ? tk("exportPlaylist.toastAllMissing", { name: resolved.name || "Playlist", count: missingCount }) : tk("exportPlaylist.toastEmpty"),
+                    missingCount > 0
+                        ? tk("exportPlaylist.toastAllMissing", { name: resolved.name || "Playlist", count: missingCount })
+                        : tk("exportPlaylist.toastEmpty"),
                     "warning"
                 );
                 return { success: false, empty: missingCount === 0, allMissing: missingCount > 0 };
             }
 
-            // Si la case "Exporter toute la collection" était cochée, la décocher pour exporter le panier ciblé
-            const allLibCheck = document.getElementById("export-all-library-checkbox");
-            if (allLibCheck && allLibCheck.checked) {
-                allLibCheck.checked = false;
-                allLibCheck.dispatchEvent(new Event("change"));
-            }
+            // Rebasculer automatiquement sur la portée « Mon panier »
+            syncScopeUI(false);
 
             const plPath = `playlist:${resolved.playlist_id || playlistId}`;
-            const { addedCount } = addToExportCart({
-                type: "playlist",
-                id: resolved.playlist_id || playlistId,
-                playlist_id: resolved.playlist_id || playlistId,
-                path: plPath,
-                title: resolved.name || "Playlist",
-                artist: "",
-                tracks_count: totalValid,
-                audio_count: resolved.audio_count || 0,
-                video_count: resolved.video_count || 0,
-                is_smart: Boolean(resolved.is_smart),
-                cover_url: resolved.cover_url || ""
-            }, { silent: true });
+            const { addedCount } = addToExportCart(
+                {
+                    type: "playlist",
+                    id: resolved.playlist_id || playlistId,
+                    playlist_id: resolved.playlist_id || playlistId,
+                    path: plPath,
+                    title: resolved.name || "Playlist",
+                    artist: "",
+                    tracks_count: totalValid,
+                    audio_count: resolved.audio_count || 0,
+                    video_count: resolved.video_count || 0,
+                    is_smart: Boolean(resolved.is_smart),
+                    cover_url: resolved.cover_url || "",
+                },
+                { silent: true }
+            );
 
-            // Ouvrir l'onglet Exportation dans l'Atelier pour laisser l'utilisateur valider destination/format
             if (openExportTab) {
                 if (typeof window.openWorkshopDrawer === "function") {
                     window.openWorkshopDrawer("tab-export");
                 } else if (typeof window.switchWorkflowTab === "function") {
                     window.switchWorkflowTab("tab-export");
                 }
+                refreshRemovableDrives({ autoSelectFirstIfDefault: false });
             }
 
-            // Construire un toast clair (ajout / déjà dans le panier + doublons ou fichiers manquants)
             const notes = [];
             if (resolved.duplicates_skipped > 0) notes.push(tk("exportPlaylist.estimateDups", { count: resolved.duplicates_skipped }));
             if (missingCount > 0) notes.push(tk("exportPlaylist.estimateMissing", { count: missingCount }));
@@ -987,58 +1378,43 @@
             return { success: true, added: addedCount > 0, resolved };
         } catch (err) {
             console.warn("[Exporter] Erreur addPlaylistToExport:", err);
-            showToast(tk("exportPlaylist.toastError"), "danger");
+            showToast(tk("exportPlaylist.toastError", null, "Impossible de préparer cette playlist."), "danger");
             return { success: false, error: err.message };
         }
     }
 
     // Lancer l'exportation
     async function startExportProcess() {
-        const nameInput = document.getElementById("export-name-input");
-        const destInput = document.getElementById("export-dest-input");
-        const allLibCheck = document.getElementById("export-all-library-checkbox");
-        const segAudioConvert = document.getElementById("export-audio-mode-convert");
-        const formatSelect = document.getElementById("export-audio-format-select");
-        const bitrateSelect = document.getElementById("export-audio-bitrate-select");
-        const videoExtractRadio = document.getElementById("export-video-mode-extract");
-        const structSelect = document.querySelector('input[name="export_folder_structure"]:checked');
-        const coverCheck = document.getElementById("export-copy-cover-checkbox");
-        const playlistCheck = document.getElementById("export-generate-playlist-checkbox");
-
-        const expName = nameInput ? nameInput.value.trim() : "Export";
-        if (!expName) {
-            showToast("Veuillez donner un nom à votre exportation.", "warning");
-            if (nameInput) nameInput.focus();
-            return;
-        }
-
-        const isConvert = segAudioConvert && segAudioConvert.classList.contains("active");
-
+        const cfg = readFormExportSettings();
         const payload = {
-            export_name: expName,
-            destination_dir: destInput ? destInput.value.trim() : "",
-            audio_mode: isConvert ? "convert" : "copy",
-            audio_format: formatSelect ? formatSelect.value : "mp3",
-            audio_bitrate: bitrateSelect ? bitrateSelect.value : "320k",
-            video_mode: (videoExtractRadio && videoExtractRadio.checked) ? "extract_audio" : "copy",
-            folder_structure: structSelect ? structSelect.value : "artist_album_track",
-            copy_cover_art: coverCheck ? coverCheck.checked : true,
-            generate_playlist: playlistCheck ? playlistCheck.checked : true,
+            export_name: cfg.export_name,
+            destination_dir: cfg.destination_dir,
+            profile: cfg.profile,
+            audio_mode: cfg.audio_mode,
+            audio_format: cfg.audio_format,
+            audio_bitrate: cfg.audio_bitrate,
+            video_mode: cfg.video_mode,
+            folder_structure: cfg.folder_structure,
+            car_safe: cfg.car_safe,
+            copy_cover_art: cfg.copy_cover_art,
+            generate_playlist: cfg.generate_playlist,
+            incremental: cfg.incremental,
+            normalize_volume: cfg.normalize_volume,
             items: exportCart,
-            export_all_library: allLibCheck ? allLibCheck.checked : false
+            export_all_library: cfg.export_all_library,
         };
 
         try {
             const launchBtn = document.getElementById("export-launch-btn");
             if (launchBtn) {
                 launchBtn.disabled = true;
-                launchBtn.innerHTML = `<span>⏳ Démarrage de l'export...</span>`;
+                launchBtn.innerHTML = `<span class="spinner" style="display: inline-block; width: 15px; height: 15px; border-width: 2px;"></span> <span>${escapeHtml(tk("usbExport.startingBtn", null, "Démarrage de l'export..."))}</span>`;
             }
 
             const res = await fetch("/api/export/start", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(payload)
+                body: JSON.stringify(payload),
             });
 
             const data = await res.json();
@@ -1046,49 +1422,54 @@
 
             isExportRunning = true;
             showProgressUI(true);
-            startPollingProgress();
-            showToast("🚀 Exportation lancée avec succès !", "success");
-
+            ensureFallbackPollingIfNeeded();
+            showToast(tk("usbExport.toastStarted", null, "Exportation lancée."), "success");
         } catch (err) {
             showToast(`Erreur export : ${err.message}`, "error");
             const launchBtn = document.getElementById("export-launch-btn");
             if (launchBtn) {
                 launchBtn.disabled = false;
-                launchBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> <span>Lancer l'Exportation</span>`;
+                setLaunchBtnIdleUI(launchBtn);
             }
         }
     }
 
-    // Annuler l'export
     async function cancelExportProcess() {
         try {
             await fetch("/api/export/cancel", { method: "POST" });
-            showToast("Demande d'interruption envoyée...", "warning");
+            showToast(tk("usbExport.toastCancelling", null, "Interruption de l'export en cours..."), "warning");
         } catch (e) {}
     }
 
-    // Afficher ou masquer la section de progression
     function showProgressUI(visible) {
         const panel = document.getElementById("export-progress-panel");
         const formPanel = document.getElementById("export-settings-form-panel");
         if (panel) panel.style.display = visible ? "flex" : "none";
-        if (formPanel) formPanel.style.display = visible ? "none" : "block";
+        // Correction v7.4+ : restaurer display: flex (et non block) pour conserver l'espacement gap: 16px
+        if (formPanel) formPanel.style.display = visible ? "none" : "flex";
     }
 
-    // Polling de suivi
-    function startPollingProgress() {
+    // Polling de secours UNIQUEMENT si le WebSocket est déconnecté
+    function ensureFallbackPollingIfNeeded() {
         clearInterval(pollTimer);
         pollTimer = setInterval(async () => {
+            if (!isExportRunning) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+                return;
+            }
+            if (isWebSocketConnected()) {
+                return;
+            }
             try {
                 const res = await fetch("/api/export/status");
                 if (!res.ok) return;
                 const status = await res.json();
                 handleExportProgressUpdate(status);
             } catch (e) {}
-        }, 800);
+        }, 1200);
     }
 
-    // Traitement d'une mise à jour de progression (WebSocket ou polling)
     function handleExportProgressUpdate(data) {
         if (!data) return;
 
@@ -1102,55 +1483,70 @@
         if (countLabel) countLabel.textContent = `${data.processed_items} / ${data.total_items}`;
         if (curFileLabel) {
             curFileLabel.textContent = data.current_item_title
-                ? `Traitement : ${data.current_item_artist ? data.current_item_artist + ' - ' : ''}${data.current_item_title}`
-                : "Initialisation...";
+                ? `${data.current_item_artist ? data.current_item_artist + " — " : ""}${data.current_item_title}`
+                : tk("usbExport.progressPreparing", null, "Préparation des fichiers...");
         }
 
         if (!data.is_running && isExportRunning) {
             isExportRunning = false;
             clearInterval(pollTimer);
+            pollTimer = null;
             showProgressUI(false);
 
             const launchBtn = document.getElementById("export-launch-btn");
             if (launchBtn) {
                 launchBtn.disabled = false;
-                launchBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> <span>Lancer l'Exportation</span>`;
+                setLaunchBtnIdleUI(launchBtn);
             }
 
             if (data.status === "completed") {
                 showExportSuccessModal(data);
+                refreshEstimate();
             } else if (data.status === "cancelled") {
-                showToast("L'exportation a été interrompue.", "warning");
+                showToast(tk("usbExport.toastCancelled", null, "L'exportation a été interrompue."), "warning");
+                refreshEstimate();
             } else if (data.status === "error") {
                 showToast(`Échec de l'exportation : ${data.last_error_message || "Erreur inconnue"}`, "error");
+                refreshEstimate();
             }
         }
     }
 
-    // Modale finale de succès
     function showExportSuccessModal(data) {
         const modal = document.getElementById("export-result-modal-backdrop");
         const destLabel = document.getElementById("export-result-modal-dest");
         const summaryLabel = document.getElementById("export-result-modal-summary");
 
         if (!modal) return;
+        lastCompletedDestDir = data.destination_dir || "";
+        if (destLabel) destLabel.textContent = lastCompletedDestDir;
 
-        if (destLabel) destLabel.textContent = data.destination_dir;
         if (summaryLabel) {
-            summaryLabel.textContent = `${data.audio_exported_count} piste(s) audio, ${data.video_exported_count} vidéo(s) exportée(s) en ${data.elapsed_sec}s.`;
+            const parts = [];
+            const audCnt = Number(data.audio_exported_count) || 0;
+            const vidCnt = Number(data.video_exported_count) || 0;
+            const skipCnt = Number(data.skipped_count) || 0;
+            const obsCnt = Number(data.removed_obsolete_count) || 0;
+            const errCnt = Number(data.errors_count) || 0;
+
+            if (audCnt > 0) parts.push(`${audCnt} piste(s) audio`);
+            if (vidCnt > 0) parts.push(`${vidCnt} vidéo(s)`);
+            if (skipCnt > 0) parts.push(`${skipCnt} déjà à jour`);
+            if (obsCnt > 0) parts.push(`${obsCnt} ancien(s) fichier(s) nettoyé(s)`);
+            if (errCnt > 0) parts.push(`${errCnt} erreur(s)`);
+
+            summaryLabel.textContent = `${parts.join(" • ")} (${data.elapsed_sec}s).`;
         }
 
         openModalBackdrop(modal);
     }
 
-    // Écouteur WebSocket global
     window.addEventListener("ws_export_progress", (e) => {
         if (e.detail) {
             handleExportProgressUpdate(e.detail);
         }
     });
 
-    // Exports globaux pour utilisation depuis le lecteur, les playlists ou les listes d'albums
     window.addToExportCart = addToExportCart;
     window.removeFromExportCart = removeFromExportCart;
     window.clearExportCart = clearExportCart;
@@ -1165,11 +1561,13 @@
         removePathFromExportCart,
         clearExportCart,
         getCart: () => exportCart.slice(),
+        getProfile: () => currentProfile,
+        applyProfile: applyExportProfile,
+        refreshRemovableDrives,
         openExportItemPicker,
-        refreshEstimate
+        refreshEstimate,
     };
 
-    // Auto-init au chargement du DOM
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", initExportUI);
     } else {
