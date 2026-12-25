@@ -348,11 +348,17 @@
             if (locale && locale.userGuideHtml && guideEl.dataset.langActive !== eff) {
                 guideEl.innerHTML = locale.userGuideHtml;
                 guideEl.dataset.langActive = eff;
+                if (typeof window.hydrateUiIcons === "function") {
+                    window.hydrateUiIcons(guideEl);
+                }
             }
         } else {
             if (guideEl.dataset.langActive && guideEl.dataset.langActive !== NATIVE_LANG && _originalUserGuideHtml !== null) {
                 guideEl.innerHTML = _originalUserGuideHtml;
                 guideEl.dataset.langActive = NATIVE_LANG;
+                if (typeof window.hydrateUiIcons === "function") {
+                    window.hydrateUiIcons(guideEl);
+                }
             }
         }
     }

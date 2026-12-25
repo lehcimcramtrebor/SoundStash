@@ -1824,6 +1824,77 @@
             }
         }
 
+        // 31. Vérification Manuel Utilisateur & Assistant d'accueil (9 sections alignées FR/EN, 0 #00f0ff, SVG hydratés)
+        const guideModal = document.getElementById("user-guide-modal-backdrop");
+        const wizardModal = document.getElementById("welcome-wizard-backdrop");
+        const guideContent = document.getElementById("user-guide-content");
+        const guideNavBtns = Array.from(document.querySelectorAll("#user-guide-modal-backdrop .guide-nav-item[data-guide-target]"));
+
+        const expectedGuideIds = [
+            "guide-sec-principles",
+            "guide-sec-sync",
+            "guide-sec-downloads",
+            "guide-sec-workshop",
+            "guide-sec-playlists",
+            "guide-sec-radios",
+            "guide-sec-ambient",
+            "guide-sec-partylock",
+            "guide-sec-shortcuts"
+        ];
+        const actualNavTargets = guideNavBtns.map((b) => b.getAttribute("data-guide-target"));
+        assert(
+            "Manuel Utilisateur : barre latérale alignée sur les 9 sections attendues",
+            actualNavTargets.length === 9 && expectedGuideIds.every((id, idx) => actualNavTargets[idx] === id),
+            `targets=${JSON.stringify(actualNavTargets)}`
+        );
+
+        if (guideModal && wizardModal && guideContent && window.I18n && typeof window.I18n.setLanguage === "function") {
+            const prevLangGuide = typeof window.I18n.getPreference === "function" ? window.I18n.getPreference() : "fr";
+            try {
+                // Vérification FR
+                await window.I18n.setLanguage("fr", false);
+                const frAllTargetsExist = actualNavTargets.every((id) => Boolean(guideContent.querySelector("#" + id)));
+                const frGuideIcons = Array.from(guideModal.querySelectorAll(".ui-icon[data-ui-icon]"));
+                const frWizardIcons = Array.from(wizardModal.querySelectorAll(".ui-icon[data-ui-icon]"));
+                const frIconsHydrated = frGuideIcons.length > 0 && frGuideIcons.every((el) => Boolean(el.querySelector("svg")))
+                    && frWizardIcons.length > 0 && frWizardIcons.every((el) => Boolean(el.querySelector("svg")));
+
+                // Vérification EN (userGuideHtml + hydratation SVG post-injection + traduction sidebar)
+                await window.I18n.setLanguage("en", false);
+                const enAllTargetsExist = actualNavTargets.every((id) => Boolean(guideContent.querySelector("#" + id)));
+                const enContentIcons = Array.from(guideContent.querySelectorAll(".ui-icon[data-ui-icon]"));
+                const enIconsHydrated = enContentIcons.length > 0 && enContentIcons.every((el) => Boolean(el.querySelector("svg")));
+                const enFirstNavText = (guideNavBtns[0]?.textContent || "").trim();
+                const enHtmlNoCyan = !guideModal.innerHTML.toLowerCase().includes("00f0ff") && !guideModal.innerHTML.includes("0, 240, 255");
+
+                // Retour FR (vérifie la ré-hydratation SVG sur _originalUserGuideHtml)
+                await window.I18n.setLanguage("fr", false);
+                const backFrIcons = Array.from(guideContent.querySelectorAll(".ui-icon[data-ui-icon]"));
+                const backFrHydrated = backFrIcons.length > 0 && backFrIcons.every((el) => Boolean(el.querySelector("svg")));
+
+                assert(
+                    "Manuel Utilisateur : ancres guide-sec-* et icônes SVG 100 % synchronisées en FR et en EN",
+                    frAllTargetsExist && enAllTargetsExist && frIconsHydrated && enIconsHydrated && backFrHydrated
+                        && enFirstNavText.includes("Principles"),
+                    `frTargets=${frAllTargetsExist}, enTargets=${enAllTargetsExist}, frSvg=${frIconsHydrated}, enSvg=${enIconsHydrated}, backFrSvg=${backFrHydrated}, enNav0=${enFirstNavText}`
+                );
+
+                const frHtmlNoCyan = !guideModal.innerHTML.toLowerCase().includes("00f0ff")
+                    && !guideModal.innerHTML.includes("0, 240, 255")
+                    && !wizardModal.innerHTML.toLowerCase().includes("00f0ff")
+                    && !wizardModal.innerHTML.includes("0, 240, 255");
+                const wizardSaveBtn = document.getElementById("btn-wizard-save-dirs");
+                const wizardSaveColor = wizardSaveBtn ? window.getComputedStyle(wizardSaveBtn).color : "";
+                assert(
+                    "Manuel & Assistant d'accueil : 0 résidu #00f0ff (markup FR/EN + styles calculés)",
+                    frHtmlNoCyan && enHtmlNoCyan && wizardSaveColor !== "rgb(0, 240, 255)" && Boolean(wizardSaveBtn),
+                    `frNoCyan=${frHtmlNoCyan}, enNoCyan=${enHtmlNoCyan}, btnColor=${wizardSaveColor}`
+                );
+            } finally {
+                await window.I18n.setLanguage(prevLangGuide, false);
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];
