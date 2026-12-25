@@ -283,12 +283,19 @@ const AudioPlayer = {
             this._hasPlayedInCurrentRun = true;
             this.updatePlayStateUI();
             this.savePlaybackSession(true);
+            if (typeof window.syncPreviewPlayingState === "function") {
+                window.syncPreviewPlayingState("playing");
+            }
         });
 
         a.addEventListener("playing", () => {
             clearOnlinePlayBtnLoading();
+            this.isPlaying = true;
             if (typeof this._prefetchNextOnlineTrack === "function") {
                 this._prefetchNextOnlineTrack();
+            }
+            if (typeof window.syncPreviewPlayingState === "function") {
+                window.syncPreviewPlayingState("playing");
             }
         });
 
@@ -300,6 +307,9 @@ const AudioPlayer = {
             this.isPlaying = false;
             this.updatePlayStateUI();
             this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
+            if (typeof window.syncPreviewPlayingState === "function") {
+                window.syncPreviewPlayingState("paused");
+            }
         });
 
         a.addEventListener("ended", () => {
@@ -318,6 +328,9 @@ const AudioPlayer = {
             }
             if (!this.currentTrackPlayLogged) {
                 this.recordCurrentTrackPlay();
+            }
+            if (typeof window.syncPreviewPlayingState === "function") {
+                window.syncPreviewPlayingState("paused");
             }
             this.handleTrackEnded();
         });
@@ -428,6 +441,9 @@ const AudioPlayer = {
             }
             this.isPlaying = false;
             this.updatePlayStateUI();
+            if (typeof window.syncPreviewPlayingState === "function") {
+                window.syncPreviewPlayingState("paused");
+            }
         });
 
         // 1. Contrôles Mini-Player Flottant (Persistant global)
@@ -1527,6 +1543,9 @@ const AudioPlayer = {
             if (this.playbackContext) this.playbackContext.currentIndex = nextIdx;
             this.playTrackAtIndex(nextIdx);
             if (this.isQueueDrawerOpen) this.renderQueueDrawer();
+            if (typeof window.syncPreviewPlayingState === "function") {
+                window.syncPreviewPlayingState();
+            }
             return;
         }
 
@@ -2414,6 +2433,9 @@ const AudioPlayer = {
                 isPlaylistTrack: true
             });
             if (this.isQueueDrawerOpen) this.renderQueueDrawer();
+            if (typeof window.syncPreviewPlayingState === "function") {
+                window.syncPreviewPlayingState();
+            }
             return;
         }
 
@@ -2458,6 +2480,9 @@ const AudioPlayer = {
         this.savePlaybackSession(true);
         if (window.LocalMixManager) window.LocalMixManager.onTrackStarted(trk);
         if (this.isQueueDrawerOpen) this.renderQueueDrawer();
+        if (typeof window.syncPreviewPlayingState === "function") {
+            window.syncPreviewPlayingState();
+        }
     },
 
     recordCurrentTrackPlay() {
@@ -2651,6 +2676,15 @@ function _extractOnlineVideoId(trk) {
     }
     return "";
 }
+
+function getActiveOnlineVideoId() {
+    const ap = window.AudioPlayer;
+    if (!ap || ap.isRadioPlaying) return "";
+    const trk = ap.currentTrack || (Array.isArray(ap.playlist) && ap.currentIndex >= 0 ? ap.playlist[ap.currentIndex] : null);
+    return _extractOnlineVideoId(trk);
+}
+
+window.getActiveOnlineVideoId = getActiveOnlineVideoId;
 
 function prefetchOnlineTrack(videoId) {
     const id = String(videoId || "").trim();

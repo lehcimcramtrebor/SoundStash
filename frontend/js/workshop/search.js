@@ -1070,6 +1070,8 @@ function setupSearch() {
                 </div>
             `;
         } else if (item.type === "video") {
+            const vidAttr = item.id ? ` data-video-id="${escapeHtml(item.id)}"` : "";
+            const playSvg = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("play", 12) : "";
             actionsHtml = `
                 <div class="search-card-actions">
                     <div class="search-actions-row">
@@ -1083,8 +1085,8 @@ function setupSearch() {
                         </button>
                     </div>
                     <div class="search-actions-row">
-                        <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-play-btn" title="Écouter l'extrait audio">
-                            ▶ Écouter
+                        <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-play-btn"${vidAttr} title="Écouter l'extrait audio">
+                            ${playSvg}<span>Écouter</span>
                         </button>
                         <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-view-video-btn" title="${isConcert ? "Regarder le concert dans l'application" : "Regarder le clip vidéo dans l'application"}">
                             ${_ic("eye", 13)}<span>${isConcert ? "Concert" : "Voir clip"}</span>
@@ -1097,6 +1099,8 @@ function setupSearch() {
             `;
         } else {
             // item.type === "track"
+            const vidAttr = item.id ? ` data-video-id="${escapeHtml(item.id)}"` : "";
+            const playSvg = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("play", 12) : "";
             actionsHtml = `
                 <div class="search-card-actions">
                     <div class="search-actions-row">
@@ -1104,13 +1108,13 @@ function setupSearch() {
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                             Télécharger le titre
                         </button>
-                        <button type="button" class="search-card-listen-btn btn-send-to-player" title="Écouter dans le Lecteur Audio">
+                        <button type="button" class="search-card-listen-btn btn-send-to-player"${vidAttr} title="Écouter dans le Lecteur Audio">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1a7 7 0 0 1 14 0v1h-4v8h4c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z"/></svg>
                         </button>
                     </div>
                     <div class="search-actions-row">
-                        <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-play-btn" title="Écouter l'extrait">
-                            ▶ Écouter
+                        <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-play-btn"${vidAttr} title="Écouter l'extrait">
+                            ${playSvg}<span>Écouter</span>
                         </button>
                         <button type="button" class="btn btn-secondary search-card-subaction-btn search-card-view-video-btn" title="Regarder la vidéo dans l'application">
                             ${_ic("eye", 13)}<span>Clip</span>
@@ -1193,7 +1197,7 @@ function setupSearch() {
             });
         });
 
-        // Clic sur l'icône casque : pré-écoute in-place dans la barre de lecture SANS fermer l'Atelier
+        // Clic sur l'icône casque : pré-écoute in-place (ou toggle pause/reprise si déjà chargée)
         const btnSendPlayer = card.querySelector(".btn-send-to-player");
         if (btnSendPlayer) {
             if (item.type !== "album" && item.type !== "playlist" && item.id && typeof window.bindOnlinePrefetchHover === "function") {
@@ -1203,6 +1207,10 @@ function setupSearch() {
                 e.stopPropagation();
                 if (item.type === "album" || item.type === "playlist") {
                     await playOnlineAlbumFromItem(item, btnSendPlayer, 0, { keepWorkshopOpen: true });
+                } else if (item.id && _isOnlineTrackLoadedInPlayer(item.id)) {
+                    if (window.AudioPlayer && typeof window.AudioPlayer.togglePlayPause === "function") {
+                        window.AudioPlayer.togglePlayPause();
+                    }
                 } else {
                     if (typeof window.setOnlinePlayBtnLoading === "function") window.setOnlinePlayBtnLoading(btnSendPlayer);
                     playTrack(item.title, item.artist, thumbSrc, item.id, item.album, item.url, item, { keepWorkshopOpen: true });
@@ -1218,13 +1226,19 @@ function setupSearch() {
             });
         }
 
-        // Clic sur "▶ Écouter" : pré-écoute in-place sans fermer l'Atelier
+        // Clic sur "Écouter" : pré-écoute in-place (ou toggle pause/reprise si déjà chargée)
         const playBtn = card.querySelector(".search-card-play-btn");
         if (playBtn) {
             if (item.id && typeof window.bindOnlinePrefetchHover === "function") {
                 window.bindOnlinePrefetchHover(playBtn, item.id, 150);
             }
             playBtn.addEventListener("click", () => {
+                if (item.id && _isOnlineTrackLoadedInPlayer(item.id)) {
+                    if (window.AudioPlayer && typeof window.AudioPlayer.togglePlayPause === "function") {
+                        window.AudioPlayer.togglePlayPause();
+                    }
+                    return;
+                }
                 if (typeof window.setOnlinePlayBtnLoading === "function") window.setOnlinePlayBtnLoading(playBtn);
                 playTrack(item.title, item.artist, thumbSrc, item.id, item.album, item.url, item, { keepWorkshopOpen: true });
             });
@@ -2477,10 +2491,19 @@ async function openAlbumPreview(album) {
 
             const row = document.createElement("div");
             row.className = `preview-track-item ${t.is_available ? "" : "track-unavailable"} ${rowItemClass}`;
+            if (t.video_id) {
+                row.dataset.videoId = t.video_id;
+            }
+            const playIconSvg = typeof window.getUiIconSvg === "function"
+                ? window.getUiIconSvg("play", 13)
+                : `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
 
             row.innerHTML = `
                 <div class="track-item-left">
-                    <span class="track-item-num">${String(t.track_number).padStart(2, '0')}</span>
+                    <span class="track-item-num-slot">
+                        <span class="track-item-num">${String(t.track_number).padStart(2, '0')}</span>
+                        <span class="preview-eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+                    </span>
                     <span class="track-item-title" title="${escapeHtml(t.title)}">${escapeHtml(t.title)}</span>
                     ${badgeHtml}
                     ${chipsHtml}
@@ -2488,8 +2511,8 @@ async function openAlbumPreview(album) {
                 <div class="track-item-right">
                     ${t.duration ? `<span class="track-item-dur">${escapeHtml(t.duration)}</span>` : ""}
                     ${t.is_available ? `
-                        <button type="button" class="btn-track-play" title="Écouter un extrait">
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                        <button type="button" class="btn-track-play" data-video-id="${escapeHtml(t.video_id || "")}" title="Écouter un extrait" aria-label="Écouter un extrait">
+                            ${playIconSvg}
                         </button>
                         <button type="button" class="btn-track-dl" title="${dlTooltip}">
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
@@ -2507,6 +2530,12 @@ async function openAlbumPreview(album) {
                         window.bindOnlinePrefetchHover(playBtn, t.video_id, 150);
                     }
                     playBtn.addEventListener("click", () => {
+                        if (_isOnlineTrackLoadedInPlayer(t.video_id)) {
+                            if (window.AudioPlayer && typeof window.AudioPlayer.togglePlayPause === "function") {
+                                window.AudioPlayer.togglePlayPause();
+                            }
+                            return;
+                        }
                         if (typeof window.setOnlinePlayBtnLoading === "function") {
                             window.setOnlinePlayBtnLoading(playBtn);
                         }
@@ -2603,6 +2632,8 @@ async function openAlbumPreview(album) {
             tracksList.appendChild(row);
         });
 
+        syncPreviewPlayingState();
+
     } catch (err) {
         tracksLoading.style.display = "none";
         availBadge.className = "availability-badge badge-has-missing";
@@ -2610,8 +2641,125 @@ async function openAlbumPreview(album) {
     }
 }
 
+const _HEADPHONES_SVG = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3a9 9 0 0 0-9 9v7c0 1.1.9 2 2 2h4v-8H5v-1a7 7 0 0 1 14 0v1h-4v8h4c1.1 0 2-.9 2-2v-7a9 9 0 0 0-9-9z"/></svg>`;
+
+function _getUiIcon(name, size) {
+    if (typeof window.getUiIconSvg === "function") {
+        return window.getUiIconSvg(name, size);
+    }
+    return name === "pause"
+        ? `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>`
+        : `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>`;
+}
+
+function _getCurrentOnlineVideoIdForSync() {
+    if (typeof window.getActiveOnlineVideoId === "function") {
+        return window.getActiveOnlineVideoId() || "";
+    }
+    const ap = window.AudioPlayer;
+    if (!ap || ap.isRadioPlaying) return "";
+    const trk = ap.currentTrack || (Array.isArray(ap.playlist) && ap.currentIndex >= 0 ? ap.playlist[ap.currentIndex] : null);
+    if (!trk) return "";
+    if (trk.video_id && (trk.is_online || String(trk.stream_url || "").includes("/api/stream"))) {
+        return String(trk.video_id).trim();
+    }
+    return "";
+}
+
+function _isOnlineTrackLoadedInPlayer(videoId) {
+    const id = String(videoId || "").trim();
+    if (!id) return false;
+    const ap = window.AudioPlayer;
+    if (!ap || ap.isRadioPlaying) return false;
+    const activeId = _getCurrentOnlineVideoIdForSync();
+    if (activeId !== id) return false;
+    return Boolean(ap.audio && ap.audio.getAttribute("src"));
+}
+
+function syncPreviewPlayingState(stateHint = "") {
+    const ap = window.AudioPlayer;
+    const activeVideoId = _getCurrentOnlineVideoIdForSync();
+    const isPlaying = Boolean(
+        activeVideoId && (
+            stateHint === "playing" ||
+            (stateHint !== "paused" && stateHint !== "ended" && ap && ap.isPlaying)
+        )
+    );
+    const isPaused = Boolean(activeVideoId && !isPlaying);
+
+    const playIcon13 = _getUiIcon("play", 13);
+    const pauseIcon13 = _getUiIcon("pause", 13);
+    const playIcon12 = _getUiIcon("play", 12);
+    const pauseIcon12 = _getUiIcon("pause", 12);
+
+    // 1. Lignes et boutons Play de la modale « Pistes »
+    document.querySelectorAll(".preview-track-item").forEach((row) => {
+        const rowVid = (row.dataset.videoId || "").trim();
+        const isMatch = Boolean(activeVideoId && rowVid && rowVid === activeVideoId);
+        row.classList.toggle("is-playing-track", isMatch && isPlaying);
+        row.classList.toggle("is-paused-track", isMatch && isPaused);
+
+        const btn = row.querySelector(".btn-track-play");
+        if (!btn) return;
+        if (isMatch && isPlaying) {
+            btn.classList.remove("is-loading-stream");
+            btn.removeAttribute("aria-busy");
+            btn.innerHTML = pauseIcon13;
+            btn.title = "Mettre en pause";
+            btn.setAttribute("aria-label", "Mettre en pause");
+            btn.setAttribute("aria-pressed", "true");
+        } else {
+            btn.innerHTML = playIcon13;
+            const lbl = (isMatch && isPaused) ? "Reprendre la lecture" : "Écouter un extrait";
+            btn.title = lbl;
+            btn.setAttribute("aria-label", lbl);
+            btn.setAttribute("aria-pressed", "false");
+        }
+    });
+
+    // 2. Boutons Play / Casque des tuiles de pistes ou vidéos individuelles
+    document.querySelectorAll(".search-card-play-btn[data-video-id]").forEach((btn) => {
+        const vid = (btn.dataset.videoId || "").trim();
+        const isMatch = Boolean(activeVideoId && vid && vid === activeVideoId);
+        btn.classList.toggle("is-playing-track", isMatch && isPlaying);
+        btn.classList.toggle("is-paused-track", isMatch && isPaused);
+        if (isMatch && isPlaying) {
+            btn.classList.remove("is-loading-stream");
+            btn.removeAttribute("aria-busy");
+            btn.innerHTML = `${pauseIcon12}<span>Pause</span>`;
+            btn.title = "Mettre en pause";
+        } else if (isMatch && isPaused) {
+            btn.innerHTML = `${playIcon12}<span>Reprendre</span>`;
+            btn.title = "Reprendre la lecture";
+        } else {
+            btn.innerHTML = `${playIcon12}<span>Écouter</span>`;
+            btn.title = "Écouter l'extrait";
+        }
+    });
+
+    document.querySelectorAll(".btn-send-to-player[data-video-id]").forEach((btn) => {
+        const vid = (btn.dataset.videoId || "").trim();
+        const isMatch = Boolean(activeVideoId && vid && vid === activeVideoId);
+        btn.classList.toggle("is-playing-track", isMatch && isPlaying);
+        btn.classList.toggle("is-paused-track", isMatch && isPaused);
+        if (isMatch && isPlaying) {
+            btn.classList.remove("is-loading-stream");
+            btn.removeAttribute("aria-busy");
+            btn.innerHTML = _getUiIcon("pause", 15);
+            btn.title = "Mettre en pause";
+        } else if (isMatch && isPaused) {
+            btn.innerHTML = _HEADPHONES_SVG;
+            btn.title = "Reprendre la lecture";
+        } else {
+            btn.innerHTML = _HEADPHONES_SVG;
+            btn.title = "Écouter dans le Lecteur Audio";
+        }
+    });
+}
+
 
 // Exports globaux
 window.setupSearch = setupSearch;
 window.setupAlbumPreview = setupAlbumPreview;
 window.openAlbumPreview = openAlbumPreview;
+window.syncPreviewPlayingState = syncPreviewPlayingState;

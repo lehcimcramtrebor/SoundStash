@@ -2660,6 +2660,138 @@ body.light-mode .search-card-play-btn.is-loading-stream::after {
     border-top-color: var(--accent);
 }
 
+/* Indicateur animé de piste en cours / en pause dans la modale « Pistes » */
+.track-item-num-slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+.track-item-num-slot .track-item-num {
+    min-width: 22px;
+    text-align: center;
+}
+
+.preview-eq-bars {
+    display: none;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+    width: 16px;
+    height: 13px;
+}
+
+.preview-eq-bars > span {
+    display: block;
+    width: 3px;
+    height: 100%;
+    border-radius: 2px;
+    background-color: var(--accent);
+    transform-origin: bottom center;
+    animation: previewEqBounce 0.9s ease-in-out infinite;
+}
+
+.preview-eq-bars > span:nth-child(1) {
+    animation-delay: 0s;
+}
+
+.preview-eq-bars > span:nth-child(2) {
+    animation-delay: -0.35s;
+    animation-duration: 0.72s;
+}
+
+.preview-eq-bars > span:nth-child(3) {
+    animation-delay: -0.6s;
+    animation-duration: 1.05s;
+}
+
+@keyframes previewEqBounce {
+    0%, 100% {
+        transform: scaleY(0.28);
+    }
+    50% {
+        transform: scaleY(1);
+    }
+}
+
+.preview-track-item.is-playing-track,
+.preview-track-item.is-paused-track {
+    background-color: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+}
+
+.preview-track-item.is-playing-track:hover,
+.preview-track-item.is-paused-track:hover {
+    background-color: var(--accent-soft);
+    border-left-color: var(--accent);
+}
+
+.preview-track-item.is-playing-track .track-item-num,
+.preview-track-item.is-paused-track .track-item-num {
+    display: none;
+}
+
+.preview-track-item.is-playing-track .preview-eq-bars,
+.preview-track-item.is-paused-track .preview-eq-bars {
+    display: inline-flex;
+}
+
+.preview-track-item.is-paused-track .preview-eq-bars > span {
+    animation-play-state: paused;
+    transform: scaleY(0.32);
+    opacity: 0.78;
+}
+
+.preview-track-item.is-playing-track .track-item-title,
+.preview-track-item.is-paused-track .track-item-title {
+    color: var(--accent-text, var(--accent));
+    font-weight: 600;
+}
+
+.preview-track-item.is-playing-track .btn-track-play,
+.search-card-play-btn.is-playing-track,
+.search-card-listen-btn.is-playing-track {
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+.preview-track-item.is-paused-track .btn-track-play,
+.search-card-play-btn.is-paused-track,
+.search-card-listen-btn.is-paused-track {
+    background-color: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent-text, var(--accent));
+}
+
+[data-theme="light"] .preview-track-item.is-playing-track,
+[data-theme="light"] .preview-track-item.is-paused-track,
+body.light-mode .preview-track-item.is-playing-track,
+body.light-mode .preview-track-item.is-paused-track {
+    background-color: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+}
+
+[data-theme="light"] .preview-track-item.is-playing-track .track-item-title,
+[data-theme="light"] .preview-track-item.is-paused-track .track-item-title,
+body.light-mode .preview-track-item.is-playing-track .track-item-title,
+body.light-mode .preview-track-item.is-paused-track .track-item-title {
+    color: var(--accent-text, var(--accent));
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .preview-eq-bars > span {
+        animation: none;
+        transform: scaleY(0.65);
+    }
+    .preview-track-item.is-paused-track .preview-eq-bars > span {
+        transform: scaleY(0.32);
+    }
+}
+
 .btn-preview-play-all {
     background: var(--accent-soft) !important;
     border: 1px solid var(--accent-border) !important;
