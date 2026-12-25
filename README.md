@@ -1,4 +1,4 @@
-# 🎵 SoundStash v7.2.1
+# 🎵 SoundStash v7.3.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -11,6 +11,17 @@
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v7.3.0
+
+### 💾 Stockage Portable de Collection (`.soundstash/`) & Écritures Atomiques
+- **Données Utilisateur Portables** : Dès qu'un dossier maître de collection (`library_dir`) est configuré, vos **playlists**, **statistiques d'écoute** et **radios perso/favoris** sont automatiquement enregistrées dans `<library_dir>/.soundstash/` (synchronisables via Google Drive, OneDrive ou disque externe).
+- **Chemins Relatifs Multi-PC** : Les pistes audio, clips vidéo et pochettes locales sont sérialisés avec des jetons `@library/` et `@video/` afin de fonctionner instantanément même si la lettre de lecteur ou le chemin change sur un autre PC.
+- **Migration 100 % Non Destructive** : Copie automatique depuis `CONFIG_DIR` uniquement si la cible est absente dans `.soundstash/` (les anciens fichiers locaux ne sont jamais supprimés et un `.soundstash/` existant n'est jamais écrasé).
+- **Écritures Atomiques Compatibles Google Drive** : Sauvegardes via fichier temporaire `.tmp`, `fsync()` et `os.replace()` avec retry court en cas de verrou transitoire Windows/cloud.
+- **Indicateur Discret & Rechargement à Chaud** : Pastille **« Sauvegarde portable active (.soundstash) »** dans **Paramètres → Collection Musique**, avec bascule dynamique sans redémarrage.
 
 ---
 
