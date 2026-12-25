@@ -56,6 +56,7 @@ function setupSearch() {
     let lastSearchedQuery = "";
     let isOfficialDiscographyMode = false;
     let savedSearchBeforeDiscography = null;
+    let searchGeneration = 0;
 
     let isAutoLoadingMore = false;
     let autoLoadConsecutiveCount = 0;
@@ -232,19 +233,68 @@ function setupSearch() {
         });
     }
 
-    // Bouton retour depuis la discographie officielle vers la recherche générale
+    // Bouton retour depuis la discographie officielle vers la recherche générale (restauration instantanée + scroll)
     if (btnCloseDiscography) {
         btnCloseDiscography.addEventListener("click", () => {
             isOfficialDiscographyMode = false;
             if (artistDiscographyBanner) artistDiscographyBanner.style.display = "none";
             if (savedSearchBeforeDiscography) {
-                queryInput.value = savedSearchBeforeDiscography.query || "";
-                currentFilter = savedSearchBeforeDiscography.filter || "artist";
-                if (searchTypeSelect) searchTypeSelect.value = currentFilter;
-                performSearch(queryInput.value, currentFilter);
+                const snap = savedSearchBeforeDiscography;
                 savedSearchBeforeDiscography = null;
-            } else {
-                performSearch(queryInput.value, currentFilter);
+                searchGeneration++;
+
+                queryInput.value = snap.query || "";
+                if (clearBtn) clearBtn.style.display = queryInput.value.trim() ? "block" : "none";
+                lastSearchedQuery = snap.lastSearchedQuery || snap.query || "";
+                currentFilter = snap.filter || "all";
+                if (searchTypeSelect) searchTypeSelect.value = currentFilter;
+                currentAlbumSubfilter = snap.albumSubfilter || "all";
+                syncAlbumSubfilterPillsUI();
+                currentAllCategorySubfilter = snap.allCategorySubfilter || "all";
+                syncAllCategoryPillsUI();
+                currentSort = snap.sort || "relevance";
+                if (sortSelect) sortSelect.value = currentSort;
+                strictArtistFilterActive = Boolean(snap.strictArtist);
+                hideOwnedFilterActive = Boolean(snap.hideOwned);
+                currentArtistLock = snap.artistLock || lastSearchedQuery;
+                currentContinuationToken = snap.continuation || null;
+
+                if (btnStrictArtist) {
+                    btnStrictArtist.style.display = (isAlbumFamilyFilter(currentFilter) && snap.rawResults && snap.rawResults.length > 0) ? "inline-flex" : "none";
+                    btnStrictArtist.classList.toggle("active", strictArtistFilterActive);
+                }
+                if (btnFilterHideOwned) {
+                    btnFilterHideOwned.classList.toggle("active", hideOwnedFilterActive);
+                }
+
+                if (Array.isArray(snap.rawResults) && snap.rawResults.length > 0) {
+                    currentRawResults = snap.rawResults;
+                    window.currentSearchResults = currentRawResults;
+                    if (albumSubfiltersGroup) {
+                        albumSubfiltersGroup.style.display = isAlbumFamilyFilter(currentFilter) ? "inline-flex" : "none";
+                    }
+                    if (allSubfiltersGroup) {
+                        allSubfiltersGroup.style.display = currentFilter === "all" ? "inline-flex" : "none";
+                    }
+                    if (loadMoreContainer) {
+                        loadMoreContainer.style.display = currentContinuationToken ? "flex" : "none";
+                    }
+                    if (placeholder) placeholder.style.display = "none";
+                    if (errorBox) errorBox.style.display = "none";
+                    if (loading) loading.style.display = "none";
+                    if (resultsContainer) resultsContainer.style.display = "block";
+
+                    applyFiltersAndSort(false);
+                    const savedScroll = Number(snap.scrollTop || 0);
+                    requestAnimationFrame(() => {
+                        const drawerBody = document.getElementById("workshop-drawer-body");
+                        if (drawerBody) drawerBody.scrollTop = savedScroll;
+                    });
+                } else if (queryInput.value.trim()) {
+                    performSearch(queryInput.value.trim(), currentFilter);
+                }
+            } else if (queryInput.value.trim()) {
+                performSearch(queryInput.value.trim(), currentFilter);
             }
         });
     }
@@ -311,7 +361,8 @@ function setupSearch() {
                 if (loadMoreText) loadMoreText.textContent = "Recherche de nouveaux résultats...";
                 if (loadMoreContainer) loadMoreContainer.style.display = "flex";
 
-                const res = await fetch(`/api/search/more?continuation=${encodeURIComponent(currentContinuationToken)}&filter_type=${encodeURIComponent(currentFilter)}`);
+                const activeQuery = lastSearchedQuery || queryInput.value.trim() || "";
+                const res = await fetch(`/api/search/more?continuation=${encodeURIComponent(currentContinuationToken)}&filter_type=${encodeURIComponent(currentFilter)}&query=${encodeURIComponent(activeQuery)}`);
                 const data = await res.json();
                 const moreItems = data.results || [];
                 currentContinuationToken = data.continuation || null;
@@ -331,12 +382,12 @@ function setupSearch() {
                             item.subtype = getResolvedAlbumSubtype(item);
                         }
                     });
+                    // Enrichir le statut bibliothèque AVANT insertion DOM (0 flash visuel si Masquer déjà possédés actif)
+                    await enrichItemsWithLibraryStatus(uniqueMore, false);
                     currentRawResults = currentRawResults.concat(uniqueMore);
                     window.currentSearchResults = currentRawResults;
-
-                    // Enrichir le statut bibliothèque des nouveaux éléments (sans récursion de filtres)
-                    await enrichItemsWithLibraryStatus(uniqueMore, false);
                     applyFiltersAndSort(false);
+                    enrichVisibleAlbumTrackCounts(uniqueMore);
 
                     setTimeout(() => {
                         isAutoLoadingMore = false;
@@ -373,7 +424,8 @@ function setupSearch() {
             if (loadMoreText) loadMoreText.textContent = "Chargement en cours...";
 
             try {
-                const res = await fetch(`/api/search/more?continuation=${encodeURIComponent(currentContinuationToken)}&filter_type=${encodeURIComponent(currentFilter)}`);
+                const activeQuery = lastSearchedQuery || queryInput.value.trim() || "";
+                const res = await fetch(`/api/search/more?continuation=${encodeURIComponent(currentContinuationToken)}&filter_type=${encodeURIComponent(currentFilter)}&query=${encodeURIComponent(activeQuery)}`);
                 const data = await res.json();
                 const moreItems = data.results || [];
 
@@ -392,9 +444,18 @@ function setupSearch() {
                             item.subtype = getResolvedAlbumSubtype(item);
                         }
                     });
-                    currentRawResults = currentRawResults.concat(uniqueMore);
-                    window.currentSearchResults = currentRawResults;
-                    applyFiltersAndSort();
+                    if (hideOwnedFilterActive) {
+                        // Pré-enrichir le statut bibliothèque avant l'insertion DOM pour éviter tout flash des déjà possédés
+                        await enrichItemsWithLibraryStatus(uniqueMore, false);
+                        currentRawResults = currentRawResults.concat(uniqueMore);
+                        window.currentSearchResults = currentRawResults;
+                        applyFiltersAndSort(false);
+                    } else {
+                        currentRawResults = currentRawResults.concat(uniqueMore);
+                        window.currentSearchResults = currentRawResults;
+                        applyFiltersAndSort(true);
+                    }
+                    enrichVisibleAlbumTrackCounts(uniqueMore);
                 }
 
                 currentContinuationToken = data.continuation || null;
@@ -413,32 +474,91 @@ function setupSearch() {
         });
     }
 
-    async function promptTargetedArtistSearch(artistName) {
+    function captureSearchSnapshotForDiscography() {
+        if (isOfficialDiscographyMode && savedSearchBeforeDiscography) {
+            return;
+        }
+        const drawerBody = document.getElementById("workshop-drawer-body");
+        savedSearchBeforeDiscography = {
+            query: queryInput.value,
+            lastSearchedQuery: lastSearchedQuery,
+            filter: currentFilter,
+            albumSubfilter: currentAlbumSubfilter,
+            allCategorySubfilter: currentAllCategorySubfilter,
+            sort: currentSort,
+            strictArtist: strictArtistFilterActive,
+            hideOwned: hideOwnedFilterActive,
+            artistLock: currentArtistLock,
+            continuation: currentContinuationToken,
+            rawResults: currentRawResults.slice(),
+            scrollTop: drawerBody ? drawerBody.scrollTop : 0
+        };
+    }
+
+    async function openArtistFromCardClick(artistName, artistBrowseId = "") {
         artistName = cleanArtistName(artistName);
         if (!artistName || artistName === "Artiste inconnu" || artistName === "Various Artists") return;
-        const confirmed = await showModalConfirm(
-            "Recherche ciblée par artiste",
-            `Voulez-vous lancer une nouvelle recherche ciblée pour afficher la fiche de l'artiste « ${artistName} » ?`,
-            "Rechercher l'artiste",
-            false
-        );
-        if (confirmed) {
-            queryInput.value = artistName;
-            clearBtn.style.display = "block";
-            try {
-                localStorage.setItem("ytm_search_query", artistName);
-            } catch (e) {}
 
-            currentFilter = "artist";
-            if (searchTypeSelect) searchTypeSelect.value = "artist";
-            try {
-                localStorage.setItem("ytm_search_filter", "artist");
-            } catch (e) {}
+        captureSearchSnapshotForDiscography();
 
-            if (albumSubfiltersGroup) albumSubfiltersGroup.style.display = "none";
-
-            performSearch(artistName, "artist");
+        // 1. Si l'identifiant de chaîne artiste UC... est déjà connu, ouvrir directement la discographie
+        if (artistBrowseId && String(artistBrowseId).startsWith("UC")) {
+            await loadArtistDiscography(artistBrowseId, artistName, true);
+            return;
         }
+
+        // 2. Sinon résoudre le profil artiste officiel en 1 requête légère avant d'ouvrir sa discographie
+        const myGen = ++searchGeneration;
+        placeholder.style.display = "none";
+        errorBox.style.display = "none";
+        resultsContainer.style.display = "none";
+        if (loadMoreContainer) loadMoreContainer.style.display = "none";
+        if (allHint) allHint.style.display = "none";
+        loading.style.display = "flex";
+        const loadingText = document.getElementById("search-loading-text");
+        if (loadingText) loadingText.textContent = `Ouverture de la discographie de ${artistName}...`;
+        submitBtn.disabled = true;
+
+        try {
+            const res = await fetch(`/api/search?query=${encodeURIComponent(artistName)}&filter_type=artist`);
+            if (myGen !== searchGeneration) return;
+            const data = await res.json();
+            const candidates = (data && Array.isArray(data.results)) ? data.results : [];
+            const targetNorm = normalizeArtistForMatch(artistName);
+            const matched = candidates.find(c => {
+                const cid = String(c.id || "");
+                return cid.startsWith("UC") && normalizeArtistForMatch(c.title || c.artist || "") === targetNorm;
+            }) || candidates.find(c => String(c.id || "").startsWith("UC"));
+
+            if (matched && matched.id) {
+                await loadArtistDiscography(matched.id, matched.title || artistName, true);
+                return;
+            }
+        } catch (err) {
+            console.warn("Résolution artiste directe:", err);
+        } finally {
+            if (myGen === searchGeneration) {
+                submitBtn.disabled = false;
+            }
+        }
+
+        // 3. Repli propre vers une recherche ciblée albums avec bandeau de retour conservé
+        if (myGen !== searchGeneration) return;
+        queryInput.value = artistName;
+        if (clearBtn) clearBtn.style.display = "block";
+        currentFilter = "album";
+        if (searchTypeSelect) searchTypeSelect.value = "album";
+        strictArtistFilterActive = true;
+        await performSearch(artistName, "album", true);
+        if (artistDiscographyBanner && discographyBannerTitle) {
+            discographyBannerTitle.textContent = `Artiste : ${artistName}`;
+            artistDiscographyBanner.style.display = "flex";
+        }
+    }
+    window.openArtistFromCardClick = openArtistFromCardClick;
+
+    async function promptTargetedArtistSearch(artistName, artistBrowseId = "") {
+        return openArtistFromCardClick(artistName, artistBrowseId);
     }
 
     function resetConfirmOverrideState(btnEl) {
@@ -620,7 +740,9 @@ function setupSearch() {
                 title: it.title || "",
                 artist: it.artist || "",
                 type: it.type || "album",
-                url: it.url || ""
+                url: it.url || "",
+                subtype: it.subtype || null,
+                track_count: it.track_count || null
             }));
             const res = await fetch("/api/library/match-search", {
                 method: "POST",
@@ -665,6 +787,128 @@ function setupSearch() {
         }
     }
     window.enrichItemsWithLibraryStatus = enrichItemsWithLibraryStatus;
+
+    function updateSearchCardTrackMetaDOM(item) {
+        if (!item || !item._cardElement) return;
+        const card = item._cardElement;
+        const isPlaylist = item.type === "playlist";
+
+        if (item.type === "album") {
+            const badgeEl = card.querySelector(".search-type-badge");
+            const btnMain = card.querySelector(".btn-dl-main");
+            let typeLabel = "Album";
+            let typeClass = "badge-album";
+            let labelBtn = "Télécharger l'album";
+            if (item.subtype === "ep") {
+                typeLabel = "EP";
+                typeClass = "badge-ep";
+                labelBtn = "Télécharger l'EP";
+            } else if (item.subtype === "single") {
+                typeLabel = "Single";
+                typeClass = "badge-single";
+                labelBtn = "Télécharger le single";
+            }
+            if (badgeEl) {
+                badgeEl.textContent = typeLabel;
+                badgeEl.className = `search-type-badge ${typeClass}`;
+            }
+            if (btnMain && !btnMain.disabled && !btnMain.dataset.confirmOverride) {
+                const nextHtml = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg> ${labelBtn}`;
+                btnMain.innerHTML = nextHtml;
+                btnMain.dataset.defaultHtml = nextHtml;
+            }
+        }
+
+        const metaContainer = card.querySelector(".search-card-meta-container");
+        if (metaContainer && (item.type === "album" || isPlaylist)) {
+            const parts = [];
+            if (item.track_count) parts.push(escapeHtml(item.track_count));
+            if (item.year) parts.push(escapeHtml(item.year));
+            if (parts.length > 0) {
+                metaContainer.innerHTML = `<div class="search-card-meta-line">${parts.join(" • ")}</div>`;
+            }
+        }
+    }
+
+    async function enrichVisibleAlbumTrackCounts(itemsSubset = null) {
+        const myGen = searchGeneration;
+        const sourceList = (Array.isArray(itemsSubset) && itemsSubset.length > 0)
+            ? itemsSubset
+            : (currentRawResults || []);
+
+        const pending = sourceList.filter(it =>
+            it &&
+            (it.type === "album" || it.type === "playlist") &&
+            it.id &&
+            !it._countsEnriched &&
+            (!it.track_count || (it.type === "album" && !it.subtype_explicit))
+        );
+        if (pending.length === 0) return;
+
+        // Marquer immédiatement pour éviter les doubles envois sur la même carte
+        pending.forEach(it => { it._countsEnriched = true; });
+
+        // Traiter par lots de 20 maximum (correspond au plafond de POST /api/search/enrich-counts)
+        for (let offset = 0; offset < pending.length; offset += 20) {
+            if (myGen !== searchGeneration) return;
+            const batch = pending.slice(offset, offset + 20);
+            try {
+                const res = await fetch("/api/search/enrich-counts", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        items: batch.map(it => ({
+                            id: String(it.id),
+                            url: it.url || null,
+                            type: it.type || "album",
+                            subtype_explicit: Boolean(it.subtype_explicit)
+                        }))
+                    })
+                });
+                if (!res.ok || myGen !== searchGeneration) return;
+                const data = await res.json();
+                const countsMap = (data && data.counts) ? data.counts : {};
+                let anySubtypeChanged = false;
+                const newlyDiscoveredSingles = [];
+
+                batch.forEach(it => {
+                    const info = countsMap[String(it.id)];
+                    if (!info) return;
+                    const prevSub = it.subtype;
+                    if (info.track_count && !it.track_count) {
+                        it.track_count = info.track_count;
+                    }
+                    if (info.year && !it.year) {
+                        it.year = info.year;
+                    }
+                    if (it.type === "album" && info.subtype) {
+                        it.subtype = info.subtype;
+                        it.subtype_explicit = true;
+                    }
+                    if (it.type === "album") {
+                        it.subtype = getResolvedAlbumSubtype(it);
+                        if (it.subtype !== prevSub) anySubtypeChanged = true;
+                        if (it.subtype === "single" && !it.status) {
+                            delete it._statusEnriched;
+                            newlyDiscoveredSingles.push(it);
+                        }
+                    }
+                    updateSearchCardTrackMetaDOM(it);
+                });
+
+                if (anySubtypeChanged) {
+                    updateSubfilterPillCounts(getBaseFilteredResults(currentRawResults));
+                }
+                if (newlyDiscoveredSingles.length > 0 && myGen === searchGeneration) {
+                    enrichItemsWithLibraryStatus(newlyDiscoveredSingles, true);
+                }
+            } catch (err) {
+                console.warn("Erreur enrichissement asynchrone des pistes:", err);
+                return;
+            }
+        }
+    }
+    window.enrichVisibleAlbumTrackCounts = enrichVisibleAlbumTrackCounts;
 
     function getResolvedAlbumSubtype(item) {
         if (!item || item.type !== "album") return item ? item.subtype : null;
@@ -881,11 +1125,11 @@ function setupSearch() {
 
         const isArtistCard = item.type === "artist";
         const thumbContainerClass = isArtistCard ? "search-thumb-container artist-thumb-container" : "search-thumb-container";
-        const artistLineHtml = isArtistCard 
-            ? `<p class="search-card-artist" title="Fiche artiste officielle"><span>🎤 Profil officiel</span></p>`
+        const artistLineHtml = isArtistCard
+            ? `<p class="search-card-artist" title="Fiche artiste officielle"><span class="ui-icon">${_ic("artists", 13)}</span><span>Profil officiel</span></p>`
             : `<p class="search-card-artist" title="${escapeHtml(item.artist)}">
                 <span class="search-card-artist-text">${escapeHtml(item.artist)}</span>
-                ${hasArtistBtn ? `<button type="button" class="btn-artist-search-jump" title="Rechercher l'artiste « ${escapeHtml(item.artist)} »" data-artist="${escapeHtml(item.artist)}">🎤</button>` : ""}
+                ${hasArtistBtn ? `<button type="button" class="btn-artist-search-jump" title="Ouvrir la discographie de « ${escapeHtml(item.artist)} »" data-artist="${escapeHtml(item.artist)}">${_ic("artists", 13)}</button>` : ""}
                </p>`;
 
         card.innerHTML = `
@@ -940,30 +1184,24 @@ function setupSearch() {
             });
         }
 
-        // Clic sur les boutons de recherche ciblée artiste
+        // Clic sur les boutons Artiste : ouverture directe de la discographie sans modale de confirmation
         const cardArtistBtns = card.querySelectorAll(".btn-card-artist, .btn-artist-search-jump");
         cardArtistBtns.forEach(btn => {
             btn.addEventListener("click", (e) => {
                 e.stopPropagation();
-                promptTargetedArtistSearch(item.artist);
+                openArtistFromCardClick(item.artist, item.artist_browse_id || "");
             });
         });
 
-        // Clic sur "🎧 Envoyer au Lecteur" (depuis la tuile)
+        // Clic sur l'icône casque : pré-écoute in-place dans la barre de lecture SANS fermer l'Atelier
         const btnSendPlayer = card.querySelector(".btn-send-to-player");
         if (btnSendPlayer) {
             btnSendPlayer.addEventListener("click", async (e) => {
                 e.stopPropagation();
-                if (typeof window.AudioPlayer !== "undefined" && typeof window.AudioPlayer.resetPlayerScrollRobust === "function") {
-                    window.AudioPlayer.resetPlayerScrollRobust();
-                }
                 if (item.type === "album" || item.type === "playlist") {
-                    await playOnlineAlbumFromItem(item, btnSendPlayer);
+                    await playOnlineAlbumFromItem(item, btnSendPlayer, 0, { keepWorkshopOpen: true });
                 } else {
-                    playTrack(item.title, item.artist, thumbSrc, item.id, item.album, item.url, item);
-                    if (typeof enterPlayerMode === "function") {
-                        enterPlayerMode();
-                    }
+                    playTrack(item.title, item.artist, thumbSrc, item.id, item.album, item.url, item, { keepWorkshopOpen: true });
                 }
             });
         }
@@ -976,11 +1214,11 @@ function setupSearch() {
             });
         }
 
-        // Clic sur "▶ Écouter"
+        // Clic sur "▶ Écouter" : pré-écoute in-place sans fermer l'Atelier
         const playBtn = card.querySelector(".search-card-play-btn");
         if (playBtn) {
             playBtn.addEventListener("click", () => {
-                playTrack(item.title, item.artist, thumbSrc, item.id, item.album, item.url, item);
+                playTrack(item.title, item.artist, thumbSrc, item.id, item.album, item.url, item, { keepWorkshopOpen: true });
             });
         }
 
@@ -1343,10 +1581,14 @@ function setupSearch() {
         }
     }
 
-    async function performSearch(query, filter) {
+    async function performSearch(query, filter, preserveSavedSnapshot = false) {
         // Réinitialiser le mode discographie officielle lors d'une recherche textuelle standard
-        isOfficialDiscographyMode = false;
-        if (artistDiscographyBanner) artistDiscographyBanner.style.display = "none";
+        const myGen = ++searchGeneration;
+        if (!preserveSavedSnapshot) {
+            isOfficialDiscographyMode = false;
+            savedSearchBeforeDiscography = null;
+            if (artistDiscographyBanner) artistDiscographyBanner.style.display = "none";
+        }
         lastSearchedQuery = query.trim();
         currentArtistLock = lastSearchedQuery;
 
@@ -1376,6 +1618,7 @@ function setupSearch() {
 
         try {
             const res = await fetch(`/api/search?query=${encodeURIComponent(query)}&filter_type=${encodeURIComponent(filter)}`);
+            if (myGen !== searchGeneration) return;
             const data = await res.json();
 
             loading.style.display = "none";
@@ -1423,8 +1666,11 @@ function setupSearch() {
             // Rendre le conteneur visible avant d'insérer les cartes pour éviter les problèmes de rendu Chromium/Blink
             resultsContainer.style.display = "block";
 
-            // Affichage et tri initial
+            // Affichage et tri initial (instantané, sans attendre le comptage des pistes)
             applyFiltersAndSort();
+
+            // Enrichissement asynchrone discret des nombres de pistes visibles en tâche de fond
+            enrichVisibleAlbumTrackCounts(results);
 
             currentContinuationToken = data.continuation || null;
             if (currentContinuationToken) {
@@ -1444,17 +1690,17 @@ function setupSearch() {
         }
     }
 
-    async function loadArtistDiscography(browseId, artistName) {
+    async function loadArtistDiscography(browseId, artistName, alreadyCapturedSnapshot = false) {
         if (!browseId) {
-            performSearch(artistName, "album");
+            performSearch(artistName, "album", alreadyCapturedSnapshot);
             return;
         }
 
-        // Mémoriser l'état précédent de la recherche pour le bouton retour
-        savedSearchBeforeDiscography = {
-            query: queryInput.value,
-            filter: currentFilter
-        };
+        // Mémoriser l'état précédent complet (résultats + scroll) pour un retour instantané
+        if (!alreadyCapturedSnapshot) {
+            captureSearchSnapshotForDiscography();
+        }
+        const myGen = ++searchGeneration;
 
         isOfficialDiscographyMode = true;
         placeholder.style.display = "none";
@@ -1471,6 +1717,7 @@ function setupSearch() {
 
         try {
             const res = await fetch(`/api/artist/discography?browse_id=${encodeURIComponent(browseId)}&artist_name=${encodeURIComponent(artistName)}`);
+            if (myGen !== searchGeneration) return;
             const data = await res.json();
 
             loading.style.display = "none";
@@ -1536,6 +1783,7 @@ function setupSearch() {
 
             resultsContainer.style.display = "block";
             applyFiltersAndSort();
+            enrichVisibleAlbumTrackCounts(results);
 
         } catch (err) {
             loading.style.display = "none";
@@ -1753,8 +2001,7 @@ function setupAlbumPreview() {
         playAllBtn.addEventListener("click", () => {
             if (!currentPreviewAlbum) return;
             const albumToPlay = currentPreviewAlbum;
-            closePreview();
-            playOnlineAlbumFromItem(albumToPlay);
+            playOnlineAlbumFromItem(albumToPlay, null, 0, { keepWorkshopOpen: true });
         });
     }
 
@@ -2256,7 +2503,8 @@ async function openAlbumPreview(album) {
                                 is_playlist: isPlaylistUrlOrItem(album, album.url)
                             },
                             availableTracks,
-                            trackIdx >= 0 ? trackIdx : 0
+                            trackIdx >= 0 ? trackIdx : 0,
+                            { keepWorkshopOpen: true }
                         );
                     });
                 }

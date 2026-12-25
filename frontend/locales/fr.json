@@ -168,6 +168,23 @@
     "tempLive.queueMore": "+{count} en file d'attente",
     "tempLive.viewDetailsBtn": "Voir la progression",
     "tempLive.cancelBtn": "Annuler",
-    "tempLive.toastCancelled": "Téléchargement annulé."
+    "tempLive.toastCancelled": "Téléchargement annulé.",
+    "atelierSas.tabLabel": "Sas & Éditeur",
+    "atelierSas.exportUsbTabLabel": "Export USB / Externe",
+    "atelierSas.emptyTitle": "Le sas temporaire est vide",
+    "atelierSas.emptyDesc": "Vos albums téléchargés ou importés apparaissent ici pour être vérifiés et intégrés en 1 clic dans votre collection.",
+    "atelierSas.emptySearchBtn": "Rechercher en ligne",
+    "atelierSas.emptyDownloadBtn": "Coller une URL / Importer",
+    "atelierSas.emptyCollectionBtn": "Éditer un album de Ma Collection",
+    "atelierSas.integrateOneClickBtn": "Intégrer dans Ma Collection",
+    "atelierSas.integrateAllBtn": "Tout intégrer",
+    "atelierSas.clearSasBtn": "Vider le sas",
+    "atelierSas.advancedToolsLabel": "Outils avancés",
+    "atelierSas.expertColsLabel": "Colonnes Genre & Fichier",
+    "atelierSas.statusReady": "Prêt",
+    "atelierSas.statusMissing": "Piste manquante",
+    "atelierSas.statusExternal": "Externe",
+    "atelierSas.toastIntegrated": "\"{album}\" intégré dans {artist}",
+    "atelierSas.toastListenAction": "Écouter"
   }
 }

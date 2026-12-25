@@ -27,6 +27,7 @@ from backend.routers import (
     workshop_albums_router,
 )
 from backend.tool_updater import background_startup_check
+from backend.ytm_client import close_ytm_http_client
 from backend.ws_manager import (
     dispatch_library_updated,
     dispatch_sync_notification,
@@ -86,6 +87,10 @@ async def app_shutdown_sync_watcher():
     library_watcher.stop()
     try:
         radio_manager.stream_manager.stop()
+    except Exception:
+        pass
+    try:
+        await close_ytm_http_client()
     except Exception:
         pass
 

@@ -305,6 +305,31 @@ function updateEditorTypeToggleUI(mode, isManual = false) {
     if (concertBtn) concertBtn.classList.toggle("active", isManual && isConcert);
     if (videoBtn) videoBtn.classList.toggle("active", isManual && isVideo);
 
+    // Synchroniser le libellé et l'icône du sélecteur compact "Type : ... ▾"
+    const labelEl = document.getElementById("editor-type-current-label");
+    const iconEl = document.getElementById("editor-type-selector-icon");
+    let displayLabel = "Auto";
+    let iconName = "bot";
+    if (isManual) {
+        if (isVideo) { displayLabel = "Clip Vidéo"; iconName = "clips"; }
+        else if (isConcert) { displayLabel = "Concert"; iconName = "concerts"; }
+        else if (isPlaylist) { displayLabel = "Playlist"; iconName = "playlists"; }
+        else if (isRip) { displayLabel = "Rip Audio"; iconName = "rip"; }
+        else if (isSingle) { displayLabel = "Single"; iconName = "single"; }
+        else { displayLabel = "Album"; iconName = "albums"; }
+    }
+    if (labelEl) labelEl.textContent = displayLabel;
+    if (iconEl && typeof window.getUiIconSvg === "function") {
+        iconEl.setAttribute("data-ui-icon", iconName);
+        iconEl.innerHTML = window.getUiIconSvg(iconName, 13);
+    }
+
+    // Refermer le menu popover après sélection
+    const menuEl = document.getElementById("editor-type-dropdown-menu");
+    const selectorBtn = document.getElementById("editor-type-selector-btn");
+    if (menuEl) menuEl.style.display = "none";
+    if (selectorBtn) selectorBtn.setAttribute("aria-expanded", "false");
+
     if (typeof window.updateEditorVideoModeUI === "function") {
         window.updateEditorVideoModeUI();
     }

@@ -143,6 +143,14 @@ function switchWorkflowTab(tabId) {
         return;
     }
 
+    // Compatibilité ascendante : tout lien historique vers tab-library ou tab-temp
+    // bascule vers l'onglet unifié Sas & Éditeur (source Temporaire)
+    let forceTempSource = false;
+    if (tabId === "tab-library" || tabId === "tab-temp") {
+        tabId = "tab-editor";
+        forceTempSource = true;
+    }
+
     if (currentAlbumPath && editorDirtyState[currentAlbumPath] && tabId !== "tab-editor") {
         saveCurrentEditorDraft();
     }
@@ -165,13 +173,23 @@ function switchWorkflowTab(tabId) {
     const drawerBody = document.getElementById("workshop-drawer-body");
     if (drawerBody) drawerBody.scrollTo({ top: 0, behavior: "smooth" });
 
-    if (tabId === "tab-library") {
-        loadLibrary();
-    } else if (tabId === "tab-search") {
+    if (tabId === "tab-search") {
         if (typeof currentSearchResults !== "undefined" && currentSearchResults && currentSearchResults.length > 0) {
             enrichItemsWithLibraryStatus(currentSearchResults);
         }
     } else if (tabId === "tab-editor") {
+        if (forceTempSource) {
+            window.editorSourceMode = "temp";
+            window.editorWorkMode = "single";
+            window.editorSubMode = "temp";
+            window.isCollectionEditorMode = false;
+            if (typeof updateEditorSourceModeUI === "function") {
+                updateEditorSourceModeUI();
+            }
+        }
+        if (typeof loadLibrary === "function") {
+            loadLibrary();
+        }
         triggerLibrarySync();
         if (typeof loadCollectionAlbumsForEditor === "function") {
             loadCollectionAlbumsForEditor();

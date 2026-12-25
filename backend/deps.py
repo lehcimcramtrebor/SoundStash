@@ -149,6 +149,8 @@ def _build_cover_url(path_or_str: Union[Path, str], cover_file: Optional[str] = 
     return f"/api/audio/cover?path={encoded}&v={v}" if v else f"/api/audio/cover?path={encoded}"
 
 RESERVED_TEMP_SCAN_EXCLUDES = {"previews", ".cache", "cache", "_cache", "_external", "_hors_analyse", "updates", ".downloading"}
+ALL_SUPPORTED_MEDIA = AUDIO_EXTENSIONS | {".mp4", ".mkv", ".webm", ".avi", ".mov"}
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 
 def _collect_album_media_files(album_dir: Path, extensions: set) -> List[Path]:
@@ -160,7 +162,91 @@ def _collect_album_media_files(album_dir: Path, extensions: set) -> List[Path]:
     return files
 
 
-def _scan_albums_in_dir(base_dir: Path) -> list:
+def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[Path], is_external: bool = False) -> dict:
+    """Construit une entrée légère (sans sous-processus) pour le ruban Sas & Éditeur."""
+    import json
+    import re
+    from backend.tagger_pkg.album_info import check_track_gaps
+
+    media_count = len(media_files)
+    name_low = display_name.lower()
+    is_video = any(f.suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov"} for f in media_files) or any(
+        k in name_low for k in ["[vidéo]", "[video]", "[concert]"]
+    )
+    is_concert = "[concert]" in name_low or (
+        is_video and any(w in name_low for w in ["concert", "live", "bercy", "tour", "festival", "show"])
+    )
+
+    mtime = alb_dir.stat().st_mtime
+    artist = ""
+    title = ""
+    meta_path = alb_dir / ".album_meta.json"
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(meta, dict):
+                artist = (meta.get("artist") or meta.get("album_artist") or "").strip()
+                title = (meta.get("album") or meta.get("title") or "").strip()
+        except Exception:
+            pass
+
+    if not artist or not title:
+        leaf = alb_dir.name
+        if " - " in leaf:
+            parts = leaf.split(" - ", 1)
+            if not artist:
+                artist = parts[0].strip()
+            if not title:
+                title = parts[1].strip()
+        elif " / " in display_name:
+            parts = display_name.split(" / ", 1)
+            if not artist:
+                artist = parts[0].strip()
+            if not title:
+                title = parts[1].strip()
+        else:
+            if not title:
+                title = leaf
+
+    # Détection rapide de pistes manquantes (sans kid3-cli)
+    missing_count = 0
+    if not is_video and media_count > 0:
+        light_tracks = []
+        for mf in media_files:
+            m_num = re.match(r"^(\d{1,3})[\s.\-_]", mf.name)
+            light_tracks.append({
+                "filename": mf.name,
+                "track_number": m_num.group(1) if m_num else ""
+            })
+        try:
+            missing_list, _ = check_track_gaps(light_tracks, album_dir=alb_dir)
+            missing_count = len(missing_list)
+        except Exception:
+            missing_count = 0
+
+    has_cover = any((alb_dir / cn).is_file() for cn in ("cover.jpg", "cover.png", "cover.webp", "folder.jpg", "folder.png"))
+    is_ready, missing_tags = _is_tag_valid(artist, title) if is_external else (True, [])
+
+    return {
+        "name": display_name,
+        "title": title or display_name,
+        "artist": artist or "Artiste inconnu",
+        "path": str(alb_dir.resolve()),
+        "track_count": media_count,
+        "is_video": is_video,
+        "is_concert": is_concert,
+        "has_cover": has_cover,
+        "cover_url": _build_cover_url(alb_dir, mtime=mtime),
+        "has_missing_tracks": missing_count > 0,
+        "missing_tracks_count": missing_count,
+        "is_external": is_external,
+        "is_ready_for_library": is_ready,
+        "missing_tags": missing_tags,
+        "mtime": mtime
+    }
+
+
+def _scan_albums_in_dir(base_dir: Path, is_external: bool = False) -> list:
     if not base_dir.exists():
         return []
     albums = []
@@ -168,40 +254,19 @@ def _scan_albums_in_dir(base_dir: Path) -> list:
         if item.is_dir():
             if item.name.lower() in RESERVED_TEMP_SCAN_EXCLUDES or item.name.startswith("."):
                 continue
-            media_files = _collect_album_media_files(item, AUDIO_EXTENSIONS)
-            media_count = len(media_files)
-            if media_count > 0:
-                is_video = any(f.suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov"} for f in media_files) or any(k in item.name.lower() for k in ["[vidéo]", "[video]", "[concert]"])
-                is_concert = "[concert]" in item.name.lower() or (is_video and any(w in item.name.lower() for w in ["concert", "live", "bercy", "tour", "festival", "show"]))
-                albums.append({
-                    "name": item.name,
-                    "path": str(item.resolve()),
-                    "track_count": media_count,
-                    "is_video": is_video,
-                    "is_concert": is_concert,
-                    "mtime": item.stat().st_mtime
-                })
+            media_files = _collect_album_media_files(item, ALL_SUPPORTED_MEDIA)
+            if len(media_files) > 0:
+                albums.append(_build_temp_album_entry(item, item.name, media_files, is_external=is_external))
             else:
                 for sub in item.iterdir():
                     if sub.is_dir() and not sub.name.startswith("."):
-                        sub_media = _collect_album_media_files(sub, AUDIO_EXTENSIONS)
-                        sub_count = len(sub_media)
-                        if sub_count > 0:
-                            sub_is_video = any(f.suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov"} for f in sub_media) or any(k in sub.name.lower() for k in ["[vidéo]", "[video]", "[concert]"])
-                            sub_is_concert = "[concert]" in sub.name.lower() or (sub_is_video and any(w in sub.name.lower() for w in ["concert", "live", "bercy", "tour", "festival", "show"]))
-                            albums.append({
-                                "name": f"{item.name} / {sub.name}",
-                                "path": str(sub.resolve()),
-                                "track_count": sub_count,
-                                "is_video": sub_is_video,
-                                "is_concert": sub_is_concert,
-                                "mtime": sub.stat().st_mtime
-                            })
+                        sub_media = _collect_album_media_files(sub, ALL_SUPPORTED_MEDIA)
+                        if len(sub_media) > 0:
+                            albums.append(
+                                _build_temp_album_entry(sub, f"{item.name} / {sub.name}", sub_media, is_external=is_external)
+                            )
     albums.sort(key=lambda a: a["mtime"], reverse=True)
     return albums
-
-ALL_SUPPORTED_MEDIA = AUDIO_EXTENSIONS | {".mp4", ".mkv", ".webm", ".avi", ".mov"}
-IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
 INVALID_ARTISTS = {"", "artiste inconnu", "unknown artist", "unknown", "na", "extrait video"}
 INVALID_ALBUMS = {"", "album inconnu", "extrait video", "unknown album", "unknown", "na"}

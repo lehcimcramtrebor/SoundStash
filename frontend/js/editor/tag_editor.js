@@ -10,11 +10,148 @@ function setupEditorActions() {
     const playAlbumBtn = document.getElementById("editor-play-album-btn");
     const sourceTempBtn = document.getElementById("editor-source-temp-btn");
     const sourceColBtn = document.getElementById("editor-source-collection-btn");
-    const sourceGenresBtn = document.getElementById("editor-source-genres-btn");
     const sourceCoversBtn = document.getElementById("editor-source-covers-btn");
     const sourceVideosBtn = document.getElementById("editor-source-videos-btn");
     const colSelect = document.getElementById("editor-collection-select");
     const videosSelect = document.getElementById("editor-videos-select");
+
+    // 3 boutons de l'état vide guidé du Sas Temporaire
+    const emptyGoSearchBtn = document.getElementById("btn-empty-sas-go-search");
+    if (emptyGoSearchBtn) {
+        emptyGoSearchBtn.addEventListener("click", () => {
+            if (typeof switchTab === "function") switchTab("tab-search");
+            const sIn = document.getElementById("search-query-input");
+            if (sIn) setTimeout(() => sIn.focus(), 80);
+        });
+    }
+    const emptyGoDownloadBtn = document.getElementById("btn-empty-sas-go-download");
+    if (emptyGoDownloadBtn) {
+        emptyGoDownloadBtn.addEventListener("click", () => {
+            if (typeof switchTab === "function") switchTab("tab-download");
+            const uIn = document.getElementById("url-input");
+            if (uIn) setTimeout(() => uIn.focus(), 80);
+        });
+    }
+    const emptyGoCollectionBtn = document.getElementById("btn-empty-sas-go-collection");
+    if (emptyGoCollectionBtn) {
+        emptyGoCollectionBtn.addEventListener("click", () => {
+            if (sourceColBtn) sourceColBtn.click();
+        });
+    }
+
+    // Barre repliable "Outils avancés" (fermée par défaut, mémorisée en session)
+    const advToolsToggle = document.getElementById("editor-advanced-tools-toggle");
+    const advToolsPanel = document.getElementById("editor-advanced-tools-panel");
+    const setAdvToolsOpen = (open) => {
+        if (!advToolsToggle || !advToolsPanel) return;
+        advToolsToggle.setAttribute("aria-expanded", open ? "true" : "false");
+        advToolsToggle.classList.toggle("is-open", open);
+        advToolsPanel.style.display = open ? "flex" : "none";
+        try {
+            sessionStorage.setItem("soundstash_editor_advanced_open", open ? "1" : "0");
+        } catch (_) {}
+    };
+    if (advToolsToggle && advToolsPanel) {
+        let initialAdvOpen = false;
+        try {
+            initialAdvOpen = sessionStorage.getItem("soundstash_editor_advanced_open") === "1";
+        } catch (_) {}
+        setAdvToolsOpen(initialAdvOpen);
+        advToolsToggle.addEventListener("click", () => {
+            const currentlyOpen = advToolsToggle.getAttribute("aria-expanded") === "true";
+            setAdvToolsOpen(!currentlyOpen);
+        });
+    }
+
+    // Toggle colonnes expertes (Genre par piste & Fichier actuel — masquées par défaut)
+    const toggleExpertColsBtn = document.getElementById("toggle-expert-track-cols-btn");
+    const editorTracksTable = document.getElementById("editor-tracks-table");
+    const setExpertTrackColsVisible = (visible) => {
+        if (editorTracksTable) {
+            editorTracksTable.classList.toggle("hide-expert-cols", !visible);
+        }
+        if (toggleExpertColsBtn) {
+            toggleExpertColsBtn.setAttribute("aria-pressed", visible ? "true" : "false");
+            toggleExpertColsBtn.classList.toggle("active", visible);
+        }
+        try {
+            sessionStorage.setItem("soundstash_editor_expert_cols", visible ? "1" : "0");
+        } catch (_) {}
+    };
+    if (toggleExpertColsBtn && editorTracksTable) {
+        let initialExpertCols = false;
+        try {
+            initialExpertCols = sessionStorage.getItem("soundstash_editor_expert_cols") === "1";
+        } catch (_) {}
+        setExpertTrackColsVisible(initialExpertCols);
+        toggleExpertColsBtn.addEventListener("click", () => {
+            const isShown = !editorTracksTable.classList.contains("hide-expert-cols");
+            setExpertTrackColsVisible(!isShown);
+        });
+    }
+
+    // Détection de l'année officielle depuis Outils avancés
+    const detectYearBtn = document.getElementById("editor-detect-year-btn");
+    if (detectYearBtn) {
+        detectYearBtn.addEventListener("click", async () => {
+            const albumVal = document.getElementById("edit-album-name")?.value.trim() || "";
+            const artistVal = document.getElementById("edit-album-artist")?.value.trim() || "";
+            if (!albumVal) {
+                showToast("Renseignez d'abord le nom de l'album pour détecter son année officielle.", "warning");
+                return;
+            }
+            detectYearBtn.disabled = true;
+            try {
+                const res = await fetch("/api/album/detect-year", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ album: albumVal, artist: artistVal })
+                });
+                const data = await res.json();
+                if (data && data.success && data.year) {
+                    const yearEl = document.getElementById("edit-album-year");
+                    if (yearEl) {
+                        yearEl.value = String(data.year);
+                        yearEl.classList.add("input-highlight");
+                        setTimeout(() => yearEl.classList.remove("input-highlight"), 900);
+                        markEditorDirty();
+                    }
+                    showToast(`Année officielle détectée : ${data.year}`, "success");
+                } else {
+                    showToast("Aucune année officielle trouvée pour cet album.", "info");
+                }
+            } catch (err) {
+                showToast("Erreur détection d'année : " + err.message, "danger");
+            } finally {
+                detectYearBtn.disabled = !Boolean(currentAlbumPath);
+            }
+        });
+    }
+
+    // Menu déroulant compact "Type : Auto ▾"
+    const typeSelectorBtn = document.getElementById("editor-type-selector-btn");
+    const typeDropdownMenu = document.getElementById("editor-type-dropdown-menu");
+    if (typeSelectorBtn && typeDropdownMenu) {
+        typeSelectorBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (!currentAlbumPath) return;
+            const isOpen = typeDropdownMenu.style.display !== "none";
+            typeDropdownMenu.style.display = isOpen ? "none" : "flex";
+            typeSelectorBtn.setAttribute("aria-expanded", isOpen ? "false" : "true");
+        });
+        document.addEventListener("click", (e) => {
+            if (typeDropdownMenu.style.display !== "none" && !e.target.closest("#editor-type-toggle")) {
+                typeDropdownMenu.style.display = "none";
+                typeSelectorBtn.setAttribute("aria-expanded", "false");
+            }
+        });
+        document.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && typeDropdownMenu.style.display !== "none") {
+                typeDropdownMenu.style.display = "none";
+                typeSelectorBtn.setAttribute("aria-expanded", "false");
+            }
+        });
+    }
 
     if (playAlbumBtn) {
         playAlbumBtn.addEventListener("click", () => {
@@ -141,16 +278,6 @@ function setupEditorActions() {
         });
     }
 
-    if (sourceGenresBtn) {
-        sourceGenresBtn.addEventListener("click", async () => {
-            window.editorWorkMode = "batch";
-            window.editorSubMode = "genres";
-            updateEditorSourceModeUI();
-            initGenreBatchUI();
-            await loadGenreBatchAlbums(false);
-        });
-    }
-
     if (colSelect) {
         colSelect.addEventListener("change", async () => {
             if (colSelect.value) {
@@ -182,8 +309,8 @@ function setupEditorActions() {
         badgeEl.className = `player-card-type-badge ${info.class}`;
         badgeEl.textContent = info.label;
         badgeEl.title = isManual
-            ? `Aperçu : ${info.label} (Choix Manuel ✍️ - Cliquez pour changer de type)`
-            : `Aperçu : ${info.label} (Détection Automatique 🤖 - Cliquez pour forcer manuellement)`;
+            ? `Aperçu : ${info.label} (Choix manuel - Cliquez pour changer de type)`
+            : `Aperçu : ${info.label} (Détection automatique - Cliquez pour forcer manuellement)`;
     }
     window.updateEditorBadgePreview = updateEditorBadgePreview;
 
@@ -207,7 +334,7 @@ function setupEditorActions() {
             updateEditorBadgePreview(det, false);
             markEditorDirty();
             const bInfo = window.getBadgeInfoForType ? window.getBadgeInfoForType(det) : { label: det.toUpperCase() };
-            showToast(`Mode Automatique 🤖 réactivé : Badge « ${bInfo.label} » appliqué.`, "info");
+            showToast(`Mode Automatique réactivé : badge « ${bInfo.label} » appliqué.`, "info");
         });
     }
 
@@ -225,7 +352,6 @@ function setupEditorActions() {
             if (nameInput) {
                 const prevName = nameInput.value;
                 if (nameInput.value.trim().toLowerCase() === "singles & rips" || nameInput.value.trim().toLowerCase() === "vidéos") {
-                    // Restaurer le nom d'origine mémorisé
                     nameInput.value = nameInput.dataset.originalAlbumName || "Album";
                 } else {
                     nameInput.value = nameInput.value.replace(/\s*\[(playlist|mix|compilation|vidéo|video|clip)\]/gi, "").trim();
@@ -255,7 +381,7 @@ function setupEditorActions() {
             });
 
             markEditorDirty();
-            showToast(`Mode Manuel ✍️ : Badge forcé en « ALBUM » ${cleanedCount > 0 ? `(${cleanedCount} titres nettoyés)` : ""}`, "success");
+            showToast(`Type forcé en « ALBUM »${cleanedCount > 0 ? ` (${cleanedCount} titres nettoyés)` : ""}.`, "success");
         });
     }
 
@@ -269,7 +395,7 @@ function setupEditorActions() {
             updateEditorBadgePreview("single", true);
 
             markEditorDirty();
-            showToast("Mode Manuel ✍️ : Badge forcé en « SINGLE ».", "info");
+            showToast("Type forcé en « SINGLE ».", "info");
         });
     }
 
@@ -282,7 +408,6 @@ function setupEditorActions() {
             updateEditorTypeToggleUI("rip", true);
             updateEditorBadgePreview("rip", true);
 
-            // Mettre le nom de l'album sur "Singles & Rips" tout en mémorisant le nom actuel
             const nameInput = document.getElementById("edit-album-name");
             if (nameInput && nameInput.value.trim().toLowerCase() !== "singles & rips") {
                 nameInput.dataset.originalAlbumName = nameInput.value.replace(/\s*\[(playlist|mix|compilation)\]/gi, "").trim();
@@ -294,7 +419,7 @@ function setupEditorActions() {
             }
 
             markEditorDirty();
-            showToast("Mode Manuel ✍️ : Badge forcé en « RIP AUDIO » (dossier Singles & Rips).", "info");
+            showToast("Type forcé en « RIP AUDIO » (dossier Singles & Rips).", "info");
         });
     }
 
@@ -321,7 +446,7 @@ function setupEditorActions() {
             }
 
             markEditorDirty();
-            showToast("Mode Manuel ✍️ : Badge forcé en « PLAYLIST ».", "info");
+            showToast("Type forcé en « PLAYLIST ».", "info");
         });
     }
 
@@ -349,7 +474,7 @@ function setupEditorActions() {
             if (typeof updateEditorVideoModeUI === "function") {
                 updateEditorVideoModeUI();
             }
-            showToast("Mode Manuel ✍️ : Badge forcé en « CONCERT ».", "info");
+            showToast("Type forcé en « CONCERT ».", "info");
         });
     }
 
@@ -378,7 +503,7 @@ function setupEditorActions() {
             if (typeof updateEditorVideoModeUI === "function") {
                 updateEditorVideoModeUI();
             }
-            showToast("Mode Manuel ✍️ : Mode Vidéo activé (destination Vidéothèque).", "info");
+            showToast("Mode Vidéo activé (destination Vidéothèque).", "info");
         });
     }
 
@@ -600,42 +725,17 @@ function setupEditorActions() {
         }
     });
 
-    // Navigation multi-albums
-    const navPrevBtn = document.getElementById("album-nav-prev");
-    const navNextBtn = document.getElementById("album-nav-next");
-    if (navPrevBtn) navPrevBtn.addEventListener("click", navPrevAlbum);
-    if (navNextBtn) navNextBtn.addEventListener("click", navNextAlbum);
-
-    // Bascule de l'emplacement des flèches (Gauche / Droite)
-    const navPosBtn = document.getElementById("album-nav-pos-btn");
-    const navBarEl = document.getElementById("album-nav-bar");
-    if (navPosBtn && navBarEl) {
-        const savedPos = localStorage.getItem("ytm_album_nav_pos") || "left";
-        if (savedPos === "right") {
-            navBarEl.classList.add("nav-pos-right");
-            navPosBtn.textContent = "⇄ Flèches à gauche";
-            navPosBtn.title = "Placer les flèches de navigation à gauche";
-        } else {
-            navPosBtn.textContent = "⇄ Flèches à droite";
-            navPosBtn.title = "Placer les flèches de navigation à droite";
-        }
-        navPosBtn.addEventListener("click", () => {
-            const isRight = navBarEl.classList.toggle("nav-pos-right");
-            const newPos = isRight ? "right" : "left";
-            localStorage.setItem("ytm_album_nav_pos", newPos);
-            navPosBtn.textContent = isRight ? "⇄ Flèches à gauche" : "⇄ Flèches à droite";
-            navPosBtn.title = isRight ? "Placer les flèches de navigation à gauche" : "Placer les flèches de navigation à droite";
-            if (typeof showToast === "function") {
-                showToast(`Flèches de navigation fixées à ${isRight ? "droite" : "gauche"}`, "info", 2000);
-            }
-        });
-    }
-
-    // Raccourcis clavier universels dans l'éditeur : Alt + Flèche Gauche / Droite
+    // Raccourcis clavier dans le Sas Temporaire : Alt + Flèche Gauche / Droite
     document.addEventListener("keydown", (e) => {
         if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
-            const navBar = document.getElementById("album-nav-bar");
-            if (navBar && navBar.style.display !== "none" && tempAlbumsList && tempAlbumsList.length > 1) {
+            const tabEditorEl = document.getElementById("tab-editor");
+            if (
+                tabEditorEl &&
+                tabEditorEl.classList.contains("active") &&
+                window.editorSourceMode === "temp" &&
+                tempAlbumsList &&
+                tempAlbumsList.length > 1
+            ) {
                 e.preventDefault();
                 if (e.key === "ArrowLeft") {
                     navPrevAlbum();
@@ -651,6 +751,9 @@ function setupEditorActions() {
 
     // Verrouiller l'éditeur par défaut si aucun album n'est encore chargé
     updateEditorInteractiveState();
+    if (typeof updateEditorTempViewVisibility === "function") {
+        updateEditorTempViewVisibility();
+    }
 }
 
 // Charger les données d'un album dans l'éditeur
@@ -869,6 +972,7 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
         }
 
         function createEditorTrackRow(track, trackNum, fields) {
+            const isTempRow = (targetMode === "temp");
             const tr = document.createElement("tr");
             tr.setAttribute("data-filename", track.filename);
             tr.setAttribute("data-track-num", trackNum);
@@ -876,16 +980,18 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
                 <td><span class="track-num-badge">${trackNum || "--"}</span></td>
                 <td><input type="text" class="track-title-input" value="${escapeHtml(fields.title)}" placeholder="Titre de la piste"></td>
                 <td><input type="text" class="track-artist-input" list="editor-artists-datalist" value="${escapeHtml(fields.artist)}" placeholder="Artiste"></td>
-                <td><input type="text" class="track-genre-input" list="genres-datalist" value="${escapeHtml(fields.genre)}" placeholder="Genre"></td>
-                <td class="text-muted" style="font-family: var(--font-mono); font-size: 0.8rem;" title="${escapeHtml(track.filename)}">${escapeHtml(track.filename)}</td>
+                <td class="col-expert-genre"><input type="text" class="track-genre-input" list="genres-datalist" value="${escapeHtml(fields.genre)}" placeholder="Genre"></td>
+                <td class="col-expert-file text-muted" style="font-family: var(--font-mono); font-size: 0.8rem;" title="${escapeHtml(track.filename)}">${escapeHtml(track.filename)}</td>
                 <td style="text-align: center; white-space: nowrap;">
                     <div style="display: inline-flex; gap: 4px; justify-content: center;">
-                        <button type="button" class="btn btn-ghost btn-sm btn-editor-track-export" title="Ajouter ce morceau au panier d'export de l'Atelier" style="padding: 3px 6px; color: var(--accent, #89b4fa);">
-                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-                        </button>
-                        <button type="button" class="btn btn-ghost btn-sm btn-editor-track-add-playlist" title="Ajouter ce morceau à une playlist" style="padding: 3px 6px;">
-                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
-                        </button>
+                        ${isTempRow ? "" : `
+                            <button type="button" class="btn btn-ghost btn-sm btn-editor-track-export" title="Ajouter ce morceau au panier d'export externe" style="padding: 3px 6px; color: var(--accent, #89b4fa);">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+                            </button>
+                            <button type="button" class="btn btn-ghost btn-sm btn-editor-track-add-playlist" title="Ajouter ce morceau à une playlist" style="padding: 3px 6px;">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
+                            </button>
+                        `}
                         <button type="button" class="btn btn-ghost btn-sm btn-editor-track-trash" title="Déplacer cette piste vers la Corbeille Windows" style="padding: 3px 6px; color: var(--danger, #ef4444);">
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
                         </button>
@@ -993,16 +1099,18 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
             if (missingSet.size > 0 && tracksByNum.size > 0) {
                 for (let i = 1; i <= maxTrack; i++) {
                     if (missingSet.has(i)) {
+                        const _wIc = (typeof window.getUiIconSvg === "function") ? window.getUiIconSvg("warning", 13) : "";
+                        const _sIc = (typeof window.getUiIconSvg === "function") ? window.getUiIconSvg("search", 13) : "";
                         const tr = document.createElement("tr");
                         tr.className = "missing-track-row";
                         tr.innerHTML = `
                             <td><span class="track-num-badge badge-missing">${String(i).padStart(2, '0')}</span></td>
                             <td colspan="4" class="text-warning">
-                                <em>⚠️ Piste ${String(i).padStart(2, '0')} manquante (Non disponible ou absente de la source)</em>
+                                <em style="display: inline-flex; align-items: center; gap: 6px;">${_wIc}<span>Piste ${String(i).padStart(2, '0')} manquante (Non disponible ou absente de la source)</span></em>
                             </td>
                             <td style="text-align: right;">
-                                <button type="button" class="btn btn-warning btn-sm btn-replace-missing" data-track-num="${i}" style="padding: 2px 10px; font-size: 0.78rem;">
-                                    🔍 Remplacer...
+                                <button type="button" class="btn btn-warning btn-sm btn-replace-missing" data-track-num="${i}" style="padding: 3px 10px; font-size: 0.78rem; display: inline-flex; align-items: center; gap: 5px;">
+                                    ${_sIc}<span>Remplacer...</span>
                                 </button>
                             </td>
                         `;

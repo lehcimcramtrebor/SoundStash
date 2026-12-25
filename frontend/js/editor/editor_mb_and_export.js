@@ -442,7 +442,7 @@ function setupEditorMusicBrainzAndGenre() {
 
             detectGenreBtn.disabled = true;
             const origHtml = detectGenreBtn.innerHTML;
-            detectGenreBtn.textContent = "Recherche...";
+            detectGenreBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:13px;height:13px;border-width:2px;"></span>`;
 
             try {
                 const isAlbum = album && !album.toLowerCase().includes("[playlist]") && album !== "Singles & Rips";
@@ -550,7 +550,7 @@ function setupEditorExportActions() {
 
             const originalBtnHtml = directVideoExportBtn.innerHTML;
             directVideoExportBtn.disabled = true;
-            directVideoExportBtn.textContent = "🎬 Rangement dans la Vidéothèque...";
+            directVideoExportBtn.textContent = "Rangement dans la Vidéothèque...";
 
             try {
                 // Étape 1 : Sauvegarde transparente des tags (sans numérotation) et renommage propre
@@ -605,7 +605,6 @@ function setupEditorExportActions() {
 
                     if (typeof loadLibrary === "function") loadLibrary();
                     if (typeof refreshAlbumNavList === "function") await refreshAlbumNavList();
-                    if (typeof loadExternalTempAlbums === "function") loadExternalTempAlbums();
                     if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
 
                     if (window.AudioPlayer) {
@@ -619,14 +618,12 @@ function setupEditorExportActions() {
 
                     if (tempAlbumsList.length > 0) {
                         currentAlbumIndex = Math.min(currentAlbumIndex, tempAlbumsList.length - 1);
-                        await loadAlbumInEditor(tempAlbumsList[currentAlbumIndex].path);
+                        await loadAlbumInEditor(tempAlbumsList[currentAlbumIndex].path, false);
                     } else {
-                        resetEditorState("Dossier temporaire vide", "Toutes les vidéos et albums temporaires ont été traités.");
+                        resetEditorState("Sas temporaire vide", "Toutes les vidéos et albums temporaires ont été intégrés.");
                     }
 
-                    const successMsg = `🎬 Clip Vidéo rangé avec succès !\n\nDestination : ${result.export_dir}\nFichier(s) : ${result.files_count}\n\n✨ Retrouvez votre vidéo dans le Lecteur > Onglet « 🎬 Clips » !\nLe dossier temporaire a été nettoyé.`;
-
-                    await showModalAlert("Vidéothèque mise à jour", successMsg, "success");
+                    showToast(`Vidéo intégrée dans la Vidéothèque (${albumArtist})`, "success");
                 } else {
                     await showModalAlert("Erreur d'exportation vidéo", result.message || "Erreur lors du rangement de la vidéo.", "danger");
                 }
@@ -641,85 +638,267 @@ function setupEditorExportActions() {
 
     let currentSmartDestInfo = null;
 
+    function _collectEditorCustomTracksForExport() {
+        const customTracks = [];
+        const rows = document.querySelectorAll("#tracks-table-body tr:not(.missing-track-row)");
+        rows.forEach((row, idx) => {
+            const filename = row.getAttribute("data-filename");
+            const trackNum = row.getAttribute("data-track-num") || (idx + 1);
+            const titleInput = row.querySelector(".track-title-input");
+            const artistInput = row.querySelector(".track-artist-input");
+            const genreInput = row.querySelector(".track-genre-input");
+            if (filename) {
+                customTracks.push({
+                    filename: filename,
+                    title: titleInput ? titleInput.value.trim() : "",
+                    artist: artistInput ? artistInput.value.trim() : "",
+                    genre: genreInput ? genreInput.value.trim() : "",
+                    track_number: trackNum
+                });
+            }
+        });
+        return customTracks;
+    }
+
+    async function integrateCurrentTempAlbumOneClick() {
+        if (!currentAlbumPath) {
+            showToast("Veuillez d'abord sélectionner un album dans le sas temporaire.", "warning");
+            return;
+        }
+
+        const albumName = (document.getElementById("edit-album-name")?.value || "").trim();
+        const albumArtist = (document.getElementById("edit-album-artist")?.value || "").trim();
+        const year = (document.getElementById("edit-album-year")?.value || "").trim();
+        const genre = (document.getElementById("edit-album-genre")?.value || "").trim();
+
+        const invalidArt = !albumArtist || ["artiste inconnu", "unknown artist", "unknown"].includes(albumArtist.toLowerCase());
+        const invalidAlb = !albumName || ["album inconnu", "unknown album", "unknown"].includes(albumName.toLowerCase());
+        if (invalidArt || invalidAlb) {
+            showToast("Renseignez un Artiste et un Nom d'Album valides avant d'intégrer dans Ma Collection.", "warning");
+            const focusEl = invalidArt ? document.getElementById("edit-album-artist") : document.getElementById("edit-album-name");
+            if (focusEl) focusEl.focus();
+            return;
+        }
+
+        const customTracks = _collectEditorCustomTracksForExport();
+        const originalBtnHtml = openExportModalBtn.innerHTML;
+        openExportModalBtn.disabled = true;
+        openExportModalBtn.textContent = "Intégration...";
+
+        try {
+            releaseMediaHandlesForPath(currentAlbumPath);
+
+            let justRetagged = Boolean(
+                window._lastRetaggedAlbumPath &&
+                window._lastRetaggedAlbumPath === currentAlbumPath &&
+                !editorDirtyState[currentAlbumPath]
+            );
+
+            if (editorDirtyState[currentAlbumPath]) {
+                const saveRes = await fetch("/api/album/retag", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        album_dir: currentAlbumPath,
+                        custom_album: albumName,
+                        custom_artist: albumArtist,
+                        custom_year: year,
+                        custom_genre: genre,
+                        rename_files: true,
+                        clean_titles: true,
+                        custom_tracks: customTracks.length > 0 ? customTracks : undefined,
+                        is_playlist: currentAlbumIsPlaylist,
+                        custom_album_type: currentAlbumManualType || (currentAlbumDetectedType === "video" ? "video" : "auto")
+                    })
+                });
+                const saveResult = await saveRes.json();
+                if (saveRes.ok && saveResult && saveResult.success) {
+                    const oldP = currentAlbumPath;
+                    clearCurrentEditorDraft(oldP);
+                    if (saveResult.album_dir) {
+                        currentAlbumPath = saveResult.album_dir;
+                        clearCurrentEditorDraft(currentAlbumPath);
+                    }
+                    delete editorDraftsByAlbum[oldP];
+                    delete editorDraftsByAlbum[currentAlbumPath];
+                    delete editorDirtyState[oldP];
+                    delete editorDirtyState[currentAlbumPath];
+                    clearEditorDirty();
+                    window._lastRetaggedAlbumPath = currentAlbumPath;
+                    justRetagged = true;
+                }
+            }
+
+            let conflictPolicy = (currentConfig && currentConfig.smart_export_conflict_policy) || "merge";
+            const resolveRes = await fetch("/api/library/resolve-export-destination", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ album_dir: currentAlbumPath })
+            });
+            if (resolveRes.ok) {
+                const destInfo = await resolveRes.json();
+                if (destInfo && destInfo.conflict) {
+                    const chosenPolicy = await showExportConflictModal(
+                        albumName,
+                        albumArtist,
+                        destInfo.existing_tracks_count || 0,
+                        conflictPolicy
+                    );
+                    if (!chosenPolicy) {
+                        return;
+                    }
+                    conflictPolicy = chosenPolicy;
+                }
+            }
+
+            const deleteTemp = currentConfig.delete_temp_after_export !== false;
+            const effectiveAlbumType = currentAlbumManualType || (currentAlbumDetectedType === "video" ? "video" : undefined);
+            const exportedSourcePath = currentAlbumPath;
+            const prevIdx = Math.max(0, currentAlbumIndex);
+
+            const res = await fetch("/api/album/export", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    album_dir: exportedSourcePath,
+                    target_base_dir: currentConfig.library_dir,
+                    delete_temp: deleteTemp,
+                    custom_album: albumName,
+                    custom_artist: albumArtist,
+                    custom_year: year,
+                    custom_genre: genre,
+                    custom_tracks: customTracks.length > 0 ? customTracks : undefined,
+                    is_playlist: currentAlbumIsPlaylist,
+                    is_concert: currentAlbumIsConcert,
+                    conflict_policy: conflictPolicy,
+                    custom_album_type: effectiveAlbumType,
+                    skip_uniformize: justRetagged
+                })
+            });
+
+            let result;
+            try {
+                result = await res.json();
+            } catch (e) {
+                throw new Error(`Erreur serveur (${res.status} ${res.statusText})`);
+            }
+
+            if (res.ok && result && result.success) {
+                if (exportPanel) exportPanel.style.display = "none";
+                delete editorDirtyState[exportedSourcePath];
+                if (window._lastRetaggedAlbumPath === exportedSourcePath) {
+                    window._lastRetaggedAlbumPath = null;
+                }
+
+                if (deleteTemp && Array.isArray(tempAlbumsList)) {
+                    tempAlbumsList = tempAlbumsList.filter(a => !isPathEqualOrDescendant(exportedSourcePath, a.path));
+                    window.tempAlbumsList = tempAlbumsList;
+                }
+
+                if (typeof refreshAlbumNavList === "function") await refreshAlbumNavList();
+                if (typeof loadLibrary === "function") loadLibrary();
+                if (typeof window.refreshSearchBadges === "function") {
+                    window.refreshSearchBadges();
+                } else if (typeof enrichItemsWithLibraryStatus === "function") {
+                    enrichItemsWithLibraryStatus();
+                }
+                if (window.AudioPlayer) {
+                    if (typeof window.AudioPlayer.loadLibraryData === "function") {
+                        window.AudioPlayer.loadLibraryData(true);
+                    }
+                    if (typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") {
+                        window.AudioPlayer.loadAndRenderVideosCatalog(true);
+                    }
+                    if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") {
+                        window.AudioPlayer.loadAndRenderConcertsCatalog(true);
+                    }
+                }
+
+                if (deleteTemp) {
+                    if (tempAlbumsList && tempAlbumsList.length > 0) {
+                        currentAlbumIndex = Math.min(prevIdx, tempAlbumsList.length - 1);
+                        await loadAlbumInEditor(tempAlbumsList[currentAlbumIndex].path, false);
+                    } else {
+                        resetEditorState("Sas temporaire vide", "Aucun album en attente");
+                    }
+                }
+
+                const exportedDir = result.export_dir || "";
+                const displayAlb = albumName || result.album || "Album";
+                const displayArt = albumArtist || result.artist || "Ma Collection";
+                showToast(
+                    `"${displayAlb}" intégré dans ${displayArt}`,
+                    "success",
+                    "Écouter",
+                    () => {
+                        if (window.AudioPlayer && typeof window.AudioPlayer.loadAlbum === "function" && exportedDir) {
+                            window.AudioPlayer.loadAlbum(exportedDir, 0, true);
+                            if (typeof closeWorkshopDrawer === "function") closeWorkshopDrawer();
+                        }
+                    }
+                );
+            } else {
+                await showModalAlert("Erreur d'intégration", (result && result.message) || "Erreur lors de l'intégration.", "danger");
+            }
+        } catch (err) {
+            await showModalAlert("Erreur", err.message, "danger");
+        } finally {
+            openExportModalBtn.disabled = !Boolean(currentAlbumPath);
+            openExportModalBtn.innerHTML = originalBtnHtml;
+        }
+    }
+    window.integrateCurrentTempAlbumOneClick = integrateCurrentTempAlbumOneClick;
+
     openExportModalBtn.addEventListener("click", async () => {
         if (!currentAlbumPath) {
             await showModalAlert("Aucun album sélectionné", "Veuillez d'abord sélectionner ou télécharger un album.", "warning");
             return;
         }
-        exportPanel.style.display = exportPanel.style.display === "none" ? "block" : "none";
-        currentSmartDestInfo = null;
-        
+
         const isVideo = currentAlbumManualType === "video" || currentAlbumDetectedType === "video" ||
             (currentAlbumPath && (currentAlbumPath.includes("[Vidéo]") || currentAlbumPath.includes("[Video]"))) ||
             document.querySelectorAll('#tracks-table-body td[title$=".mp4"], #tracks-table-body td[title$=".mkv"], #tracks-table-body td[title$=".webm"]').length > 0;
-            
+
+        const canOneClickSmart = Boolean(
+            !isVideo &&
+            window.editorSourceMode === "temp" &&
+            currentConfig &&
+            currentConfig.smart_export !== false &&
+            currentConfig.library_dir &&
+            String(currentConfig.library_dir).trim()
+        );
+        if (canOneClickSmart) {
+            await integrateCurrentTempAlbumOneClick();
+            return;
+        }
+
+        exportPanel.style.display = exportPanel.style.display === "none" ? "block" : "none";
+        currentSmartDestInfo = null;
+
         const targetInput = document.getElementById("export-dir-input");
         const titleEl = document.getElementById("export-panel-title");
         const descEl = document.getElementById("export-panel-desc");
-
         const smartCard = document.getElementById("smart-export-preview-card");
-        const smartDestText = document.getElementById("smart-export-dest-text");
-        const smartConflictAlert = document.getElementById("smart-export-conflict-alert");
-        const smartConflictMsg = document.getElementById("smart-export-conflict-msg");
 
         if (isVideo) {
             targetInput.value = currentConfig.video_export_dir || currentConfig.video_library_dir || "";
             if (currentAlbumIsConcert) {
                 if (titleEl) titleEl.innerHTML = `Export Concert / Live : <code>Artiste / Concerts / [Titre].mp4</code>`;
-                if (descEl) descEl.textContent = "Le concert sera exporté dans votre dossier Vidéos YTM sous le sous-dossier Concerts de l'artiste (isolé des clips).";
+                if (descEl) descEl.textContent = "Le concert sera intégré dans votre Vidéothèque sous le sous-dossier Concerts de l'artiste.";
             } else {
                 if (titleEl) titleEl.innerHTML = `Export Vidéo Clip : <code>Artiste / [Titre].mp4</code>`;
-                if (descEl) descEl.textContent = "Le clip sera exporté dans votre dossier Vidéos YTM sous le sous-dossier de l'artiste.";
+                if (descEl) descEl.textContent = "Le clip sera intégré dans votre Vidéothèque sous le sous-dossier de l'artiste.";
             }
             if (smartCard) smartCard.style.display = "none";
-        } else if (currentConfig.smart_export !== false && currentConfig.library_dir) {
-            // Résolution intelligente prédictive
-            if (titleEl) titleEl.innerHTML = `Export Intelligent : <code>Collection Musicale / Artiste / Album</code>`;
-            if (descEl) descEl.textContent = "L'album sera directement intégré au bon endroit dans votre collection avec harmonisation des dossiers existants.";
-            targetInput.value = currentConfig.library_dir;
-
-            if (smartCard) {
-                smartCard.style.display = "block";
-                if (smartDestText) smartDestText.textContent = "Calcul de la destination intelligente...";
-                if (smartConflictAlert) smartConflictAlert.style.display = "none";
-
-                fetch("/api/library/resolve-export-destination", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ album_dir: currentAlbumPath })
-                }).then(res => res.json()).then(destInfo => {
-                    currentSmartDestInfo = destInfo;
-                    if (smartDestText) {
-                        let text = destInfo.dest_dir;
-                        if (destInfo.matched_existing_artist) {
-                            text += ` (✓ Dossier artiste existant « ${destInfo.artist_folder} » réutilisé)`;
-                        }
-                        smartDestText.textContent = text;
-                    }
-                    if (destInfo.conflict && smartConflictAlert) {
-                        smartConflictAlert.style.display = "block";
-                        if (smartConflictMsg) {
-                            smartConflictMsg.textContent = `Cet album existe déjà dans votre collection (${destInfo.existing_tracks_count} pistes détectées).`;
-                        }
-                        const prefPolicy = currentConfig.smart_export_conflict_policy || "merge";
-                        const radio = document.querySelector(`input[name="export-conflict-choice"][value="${prefPolicy}"]`);
-                        if (radio) radio.checked = true;
-                    } else if (smartConflictAlert) {
-                        smartConflictAlert.style.display = "none";
-                    }
-                }).catch(() => {
-                    if (smartCard) smartCard.style.display = "none";
-                });
-            }
         } else if (currentAlbumIsPlaylist) {
             targetInput.value = currentConfig.export_dir || "";
-            if (titleEl) titleEl.innerHTML = `Export Playlist : <code>Various Artists / Playlist / Pistes</code>`;
+            if (titleEl) titleEl.innerHTML = `Intégration Playlist : <code>Various Artists / Playlist / Pistes</code>`;
             if (descEl) descEl.textContent = "La playlist sera isolée dans son propre dossier et ses morceaux numérotés sans polluer vos albums studio.";
             if (smartCard) smartCard.style.display = "none";
         } else {
             targetInput.value = currentConfig.export_dir || "";
-            if (titleEl) titleEl.innerHTML = `Export Finalisé : <code>Artiste / Album / Pistes</code>`;
-            if (descEl) descEl.textContent = "L'album sera copié ou déplacé dans la structure hiérarchique propre selon les métadonnées définies ci-dessus.";
+            if (titleEl) titleEl.innerHTML = `Destination manuelle : <code>Artiste / Album / Pistes</code>`;
+            if (descEl) descEl.textContent = "Configurez un dossier Ma Collection dans Paramètres pour activer l'intégration en 1 clic, ou choisissez un dossier ci-dessous.";
             if (smartCard) smartCard.style.display = "none";
         }
 
@@ -1072,18 +1251,18 @@ function setupEditorExportActions() {
             }
 
             const isSmartActive = Boolean(currentConfig && currentConfig.smart_export !== false && currentConfig.library_dir);
-            const targetDir = isSmartActive ? currentConfig.library_dir : (currentConfig.export_dir || "Dossier d'export par défaut");
+            const targetDir = isSmartActive ? currentConfig.library_dir : (currentConfig.export_dir || "Dossier de destination par défaut");
 
             const confirmed = await showModalConfirm(
-                isSmartActive ? "✨ Tout exporter (Export Intelligent)" : "Tout exporter",
+                isSmartActive ? "Tout intégrer dans Ma Collection" : "Tout intégrer",
                 isSmartActive
-                    ? `Voulez-vous exporter les ${tempAlbumsList.length} album(s) du dossier temporaire directement vers votre collection musicale ?\n\n📁 Destination : ${targetDir}\n\n✨ Mode : Exportation Intelligente activée\nChaque album sera automatiquement classé au bon endroit sous le dossier de son artiste (avec harmonisation et gestion intelligente des doublons).\n\nLe dossier temporaire sera vidé après export.`
-                    : `Exporter les ${tempAlbumsList.length} album(s) du dossier temporaire vers votre dossier d'exportation ?\n\n📁 Destination : ${targetDir}\n\nChaque album sera classé en Artiste / Album et le dossier temporaire sera vidé.`,
-                isSmartActive ? "Confirmer l'Export Intelligent" : "Tout exporter"
+                    ? `Voulez-vous intégrer les ${tempAlbumsList.length} album(s) du sas temporaire directement dans votre collection musicale ?\n\nDestination : ${targetDir}\n\nChaque album sera automatiquement classé sous son artiste (avec gestion intelligente des doublons).`
+                    : `Intégrer les ${tempAlbumsList.length} album(s) du sas temporaire vers votre dossier de destination ?\n\nDestination : ${targetDir}`,
+                isSmartActive ? "Tout intégrer" : "Confirmer"
             );
             if (!confirmed) {
                 exportAllEditorBtn.disabled = false;
-                exportAllEditorBtn.innerHTML = `<span class="icon-svg"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></span> Tout exporter`;
+                updateEditorInteractiveState();
                 return;
             }
             if (Array.isArray(tempAlbumsList)) {
@@ -1091,7 +1270,8 @@ function setupEditorExportActions() {
             }
 
             exportAllEditorBtn.disabled = true;
-            exportAllEditorBtn.textContent = "Export en cours...";
+            const exportAllLabelEl = document.getElementById("export-all-editor-label");
+            if (exportAllLabelEl) exportAllLabelEl.textContent = "Intégration...";
 
             try {
                 const res = await fetch("/api/temp/export-all", {
@@ -1107,7 +1287,7 @@ function setupEditorExportActions() {
                 if (result.success) {
                     tempAlbumsList = [];
                     currentAlbumIndex = -1;
-                    resetEditorState("Tous les albums exportés", "");
+                    resetEditorState("Sas temporaire vide", "");
                     if (typeof loadLibrary === "function") loadLibrary();
                     if (typeof refreshAlbumNavList === "function") refreshAlbumNavList();
                     if (window.AudioPlayer && typeof window.AudioPlayer.loadLibraryData === "function") {
@@ -1118,15 +1298,12 @@ function setupEditorExportActions() {
                     } else if (typeof enrichItemsWithLibraryStatus === "function") {
                         enrichItemsWithLibraryStatus();
                     }
-                    await showModalAlert(
-                        isSmartActive ? "Exportation Intelligente terminée" : "Export terminé",
-                        isSmartActive
-                            ? `${result.exported_albums_count || "Tous les"} album(s) intégrés avec succès dans votre collection musicale :\n${targetDir}`
-                            : (result.message || "Tous les albums ont été exportés."),
+                    showToast(
+                        `${result.exported_albums_count || 0} album(s) intégré(s) dans Ma Collection.`,
                         "success"
                     );
                 } else {
-                    await showModalAlert("Erreur", result.message || "Erreur lors de l'export groupé.", "danger");
+                    await showModalAlert("Erreur", result.message || "Erreur lors de l'intégration groupée.", "danger");
                 }
             } catch (err) {
                 await showModalAlert("Erreur", err.message, "danger");

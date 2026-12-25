@@ -1696,16 +1696,17 @@ Object.assign(window.AudioPlayer, {
     },
 
     // Pré-écoute en ligne d'un album ou playlist complet
-    playOnlineAlbum(albumInfo, tracks, startIndex = 0) {
+    playOnlineAlbum(albumInfo, tracks, startIndex = 0, options = {}) {
+        const keepWorkshopOpen = Boolean(options && options.keepWorkshopOpen);
         if (!tracks || tracks.length === 0) {
             showToast("Aucune piste disponible pour cet album.", "warning");
             return;
         }
         if (window.LocalMixManager && window.LocalMixManager.isActiveMixSession()) {
-            window.LocalMixManager.confirmInterruptIfNeeded(() => this.playOnlineAlbum(albumInfo, tracks, startIndex));
+            window.LocalMixManager.confirmInterruptIfNeeded(() => this.playOnlineAlbum(albumInfo, tracks, startIndex, options));
             return;
         }
-        if (this.currentView && this.currentView !== "now-playing") {
+        if (!keepWorkshopOpen && this.currentView && this.currentView !== "now-playing") {
             if (!this.savedScrollPositions) this.savedScrollPositions = {};
             this.savedScrollPositions[this.currentView] = window.scrollY || document.documentElement.scrollTop || 0;
         }
@@ -1740,19 +1741,24 @@ Object.assign(window.AudioPlayer, {
             origin_album: albumInfo.title || "",
             album_url: albumInfo.url || ""
         }));
-        if ((isWorkshopDrawerOpen || !isPlayerModeActive) && typeof enterPlayerMode === "function") {
-            this.previousModeWasWorkshop = true;
-            enterPlayerMode();
-        } else if (isWorkshopDrawerOpen) {
-            this.previousModeWasWorkshop = true;
-            closeWorkshopDrawer();
+        if (!keepWorkshopOpen) {
+            if ((isWorkshopDrawerOpen || !isPlayerModeActive) && typeof enterPlayerMode === "function") {
+                this.previousModeWasWorkshop = true;
+                enterPlayerMode();
+            } else if (isWorkshopDrawerOpen) {
+                this.previousModeWasWorkshop = true;
+                closeWorkshopDrawer();
+            }
+            this.resetPlayerScrollRobust();
         }
-        this.resetPlayerScrollRobust();
         this.activePlaylist = this.playlist.slice();
         this.renderPlayerTab();
-        this.setView("now-playing");
-        this.resetPlayerScrollRobust();
+        if (!keepWorkshopOpen) {
+            this.setView("now-playing");
+            this.resetPlayerScrollRobust();
+        }
         this.showPlayerBar();
+        this.updateFloatingBarVisibility();
         this.updateMiniDockVisibility();
         this.updateOnlineDownloadButtons();
         const startIdx = Math.max(0, Math.min(startIndex, this.playlist.length - 1));
@@ -1761,21 +1767,24 @@ Object.assign(window.AudioPlayer, {
     },
 
     // Pré-écoute en ligne (Stream d'un titre seul)
-    playOnlineTrack(title, artist, thumb, videoId, albumName = "", albumUrl = "", itemObj = null) {
+    playOnlineTrack(title, artist, thumb, videoId, albumName = "", albumUrl = "", itemObj = null, options = {}) {
+        const keepWorkshopOpen = Boolean(options && options.keepWorkshopOpen);
         if (!videoId) {
             showToast("Identifiant de piste introuvable.", "warning");
             return;
         }
         if (window.LocalMixManager && window.LocalMixManager.isActiveMixSession()) {
-            window.LocalMixManager.confirmInterruptIfNeeded(() => this.playOnlineTrack(title, artist, thumb, videoId, albumName, albumUrl, itemObj));
+            window.LocalMixManager.confirmInterruptIfNeeded(() => this.playOnlineTrack(title, artist, thumb, videoId, albumName, albumUrl, itemObj, options));
             return;
         }
-        if ((isWorkshopDrawerOpen || !isPlayerModeActive) && typeof enterPlayerMode === "function") {
-            this.previousModeWasWorkshop = true;
-            enterPlayerMode();
-        } else if (isWorkshopDrawerOpen) {
-            this.previousModeWasWorkshop = true;
-            closeWorkshopDrawer();
+        if (!keepWorkshopOpen) {
+            if ((isWorkshopDrawerOpen || !isPlayerModeActive) && typeof enterPlayerMode === "function") {
+                this.previousModeWasWorkshop = true;
+                enterPlayerMode();
+            } else if (isWorkshopDrawerOpen) {
+                this.previousModeWasWorkshop = true;
+                closeWorkshopDrawer();
+            }
         }
         this.isUserPlaylistActive = false;
         this.nowPlayingDisplayAlbum = null;
@@ -1814,12 +1823,17 @@ Object.assign(window.AudioPlayer, {
             is_online: true,
             origin_album: albumName
         }];
-        this.resetPlayerScrollRobust();
+        if (!keepWorkshopOpen) {
+            this.resetPlayerScrollRobust();
+        }
         this.activePlaylist = this.playlist.slice();
         this.renderPlayerTab();
-        this.setView("now-playing");
-        this.resetPlayerScrollRobust();
+        if (!keepWorkshopOpen) {
+            this.setView("now-playing");
+            this.resetPlayerScrollRobust();
+        }
         this.showPlayerBar();
+        this.updateFloatingBarVisibility();
         this.updateMiniDockVisibility();
         this.updateOnlineDownloadButtons();
         this.playTrackAtIndex(0);

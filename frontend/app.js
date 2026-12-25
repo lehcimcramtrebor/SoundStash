@@ -101,7 +101,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     }
     if (auditTab) {
-        switchTab(auditTab === "tab-temp" ? "tab-library" : auditTab);
+        switchTab((auditTab === "tab-temp" || auditTab === "tab-library") ? "tab-editor" : auditTab);
     }
     if (auditModal === "export") {
         switchTab("tab-editor");

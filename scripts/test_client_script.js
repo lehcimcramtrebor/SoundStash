@@ -1516,11 +1516,11 @@
 
             const editorSingle = document.getElementById("editor-single-view");
             const editorMaxW = editorSingle ? parseFloat(window.getComputedStyle(editorSingle).maxWidth) : 0;
-            const editorTypeRow = document.querySelector(".editor-type-row #editor-type-toggle");
+            const editorTypeCompact = document.querySelector(".editor-title-row #editor-type-toggle.editor-type-dropdown #editor-type-selector-btn");
             assert(
-                "Éditeur : largeur cadrée pour 21:9 et pilules de type séparées sous l'en-tête",
-                editorMaxW > 0 && editorMaxW <= 1400 && Boolean(editorTypeRow),
-                `maxW=${editorMaxW}, typeRow=${Boolean(editorTypeRow)}`
+                "Éditeur : largeur cadrée pour 21:9 et sélecteur de type compact dans l'en-tête",
+                editorMaxW > 0 && editorMaxW <= 1400 && Boolean(editorTypeCompact),
+                `maxW=${editorMaxW}, typeCompact=${Boolean(editorTypeCompact)}`
             );
 
             const manualBtn = document.getElementById("btn-settings-header-manual");
@@ -2176,6 +2176,273 @@
                     tempBadge.textContent = origBadgeText;
                 }
                 await waitMs(500);
+            }
+        }
+
+        // 33. Lot 3 Atelier : 4 onglets, Sas & Éditeur (ruban, état vide guidé, Outils avancés, 1-clic, pré-écoute in-place)
+        {
+            const waitMs = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+            // 33.1 Exactly 4 Workshop tabs + #temp-count-badge on #nav-tab-editor + legacy redirect switchTab("tab-library")
+            const navTabs = Array.from(document.querySelectorAll("#main-nav-tabs .nav-tab"));
+            const tabIds = navTabs.map(t => t.getAttribute("data-tab"));
+            const editorTabBtn = document.getElementById("nav-tab-editor");
+            const badgeInsideEditorTab = Boolean(editorTabBtn && editorTabBtn.querySelector("#temp-count-badge"));
+            const legacyTabRemoved = !document.getElementById("nav-tab-library") && !document.getElementById("tab-library");
+            const ribbonEl = document.getElementById("temp-albums-grid");
+            const ribbonHasClass = Boolean(ribbonEl && ribbonEl.classList.contains("temp-albums-ribbon"));
+
+            // Vérifier la redirection de compatibilité switchTab("tab-library") -> tab-editor (source Temporaire)
+            const origAlbumsListLot3 = Array.isArray(window.tempAlbumsList) ? window.tempAlbumsList.slice() : [];
+            const origCurrentAlbumPathLot3 = window.currentAlbumPath;
+            const origSourceModeLot3 = window.editorSourceMode;
+            const origWorkModeLot3 = window.editorWorkMode;
+            const origFetchLot3 = window.fetch;
+            const origShowToastLot3 = window.showToast;
+            const origConfigLibDir = window.currentConfig ? window.currentConfig.library_dir : "";
+            const origConfigSmart = window.currentConfig ? window.currentConfig.smart_export : true;
+            const origPlayTrackAtIndex = window.AudioPlayer ? window.AudioPlayer.playTrackAtIndex : null;
+
+            try {
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/albums") && !url.includes("/batch")) {
+                        return { ok: true, status: 200, json: async () => ({ temp_albums: [], external_count: 0, hors_analyse_count: 0 }) };
+                    }
+                    return origFetchLot3(url, init);
+                };
+                window.tempAlbumsList = [];
+                tempAlbumsList = [];
+                window.currentAlbumPath = null;
+                currentAlbumPath = null;
+                window.openWorkshopDrawer("tab-library");
+                await waitMs(120);
+
+                const redirectedToEditor = Boolean(
+                    document.getElementById("tab-editor")?.classList.contains("active") &&
+                    window.editorSourceMode === "temp"
+                );
+                const emptyStateVisible = document.getElementById("editor-temp-empty-state")?.style.display === "flex";
+                const singleViewHiddenWhenEmpty = document.getElementById("editor-single-view")?.style.display === "none";
+                const emptyHas3Btns = Boolean(
+                    document.getElementById("btn-empty-sas-go-search") &&
+                    document.getElementById("btn-empty-sas-go-download") &&
+                    document.getElementById("btn-empty-sas-go-collection")
+                );
+
+                assert(
+                    "Lot 3 — 4 onglets Atelier, pastille #temp-count-badge sur Sas & Éditeur, redirection tab-library, ruban & état vide guidé",
+                    tabIds.length === 4 &&
+                    tabIds.join(",") === "tab-search,tab-download,tab-editor,tab-export" &&
+                    badgeInsideEditorTab &&
+                    legacyTabRemoved &&
+                    ribbonHasClass &&
+                    redirectedToEditor &&
+                    emptyStateVisible &&
+                    singleViewHiddenWhenEmpty &&
+                    emptyHas3Btns,
+                    `tabs=${tabIds.join(",")}, badge=${badgeInsideEditorTab}, legacyRemoved=${legacyTabRemoved}, ribbon=${ribbonHasClass}, redir=${redirectedToEditor}, emptyVis=${emptyStateVisible}, singleHidden=${singleViewHiddenWhenEmpty}`
+                );
+
+                // 33.2 Sélecteur compact Type : Auto + Toggle Outils avancés (replié par défaut, déplie MusicBrainz & colonnes expertes)
+                const advToggle = document.getElementById("editor-advanced-tools-toggle");
+                const advPanel = document.getElementById("editor-advanced-tools-panel");
+                const expertColsBtn = document.getElementById("toggle-expert-track-cols-btn");
+                const tracksTable = document.getElementById("editor-tracks-table");
+                const typeSelectorBtn = document.getElementById("editor-type-selector-btn");
+                const typeDropdownMenu = document.getElementById("editor-type-dropdown-menu");
+
+                // S'assurer de l'état initial replié
+                if (advToggle && advToggle.getAttribute("aria-expanded") === "true") advToggle.click();
+                if (tracksTable && !tracksTable.classList.contains("hide-expert-cols") && expertColsBtn) expertColsBtn.click();
+
+                const advCollapsedByDefault = Boolean(advToggle && advPanel && advToggle.getAttribute("aria-expanded") === "false" && advPanel.style.display === "none");
+                const expertColsHiddenByDefault = Boolean(tracksTable && tracksTable.classList.contains("hide-expert-cols"));
+
+                if (advToggle) advToggle.click();
+                const advExpandedAfterClick = Boolean(
+                    advToggle && advPanel &&
+                    advToggle.getAttribute("aria-expanded") === "true" &&
+                    advPanel.style.display !== "none" &&
+                    advPanel.querySelector("#musicbrainz-magic-tag-btn") &&
+                    advPanel.querySelector("#toggle-expert-track-cols-btn")
+                );
+                if (expertColsBtn) expertColsBtn.click();
+                const expertColsShownAfterToggle = Boolean(tracksTable && !tracksTable.classList.contains("hide-expert-cols"));
+                // Refermer proprement pour restaurer l'état par défaut
+                if (expertColsBtn) expertColsBtn.click();
+                if (advToggle) advToggle.click();
+
+                assert(
+                    "Lot 3 — Sélecteur compact Type + Outils avancés repliés par défaut (MusicBrainz & colonnes expertes)",
+                    Boolean(typeSelectorBtn && typeDropdownMenu) &&
+                    advCollapsedByDefault &&
+                    expertColsHiddenByDefault &&
+                    advExpandedAfterClick &&
+                    expertColsShownAfterToggle,
+                    `typeSel=${Boolean(typeSelectorBtn)}, collapsed=${advCollapsedByDefault}, colsHidden=${expertColsHiddenByDefault}, expanded=${advExpandedAfterClick}, colsShown=${expertColsShownAfterToggle}`
+                );
+
+                // 33.3 Absence des boutons playlist & panier d'export sur pistes temporaires (présents en mode Collection)
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/album/info")) {
+                        return {
+                            ok: true,
+                            status: 200,
+                            json: async () => ({
+                                album_dir: "C:\\MockTemp\\Daft Punk - Discovery",
+                                album_name: "Discovery",
+                                album_artist: "Daft Punk",
+                                year: "2001",
+                                genre: "Electronic",
+                                album_type: "album",
+                                tracks: [
+                                    { filename: "01 One More Time.m4a", title: "One More Time", artist: "Daft Punk", genre: "Electronic", track_number: "01" }
+                                ]
+                            })
+                        };
+                    }
+                    if (typeof url === "string" && url.includes("/api/albums")) {
+                        return {
+                            ok: true,
+                            status: 200,
+                            json: async () => ({
+                                temp_albums: [{ name: "Daft Punk - Discovery", title: "Discovery", artist: "Daft Punk", path: "C:\\MockTemp\\Daft Punk - Discovery", track_count: 1 }]
+                            })
+                        };
+                    }
+                    return origFetchLot3(url, init);
+                };
+
+                await window.loadAlbumInEditor("C:\\MockTemp\\Daft Punk - Discovery", "temp");
+                const tempRowHasPlaylistBtn = Boolean(document.querySelector("#tracks-table-body .btn-editor-track-add-playlist"));
+                const tempRowHasExportCartBtn = Boolean(document.querySelector("#tracks-table-body .btn-editor-track-export"));
+                const tempHeaderCartHidden = document.getElementById("btn-editor-export-cart")?.style.display === "none";
+
+                await window.loadAlbumInEditor("C:\\MockLib\\Daft Punk\\Discovery", "collection");
+                const colRowHasPlaylistBtn = Boolean(document.querySelector("#tracks-table-body .btn-editor-track-add-playlist"));
+                const colRowHasExportCartBtn = Boolean(document.querySelector("#tracks-table-body .btn-editor-track-export"));
+
+                assert(
+                    "Lot 3 — Boutons pièges (Playlist & Panier d'export) masqués sur pistes temporaires, conservés en Collection",
+                    !tempRowHasPlaylistBtn && !tempRowHasExportCartBtn && tempHeaderCartHidden && colRowHasPlaylistBtn && colRowHasExportCartBtn,
+                    `tempPl=${tempRowHasPlaylistBtn}, tempCart=${tempRowHasExportCartBtn}, tempHdrCartHidden=${tempHeaderCartHidden}, colPl=${colRowHasPlaylistBtn}, colCart=${colRowHasExportCartBtn}`
+                );
+
+                // 33.4 Intégration 1 clic sans popup bloquante (sans conflit)
+                let oneClickExportCalled = false;
+                let oneClickRetagCalled = false;
+                let oneClickToastMsg = "";
+                window.showToast = (msg) => { oneClickToastMsg = String(msg || ""); };
+                if (window.currentConfig) {
+                    window.currentConfig.library_dir = "C:\\MockMasterLib";
+                    window.currentConfig.smart_export = true;
+                }
+                window.fetch = async (url, init) => {
+                    if (typeof url === "string" && url.includes("/api/album/info")) {
+                        return {
+                            ok: true,
+                            status: 200,
+                            json: async () => ({
+                                album_dir: "C:\\MockTemp\\OneClickAlb",
+                                album_name: "Homework",
+                                album_artist: "Daft Punk",
+                                year: "1997",
+                                genre: "Electronic",
+                                album_type: "album",
+                                tracks: [{ filename: "01 Daftendirekt.m4a", title: "Daftendirekt", artist: "Daft Punk", genre: "Electronic", track_number: "01" }]
+                            })
+                        };
+                    }
+                    if (typeof url === "string" && url.includes("/api/album/retag")) {
+                        oneClickRetagCalled = true;
+                        return { ok: true, status: 200, json: async () => ({ success: true, album_dir: "C:\\MockTemp\\OneClickAlb" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/library/resolve-export-destination")) {
+                        return { ok: true, status: 200, json: async () => ({ conflict: false, dest_dir: "C:\\MockMasterLib\\Daft Punk\\Homework" }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/album/export")) {
+                        oneClickExportCalled = true;
+                        return { ok: true, status: 200, json: async () => ({ success: true, export_dir: "C:\\MockMasterLib\\Daft Punk\\Homework", album: "Homework", artist: "Daft Punk", files_count: 1 }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/albums")) {
+                        return { ok: true, status: 200, json: async () => ({ temp_albums: [] }) };
+                    }
+                    if (typeof url === "string" && url.includes("/api/album/clear-draft")) {
+                        return { ok: true, status: 200, json: async () => ({ success: true }) };
+                    }
+                    return origFetchLot3(url, init);
+                };
+
+                window.tempAlbumsList = [{ name: "Daft Punk - Homework", path: "C:\\MockTemp\\OneClickAlb", track_count: 1 }];
+                tempAlbumsList = window.tempAlbumsList;
+                await window.loadAlbumInEditor("C:\\MockTemp\\OneClickAlb", "temp");
+                window.editorDirtyState["C:\\MockTemp\\OneClickAlb"] = true;
+
+                const integrateBtn = document.getElementById("open-export-modal-btn");
+                if (integrateBtn) integrateBtn.click();
+                await waitMs(220);
+
+                const noBlockingModal = typeof window.isCustomModalOpen === "function" ? !window.isCustomModalOpen() : true;
+                const exportPanelStayedHidden = document.getElementById("export-panel")?.style.display === "none";
+                const toastConfirmedOneClick = oneClickToastMsg.includes("Homework") && oneClickToastMsg.includes("Daft Punk");
+                const emptyAfterLastIntegrated = document.getElementById("editor-temp-empty-state")?.style.display === "flex";
+
+                assert(
+                    "Lot 3 — Intégration 1 clic sans popup bloquante (retag auto + export + toast + retour état vide guidé)",
+                    oneClickRetagCalled && oneClickExportCalled && noBlockingModal && exportPanelStayedHidden && toastConfirmedOneClick && emptyAfterLastIntegrated,
+                    `retag=${oneClickRetagCalled}, export=${oneClickExportCalled}, noModal=${noBlockingModal}, panelHidden=${exportPanelStayedHidden}, toast='${oneClickToastMsg}', emptyAfter=${emptyAfterLastIntegrated}`
+                );
+
+                // 33.5 Pré-écoute in-place (keepWorkshopOpen: true) ne ferme PAS le tiroir Atelier
+                if (window.AudioPlayer) {
+                    window.AudioPlayer.playTrackAtIndex = () => {};
+                    window.openWorkshopDrawer("tab-search");
+                    await waitMs(80);
+                    window.AudioPlayer.playOnlineTrack(
+                        "Preview Track",
+                        "Preview Artist",
+                        "/static/placeholder-cover.svg",
+                        "vid_preview_123",
+                        "Preview Album",
+                        "https://music.youtube.com/watch?v=vid_preview_123",
+                        null,
+                        { keepWorkshopOpen: true }
+                    );
+                    const stillOpenAfterTrack = Boolean(window.isWorkshopDrawerOpen && document.body.classList.contains("workshop-drawer-open"));
+
+                    window.AudioPlayer.playOnlineAlbum(
+                        { title: "Preview Album", artist: "Preview Artist", url: "https://music.youtube.com/browse/MPREb_prev" },
+                        [{ title: "T1", artist: "Preview Artist", video_id: "vid_p1", track_number: 1 }],
+                        0,
+                        { keepWorkshopOpen: true }
+                    );
+                    const stillOpenAfterAlbum = Boolean(window.isWorkshopDrawerOpen && document.body.classList.contains("workshop-drawer-open"));
+                    const barZ = parseInt(window.getComputedStyle(document.getElementById("persistent-player-bar")).zIndex || "0", 10);
+
+                    assert(
+                        "Lot 3 — Pré-écoute in-place (keepWorkshopOpen: true) conserve le tiroir Atelier ouvert avec barre de lecture au premier plan",
+                        stillOpenAfterTrack && stillOpenAfterAlbum && barZ >= 200100,
+                        `afterTrack=${stillOpenAfterTrack}, afterAlbum=${stillOpenAfterAlbum}, playerBarZ=${barZ}`
+                    );
+                }
+            } finally {
+                window.fetch = origFetchLot3;
+                window.showToast = origShowToastLot3;
+                if (window.currentConfig) {
+                    window.currentConfig.library_dir = origConfigLibDir;
+                    window.currentConfig.smart_export = origConfigSmart;
+                }
+                if (window.AudioPlayer && origPlayTrackAtIndex) {
+                    window.AudioPlayer.playTrackAtIndex = origPlayTrackAtIndex;
+                }
+                window.tempAlbumsList = origAlbumsListLot3;
+                tempAlbumsList = origAlbumsListLot3;
+                window.currentAlbumPath = origCurrentAlbumPathLot3;
+                currentAlbumPath = origCurrentAlbumPathLot3;
+                window.editorSourceMode = origSourceModeLot3;
+                window.editorWorkMode = origWorkModeLot3;
+                if (typeof window.closeWorkshopDrawer === "function") window.closeWorkshopDrawer();
+                await waitMs(100);
             }
         }
 

@@ -7,7 +7,7 @@ import struct
 import threading
 import unicodedata
 from pathlib import Path
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Optional, List, Dict, Any, Tuple, Union
 from pydantic import BaseModel
 
 from backend.config import config, TEMP_DOWNLOAD_DIR, CONFIG_DIR, atomic_write_json
@@ -1473,6 +1473,94 @@ class SmartMatcher:
         clean = clean.split("&")[0].split("#")[0].rstrip("/")
         return clean
 
+    @staticmethod
+    def _parse_track_count_int(track_count: Optional[Union[int, str]]) -> Optional[int]:
+        if track_count is None:
+            return None
+        if isinstance(track_count, int):
+            return track_count if track_count > 0 else None
+        m = re.search(r"(\d+)", str(track_count))
+        if m:
+            try:
+                val = int(m.group(1))
+                return val if val > 0 else None
+            except ValueError:
+                return None
+        return None
+
+    def _find_video_library_match(self, title: str, artist: str = "") -> Optional[dict]:
+        """Croise une vidéo recherchée avec la vidéothèque locale (clips & concerts MP4/MKV/WEBM)."""
+        if not title:
+            return None
+        try:
+            from backend.video_indexer import video_indexer
+            videos = video_indexer.get_all_videos()
+        except Exception:
+            return None
+        if not videos:
+            return None
+
+        raw_title = str(title).strip()
+        norm_art = normalize_text(artist)
+        video_noise_re = re.compile(
+            r"\s*[\(\[][^\)\]]*(?:official|music\s*video|video|clip|hd|4k|uhd|1080p|hq|visualizer|lyric|remaster|remastered|vevo)[^\)\]]*[\)\]]",
+            re.IGNORECASE,
+        )
+
+        # Préparer variantes de titre candidat (brut, sans préfixe 'Artiste - ', et sans mention vidéo YouTube)
+        candidate_titles = [raw_title]
+        if " - " in raw_title:
+            parts = raw_title.split(" - ", 1)
+            candidate_titles.append(parts[1].strip())
+        elif " – " in raw_title:
+            parts = raw_title.split(" – ", 1)
+            candidate_titles.append(parts[1].strip())
+
+        cand_norms = []
+        for ct in candidate_titles:
+            for variant in (ct, video_noise_re.sub("", ct).strip()):
+                nt = normalize_text(variant)
+                if nt and nt not in cand_norms:
+                    cand_norms.append(nt)
+
+        raw_title_norm = normalize_text(raw_title)
+
+        for vid in videos:
+            v_title_raw = vid.get("title") or Path(vid.get("filename") or "").stem or ""
+            v_title_clean = video_noise_re.sub("", str(v_title_raw)).strip() or str(v_title_raw)
+            v_artist = vid.get("artist") or ""
+            v_norm_titles = []
+            for vt in (v_title_raw, v_title_clean):
+                vnt = normalize_text(vt)
+                if vnt and vnt not in v_norm_titles:
+                    v_norm_titles.append(vnt)
+            v_norm_art = normalize_text(v_artist)
+            if not v_norm_titles:
+                continue
+
+            # Vérifier la compatibilité d'artiste (directe ou présente dans le titre YouTube 'Artiste - Titre')
+            artist_ok = False
+            if v_norm_art and norm_art:
+                artist_ok, _ = is_artist_compatible(norm_art, v_norm_art)
+            if not artist_ok and v_norm_art and raw_title_norm:
+                if v_norm_art in raw_title_norm:
+                    artist_ok = True
+            if not artist_ok and (not v_norm_art or not norm_art):
+                artist_ok = True
+
+            if not artist_ok:
+                continue
+
+            for cn in cand_norms:
+                for v_norm_title in v_norm_titles:
+                    if cn == v_norm_title:
+                        return vid
+                    if len(cn) >= 4 and len(v_norm_title) >= 4:
+                        sim = calculate_token_similarity(cn, v_norm_title)
+                        if sim >= 0.86:
+                            return vid
+        return None
+
     def match_item(
         self,
         title: str,
@@ -1481,7 +1569,9 @@ class SmartMatcher:
         url: Optional[str] = None,
         current_downloading_item: Optional[dict] = None,
         downloading_url_or_title: Optional[str] = None,
-        queued_items: Optional[List[dict]] = None
+        queued_items: Optional[List[dict]] = None,
+        subtype: Optional[str] = None,
+        track_count: Optional[Union[int, str]] = None
     ) -> dict:
         """
         Détermine le statut d'un élément (recherche, discographie) par rapport au système.
@@ -1595,6 +1685,17 @@ class SmartMatcher:
                     "local_path": trk_match.get("owned_path"),
                     "matched_album": trk_match.get("owned_album")
                 }
+            if item_type == "video":
+                vid_match = self._find_video_library_match(title=title, artist=artist)
+                if vid_match:
+                    is_concert_vid = bool(vid_match.get("is_concert") or vid_match.get("video_type") == "concert")
+                    return {
+                        "status": "owned_library",
+                        "label": "Dans ma vidéothèque",
+                        "badge_class": "badge-status-owned",
+                        "local_path": vid_match.get("filepath"),
+                        "matched_album": "Concerts" if is_concert_vid else "Vidéos"
+                    }
 
         # 4. Vérification dans la bibliothèque indexée (Collection, Export) pour albums/playlists/fallback
         best_match = self._find_best_album_match(norm_art, norm_title)
@@ -1615,6 +1716,29 @@ class SmartMatcher:
                     "badge_class": "badge-status-owned",
                     "local_path": best_match.path,
                     "matched_album": best_match.album
+                }
+
+        # 4b. Repli piste pour les Singles (souvent rangés dans 'Artiste / Singles & Rips')
+        parsed_tc = self._parse_track_count_int(track_count)
+        is_single_candidate = (
+            (subtype or "").strip().lower() == "single"
+            or (item_type or "").strip().lower() == "single"
+            or parsed_tc == 1
+        )
+        if is_single_candidate and item_type in ("album", "single", "ep"):
+            single_trk_match = self.match_track(title=title, duration_sec=None, artist=artist)
+            if single_trk_match and single_trk_match.get("is_owned") and single_trk_match.get("match_status") in ("owned", "different_duration"):
+                st = (
+                    "temp"
+                    if single_trk_match.get("source") == "temp"
+                    else ("exported" if single_trk_match.get("source") == "export" else "owned_library")
+                )
+                return {
+                    "status": st,
+                    "label": "Dans ma collection" if st == "owned_library" else ("Exporté" if st == "exported" else "Temporaire"),
+                    "badge_class": single_trk_match.get("badge_class") or "badge-status-owned",
+                    "local_path": single_trk_match.get("owned_path"),
+                    "matched_album": single_trk_match.get("owned_album")
                 }
 
         # 5. Vérification dans temp_downloads/

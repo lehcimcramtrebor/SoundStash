@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 import re
 import urllib.parse
 import unicodedata
@@ -15,8 +16,8 @@ CHIP_PARAMS = {
 
 # --- Version du navigateur simulé ---
 # Mettre à jour ces valeurs si YouTube rejette les requêtes (réponses vides)
-_CHROME_VERSION = "131.0.0.0"
-_YTM_CLIENT_VERSION = "1.20241120.01.00"
+_CHROME_VERSION = "134.0.0.0"
+_YTM_CLIENT_VERSION = "1.20260115.01.00"
 
 YTM_HEADERS = {
     "User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{_CHROME_VERSION} Safari/537.36",
@@ -24,6 +25,51 @@ YTM_HEADERS = {
     "Origin": "https://music.youtube.com",
     "Content-Type": "application/json"
 }
+
+# --- Client HTTP asynchrone mutualisé (par boucle d'événements) ---
+_SHARED_YTM_CLIENT: Optional[httpx.AsyncClient] = None
+_SHARED_YTM_CLIENT_LOOP: Optional[asyncio.AbstractEventLoop] = None
+
+
+def get_ytm_http_client() -> httpx.AsyncClient:
+    """
+    Retourne un client httpx.AsyncClient partagé et persistant (keep-alive TLS)
+    lié à la boucle d'événements asyncio courante.
+    """
+    global _SHARED_YTM_CLIENT, _SHARED_YTM_CLIENT_LOOP
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+
+    if (
+        _SHARED_YTM_CLIENT is not None
+        and not _SHARED_YTM_CLIENT.is_closed
+        and (_SHARED_YTM_CLIENT_LOOP is None or _SHARED_YTM_CLIENT_LOOP is current_loop)
+    ):
+        if _SHARED_YTM_CLIENT_LOOP is None and current_loop is not None:
+            _SHARED_YTM_CLIENT_LOOP = current_loop
+        return _SHARED_YTM_CLIENT
+
+    _SHARED_YTM_CLIENT = httpx.AsyncClient(
+        timeout=httpx.Timeout(15.0, connect=6.0),
+        limits=httpx.Limits(max_connections=24, max_keepalive_connections=12)
+    )
+    _SHARED_YTM_CLIENT_LOOP = current_loop
+    return _SHARED_YTM_CLIENT
+
+
+async def close_ytm_http_client() -> None:
+    """Ferme proprement le client HTTP partagé à l'arrêt de l'application."""
+    global _SHARED_YTM_CLIENT, _SHARED_YTM_CLIENT_LOOP
+    client = _SHARED_YTM_CLIENT
+    _SHARED_YTM_CLIENT = None
+    _SHARED_YTM_CLIENT_LOOP = None
+    if client is not None and not client.is_closed:
+        try:
+            await client.aclose()
+        except Exception:
+            pass
 
 from backend.tagger import clean_artist_name
 
@@ -201,6 +247,7 @@ def _parse_innertube_item(renderer: dict, default_artist: Optional[str] = None) 
     subtype_explicit = False
     explicit_track_tag = False
     artist_name = None
+    artist_browse_id = None
     album_name = None
     year_str = None
     duration_str = None
@@ -267,6 +314,12 @@ def _parse_innertube_item(renderer: dict, default_artist: Optional[str] = None) 
         if "MUSIC_PAGE_TYPE_ARTIST" in page_types or "MUSIC_PAGE_TYPE_USER_CHANNEL" in page_types:
             if not artist_name:
                 artist_name = seg_text
+            if not artist_browse_id:
+                for r in seg:
+                    cand_bid = r.get("navigationEndpoint", {}).get("browseEndpoint", {}).get("browseId", "")
+                    if cand_bid and str(cand_bid).startswith("UC"):
+                        artist_browse_id = cand_bid
+                        break
             continue
 
         if "MUSIC_PAGE_TYPE_ALBUM" in page_types:
@@ -368,6 +421,7 @@ def _parse_innertube_item(renderer: dict, default_artist: Optional[str] = None) 
         "id": video_id or playlist_id or browse_id,
         "title": title,
         "artist": artist_name,
+        "artist_browse_id": artist_browse_id,
         "album": album_name,
         "year": year_str,
         "track_count": track_count_str,
@@ -377,7 +431,9 @@ def _parse_innertube_item(renderer: dict, default_artist: Optional[str] = None) 
         "type": detected_type or "track",
         "subtype": release_subtype or ("album" if (detected_type == "album") else None),
         "subtype_explicit": subtype_explicit,
-        "is_concert": is_concert
+        "is_concert": is_concert,
+        "browse_id": browse_id or None,
+        "music_video_type": music_video_type or None
     }
     if item_dict["type"] == "album" and track_count_str:
         _reconcile_album_subtype(item_dict)
@@ -485,6 +541,7 @@ def _parse_music_card_shelf(mcs: dict) -> tuple[Optional[dict], Optional[str]]:
     subtype_explicit = False
     explicit_track_tag = False
     artist_name = None
+    artist_browse_id = None
     album_name = None
     year_str = None
     duration_str = None
@@ -538,6 +595,12 @@ def _parse_music_card_shelf(mcs: dict) -> tuple[Optional[dict], Optional[str]]:
         if "MUSIC_PAGE_TYPE_ARTIST" in page_types or "MUSIC_PAGE_TYPE_USER_CHANNEL" in page_types:
             if not artist_name:
                 artist_name = seg_text
+            if not artist_browse_id:
+                for r in seg:
+                    cand_bid = r.get("navigationEndpoint", {}).get("browseEndpoint", {}).get("browseId", "")
+                    if cand_bid and str(cand_bid).startswith("UC"):
+                        artist_browse_id = cand_bid
+                        break
             continue
         if "MUSIC_PAGE_TYPE_ALBUM" in page_types:
             if not album_name:
@@ -599,6 +662,7 @@ def _parse_music_card_shelf(mcs: dict) -> tuple[Optional[dict], Optional[str]]:
         "id": (browse_id if detected_type == "album" and browse_id else None) or video_id or playlist_id or browse_id,
         "title": title,
         "artist": artist_clean,
+        "artist_browse_id": artist_browse_id,
         "album": album_name or (title if detected_type == "album" else None),
         "year": year_str,
         "track_count": track_count_str,
@@ -608,7 +672,9 @@ def _parse_music_card_shelf(mcs: dict) -> tuple[Optional[dict], Optional[str]]:
         "type": detected_type or "track",
         "subtype": release_subtype or ("album" if (detected_type == "album") else None),
         "subtype_explicit": subtype_explicit,
-        "is_concert": is_concert
+        "is_concert": is_concert,
+        "browse_id": browse_id or None,
+        "music_video_type": music_video_type or None
     }
     if card_item["type"] == "album" and track_count_str:
         _reconcile_album_subtype(card_item)
@@ -648,7 +714,54 @@ def _reconcile_album_subtype(item: dict):
             item["subtype"] = "album"
 
 
-_TRACK_COUNT_CACHE: Dict[str, Any] = {}
+TRACK_COUNT_CACHE_MAX_SIZE = 2000
+_TRACK_COUNT_CACHE: "OrderedDict[str, Any]" = OrderedDict()
+
+
+def _cache_get_track_meta(browse_id: str) -> Optional[dict]:
+    if not browse_id or browse_id not in _TRACK_COUNT_CACHE:
+        return None
+    val = _TRACK_COUNT_CACHE[browse_id]
+    _TRACK_COUNT_CACHE.move_to_end(browse_id)
+    if isinstance(val, dict):
+        return val
+    if isinstance(val, int):
+        return {"track_count": f"{val} titre" if val == 1 else f"{val} titres", "subtype": None, "year": None}
+    if isinstance(val, str):
+        return {"track_count": val, "subtype": None, "year": None}
+    return None
+
+
+def _cache_set_track_meta(browse_id: str, meta: dict) -> None:
+    if not browse_id or not isinstance(meta, dict):
+        return
+    _TRACK_COUNT_CACHE[browse_id] = meta
+    _TRACK_COUNT_CACHE.move_to_end(browse_id)
+    while len(_TRACK_COUNT_CACHE) > TRACK_COUNT_CACHE_MAX_SIZE:
+        _TRACK_COUNT_CACHE.popitem(last=False)
+
+
+def _apply_cached_track_counts(items: list) -> None:
+    """Applique instantanément (0 ms, sans appel réseau) les compteurs déjà en cache LRU."""
+    for item in items:
+        item_type = item.get("type")
+        if item_type not in ("album", "playlist"):
+            continue
+        browse_id = extract_ytm_browse_id(item.get("id") or item.get("url"))
+        if not browse_id:
+            continue
+        cached = _cache_get_track_meta(browse_id)
+        if cached:
+            if cached.get("track_count") and not item.get("track_count"):
+                item["track_count"] = cached["track_count"]
+            if cached.get("year") and not item.get("year"):
+                item["year"] = cached["year"]
+            if item_type == "album" and cached.get("subtype") and not item.get("subtype_explicit"):
+                item["subtype"] = cached["subtype"]
+                item["subtype_explicit"] = True
+        if item_type == "album":
+            _reconcile_album_subtype(item)
+
 
 async def _fetch_single_item_track_count(client: httpx.AsyncClient, item: dict):
     item_type = item.get("type")
@@ -662,18 +775,15 @@ async def _fetch_single_item_track_count(client: httpx.AsyncClient, item: dict):
     if not browse_id:
         return
 
-    if browse_id in _TRACK_COUNT_CACHE:
-        cached = _TRACK_COUNT_CACHE[browse_id]
-        if isinstance(cached, dict):
-            if cached.get("track_count") and not item.get("track_count"):
-                item["track_count"] = cached["track_count"]
-            if cached.get("year") and not item.get("year"):
-                item["year"] = cached["year"]
-            if item_type == "album" and cached.get("subtype"):
-                item["subtype"] = cached["subtype"]
-                item["subtype_explicit"] = True
-        elif isinstance(cached, str) and not item.get("track_count"):
-            item["track_count"] = cached
+    cached = _cache_get_track_meta(browse_id)
+    if cached:
+        if cached.get("track_count") and not item.get("track_count"):
+            item["track_count"] = cached["track_count"]
+        if cached.get("year") and not item.get("year"):
+            item["year"] = cached["year"]
+        if item_type == "album" and cached.get("subtype"):
+            item["subtype"] = cached["subtype"]
+            item["subtype_explicit"] = True
         _reconcile_album_subtype(item)
         return
 
@@ -690,7 +800,7 @@ async def _fetch_single_item_track_count(client: httpx.AsyncClient, item: dict):
         "browseId": browse_id
     }
     try:
-        resp = await client.post(api_url, json=payload, headers=YTM_HEADERS)
+        resp = await client.post(api_url, json=payload, headers=YTM_HEADERS, timeout=6.0)
         if resp.status_code == 200:
             data = resp.json()
             track_count = None
@@ -741,15 +851,16 @@ async def _fetch_single_item_track_count(client: httpx.AsyncClient, item: dict):
             _reconcile_album_subtype(item)
 
             if track_count or browse_subtype or browse_year:
-                _TRACK_COUNT_CACHE[browse_id] = {
+                _cache_set_track_meta(browse_id, {
                     "track_count": track_count,
                     "subtype": item.get("subtype") if item_type == "album" else None,
                     "year": browse_year
-                }
+                })
     except Exception:
         pass
 
-async def _enrich_track_counts(items: list):
+
+async def _enrich_track_counts(items: list, max_concurrent: int = 6):
     to_enrich = [
         x for x in items
         if x.get("type") in ["album", "playlist"] and (
@@ -757,16 +868,75 @@ async def _enrich_track_counts(items: list):
         )
     ]
     if to_enrich:
+        sem = asyncio.Semaphore(max(1, max_concurrent))
+        client = get_ytm_http_client()
+
+        async def _guarded(it):
+            async with sem:
+                await _fetch_single_item_track_count(client, it)
+
         try:
-            limits = httpx.Limits(max_connections=25, max_keepalive_connections=20)
-            async with httpx.AsyncClient(timeout=4.5, limits=limits) as client:
-                tasks = [_fetch_single_item_track_count(client, it) for it in to_enrich]
-                await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(*[_guarded(it) for it in to_enrich], return_exceptions=True)
         except Exception:
             pass
     for it in items:
         if it.get("type") == "album":
             _reconcile_album_subtype(it)
+
+
+async def enrich_album_counts_batch(
+    items: List[dict],
+    max_items: int = 20,
+    max_concurrent: int = 6
+) -> Dict[str, Dict[str, Any]]:
+    """
+    Enrichit en parallèle (concurrence bornée par sémaphore) le nombre de pistes,
+    le sous-type et l'année d'un lot borné d'albums/playlists visibles côté frontend.
+    """
+    sliced = list(items[:max_items]) if items else []
+    if not sliced:
+        return {}
+
+    work_items = []
+    for raw in sliced:
+        orig_id = str(raw.get("id") or "").strip()
+        if not orig_id:
+            continue
+        item_type = (raw.get("type") or "album").lower()
+        if item_type not in ("album", "playlist"):
+            item_type = "album"
+        work_items.append({
+            "_orig_id": orig_id,
+            "id": orig_id,
+            "url": raw.get("url") or "",
+            "type": item_type,
+            "subtype": None,
+            "subtype_explicit": bool(raw.get("subtype_explicit", False)),
+            "track_count": None,
+            "year": None
+        })
+
+    if not work_items:
+        return {}
+
+    sem = asyncio.Semaphore(max(1, max_concurrent))
+    client = get_ytm_http_client()
+
+    async def _worker(it: dict):
+        async with sem:
+            await _fetch_single_item_track_count(client, it)
+
+    await asyncio.gather(*[_worker(it) for it in work_items], return_exceptions=True)
+
+    counts: Dict[str, Dict[str, Any]] = {}
+    for it in work_items:
+        if it.get("track_count") or it.get("subtype") or it.get("year"):
+            counts[it["_orig_id"]] = {
+                "track_count": it.get("track_count"),
+                "subtype": it.get("subtype"),
+                "year": it.get("year")
+            }
+    return counts
 
 def generate_query_variants(query: str) -> List[str]:
     """
@@ -836,9 +1006,23 @@ def _normalize_for_search_ranking(text: Optional[str]) -> str:
 _TRIBUTE_POLLUTION_RE = re.compile(
     r"\b(tribute|hommage|karaoke|karaok[eé]|8[\s-]*bit|lullaby|lullabies|piano\s+covers?|"
     r"string\s+quartet|vitamin\s+string|made\s+famous\s+by|originally\s+performed\s+by|"
-    r"in\s+the\s+style\s+of|cover\s+band)\b",
+    r"in\s+the\s+style\s+of|cover\s+band|reprise|cover\s+version|covered\s+by|"
+    r"backing\s+track|playback|sped\s+up|slowed(?:\s*\+\s*reverb)?|nightcore|ai\s+cover)\b",
     re.IGNORECASE
 )
+
+
+def _is_tribute_polluted(it: dict) -> bool:
+    if not it:
+        return False
+    art_raw = it.get("artist") or ""
+    title_raw = it.get("title") or ""
+    alb_raw = it.get("album") or ""
+    return bool(
+        _TRIBUTE_POLLUTION_RE.search(art_raw)
+        or _TRIBUTE_POLLUTION_RE.search(title_raw)
+        or _TRIBUTE_POLLUTION_RE.search(alb_raw)
+    )
 
 
 def _score_search_item(
@@ -848,13 +1032,15 @@ def _score_search_item(
     q_tokens: set,
     query_wants_tribute: bool,
     pos: int,
-    weight: float = 1.0
+    weight: float = 1.0,
+    include_tribute_penalty: bool = True
 ) -> float:
     """
     Calcule un score de pertinence composite pour classer les résultats de recherche :
     - Respecte le rang initial YouTube Music comme base
     - Favorise les correspondances exactes d'artiste, de titre ou du couple (artiste + titre)
-    - Pénalise fortement les hommages, karaokés et reprises tiers non sollicités
+    - Ajoute un bonus d'authenticité aux albums officiels (MPREb_/OLAK) et pistes studio (ATV)
+    - Pénalise fortement (-80.0) les hommages, karaokés, reprises, sped up, nightcore et AI covers
     """
     pos_score = max(1, 30 - pos)
     score = pos_score * weight
@@ -868,19 +1054,19 @@ def _score_search_item(
     title_norm = _normalize_for_search_ranking(title_raw)
     title_no_space = title_norm.replace(" ", "")
 
-    if item_type == "artist" and (art_norm == q_norm or art_no_space == q_no_space):
+    if item_type == "artist" and q_norm and (art_norm == q_norm or art_no_space == q_no_space):
         score += 42.0
 
-    if art_norm:
+    if art_norm and q_norm:
         if art_norm == q_norm or art_no_space == q_no_space:
             score += 28.0
-        elif q_norm and (q_norm in art_norm or art_norm in q_norm):
+        elif q_norm in art_norm or art_norm in q_norm:
             score += 14.0
 
-    if title_norm and item_type != "artist":
+    if title_norm and q_norm and item_type != "artist":
         if title_norm == q_norm or title_no_space == q_no_space:
             score += 22.0
-        elif q_norm and q_norm in title_norm:
+        elif q_norm in title_norm:
             score += 10.0
 
     # Bonus fort lorsque la requête combine Artiste + Titre (ex: 'Daft Punk Discovery')
@@ -892,10 +1078,30 @@ def _score_search_item(
         elif overlap >= 0.75:
             score += 18.0
 
-    # Pénalisation des hommages / karaokés / reprises tiers si non demandés dans la requête
-    if not query_wants_tribute:
-        if _TRIBUTE_POLLUTION_RE.search(art_raw) or _TRIBUTE_POLLUTION_RE.search(title_raw):
-            score -= 35.0
+    # Bonus d'authenticité modéré : albums officiels MPREb_/OLAK et pistes studio ATV face aux UGC
+    item_id_str = str(it.get("id") or "")
+    item_url_str = str(it.get("url") or "")
+    browse_id_str = str(it.get("browse_id") or "")
+    mvt = str(it.get("music_video_type") or "")
+
+    if item_type == "album" and (
+        browse_id_str.startswith("MPREb_")
+        or item_id_str.startswith("MPREb_")
+        or "OLAK" in item_id_str
+        or "OLAK" in item_url_str
+        or "MPREb_" in item_url_str
+    ):
+        score += 12.0
+    elif mvt == "MUSIC_VIDEO_TYPE_ATV":
+        score += 10.0
+    elif mvt == "MUSIC_VIDEO_TYPE_OMV":
+        score += 3.0
+    elif mvt == "MUSIC_VIDEO_TYPE_UGC":
+        score -= 6.0
+
+    # Pénalisation forte des hommages / karaokés / reprises / sped up / AI covers si non demandés
+    if include_tribute_penalty and not query_wants_tribute and _is_tribute_polluted(it):
+        score = min(score - 80.0, -25.0)
 
     return score
 
@@ -937,15 +1143,15 @@ async def _single_search_ytm_innertube(query: str, filter_type: str = "all") -> 
         payload["params"] = CHIP_PARAMS[effective_chip]
 
     try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            resp = await client.post(url, json=payload, headers=YTM_HEADERS)
-            if resp.status_code != 200:
-                return {"results": [], "continuation": None}
-            try:
-                data = resp.json()
-            except Exception:
-                print(f"Erreur décodage JSON Innertube search (CAPTCHA/rate-limit ?)")
-                return {"results": [], "continuation": None}
+        client = get_ytm_http_client()
+        resp = await client.post(url, json=payload, headers=YTM_HEADERS, timeout=12.0)
+        if resp.status_code != 200:
+            return {"results": [], "continuation": None}
+        try:
+            data = resp.json()
+        except Exception:
+            print(f"Erreur décodage JSON Innertube search (CAPTCHA/rate-limit ?)")
+            return {"results": [], "continuation": None}
     except Exception as e:
         print(f"Erreur requête Innertube YTM search: {e}")
         return {"results": [], "continuation": None}
@@ -1054,60 +1260,102 @@ async def search_ytm_innertube(query: str, filter_type: str = "all", multi_varia
             key = it.get("url") or it.get("id") or f"{it.get('type')}:{it.get('title')}:{it.get('artist')}"
             if key not in item_map:
                 item_map[key] = it
-            score = _score_search_item(it, q_norm, q_no_space, q_tokens, query_wants_tribute, pos, weight)
-            id_scores[key] = id_scores.get(key, 0.0) + score
+            score = _score_search_item(
+                it, q_norm, q_no_space, q_tokens, query_wants_tribute, pos, weight,
+                include_tribute_penalty=False
+            )
+            if key in id_scores:
+                # Éviter qu'un cumul multi-variantes ne gonfle artificiellement un résultat pollué
+                id_scores[key] = max(id_scores[key], score) + 4.0
+            else:
+                id_scores[key] = score
+
+    # Application unique de la pénalité anti-tribute/karaoké après agrégation multi-variantes
+    if not query_wants_tribute:
+        for key, it in item_map.items():
+            if _is_tribute_polluted(it):
+                id_scores[key] = min(id_scores.get(key, 0.0) - 80.0, -25.0)
 
     sorted_keys = sorted(item_map.keys(), key=lambda k: id_scores.get(k, 0.0), reverse=True)
     all_ranked = [item_map[k] for k in sorted_keys]
 
     # Si l'utilisateur a cherché le nom exact d'un artiste en mode album/ep/single ou all,
-    # enrichir avec la discographie officielle certifiée de cet artiste (car le chip 'album'
-    # de YouTube Music ne cherche que dans le titre de l'album et renvoie des singles tiers !).
+    # enrichir avec les discographies officielles SANS laisser un seul profil homonyme accaparer 40/40.
     official_disco_items = []
+    matched_artists = []
     if filter_type in ("album", "ep", "single", "all") and not query_wants_tribute:
         cand_artists = []
         if artist_probe_res and artist_probe_res.get("results"):
             cand_artists.extend(artist_probe_res["results"])
         cand_artists.extend([x for x in all_ranked if x.get("type") == "artist"])
 
-        matched_artist = None
+        seen_artist_ids = set()
         for ca in cand_artists:
             ca_id = str(ca.get("id") or "")
             ca_name = ca.get("title") or ca.get("artist") or ""
             ca_norm = _normalize_for_search_ranking(ca_name)
             ca_no_space = ca_norm.replace(" ", "")
-            if ca_id.startswith("UC") and ca_norm and (ca_norm == q_norm or ca_no_space == q_no_space):
-                matched_artist = ca
-                break
+            if (
+                ca_id.startswith("UC")
+                and ca_id not in seen_artist_ids
+                and ca_norm
+                and (ca_norm == q_norm or ca_no_space == q_no_space)
+            ):
+                seen_artist_ids.add(ca_id)
+                matched_artists.append(ca)
+                if len(matched_artists) >= 3:
+                    break
 
-        if matched_artist:
-            try:
-                disco_data = await browse_artist_discography(
-                    matched_artist["id"],
-                    matched_artist.get("title") or matched_artist.get("artist") or clean_q,
+        if matched_artists:
+            disco_tasks = [
+                browse_artist_discography(
+                    ma["id"],
+                    ma.get("title") or ma.get("artist") or clean_q,
                     enrich=False
                 )
-                official_disco_items = disco_data.get("results") or []
-            except Exception:
-                official_disco_items = []
+                for ma in matched_artists
+            ]
+            disco_responses = await asyncio.gather(*disco_tasks, return_exceptions=True)
+            per_artist_buckets = []
+            for ma, d_res in zip(matched_artists, disco_responses):
+                if isinstance(d_res, dict) and d_res.get("results"):
+                    d_items = d_res["results"]
+                    for di in d_items:
+                        if not di.get("artist_browse_id"):
+                            di["artist_browse_id"] = ma["id"]
+                    lps = [x for x in d_items if x.get("subtype") == "album"]
+                    shorts = [x for x in d_items if x.get("subtype") in ("ep", "single")]
+                    ordered = (shorts + lps) if filter_type in ("ep", "single") else (lps + shorts)
+                    if ordered:
+                        per_artist_buckets.append(ordered)
+
+            # Entrelacement équitable (round-robin) entre tous les homonymes, plafonné pour ne pas écraser all_ranked
+            max_disco_inject = 24
+            if per_artist_buckets:
+                idx = 0
+                while len(official_disco_items) < max_disco_inject:
+                    added_round = False
+                    for bucket in per_artist_buckets:
+                        if idx < len(bucket):
+                            official_disco_items.append(bucket[idx])
+                            added_round = True
+                            if len(official_disco_items) >= max_disco_inject:
+                                break
+                    if not added_round:
+                        break
+                    idx += 1
 
     if filter_type != "all":
         if official_disco_items and filter_type in ("album", "ep", "single"):
-            disco_lps = [x for x in official_disco_items if x.get("subtype") == "album"]
-            disco_short = [x for x in official_disco_items if x.get("subtype") in ("ep", "single")]
-            if filter_type in ("ep", "single"):
-                prioritized_disco = disco_short[:28] + disco_lps[:12]
-            else:
-                prioritized_disco = disco_lps[:24] + disco_short[:16]
-
             merged_albums = []
             seen_ids = set()
             seen_title_artist = set()
-            for it in prioritized_disco + all_ranked:
+            for it in official_disco_items + all_ranked:
                 uid = it.get("id") or it.get("url")
                 ta_key = (
                     _normalize_for_search_ranking(it.get("title")),
-                    _normalize_for_search_ranking(it.get("artist"))
+                    _normalize_for_search_ranking(it.get("artist")),
+                    str(it.get("artist_browse_id") or "")
                 )
                 if uid and uid in seen_ids:
                     continue
@@ -1122,18 +1370,22 @@ async def search_ytm_innertube(query: str, filter_type: str = "all", multi_varia
         else:
             final_list = all_ranked[:35]
 
-        if filter_type in ["album", "ep", "single", "playlist"]:
-            await _enrich_track_counts(final_list)
+        # Affichage instantané : appliquer le cache LRU en 0 ms sans bloquer sur 40 requêtes browse
+        _apply_cached_track_counts(final_list)
         return {"results": final_list, "continuation": best_continuation}
 
-    # Mode "all" avec équilibrage des catégories et préservation du meilleur résultat en tête
+    # Mode "all" avec équilibrage des catégories, équité homonymes et meilleur résultat en tête
     artists = [x for x in all_ranked if x["type"] == "artist"]
     raw_albums = [x for x in all_ranked if x["type"] == "album"]
     if official_disco_items:
         albums = []
         seen_alb = set()
-        for alb in official_disco_items[:10] + raw_albums:
-            tk = (_normalize_for_search_ranking(alb.get("title")), _normalize_for_search_ranking(alb.get("artist")))
+        for alb in official_disco_items[:12] + raw_albums:
+            tk = (
+                alb.get("id") or "",
+                _normalize_for_search_ranking(alb.get("title")),
+                _normalize_for_search_ranking(alb.get("artist"))
+            )
             if tk not in seen_alb:
                 seen_alb.add(tk)
                 albums.append(alb)
@@ -1147,8 +1399,10 @@ async def search_ytm_innertube(query: str, filter_type: str = "all", multi_varia
     # Placer le meilleur résultat global (ex: album exact cherché ou profil artiste) en #1
     if all_ranked:
         combined.append(all_ranked[0])
-    if artists and artists[0] not in combined:
-        combined.append(artists[0])
+    # Conserver les profils artistes homonymes en tête de vue globale
+    for art_card in artists[:3]:
+        if art_card not in combined:
+            combined.append(art_card)
 
     for i in range(8):
         if i < len(albums) and albums[i] not in combined:
@@ -1167,13 +1421,14 @@ async def search_ytm_innertube(query: str, filter_type: str = "all", multi_varia
             if len(combined) >= 30:
                 break
 
-    await _enrich_track_counts(combined)
+    _apply_cached_track_counts(combined)
     return {"results": combined, "continuation": best_continuation}
 
-async def search_ytm_continuation(continuation_token: str, filter_type: str = "all") -> dict:
+
+async def search_ytm_continuation(continuation_token: str, filter_type: str = "all", query: str = "") -> dict:
     """
     Récupère le lot suivant de résultats de recherche via un continuation token Innertube.
-    Permet une pagination infinie par tranches de 20 éléments avec ré-extraction du prochain token.
+    Applique le scoring anti-bruit/authenticité et le cache LRU sans bloquer sur browse.
     """
     if not continuation_token:
         return {"results": [], "continuation": None}
@@ -1191,14 +1446,14 @@ async def search_ytm_continuation(continuation_token: str, filter_type: str = "a
     }
 
     try:
-        async with httpx.AsyncClient(timeout=12.0) as client:
-            resp = await client.post(url, json=payload, headers=YTM_HEADERS)
-            if resp.status_code != 200:
-                return {"results": [], "continuation": None}
-            try:
-                data = resp.json()
-            except Exception:
-                return {"results": [], "continuation": None}
+        client = get_ytm_http_client()
+        resp = await client.post(url, json=payload, headers=YTM_HEADERS, timeout=12.0)
+        if resp.status_code != 200:
+            return {"results": [], "continuation": None}
+        try:
+            data = resp.json()
+        except Exception:
+            return {"results": [], "continuation": None}
     except Exception as e:
         print(f"Erreur requête Innertube YTM continuation: {e}")
         return {"results": [], "continuation": None}
@@ -1231,9 +1486,29 @@ async def search_ytm_continuation(continuation_token: str, filter_type: str = "a
     if conts:
         next_token = conts[0].get("nextContinuationData", {}).get("continuation")
 
-    if filter_type in ["album", "ep", "single", "playlist", "all"]:
-        await _enrich_track_counts(parsed_items)
+    # Scoring anti-bruit & bonus d'authenticité également sur les pages de pagination
+    clean_q = (query or "").strip()
+    q_norm = _normalize_for_search_ranking(clean_q) if clean_q else ""
+    q_no_space = q_norm.replace(" ", "")
+    q_tokens = set(q_norm.split()) if q_norm else set()
+    query_wants_tribute = bool(_TRIBUTE_POLLUTION_RE.search(clean_q)) if clean_q else False
 
+    if parsed_items:
+        scored_pairs = [
+            (
+                _score_search_item(
+                    item, q_norm, q_no_space, q_tokens, query_wants_tribute, pos, weight=1.0,
+                    include_tribute_penalty=True
+                ),
+                pos,
+                item
+            )
+            for pos, item in enumerate(parsed_items)
+        ]
+        scored_pairs.sort(key=lambda pair: (-pair[0], pair[1]))
+        parsed_items = [pair[2] for pair in scored_pairs]
+
+    _apply_cached_track_counts(parsed_items)
     return {"results": parsed_items, "continuation": next_token}
 
 async def browse_ytm_innertube(url_or_id: str) -> Optional[dict]:
@@ -1260,15 +1535,15 @@ async def browse_ytm_innertube(url_or_id: str) -> Optional[dict]:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(api_url, json=payload, headers=YTM_HEADERS)
-            if resp.status_code != 200:
-                return None
-            try:
-                data = resp.json()
-            except Exception:
-                print(f"Erreur décodage JSON Innertube browse (CAPTCHA/rate-limit ?)")
-                return None
+        client = get_ytm_http_client()
+        resp = await client.post(api_url, json=payload, headers=YTM_HEADERS, timeout=15.0)
+        if resp.status_code != 200:
+            return None
+        try:
+            data = resp.json()
+        except Exception:
+            print(f"Erreur décodage JSON Innertube browse (CAPTCHA/rate-limit ?)")
+            return None
     except Exception as e:
         print(f"Erreur requête Innertube YTM browse ({browse_id}): {e}")
         return None
@@ -1498,11 +1773,11 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
     }
     
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(url, json=payload, headers=YTM_HEADERS)
-            if resp.status_code != 200:
-                return {"results": [], "artist": artist_name, "error": f"HTTP {resp.status_code}", "official": True}
-            data = resp.json()
+        client = get_ytm_http_client()
+        resp = await client.post(url, json=payload, headers=YTM_HEADERS, timeout=15.0)
+        if resp.status_code != 200:
+            return {"results": [], "artist": artist_name, "error": f"HTTP {resp.status_code}", "official": True}
+        data = resp.json()
     except Exception as e:
         return {"results": [], "artist": artist_name, "error": str(e), "official": True}
 
@@ -1584,6 +1859,7 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
             "id": target_browse_id or title,
             "title": title,
             "artist": artist_name,
+            "artist_browse_id": browse_id,
             "artists": [artist_name] if artist_name else [],
             "album": title,
             "year": year_str,
@@ -1593,52 +1869,51 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
             "thumbnail": thumb_url,
             "type": "album",
             "subtype": subtype,
-            "subtype_explicit": subtype_explicit
+            "subtype_explicit": subtype_explicit,
+            "browse_id": target_browse_id or None
         }
 
-    try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            # 1. Albums complets
-            if album_endpoint and album_endpoint.get("browseId"):
-                p = {
-                    "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": _YTM_CLIENT_VERSION, "hl": "fr", "gl": "FR"}},
-                    "browseId": album_endpoint["browseId"],
-                    "params": album_endpoint.get("params", "")
-                }
-                r = await client.post(url, json=p, headers=YTM_HEADERS)
-                if r.status_code == 200:
-                    d = r.json()
-                    for it in _find_all_key(d, "musicTwoRowItemRenderer"):
-                        item_dict = parse_two_row_item({"musicTwoRowItemRenderer": it}, default_subtype="album")
-                        if item_dict:
-                            item_dict["subtype_explicit"] = True
-                            results.append(item_dict)
-            elif direct_album_items:
-                for it in direct_album_items:
-                    item_dict = parse_two_row_item(it, default_subtype="album")
-                    if item_dict:
-                        item_dict["subtype_explicit"] = True
-                        results.append(item_dict)
+    client = get_ytm_http_client()
 
-            # 2. Singles & EPs
-            if single_endpoint and single_endpoint.get("browseId"):
-                p = {
-                    "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": _YTM_CLIENT_VERSION, "hl": "fr", "gl": "FR"}},
-                    "browseId": single_endpoint["browseId"],
-                    "params": single_endpoint.get("params", "")
-                }
-                r = await client.post(url, json=p, headers=YTM_HEADERS)
+    async def _fetch_section_items(endpoint_obj, direct_items, default_subtype: str, force_explicit: bool) -> list:
+        section_items = []
+        if endpoint_obj and endpoint_obj.get("browseId"):
+            p = {
+                "context": {"client": {"clientName": "WEB_REMIX", "clientVersion": _YTM_CLIENT_VERSION, "hl": "fr", "gl": "FR"}},
+                "browseId": endpoint_obj["browseId"],
+                "params": endpoint_obj.get("params", "")
+            }
+            try:
+                r = await client.post(url, json=p, headers=YTM_HEADERS, timeout=15.0)
                 if r.status_code == 200:
                     d = r.json()
                     for it in _find_all_key(d, "musicTwoRowItemRenderer"):
-                        item_dict = parse_two_row_item({"musicTwoRowItemRenderer": it}, default_subtype="single")
+                        item_dict = parse_two_row_item({"musicTwoRowItemRenderer": it}, default_subtype=default_subtype)
                         if item_dict:
-                            results.append(item_dict)
-            elif direct_single_items:
-                for it in direct_single_items:
-                    item_dict = parse_two_row_item(it, default_subtype="single")
-                    if item_dict:
-                        results.append(item_dict)
+                            if force_explicit:
+                                item_dict["subtype_explicit"] = True
+                            section_items.append(item_dict)
+            except Exception:
+                pass
+        elif direct_items:
+            for it in direct_items:
+                item_dict = parse_two_row_item(it, default_subtype=default_subtype)
+                if item_dict:
+                    if force_explicit:
+                        item_dict["subtype_explicit"] = True
+                    section_items.append(item_dict)
+        return section_items
+
+    try:
+        albums_batch, singles_batch = await asyncio.gather(
+            _fetch_section_items(album_endpoint, direct_album_items, "album", True),
+            _fetch_section_items(single_endpoint, direct_single_items, "single", False),
+            return_exceptions=True
+        )
+        if isinstance(albums_batch, list):
+            results.extend(albums_batch)
+        if isinstance(singles_batch, list):
+            results.extend(singles_batch)
     except Exception:
         pass
 
@@ -1652,9 +1927,12 @@ async def browse_artist_discography(browse_id: str, artist_name: str = "", enric
             seen.add(key)
             deduped.append(it)
 
-    # Enrichissement du nombre de pistes
-    if deduped and enrich:
-        await _enrich_track_counts(deduped)
+    # Enrichissement du nombre de pistes (ou application instantanée du cache si enrich=False)
+    if deduped:
+        if enrich:
+            await _enrich_track_counts(deduped)
+        else:
+            _apply_cached_track_counts(deduped)
 
     return {"results": deduped, "artist": artist_name, "browse_id": browse_id, "official": True}
 

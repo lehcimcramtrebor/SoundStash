@@ -28,8 +28,21 @@ router = APIRouter()
 @router.get("/api/albums")
 async def list_albums():
     temp_dir = Path(config.temp_download_dir)
+    regular_albums = _scan_albums_in_dir(temp_dir, is_external=False)
+
+    ext_dir = temp_dir / "_external"
+    ext_albums = _scan_albums_in_dir(ext_dir, is_external=True) if ext_dir.is_dir() else []
+
+    hors_dir = temp_dir / "_Hors_Analyse"
+    hors_count = sum(1 for f in hors_dir.rglob("*") if f.is_file()) if hors_dir.is_dir() else 0
+
+    combined = regular_albums + ext_albums
+    combined.sort(key=lambda a: a.get("mtime", 0), reverse=True)
     return {
-        "temp_albums": _scan_albums_in_dir(temp_dir)
+        "temp_albums": combined,
+        "external_count": len(ext_albums),
+        "hors_analyse_count": hors_count,
+        "hors_analyse_dir": str(hors_dir.resolve()) if hors_dir.exists() else str(hors_dir)
     }
 
 

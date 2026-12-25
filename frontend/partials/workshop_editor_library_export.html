@@ -1,14 +1,14 @@
-            <!-- ONGLET 2: UNIFORMISER & ÉDITER -->
+            <!-- ONGLET 3 : SAS TEMPORAIRE & ÉDITEUR UNIFIÉ -->
             <section id="tab-editor" class="tab-pane">
                 <div class="card editor-card">
-                    <!-- Sélecteur de source : Dossier Temporaire vs Collection Musicale -->
+                    <!-- Sélecteur de source : Sas temporaire vs Ma Collection vs Ma Vidéothèque vs Jaquettes -->
                     <div class="editor-source-selector-bar" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap;">
                         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
                             <!-- Sources principales -->
                             <div class="source-toggle-group">
-                                <button type="button" id="editor-source-temp-btn" class="source-toggle-btn active" title="Éditer les albums téléchargés dans le dossier temporaire">
+                                <button type="button" id="editor-source-temp-btn" class="source-toggle-btn active" title="Préparer, taguer et intégrer les albums en attente dans le sas temporaire">
                                     <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
-                                    <span>Dossier Temporaire (<span id="editor-temp-count-badge">0</span>)</span>
+                                    <span>Sas temporaire (<span id="editor-temp-count-badge">0</span>)</span>
                                 </button>
                                 <button type="button" id="editor-source-collection-btn" class="source-toggle-btn" title="Gérer et éditer les albums de votre collection">
                                     <span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="14"></span>
@@ -49,21 +49,64 @@
                         </div>
                     </div>
 
+                    <!-- Ruban horizontal visuel du Sas Temporaire (mini-cartes cliquables + carte live en tête) -->
+                    <div id="editor-temp-sas-bar" class="editor-temp-sas-bar" style="display: none;">
+                        <div class="temp-sas-bar-header">
+                            <div class="temp-sas-bar-title-group">
+                                <span class="ui-icon" data-ui-icon="tempFolder" data-ui-icon-size="14"></span>
+                                <span class="temp-sas-bar-title">En attente dans le sas</span>
+                                <button type="button" id="open-hors-analyse-btn" class="btn btn-secondary btn-sm temp-sas-hors-btn" style="display: none;" title="Ouvrir la zone des fichiers non-médias isolés">
+                                    <span class="ui-icon" data-ui-icon="warning" data-ui-icon-size="13"></span>
+                                    <span>Fichiers isolés (<span id="hors-analyse-count">0</span>)</span>
+                                </button>
+                            </div>
+                            <div class="temp-sas-bar-actions">
+                                <button type="button" id="refresh-library-btn" class="btn btn-ghost btn-sm" title="Actualiser le sas temporaire">
+                                    <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="14"></span>
+                                </button>
+                                <button type="button" id="open-temp-folder-btn" class="btn btn-ghost btn-sm" title="Ouvrir le dossier temporaire dans l'Explorateur Windows">
+                                    <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
+                                </button>
+                                <button type="button" id="export-all-editor-btn" class="btn btn-secondary btn-sm" title="Intégrer tous les albums prêts du sas vers Ma Collection">
+                                    <span class="ui-icon" data-ui-icon="check" data-ui-icon-size="14"></span>
+                                    <span id="export-all-editor-label">Tout intégrer</span>
+                                </button>
+                                <button type="button" id="clear-temp-btn" class="btn btn-danger-subtle btn-sm" title="Vider l'intégralité du sas temporaire">
+                                    <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14"></span>
+                                    <span>Vider le sas</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="temp-albums-ribbon" id="temp-albums-grid"></div>
+                    </div>
+
+                    <!-- État vide guidé du Sas Temporaire (remplace le formulaire grisé mort) -->
+                    <div id="editor-temp-empty-state" class="editor-temp-empty-state" style="display: none;">
+                        <div class="temp-empty-icon-ring">
+                            <span class="ui-icon" data-ui-icon="tempFolder" data-ui-icon-size="28"></span>
+                        </div>
+                        <h3 class="temp-empty-title">Le sas temporaire est vide</h3>
+                        <p class="temp-empty-desc">
+                            Vos albums téléchargés ou importés apparaissent ici pour être vérifiés et intégrés en 1 clic dans votre collection.
+                        </p>
+                        <div class="temp-empty-actions">
+                            <button type="button" id="btn-empty-sas-go-search" class="btn btn-primary">
+                                <span class="ui-icon" data-ui-icon="search" data-ui-icon-size="15"></span>
+                                <span>Rechercher en ligne</span>
+                            </button>
+                            <button type="button" id="btn-empty-sas-go-download" class="btn btn-secondary">
+                                <span class="ui-icon" data-ui-icon="import" data-ui-icon-size="15"></span>
+                                <span>Coller une URL / Importer</span>
+                            </button>
+                            <button type="button" id="btn-empty-sas-go-collection" class="btn btn-secondary">
+                                <span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="15"></span>
+                                <span>Éditer un album de Ma Collection</span>
+                            </button>
+                        </div>
+                    </div>
+
                     <!-- Vue Éditeur Unitaire (Album individuel) -->
                     <div id="editor-single-view">
-                    <!-- Navigation multi-albums -->
-                    <div class="album-nav-bar" id="album-nav-bar" style="display:none;">
-                        <div class="album-nav-controls" id="album-nav-controls">
-                            <button type="button" id="album-nav-prev" class="btn btn-nav" title="Album précédent (Raccourci: Alt + Gauche)">◀</button>
-                            <button type="button" id="album-nav-next" class="btn btn-nav" title="Album suivant (Raccourci: Alt + Droite)">▶</button>
-                        </div>
-                        <div id="album-nav-indicator">
-                            <span class="album-nav-badge">1 / 1</span>
-                            <span class="album-nav-sep">—</span>
-                            <span class="album-nav-title">Album</span>
-                        </div>
-                        <button type="button" id="album-nav-pos-btn" class="btn-nav-pos" title="Changer l'alignement des flèches (Gauche / Droite)">⇄ Flèches à droite</button>
-                    </div>
                     <div class="editor-header">
                         <div class="album-cover-box">
                             <span id="editor-type-badge-preview" class="player-card-type-badge badge-album" title="Aperçu du badge tel qu'il apparaîtra dans votre collection (cliquez pour basculer)" style="cursor: pointer; pointer-events: auto;">ALBUM</span>
@@ -76,30 +119,39 @@
                         <div class="album-meta-fields">
                             <div class="editor-header-top-block">
                                 <div class="editor-title-row">
-                                    <h2 class="card-title" id="editor-album-title" style="margin-bottom: 0;">Sélectionnez un album</h2>
-                                    <span id="editor-album-tag-status" class="badge badge-idle">Temporaire</span>
-                                </div>
-                                <p class="text-muted" id="editor-album-path" style="margin: 0; font-family: var(--font-mono); font-size: 0.8rem;">Aucun dossier chargé</p>
-                                <div class="editor-type-row">
-                                    <div class="type-toggle-group" id="editor-type-toggle">
-                                        <button type="button" id="toggle-type-auto-btn" class="type-toggle-btn active" title="Détection automatique renforcée (Auto)"><span class="ui-icon" data-ui-icon="bot" data-ui-icon-size="13"></span><span>Auto</span></button>
-                                        <button type="button" id="toggle-type-album-btn" class="type-toggle-btn" title="Traiter comme un Album Studio officiel (titres purs, sans suffixes)"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13"></span><span>Album</span></button>
-                                        <button type="button" id="toggle-type-single-btn" class="type-toggle-btn" title="Traiter comme un Single ou EP (1 à 3 titres ou tag [Single])"><span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span><span>Single</span></button>
-                                        <button type="button" id="toggle-type-rip-btn" class="type-toggle-btn" title="Traiter comme un Rip Audio vidéo (contenu dans 'Singles &amp; Rips')"><span class="ui-icon" data-ui-icon="rip" data-ui-icon-size="13"></span><span>Rip Audio</span></button>
-                                        <button type="button" id="toggle-type-playlist-btn" class="type-toggle-btn" title="Traiter comme une Playlist (dossier Playlist dédié, badges [Playlist])"><span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="13"></span><span>Playlist</span></button>
-                                        <button type="button" id="toggle-type-concert-btn" class="type-toggle-btn" title="Traiter comme un Concert ou Live (rangé dans Artiste / Concerts)"><span class="ui-icon" data-ui-icon="concerts" data-ui-icon-size="13"></span><span>Concert</span></button>
-                                        <button type="button" id="toggle-type-video-btn" class="type-toggle-btn" title="Traiter comme un Clip Vidéo (exporté dans votre Vidéothèque)"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13"></span><span>Clip Vidéo</span></button>
+                                    <div class="editor-title-heading-group">
+                                        <h2 class="card-title" id="editor-album-title" style="margin-bottom: 0;">Sélectionnez un album</h2>
+                                        <span id="editor-album-tag-status" class="badge badge-idle">Sas temporaire</span>
+                                    </div>
+                                    <!-- Sélecteur compact unique de type (remplace les 7 pilules permanentes) -->
+                                    <div class="editor-type-dropdown" id="editor-type-toggle">
+                                        <button type="button" id="editor-type-selector-btn" class="editor-type-dropdown-btn" aria-haspopup="menu" aria-expanded="false" title="Définir ou forcer le type de sortie">
+                                            <span class="ui-icon" id="editor-type-selector-icon" data-ui-icon="bot" data-ui-icon-size="13"></span>
+                                            <span class="editor-type-prefix">Type :</span>
+                                            <strong id="editor-type-current-label">Auto</strong>
+                                            <span class="ui-icon editor-type-caret" data-ui-icon="chevronDown" data-ui-icon-size="12"></span>
+                                        </button>
+                                        <div id="editor-type-dropdown-menu" class="editor-type-dropdown-menu" role="menu" style="display: none;">
+                                            <button type="button" id="toggle-type-auto-btn" class="type-toggle-btn active" role="menuitem" title="Détection automatique renforcée (Auto)"><span class="ui-icon" data-ui-icon="bot" data-ui-icon-size="13"></span><span>Auto</span></button>
+                                            <button type="button" id="toggle-type-album-btn" class="type-toggle-btn" role="menuitem" title="Traiter comme un Album Studio officiel (titres purs, sans suffixes)"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13"></span><span>Album</span></button>
+                                            <button type="button" id="toggle-type-single-btn" class="type-toggle-btn" role="menuitem" title="Traiter comme un Single ou EP (1 à 3 titres ou tag [Single])"><span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span><span>Single</span></button>
+                                            <button type="button" id="toggle-type-rip-btn" class="type-toggle-btn" role="menuitem" title="Traiter comme un Rip Audio vidéo (contenu dans 'Singles &amp; Rips')"><span class="ui-icon" data-ui-icon="rip" data-ui-icon-size="13"></span><span>Rip Audio</span></button>
+                                            <button type="button" id="toggle-type-playlist-btn" class="type-toggle-btn" role="menuitem" title="Traiter comme une Playlist (dossier Playlist dédié, badges [Playlist])"><span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="13"></span><span>Playlist</span></button>
+                                            <button type="button" id="toggle-type-concert-btn" class="type-toggle-btn" role="menuitem" title="Traiter comme un Concert ou Live (rangé dans Artiste / Concerts)"><span class="ui-icon" data-ui-icon="concerts" data-ui-icon-size="13"></span><span>Concert</span></button>
+                                            <button type="button" id="toggle-type-video-btn" class="type-toggle-btn" role="menuitem" title="Traiter comme un Clip Vidéo (exporté dans votre Vidéothèque)"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13"></span><span>Clip Vidéo</span></button>
+                                        </div>
                                     </div>
                                 </div>
+                                <p class="text-muted" id="editor-album-path" style="margin: 0; font-family: var(--font-mono); font-size: 0.78rem;">Aucun dossier chargé</p>
                             </div>
-                            
+
                             <!-- Bandeau d'information Mode Fichier Unique / Vidéo -->
                             <div id="editor-video-mode-banner" class="alert-banner alert-info" style="display: none; align-items: center; margin-bottom: 14px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 8px; padding: 10px 14px;">
-                                <div style="display: flex; align-items: center; gap: 10px; font-size: 0.88rem; color: #fca5a5;">
-                                    <span style="font-size: 1.25rem;">🎬</span>
+                                <div style="display: flex; align-items: center; gap: 10px; font-size: 0.88rem; color: var(--text-main);">
+                                    <span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="18" style="color: var(--accent); flex-shrink: 0;"></span>
                                     <div>
                                         <strong>Mode Fichier Unique Vidéo activé</strong>
-                                        <div style="font-size: 0.8rem; color: var(--text-muted, #a6adc8); margin-top: 2px;">
+                                        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">
                                             Taguage simplifié : seul l'<strong>Artiste</strong> (dossier de destination) et le <strong>Titre / Nom du fichier</strong> sont requis. Les numéros de pistes et métadonnées d'albums complexes sont désactivés.
                                         </div>
                                     </div>
@@ -133,15 +185,10 @@
                                 </div>
                                 <div class="form-group col" id="editor-group-album-genre">
                                     <label for="edit-album-genre">Genre :</label>
-                                    <div class="input-with-button">
+                                    <div class="genre-input-inline-wrap">
                                         <input type="text" id="edit-album-genre" list="genres-datalist" autocomplete="off" placeholder="Ex: Variété française, Pop, Rock...">
-                                        <button type="button" id="detect-genre-btn" class="btn btn-secondary" title="Rechercher et détecter automatiquement le genre officiel via iTunes / MusicBrainz" style="white-space: nowrap; font-size: 0.82rem; padding: 0 10px;">
-                                            <span class="ui-icon" data-ui-icon="search" data-ui-icon-size="13"></span>
-                                            <span>Détecter</span>
-                                        </button>
-                                        <button type="button" id="apply-genre-to-all-btn" class="btn btn-secondary" title="Appliquer ce genre à toutes les pistes du tableau ci-dessous" style="white-space: nowrap; font-size: 0.82rem; padding: 0 10px;">
-                                            <span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13"></span>
-                                            <span>Appliquer à tous</span>
+                                        <button type="button" id="detect-genre-btn" class="btn-inline-detect-genre" title="Détecter automatiquement le genre officiel via iTunes / MusicBrainz" aria-label="Détecter automatiquement le genre">
+                                            <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14"></span>
                                         </button>
                                     </div>
                                     <datalist id="genres-datalist">
@@ -167,82 +214,95 @@
                                 </div>
                             </div>
 
-                            <!-- Rangée 1 : Outils d'inspection, d'enrichissement & Gestion temporaire -->
-                            <div class="editor-tools-bar">
-                                <div class="editor-tools-group-left">
-                                    <button id="editor-play-album-btn" class="btn btn-secondary btn-sm" title="Écouter cet album dans le Lecteur Audio" style="display: inline-flex; align-items: center; gap: 5px;">
-                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
-                                        Écouter l'album
+                            <!-- Rangée 1 : Actions principales claires (flux naturel) -->
+                            <div class="editor-actions-bar">
+                                <div class="editor-actions-group-left">
+                                    <button type="button" id="editor-play-album-btn" class="btn btn-secondary btn-sm" title="Écouter cet album dans le Lecteur Audio">
+                                        <span class="ui-icon" data-ui-icon="play" data-ui-icon-size="14"></span>
+                                        <span>Écouter</span>
                                     </button>
-                                    <button id="musicbrainz-magic-tag-btn" class="btn btn-primary btn-sm" title="Identifier l'album sur MusicBrainz et récupérer automatiquement tous les tags officiels (titres propres, featurings, année, genre, numérotation séquentielle continue)" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
-                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M7.5 5.6L5 7l1.4-2.5L5 2l2.5 1.4L10 2l-1.4 2.5L10 7 7.5 5.6zm12 9.8L22 14l-1.4 2.5L22 19l-2.5-1.4L17 19l1.4-2.5L17 14l2.5 1.4zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5L22 2zm-7.63 5.29c-.39-.39-1.02-.39-1.41 0L1.29 18.96c-.39.39-.39 1.02 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05c.39-.39.39-1.02 0-1.41l-2.33-2.35zm-1.06 3.53l-1.41-1.41 1.41-1.41 1.41 1.41-1.41 1.41z"/></svg>
-                                        <span>Tags MusicBrainz</span>
+                                    <button type="button" id="apply-uniform-btn" class="btn btn-secondary btn-sm" title="Sauvegarder les tags (titres, artistes, album) et renommer les fichiers">
+                                        <span class="ui-icon" data-ui-icon="save" data-ui-icon-size="14"></span>
+                                        <span>Sauvegarder les tags</span>
                                     </button>
-                                    <button id="musicbrainz-lookup-btn" class="btn btn-secondary btn-sm" title="Récupérer uniquement les crédits feat. depuis MusicBrainz et les appliquer aux pistes" style="display: none;">
-                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-                                        feat. MusicBrainz
-                                    </button>
-                                    <button id="open-folder-btn" class="btn btn-secondary btn-sm" title="Ouvrir le dossier dans l'explorateur">
-                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
-                                        Ouvrir Dossier
+                                    <span id="editor-dirty-indicator" class="badge badge-warning" style="display:none; gap: 5px; align-items: center;">
+                                        <span class="ui-icon" data-ui-icon="warning" data-ui-icon-size="12"></span>
+                                        <span>Non sauvegardé</span>
+                                    </span>
+                                    <button type="button" class="btn btn-ghost btn-sm" id="editor-reset-draft-btn" style="display:none; padding: 3px 8px; font-size: 0.78rem; gap: 4px; align-items: center;" title="Rétablir les tags d'origine du disque et annuler le brouillon">
+                                        <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="13"></span>
+                                        <span>Rétablir l'original</span>
                                     </button>
                                 </div>
-                                <div class="editor-tools-group-right">
-                                    <button id="delete-current-album-btn" class="btn btn-danger-subtle btn-sm" title="Supprimer cet album du dossier temporaire">
-                                        <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-                                        <span id="delete-current-album-label">Supprimer (Temp)</span>
+                                <div class="editor-actions-group-right">
+                                    <button type="button" id="btn-editor-export-cart" class="btn btn-secondary btn-sm" style="display: none;" title="Ajouter cet album ou vidéo au panier d'export externe (USB / baladeur)">
+                                        <span class="ui-icon" data-ui-icon="export" data-ui-icon-size="14"></span>
+                                        <span>Export USB</span>
+                                    </button>
+                                    <button type="button" id="delete-current-album-btn" class="btn btn-danger-subtle btn-sm" title="Supprimer cet album du sas temporaire">
+                                        <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14"></span>
+                                        <span id="delete-current-album-label">Supprimer</span>
+                                    </button>
+                                    <!-- Action directe rapide Vidéothèque (affiché en mode Vidéo) -->
+                                    <button type="button" id="direct-video-export-btn" class="btn btn-primary" style="display: none;" title="Intégrer directement cette vidéo dans votre Vidéothèque sous le dossier de l'artiste">
+                                        <span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="16"></span>
+                                        <span>Ranger dans la Vidéothèque</span>
+                                    </button>
+                                    <!-- Unique CTA primaire en mode Sas Temporaire : Intégration en 1 clic -->
+                                    <button type="button" id="open-export-modal-btn" class="btn btn-primary editor-primary-integrate-btn" title="Intégrer directement cet album finalisé dans Ma Collection">
+                                        <span class="ui-icon" data-ui-icon="check" data-ui-icon-size="16"></span>
+                                        <span>Intégrer dans Ma Collection</span>
                                     </button>
                                 </div>
                             </div>
 
-                            <hr class="editor-divider">
-
-                            <!-- Rangée 2 : Actions principales de validation et d'export -->
-                            <div class="editor-actions-bar">
-                                <div class="editor-actions-group-left">
-                                    <button id="apply-uniform-btn" class="btn btn-success" title="Sauvegarder les tags (titres, artistes, album) et renommer les fichiers">
-                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg>
-                                        Sauvegarder les tags
+                            <!-- Divulgation progressive : barre repliable Outils avancés (fermée par défaut) -->
+                            <div class="editor-advanced-tools-wrap" id="editor-advanced-tools-wrap">
+                                <button type="button" id="editor-advanced-tools-toggle" class="editor-advanced-tools-toggle" aria-expanded="false" aria-controls="editor-advanced-tools-panel">
+                                    <span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="13"></span>
+                                    <span>Outils avancés</span>
+                                    <span class="ui-icon adv-tools-caret" data-ui-icon="chevronDown" data-ui-icon-size="13"></span>
+                                </button>
+                                <div id="editor-advanced-tools-panel" class="editor-advanced-tools-panel" style="display: none;">
+                                    <button type="button" id="musicbrainz-magic-tag-btn" class="btn btn-secondary btn-sm" title="Identifier l'album sur MusicBrainz et récupérer automatiquement tous les tags officiels">
+                                        <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14"></span>
+                                        <span>Tags MusicBrainz</span>
                                     </button>
-                                    <span id="editor-dirty-indicator" class="badge badge-warning" style="display:none;">⚠ Non sauvegardé</span>
-                                    <button type="button" class="btn btn-ghost btn-sm" id="editor-reset-draft-btn" style="display:none; padding: 3px 8px; font-size: 0.78rem; gap: 4px; align-items: center;" title="Rétablir les tags d'origine du disque et annuler le brouillon">
-                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z"/></svg>
-                                        Rétablir l'original
+                                    <button type="button" id="musicbrainz-lookup-btn" class="btn btn-secondary btn-sm" title="Récupérer uniquement les crédits feat. depuis MusicBrainz et les appliquer aux pistes" style="display: none;">
+                                        <span class="ui-icon" data-ui-icon="music" data-ui-icon-size="14"></span>
+                                        <span>feat. MusicBrainz</span>
                                     </button>
-                                </div>
-                                <div class="editor-actions-group-right">
-                                    <!-- Action directe rapide Vidéothèque (affiché en mode Vidéo) -->
-                                    <button id="direct-video-export-btn" class="btn btn-primary" style="display: none;" title="Ranger directement cette vidéo dans votre Vidéothèque sous le dossier de l'artiste">
-                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"/></svg>
-                                        <span>Ranger dans la Vidéothèque</span>
+                                    <button type="button" id="editor-detect-year-btn" class="btn btn-secondary btn-sm" title="Détecter et renseigner l'année officielle de sortie via MusicBrainz / iTunes">
+                                        <span class="ui-icon" data-ui-icon="calendar" data-ui-icon-size="14"></span>
+                                        <span>Années officielles</span>
                                     </button>
-                                    <button id="open-export-modal-btn" class="btn btn-primary" title="Exporter cet album finalisé vers votre bibliothèque musicale">
-                                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
-                                        Exporter l'Album
+                                    <button type="button" id="apply-genre-to-all-btn" class="btn btn-secondary btn-sm" title="Appliquer le genre global à toutes les pistes du tableau">
+                                        <span class="ui-icon" data-ui-icon="layers" data-ui-icon-size="14"></span>
+                                        <span>Appliquer genre à tous</span>
                                     </button>
-                                    <button type="button" id="btn-editor-export-cart" class="btn btn-secondary" title="Ajouter cet album ou vidéo au panier d'exportation de l'Atelier">
-                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-                                        Panier d'export
+                                    <button type="button" id="open-folder-btn" class="btn btn-secondary btn-sm" title="Ouvrir le dossier dans l'explorateur Windows">
+                                        <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
+                                        <span>Ouvrir le dossier</span>
                                     </button>
-                                    <button id="export-all-editor-btn" class="btn btn-secondary" title="Exporter tous les albums du dossier temporaire">
-                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
-                                        Tout exporter
+                                    <button type="button" id="toggle-expert-track-cols-btn" class="btn btn-secondary btn-sm" aria-pressed="false" title="Afficher ou masquer les colonnes expertes Genre par piste et Fichier actuel">
+                                        <span class="ui-icon" data-ui-icon="columns" data-ui-icon-size="14"></span>
+                                        <span>Colonnes Genre &amp; Fichier</span>
                                     </button>
                                 </div>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Panneau d'Export Déroulant -->
+                    <!-- Panneau d'Intégration / Destination manuelle (déplié uniquement si bibliothèque non configurée ou conflit manuel) -->
                     <div id="export-panel" class="export-box" style="display: none;">
-                        <h3 class="export-title" id="export-panel-title">Export Finalisé : <code>Artiste / Album / Pistes</code></h3>
-                        <p class="text-muted" id="export-panel-desc" style="font-size: 0.85rem; margin-bottom: 12px;">L'album sera copié ou déplacé dans la structure hiérarchique propre selon les métadonnées définies ci-dessus.</p>
+                        <h3 class="export-title" id="export-panel-title">Intégration Finalisée : <code>Artiste / Album / Pistes</code></h3>
+                        <p class="text-muted" id="export-panel-desc" style="font-size: 0.85rem; margin-bottom: 12px;">L'album sera intégré dans la structure hiérarchique propre selon les métadonnées définies ci-dessus.</p>
 
                         <!-- Prévisualisation intelligente de l'export -->
                         <div id="smart-export-preview-card" style="display: none; background: var(--accent-subtle); border: 1px solid var(--accent-border); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px;">
                             <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
                                 <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="15" style="color: var(--accent);"></span>
-                                <strong style="color: var(--accent-text, var(--accent)); font-size: 0.9rem;">Exportation Intelligente vers votre collection :</strong>
+                                <strong style="color: var(--accent-text, var(--accent)); font-size: 0.9rem;">Intégration Intelligente vers Ma Collection :</strong>
                             </div>
                             <p id="smart-export-dest-text" style="font-family: var(--font-mono, monospace); font-size: 0.82rem; margin: 0; color: var(--text-main); word-break: break-all;"></p>
                             <div id="smart-export-conflict-alert" style="display: none; margin-top: 10px; padding: 10px; background: rgba(249, 226, 175, 0.1); border: 1px solid var(--warning, #f9e2af); border-radius: 6px;">
@@ -287,19 +347,20 @@
                                     Musique
                                 </button>
                             </div>
-                            <p id="editor-export-dest-smart-hint" style="display: none; font-size: 0.82rem; margin-top: 6px; color: var(--accent, #89b4fa);">
-                                🔒 Destination gérée automatiquement par l'Export Intelligent vers votre collection (détails ci-dessus).
+                            <p id="editor-export-dest-smart-hint" style="display: none; font-size: 0.82rem; margin-top: 6px; color: var(--accent-text, var(--accent)); align-items: center; gap: 6px;">
+                                <span class="ui-icon" data-ui-icon="shield" data-ui-icon-size="13"></span>
+                                <span>Destination gérée automatiquement vers votre collection (détails ci-dessus).</span>
                             </p>
                         </div>
                         <div class="form-options">
                             <label class="checkbox-label">
                                 <input type="checkbox" id="delete-temp-checkbox" checked>
-                                <span>Supprimer le dossier temporaire de travail après export réussi</span>
+                                <span>Retirer du sas temporaire après intégration réussie</span>
                             </label>
                         </div>
                         <div style="display: flex; gap: 10px; margin-top: 14px;">
                             <button id="confirm-export-btn" class="btn btn-success">
-                                Confirmer l'Exportation
+                                Confirmer l'intégration
                             </button>
                             <button id="cancel-export-btn" class="btn btn-secondary">
                                 Annuler
@@ -324,17 +385,17 @@
                         </button>
                     </div>
 
-                    <!-- Tableau des pistes -->
+                    <!-- Tableau des pistes (colonnes expertes Genre par piste & Fichier actuel masquées par défaut) -->
                     <div class="tracks-table-container">
-                        <table class="tracks-table">
+                        <table id="editor-tracks-table" class="tracks-table hide-expert-cols">
                             <thead>
                                 <tr>
                                     <th id="th-track-num" style="width: 75px;">N° Piste</th>
-                                    <th id="th-track-title" style="width: 28%; min-width: 180px;">Titre</th>
-                                    <th id="th-track-artist" style="width: 20%; min-width: 140px;">Artiste</th>
-                                    <th id="th-track-genre" style="width: 220px; min-width: 180px;">Genre</th>
-                                    <th>Fichier Actuel</th>
-                                    <th style="width: 110px; text-align: center;">Actions</th>
+                                    <th id="th-track-title" style="width: 44%; min-width: 180px;">Titre</th>
+                                    <th id="th-track-artist" style="width: 34%; min-width: 140px;">Artiste</th>
+                                    <th id="th-track-genre" class="col-expert-genre" style="width: 200px; min-width: 160px;">Genre</th>
+                                    <th id="th-track-filename" class="col-expert-file">Fichier Actuel</th>
+                                    <th style="width: 96px; text-align: center;">Actions</th>
                                 </tr>
                             </thead>
                             <tbody id="tracks-table-body">
@@ -502,76 +563,7 @@
                 </div>
             </section>
 
-            <!-- ONGLET 3: BIBLIOTHÈQUE & EXPORTS -->
-            <section id="tab-library" class="tab-pane">
-                <!-- Section A: Temporaires -->
-                <div class="card">
-                    <div class="library-header-wrap">
-                        <div>
-                            <h2 class="card-title" style="margin-bottom: 4px;">Dossier Temporaire (En cours de traitement)</h2>
-                            <p class="text-muted" style="font-size: 0.85rem;">Albums téléchargés dans <code>temp_downloads/</code> attendant d'être uniformisés et exportés.</p>
-                        </div>
-                        <div class="library-actions-group">
-                            <button type="button" id="refresh-library-btn" class="btn btn-secondary btn-sm" title="Actualiser la liste">
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-                                Actualiser
-                            </button>
-                            <button type="button" id="open-temp-folder-btn" class="btn btn-secondary btn-sm" title="Ouvrir le dossier temporaire dans l'Explorateur Windows">
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
-                                Ouvrir dossier
-                            </button>
-                            <button id="export-all-btn" class="btn btn-success btn-sm" title="Exporter tous les albums temporaires d'un coup vers votre dossier final">
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg>
-                                Tout exporter
-                            </button>
-                            <button id="clear-temp-btn" class="btn btn-danger-subtle btn-sm" title="Vider l'intégralité du dossier temporaire">
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
-                                Vider temporaire
-                            </button>
-                        </div>
-                    </div>
-                    <div class="albums-grid" id="temp-albums-grid" style="margin-top: 16px;">
-                        <p class="text-muted">Chargement...</p>
-                    </div>
-                </div>
-
-                <!-- Section B: Contenus Externes & Imports Locaux -->
-                <div class="card" id="external-temp-card" style="margin-top: 24px;">
-                    <div class="library-header-wrap">
-                        <div>
-                            <div style="display: flex; align-items: center; gap: 8px;">
-                                <h2 class="card-title" style="margin-bottom: 0; display: inline-flex; align-items: center; gap: 8px;">
-                                    <span class="ui-icon" data-ui-icon="globe" data-ui-icon-size="18" style="color: var(--accent);"></span>
-                                    <span>Contenus Externes &amp; Imports Locaux</span>
-                                </h2>
-                                <span id="external-count-badge" class="badge badge-sm" style="display: none; background: var(--accent); color: #ffffff; font-weight: 600;">0</span>
-                            </div>
-                            <p class="text-muted" style="font-size: 0.85rem; margin-top: 4px;">
-                                Téléchargements tiers (SoundCloud, Bandcamp, Dailymotion...) et fichiers importés localement. 
-                                <span style="color: var(--accent-text, var(--accent)); font-weight: 500;">Artiste et Titre requis</span> pour exporter vers votre bibliothèque musicale.
-                            </p>
-                        </div>
-                        <div class="library-actions-group">
-                            <button type="button" id="refresh-external-btn" class="btn btn-secondary btn-sm" title="Actualiser la liste des contenus externes">
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>
-                                Actualiser
-                            </button>
-                            <button type="button" id="open-external-folder-btn" class="btn btn-secondary btn-sm" title="Ouvrir le dossier des contenus externes dans l'Explorateur">
-                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
-                                Ouvrir dossier
-                            </button>
-                            <button type="button" id="open-hors-analyse-btn" class="btn btn-secondary btn-sm" style="display: none; border-color: var(--warning, #f59e0b); color: var(--warning, #f59e0b);" title="Ouvrir la zone des fichiers non-médias isolés">
-                                ⚠️ Fichiers isolés (<span id="hors-analyse-count">0</span>)
-                            </button>
-                        </div>
-                    </div>
-                    <div class="albums-grid" id="external-albums-grid" style="margin-top: 16px;">
-                        <p class="text-muted">Aucun contenu externe en attente.</p>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ONGLET 4: EXPORTATION & BALADEUR (AUDIO & VIDÉO) v5.0.1 -->
+            <!-- ONGLET 4 : EXPORT USB / EXTERNE & BALADEUR -->
             <section id="tab-export" class="tab-pane">
                 <div class="card export-card">
                     <!-- En-tête -->
@@ -579,9 +571,9 @@
                         <div class="export-title-group">
                             <h2>
                                 <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-                                Exportation &amp; Baladeur
+                                Export USB / Externe &amp; Baladeur
                             </h2>
-                            <p>Exportez facilement vos albums, morceaux et vidéos vers une clé USB, un dossier de sauvegarde ou un baladeur.</p>
+                            <p>Copiez ou convertissez vos albums, morceaux et vidéos vers une clé USB, un dossier externe ou un baladeur (distinct de l'intégration dans Ma Collection).</p>
                         </div>
                         <div style="display: flex; align-items: center; gap: 10px;">
                             <label class="export-radio-label export-all-lib-pill">

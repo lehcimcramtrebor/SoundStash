@@ -87,26 +87,10 @@ window.getTempLiveDownloadState = getTempLiveDownloadState;
 
 function _ensureEmptyStateInTempGrid(tempGrid) {
     if (!tempGrid) return;
-    const hasTempCards = Boolean(tempGrid.querySelector(".album-card-temp"));
-    const hasLiveCard = Boolean(tempGrid.querySelector("#temp-live-download-card"));
     const existingEmpty = tempGrid.querySelector(".empty-state");
-    if (!hasTempCards && !hasLiveCard) {
-        if (!existingEmpty) {
-            const emptyDiv = document.createElement("div");
-            emptyDiv.className = "empty-state";
-            emptyDiv.innerHTML = `
-                <div class="empty-state-icon">
-                    <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor">
-                        <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/>
-                    </svg>
-                </div>
-                <h3 class="empty-state-title">Aucun album en attente</h3>
-                <p class="empty-state-desc">Vos téléchargements apparaîtront ici pour être uniformisés et exportés vers votre bibliothèque.</p>
-            `;
-            tempGrid.appendChild(emptyDiv);
-        }
-    } else if (existingEmpty) {
-        existingEmpty.remove();
+    if (existingEmpty) existingEmpty.remove();
+    if (typeof window.updateEditorTempViewVisibility === "function") {
+        window.updateEditorTempViewVisibility();
     }
 }
 
@@ -120,9 +104,7 @@ function renderTempLiveDownloadCardInGrid(gridEl = null) {
         if (liveCard) {
             liveCard.remove();
         }
-        if (tempGrid.dataset.initialized === "1") {
-            _ensureEmptyStateInTempGrid(tempGrid);
-        }
+        _ensureEmptyStateInTempGrid(tempGrid);
         return;
     }
 
@@ -138,8 +120,8 @@ function renderTempLiveDownloadCardInGrid(gridEl = null) {
     if (!liveCard) {
         const wrapper = document.createElement("div");
         wrapper.innerHTML = `
-            <div id="temp-live-download-card" class="album-card album-card-temp-live">
-                <div>
+            <div id="temp-live-download-card" class="album-card album-card-temp-live temp-ribbon-live-card">
+                <div class="temp-live-card-main">
                     <div class="temp-live-dl-header">
                         <span class="temp-live-dl-pill">
                             <span class="temp-live-dl-dot"></span>
@@ -153,7 +135,7 @@ function renderTempLiveDownloadCardInGrid(gridEl = null) {
                         <div class="temp-live-dl-progress-fill"></div>
                     </div>
                 </div>
-                <div class="album-card-actions">
+                <div class="album-card-actions temp-live-card-actions">
                     <button type="button" class="btn btn-secondary btn-sm btn-temp-live-details"></button>
                     <button type="button" class="btn btn-danger-subtle btn-sm btn-temp-live-cancel"></button>
                 </div>
@@ -182,6 +164,10 @@ function renderTempLiveDownloadCardInGrid(gridEl = null) {
         tempGrid.insertBefore(liveCard, tempGrid.firstChild);
     } else if (tempGrid.firstElementChild !== liveCard) {
         tempGrid.insertBefore(liveCard, tempGrid.firstChild);
+    }
+
+    if (typeof window.updateEditorTempViewVisibility === "function") {
+        window.updateEditorTempViewVisibility();
     }
 
     const phaseLabelEl = liveCard.querySelector(".temp-live-dl-phase-label");

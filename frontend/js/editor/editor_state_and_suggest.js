@@ -101,11 +101,41 @@ async function loadCollectionAlbumsForEditor() {
     }
 }
 
+function updateEditorTempViewVisibility() {
+    const isTempSource = (window.editorSourceMode === "temp");
+    const isSingleMode = (window.editorWorkMode !== "batch");
+    const sasBar = document.getElementById("editor-temp-sas-bar");
+    const emptyState = document.getElementById("editor-temp-empty-state");
+    const singleView = document.getElementById("editor-single-view");
+    const tempGrid = document.getElementById("temp-albums-grid");
+
+    const tempCount = Array.isArray(window.tempAlbumsList) ? window.tempAlbumsList.length : 0;
+    const liveState = (typeof window.getTempLiveDownloadState === "function") ? window.getTempLiveDownloadState() : null;
+    const hasLiveDownload = Boolean((liveState && liveState.active) || (tempGrid && tempGrid.querySelector("#temp-live-download-card")));
+    const hasActiveAlbum = Boolean(window.currentAlbumPath);
+
+    if (isTempSource && isSingleMode) {
+        if (sasBar) {
+            sasBar.style.display = (tempCount > 0 || hasLiveDownload) ? "block" : "none";
+        }
+        const showGuidedEmpty = (!hasActiveAlbum && tempCount === 0);
+        if (emptyState) {
+            emptyState.style.display = showGuidedEmpty ? "flex" : "none";
+        }
+        if (singleView) {
+            singleView.style.display = showGuidedEmpty ? "none" : "block";
+        }
+    } else {
+        if (sasBar) sasBar.style.display = "none";
+        if (emptyState) emptyState.style.display = "none";
+    }
+}
+window.updateEditorTempViewVisibility = updateEditorTempViewVisibility;
+
 function updateEditorSourceModeUI() {
     const tempBtn = document.getElementById("editor-source-temp-btn");
     const colBtn = document.getElementById("editor-source-collection-btn");
     const videosBtn = document.getElementById("editor-source-videos-btn");
-    const genresBtn = document.getElementById("editor-source-genres-btn");
     const coversBtn = document.getElementById("editor-source-covers-btn");
 
     const workmodeGroup = document.getElementById("editor-workmode-group");
@@ -120,11 +150,15 @@ function updateEditorSourceModeUI() {
     const deleteBtn = document.getElementById("delete-current-album-btn");
     const deleteLabel = document.getElementById("delete-current-album-label");
     const openExportBtn = document.getElementById("open-export-modal-btn");
+    const exportCartBtn = document.getElementById("btn-editor-export-cart");
     const exportAllBtn = document.getElementById("export-all-editor-btn");
     const exportPanel = document.getElementById("export-panel");
-    const navBar = document.getElementById("album-nav-bar");
     const statusBadge = document.getElementById("editor-album-tag-status");
     const applyBtn = document.getElementById("apply-uniform-btn");
+
+    const _saveIcon = (typeof window.getUiIconSvg === "function")
+        ? `<span class="ui-icon">${window.getUiIconSvg("save", 14)}</span>`
+        : "";
 
     window.editorSourceMode = window.editorSourceMode || (isCollectionEditorMode ? "collection" : "temp");
     window.editorWorkMode = window.editorWorkMode || "single";
@@ -149,7 +183,6 @@ function updateEditorSourceModeUI() {
     if (colBtn) colBtn.classList.toggle("active", isColSource);
     if (videosBtn) videosBtn.classList.toggle("active", isVideosSource);
     if (coversBtn) coversBtn.classList.toggle("active", isCoversSource);
-    if (genresBtn) genresBtn.classList.toggle("active", isBatchMode);
 
     if (workmodeGroup) {
         workmodeGroup.style.display = (isTempSource || isColSource) ? "inline-flex" : "none";
@@ -166,13 +199,14 @@ function updateEditorSourceModeUI() {
     if (isCoversSource) {
         if (deleteBtn) deleteBtn.style.display = "none";
         if (openExportBtn) openExportBtn.style.display = "none";
+        if (exportCartBtn) exportCartBtn.style.display = "none";
         if (exportAllBtn) exportAllBtn.style.display = "none";
         if (exportPanel) exportPanel.style.display = "none";
-        if (navBar) navBar.style.display = "none";
         if (statusBadge) {
             statusBadge.className = "badge badge-warning";
-            statusBadge.textContent = "🖼️ Galerie Jaquettes";
+            statusBadge.textContent = "Galerie Jaquettes";
         }
+        updateEditorTempViewVisibility();
         return;
     }
 
@@ -191,13 +225,14 @@ function updateEditorSourceModeUI() {
     if (isBatchMode) {
         if (deleteBtn) deleteBtn.style.display = "none";
         if (openExportBtn) openExportBtn.style.display = "none";
+        if (exportCartBtn) exportCartBtn.style.display = "none";
         if (exportAllBtn) exportAllBtn.style.display = "none";
         if (exportPanel) exportPanel.style.display = "none";
-        if (navBar) navBar.style.display = "none";
         if (statusBadge) {
             statusBadge.className = "badge badge-primary";
-            statusBadge.textContent = isTempSource ? "🏷️ Tags par lot (Temporaire)" : "🏷️ Tags par lot (Collection)";
+            statusBadge.textContent = isTempSource ? "Tags par lot (Sas)" : "Tags par lot (Collection)";
         }
+        updateEditorTempViewVisibility();
         return;
     }
 
@@ -206,59 +241,63 @@ function updateEditorSourceModeUI() {
             deleteBtn.style.display = "inline-flex";
             deleteBtn.title = "Déplacer cette vidéo vers la Corbeille Windows (sécurisé)";
         }
-        if (deleteLabel) deleteLabel.textContent = "Supprimer la vidéo";
+        if (deleteLabel) deleteLabel.textContent = "Supprimer";
         if (openExportBtn) openExportBtn.style.display = "none";
+        if (exportCartBtn) exportCartBtn.style.display = "inline-flex";
         if (exportAllBtn) exportAllBtn.style.display = "none";
         if (exportPanel) exportPanel.style.display = "none";
-        if (navBar) navBar.style.display = "none";
         if (statusBadge) {
             statusBadge.className = "badge badge-info";
-            statusBadge.textContent = "🎬 Vidéothèque";
+            statusBadge.textContent = "Vidéothèque";
         }
         if (applyBtn) {
+            applyBtn.className = "btn btn-primary btn-sm";
             applyBtn.title = "Sauvegarder les modifications (titre, artiste, type clip/concert) de cette vidéo";
-            applyBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg> Enregistrer les modifications`;
+            applyBtn.innerHTML = `${_saveIcon}<span>Enregistrer les modifications</span>`;
         }
     } else if (isColSource) {
         if (deleteBtn) {
             deleteBtn.style.display = "inline-flex";
             deleteBtn.title = "Déplacer cet album de votre collection vers la Corbeille Windows (sécurisé)";
         }
-        if (deleteLabel) deleteLabel.textContent = "Supprimer de la collection";
+        if (deleteLabel) deleteLabel.textContent = "Supprimer";
         if (openExportBtn) openExportBtn.style.display = "none";
+        if (exportCartBtn) exportCartBtn.style.display = "inline-flex";
         if (exportAllBtn) exportAllBtn.style.display = "none";
         if (exportPanel) exportPanel.style.display = "none";
-        if (navBar) navBar.style.display = "none";
         if (statusBadge) {
             statusBadge.className = "badge badge-success";
-            statusBadge.textContent = "💿 Collection";
+            statusBadge.textContent = "Ma Collection";
         }
         if (applyBtn) {
+            applyBtn.className = "btn btn-primary btn-sm";
             applyBtn.title = "Sauvegarder les tags directement dans votre collection musicale (Kid3)";
-            applyBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg> Enregistrer dans la collection`;
+            applyBtn.innerHTML = `${_saveIcon}<span>Enregistrer dans la collection</span>`;
         }
     } else {
         if (deleteBtn) {
             deleteBtn.style.display = "inline-flex";
-            deleteBtn.title = "Supprimer cet album du dossier temporaire";
+            deleteBtn.title = "Supprimer cet album du sas temporaire";
         }
-        if (deleteLabel) deleteLabel.textContent = "Supprimer (Temp)";
+        if (deleteLabel) deleteLabel.textContent = "Supprimer";
         if (openExportBtn) openExportBtn.style.display = "inline-flex";
+        if (exportCartBtn) exportCartBtn.style.display = "none";
         if (exportAllBtn) exportAllBtn.style.display = "inline-flex";
-        if (navBar && tempAlbumsList.length > 1) navBar.style.display = "flex";
         if (statusBadge) {
             statusBadge.className = "badge badge-idle";
-            statusBadge.textContent = "📁 Temporaire";
+            statusBadge.textContent = "Sas temporaire";
         }
         if (applyBtn) {
-            applyBtn.title = "Sauvegarder les tags (titres, artistes, album) et renommer les fichiers";
-            applyBtn.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm2 16H5V5h11.17L19 7.83V19zm-7-7c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3zM6 6h9v4H6z"/></svg> Sauvegarder les tags`;
+            applyBtn.className = "btn btn-secondary btn-sm";
+            applyBtn.title = "Sauvegarder les tags (titres, artistes, album) sans intégrer tout de suite";
+            applyBtn.innerHTML = `${_saveIcon}<span>Sauvegarder les tags</span>`;
         }
     }
     if (typeof updateEditorVideoModeUI === "function") {
         updateEditorVideoModeUI();
     }
     updateEditorInteractiveState();
+    updateEditorTempViewVisibility();
 }
 
 function isCurrentEditorItemVideo() {
@@ -415,7 +454,11 @@ function updateEditorVideoModeUI() {
             }
             const btnPlay = tr.querySelector(".btn-editor-track-add-playlist");
             if (btnPlay) {
-                btnPlay.style.display = window.currentAlbumIsConcert ? "none" : "";
+                btnPlay.style.display = (window.editorSourceMode === "temp" || window.currentAlbumIsConcert) ? "none" : "";
+            }
+            const btnTrackExp = tr.querySelector(".btn-editor-track-export");
+            if (btnTrackExp) {
+                btnTrackExp.style.display = (window.editorSourceMode === "temp") ? "none" : "";
             }
         });
     }
@@ -468,38 +511,26 @@ async function refreshAlbumNavList() {
 }
 
 function updateAlbumNavUI() {
-    const navBar = document.getElementById("album-nav-bar");
-    const indicator = document.getElementById("album-nav-indicator");
-    const prevBtn = document.getElementById("album-nav-prev");
-    const nextBtn = document.getElementById("album-nav-next");
-    if (!navBar) return;
-
-    if (isCollectionEditorMode || tempAlbumsList.length <= 1) {
-        navBar.style.display = "none";
-        return;
-    }
-
-    navBar.style.display = "flex";
-
-    // Synchroniser currentAlbumIndex avec currentAlbumPath
-    if (currentAlbumPath) {
-        const idx = tempAlbumsList.findIndex(a => a.path === currentAlbumPath);
+    // Synchroniser currentAlbumIndex et la surbrillance active dans le ruban visuel temporaire
+    if (currentAlbumPath && Array.isArray(tempAlbumsList)) {
+        const idx = tempAlbumsList.findIndex(a => isPathEqualOrDescendant(currentAlbumPath, a.path));
         if (idx >= 0) {
             currentAlbumIndex = idx;
-        } else {
-            navBar.style.display = "none";
-            return;
         }
     }
-
-    const total = tempAlbumsList.length;
-    const current = currentAlbumIndex >= 0 ? currentAlbumIndex + 1 : 1;
-    const albumName = tempAlbumsList[currentAlbumIndex]?.name || "";
-    indicator.innerHTML = `<span class="album-nav-badge">${current} / ${total}</span> <span class="album-nav-sep">—</span> <span class="album-nav-title" title="${escapeHtml(albumName)}">${escapeHtml(albumName)}</span>`;
-    indicator.title = `${current} / ${total} — ${albumName}`;
-
-    prevBtn.disabled = (currentAlbumIndex <= 0);
-    nextBtn.disabled = (currentAlbumIndex >= total - 1);
+    const tempGrid = document.getElementById("temp-albums-grid");
+    if (tempGrid) {
+        tempGrid.querySelectorAll(".temp-ribbon-card").forEach((card) => {
+            const p = card.getAttribute("data-path") || card.dataset.path;
+            const active = Boolean(currentAlbumPath && p && isPathEqualOrDescendant(currentAlbumPath, p));
+            card.classList.toggle("is-active", active);
+            if (active && typeof card.scrollIntoView === "function") {
+                try {
+                    card.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+                } catch (_) {}
+            }
+        });
+    }
 }
 
 function captureCurrentEditorDraft() {
@@ -679,6 +710,7 @@ function resetEditorState(customTitle = "Sélectionnez un album", customPath = "
     clearEditorDirty();
     updateAlbumNavUI();
     updateEditorInteractiveState();
+    updateEditorTempViewVisibility();
     if (typeof updateEditorVideoModeUI === "function") {
         updateEditorVideoModeUI();
     }
@@ -713,16 +745,18 @@ function updateEditorInteractiveState() {
     // 2. Verrouillage / Déverrouillage des boutons d'actions unitaires
     const albumActionBtnIds = [
         "apply-uniform-btn",            // Sauvegarder les tags
-        "open-export-modal-btn",        // Exporter l'Album
+        "open-export-modal-btn",        // Intégrer dans Ma Collection
         "direct-video-export-btn",      // Ranger dans la Vidéothèque
         "btn-search-cover-ytm",         // Changer jaquette
         "editor-play-album-btn",        // Écouter l'album
-        "musicbrainz-magic-tag-btn",    // Tags MusicBrainz Magiques
+        "musicbrainz-magic-tag-btn",    // Tags MusicBrainz
         "musicbrainz-lookup-btn",       // feat. MusicBrainz
+        "editor-detect-year-btn",       // Années officielles
         "open-folder-btn",              // Ouvrir Dossier
         "delete-current-album-btn",     // Supprimer (Temp / Collection)
         "detect-genre-btn",             // Détecter genre
         "apply-genre-to-all-btn",       // Appliquer genre à tous
+        "editor-type-selector-btn",     // Sélecteur compact Type : Auto
         "toggle-type-auto-btn",         // Type Auto
         "toggle-type-album-btn",        // Type Studio
         "toggle-type-single-btn",       // Type Single
@@ -744,8 +778,9 @@ function updateEditorInteractiveState() {
         }
     });
 
-    // 3. Gestion stricte du bouton "Tout exporter" de l'éditeur
+    // 3. Gestion du bouton "Tout intégrer (N)" dans le ruban Sas
     const exportAllBtn = document.getElementById("export-all-editor-btn");
+    const exportAllLabel = document.getElementById("export-all-editor-label");
     if (exportAllBtn) {
         if (isCollectionEditorMode) {
             exportAllBtn.style.display = "none";
@@ -755,14 +790,20 @@ function updateEditorInteractiveState() {
             exportAllBtn.disabled = !canExport;
             if (canExport) {
                 exportAllBtn.classList.remove("btn-disabled-state");
-                exportAllBtn.title = `Exporter les ${tempCount} album(s) du dossier temporaire`;
-                exportAllBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg> 📦 Tout exporter (${tempCount})`;
+                exportAllBtn.title = `Intégrer les ${tempCount} album(s) du sas temporaire dans Ma Collection`;
+                if (exportAllLabel) exportAllLabel.textContent = `Tout intégrer (${tempCount})`;
             } else {
                 exportAllBtn.classList.add("btn-disabled-state");
-                exportAllBtn.title = "Dossier temporaire vide (aucun album à exporter)";
-                exportAllBtn.innerHTML = `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M19 12v7H5v-7H3v7c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-7h-2zm-6 .67l2.59-2.58L17 11.5l-5 5-5-5 1.41-1.41L11 12.67V3h2v9.67z"/></svg> 📦 Tout exporter`;
+                exportAllBtn.title = "Sas temporaire vide (aucun album à intégrer)";
+                if (exportAllLabel) exportAllLabel.textContent = "Tout intégrer";
             }
         }
+    }
+
+    const clearTempBtn = document.getElementById("clear-temp-btn");
+    if (clearTempBtn) {
+        clearTempBtn.disabled = tempCount === 0;
+        clearTempBtn.classList.toggle("btn-disabled-state", tempCount === 0);
     }
 
     // 4. Masquer le panneau d'export et les indicateurs si aucun album

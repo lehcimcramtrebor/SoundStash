@@ -166,9 +166,20 @@ class MatchSearchItem(BaseModel):
     type: Optional[str] = "album"
     id: Optional[str] = None
     url: Optional[str] = None
+    subtype: Optional[str] = None
+    track_count: Optional[Union[int, str]] = None
 
 class MatchSearchRequest(BaseModel):
     items: List[MatchSearchItem]
+
+class SearchEnrichCountItem(BaseModel):
+    id: str
+    url: Optional[str] = None
+    type: Optional[str] = "album"
+    subtype_explicit: Optional[bool] = False
+
+class SearchEnrichCountsRequest(BaseModel):
+    items: List[SearchEnrichCountItem]
 
 class HarmonizeRequest(BaseModel):
     fixes: List[dict]

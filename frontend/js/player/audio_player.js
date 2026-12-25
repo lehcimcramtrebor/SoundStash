@@ -2614,16 +2614,17 @@ function setupAudioPlayer() {
     AudioPlayer.init();
 }
 
-function playTrack(title, artist, thumb, videoId, albumName = "", albumUrl = "", itemObj = null) {
-    AudioPlayer.playOnlineTrack(title, artist, thumb, videoId, albumName, albumUrl, itemObj);
+function playTrack(title, artist, thumb, videoId, albumName = "", albumUrl = "", itemObj = null, options = {}) {
+    AudioPlayer.playOnlineTrack(title, artist, thumb, videoId, albumName, albumUrl, itemObj, options);
 }
 
-async function playOnlineAlbumFromItem(item, btnEl = null, startIndex = 0) {
+async function playOnlineAlbumFromItem(item, btnEl = null, startIndex = 0, options = {}) {
+    const keepWorkshopOpen = Boolean(options && options.keepWorkshopOpen);
     let origHtml = "";
     if (btnEl) {
         origHtml = btnEl.innerHTML;
         btnEl.disabled = true;
-        btnEl.innerHTML = `<span style="display: inline-block; animation: spin 1s linear infinite;">⏳</span>`;
+        btnEl.innerHTML = `<span class="spinner" style="display: inline-block; width: 13px; height: 13px; border-width: 2px;"></span>`;
     }
     showToast(`Chargement de l'album "${item.title}"...`, "info");
     try {
@@ -2656,10 +2657,11 @@ async function playOnlineAlbumFromItem(item, btnEl = null, startIndex = 0) {
                 online_item: item
             },
             availableTracks,
-            startIndex
+            startIndex,
+            options
         );
 
-        if (typeof enterPlayerMode === "function") {
+        if (!keepWorkshopOpen && typeof enterPlayerMode === "function") {
             enterPlayerMode();
         }
     } catch (err) {

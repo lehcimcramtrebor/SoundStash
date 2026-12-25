@@ -7,9 +7,16 @@ from fastapi import Query
 from backend.config import YT_DLP_PATH
 from backend.downloader import download_manager
 from backend.tagger import clean_artist_name
-from backend.ytm_client import extract_ytm_browse_id, browse_ytm_innertube, search_ytm_innertube, search_ytm_continuation, browse_artist_discography
+from backend.ytm_client import (
+    extract_ytm_browse_id,
+    browse_ytm_innertube,
+    search_ytm_innertube,
+    search_ytm_continuation,
+    browse_artist_discography,
+    enrich_album_counts_batch,
+)
 from backend.library_indexer import smart_matcher
-from backend.schemas import DownloadRequest
+from backend.schemas import DownloadRequest, SearchEnrichCountsRequest
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -190,19 +197,38 @@ async def search_endpoint(query: str = Query(..., min_length=1), filter_type: st
 
 
 @router.get("/api/search/more")
-async def search_more_endpoint(continuation: str = Query(..., min_length=1), filter_type: str = "all"):
+async def search_more_endpoint(
+    continuation: str = Query(..., min_length=1),
+    filter_type: str = "all",
+    query: str = Query("")
+):
     """
     Charge le lot suivant de résultats de recherche (pagination continue Innertube).
     """
     clean_token = continuation.strip()
     if not clean_token:
         return {"results": [], "continuation": None}
-    data = await search_ytm_continuation(clean_token, filter_type=filter_type)
+    data = await search_ytm_continuation(clean_token, filter_type=filter_type, query=query)
     return data
 
 
+@router.post("/api/search/enrich-counts")
+async def enrich_search_counts_endpoint(req: SearchEnrichCountsRequest):
+    """
+    Résout en parallèle (max 20 éléments, concurrence bornée) le nombre de pistes,
+    l'année et le sous-type d'albums/playlists visibles côté frontend sans bloquer /api/search.
+    """
+    raw_items = [it.model_dump() if hasattr(it, "model_dump") else it.dict() for it in (req.items or [])[:20]]
+    counts = await enrich_album_counts_batch(raw_items, max_items=20, max_concurrent=6)
+    return {"counts": counts}
+
+
 @router.get("/api/artist/discography")
-async def get_artist_discography(browse_id: str = Query(...), artist_name: str = Query("")):
+async def get_artist_discography(
+    browse_id: str = Query(...),
+    artist_name: str = Query(""),
+    enrich: bool = Query(False)
+):
     """
     Récupère la discographie officielle 100% authentique d'un artiste (albums, singles, EPs).
     Élimine 100% des albums hommages, reprises et tiers portant le nom de l'artiste dans le titre.
@@ -211,7 +237,7 @@ async def get_artist_discography(browse_id: str = Query(...), artist_name: str =
     if not clean_id:
         return {"results": [], "artist": artist_name, "error": "Identifiant d'artiste manquant", "official": True}
     try:
-        res = await browse_artist_discography(clean_id, artist_name)
+        res = await browse_artist_discography(clean_id, artist_name, enrich=enrich)
         return res
     except Exception as e:
         logger.error(f"Erreur chargement discographie artiste '{artist_name}' ({clean_id}): {e}", exc_info=True)

@@ -79,7 +79,9 @@ async def match_search_endpoint(req: MatchSearchRequest):
             item_type=item.type or "album",
             url=item.url,
             current_downloading_item=current_item,
-            queued_items=queued_items
+            queued_items=queued_items,
+            subtype=item.subtype,
+            track_count=item.track_count
         )
         results.append({
             "id": item.id,

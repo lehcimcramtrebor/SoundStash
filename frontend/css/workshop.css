@@ -311,9 +311,9 @@ body.ambient-mode-active.ambient-idle.workshop-drawer-open {
     display: block !important;
 }
 
-/* La barre de lecture persistante reste cliquable sous ou devant le tiroir */
+/* La barre de lecture persistante reste nette et cliquable devant le backdrop de l'Atelier */
 body.workshop-drawer-open .persistent-player-bar {
-    z-index: 1600;
+    z-index: 200110;
 }
 
 /* Barre de navigation / Retour depuis En cours d'écoute (dans le sidebar sticky) */
