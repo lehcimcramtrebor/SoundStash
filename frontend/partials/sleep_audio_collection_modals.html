@@ -16,8 +16,8 @@
             <div class="modal-body" style="padding: 16px 20px;">
                 <div id="sleep-timer-status-banner" class="sleep-timer-status-banner" style="display: none;">
                     <div style="display: flex; align-items: center; justify-content: space-between;">
-                        <span style="font-weight: 500;">⏳ Minuteur actif :</span>
-                        <span id="sleep-timer-countdown-display" style="font-family: monospace; font-size: 1.1rem; font-weight: 700; color: #38bdf8;">--:--</span>
+                        <span style="font-weight: 500; display: inline-flex; align-items: center; gap: 6px;"><span class="ui-icon" data-ui-icon="clock" data-ui-icon-size="14"></span><span>Minuteur actif :</span></span>
+                        <span id="sleep-timer-countdown-display" style="font-family: monospace; font-size: 1.1rem; font-weight: 700; color: var(--accent-text, var(--accent));">--:--</span>
                     </div>
                 </div>
 
@@ -88,7 +88,7 @@
             <div class="col-edit-modal-body">
                 <div class="col-del-summary-box">
                     <div class="col-del-target-header">
-                        <span id="col-del-icon">💿</span>
+                        <span id="col-del-icon" class="ui-icon" data-ui-icon="albums" data-ui-icon-size="18"></span>
                         <span id="col-del-name">Élément</span>
                         <span id="col-del-type-badge" class="badge badge-sm badge-warning" style="margin-left: auto;">Album</span>
                     </div>
@@ -127,7 +127,7 @@
                 <div id="col-edit-tracks-section" class="col-edit-tracks-section" style="display: none;">
                     <div class="col-edit-tracks-toolbar">
                         <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-main);">Pistes de l'album (glisser-déposer ou flèches)</span>
-                        <button type="button" class="btn btn-sm btn-secondary" id="col-edit-renumber-btn">🔢 Renuméroter 01..N</button>
+                        <button type="button" class="btn btn-sm btn-secondary" id="col-edit-renumber-btn" style="display: inline-flex; align-items: center; gap: 5px;"><span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="14"></span><span>Renuméroter 01..N</span></button>
                     </div>
                     <div id="col-edit-tracks-list" class="col-edit-tracks-list"></div>
                 </div>

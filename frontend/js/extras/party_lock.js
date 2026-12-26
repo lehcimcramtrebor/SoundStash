@@ -11,6 +11,8 @@ const PartyLock = {
     ACTIVE_STORAGE_KEY: "ytm_party_lock_active",
     _onUnlockSuccess: null,
     _onSetupSuccess: null,
+    _unlockCloseTimerId: null,
+    _setupCloseTimerId: null,
 
     hasPin() {
         try {
@@ -146,7 +148,7 @@ const PartyLock = {
         this.updateUI();
 
         if (typeof showToast === "function") {
-            showToast("🔒 Mode Soirée Activé ! L'application est verrouillée en mode lecteur.", "success");
+            showToast("Mode Soirée Activé ! L'application est verrouillée en mode lecteur.", "success");
         }
     },
 
@@ -160,7 +162,7 @@ const PartyLock = {
         this.closeUnlockModal();
 
         if (notify && typeof showToast === "function") {
-            showToast("🔓 Mode Soirée Déverrouillé.", "info");
+            showToast("Mode Soirée Déverrouillé.", "info");
         }
     },
 
@@ -198,6 +200,10 @@ const PartyLock = {
             }
         }
 
+        if (this._unlockCloseTimerId) {
+            clearTimeout(this._unlockCloseTimerId);
+            this._unlockCloseTimerId = null;
+        }
         modal.style.display = "flex";
         void modal.offsetWidth;
         modal.classList.add("active");
@@ -209,9 +215,16 @@ const PartyLock = {
     closeUnlockModal() {
         const modal = document.getElementById("party-lock-unlock-modal");
         if (!modal) return;
+        if (this._unlockCloseTimerId) {
+            clearTimeout(this._unlockCloseTimerId);
+            this._unlockCloseTimerId = null;
+        }
         modal.classList.remove("active");
-        setTimeout(() => {
-            modal.style.display = "none";
+        this._unlockCloseTimerId = setTimeout(() => {
+            this._unlockCloseTimerId = null;
+            if (!modal.classList.contains("active")) {
+                modal.style.display = "none";
+            }
         }, 200);
         this._onUnlockSuccess = null;
     },
@@ -268,6 +281,10 @@ const PartyLock = {
             if (b2) { b2.value = ""; b2.classList.remove("error"); }
         }
 
+        if (this._setupCloseTimerId) {
+            clearTimeout(this._setupCloseTimerId);
+            this._setupCloseTimerId = null;
+        }
         modal.style.display = "flex";
         void modal.offsetWidth;
         modal.classList.add("active");
@@ -279,9 +296,16 @@ const PartyLock = {
     closeSetupModal() {
         const modal = document.getElementById("party-lock-setup-modal");
         if (!modal) return;
+        if (this._setupCloseTimerId) {
+            clearTimeout(this._setupCloseTimerId);
+            this._setupCloseTimerId = null;
+        }
         modal.classList.remove("active");
-        setTimeout(() => {
-            modal.style.display = "none";
+        this._setupCloseTimerId = setTimeout(() => {
+            this._setupCloseTimerId = null;
+            if (!modal.classList.contains("active")) {
+                modal.style.display = "none";
+            }
         }, 200);
         this._onSetupSuccess = null;
     },
@@ -442,6 +466,9 @@ const PartyLock = {
                 document.body.classList.add("party-lock-active");
                 if (typeof closeWorkshopDrawer === "function") {
                     closeWorkshopDrawer();
+                }
+                if (window.CollectionEditMode && window.CollectionEditMode.isActive) {
+                    window.CollectionEditMode.disable(false);
                 }
                 if (window.AudioPlayer && typeof window.AudioPlayer.setSource === "function") {
                     window.AudioPlayer.setSource("library");

@@ -12,6 +12,8 @@ const SleepTimer = {
     totalSeconds: 0,
     remainingSeconds: 0,
     timerId: null,
+    _runToken: 0,
+    _closeTimerId: null,
 
     start(minutes) {
         this.clear();
@@ -30,7 +32,7 @@ const SleepTimer = {
             }
         }, 1000);
 
-        showToast(`🌙 Minuteur de veille activé : extinction dans ${minutes} minutes.`, "info");
+        showToast(`Minuteur de veille activé : extinction dans ${minutes} minutes.`, "info");
     },
 
     setEndOfAlbum() {
@@ -38,10 +40,11 @@ const SleepTimer = {
         this.active = true;
         this.mode = "end_of_album";
         this.updateUI();
-        showToast("🌙 Minuteur de veille activé : extinction à la fin de l'album en cours.", "info");
+        showToast("Minuteur de veille activé : extinction à la fin de l'album en cours.", "info");
     },
 
     clear() {
+        this._runToken++;
         if (this.timerId) {
             clearInterval(this.timerId);
             this.timerId = null;
@@ -59,34 +62,90 @@ const SleepTimer = {
     },
 
     async triggerSleep() {
+        const token = this._runToken + 1;
         this.clear();
-        if (window.AudioPlayer) {
-            if (window.AudioPlayer.isRadioPlaying) {
+        this._runToken = token;
+
+        // 1) Arrêt propre de la Radio Web (même si seul RadioManager.state.isPlaying est actif)
+        const radioActive = Boolean(
+            (window.AudioPlayer && window.AudioPlayer.isRadioPlaying) ||
+            (window.RadioManager && window.RadioManager.state && window.RadioManager.state.isPlaying)
+        );
+        if (radioActive) {
+            if (window.AudioPlayer) {
                 window.AudioPlayer.isRadioPlaying = false;
                 window.AudioPlayer.currentRadio = null;
+            }
+            if (typeof fetch === "function") {
                 fetch("/api/radio/stop", { method: "POST" }).catch(() => {});
-                if (window.RadioManager) {
-                    window.RadioManager.state.isPlaying = false;
+            }
+            if (window.RadioManager) {
+                if (window.RadioManager.state) window.RadioManager.state.isPlaying = false;
+                if (typeof window.RadioManager.stopStatusPolling === "function") {
                     window.RadioManager.stopStatusPolling();
                 }
             }
-            if (window.AudioPlayer.audio && !window.AudioPlayer.audio.paused) {
-                if (window.AudioFader && window.AudioFader.enabled) {
-                    await window.AudioFader.fadeOut(window.AudioPlayer.audio, 800);
-                }
-                window.AudioPlayer.audio.pause();
-            }
-            window.AudioPlayer.isPlaying = false;
-            window.AudioPlayer.updatePlayStateUI();
         }
+
+        // 2) Arrêt Audio local / en ligne avec restauration systématique du volume
+        if (window.AudioPlayer) {
+            const audioEl = window.AudioPlayer.audio;
+            if (audioEl && !audioEl.paused) {
+                const savedAudioVol = (Number.isFinite(audioEl.volume) && audioEl.volume > 0)
+                    ? audioEl.volume
+                    : ((Number.isFinite(window.AudioPlayer.volume) && window.AudioPlayer.volume > 0)
+                        ? window.AudioPlayer.volume
+                        : 1);
+                try {
+                    if (window.AudioFader && window.AudioFader.enabled && typeof window.AudioFader.fadeOut === "function") {
+                        await window.AudioFader.fadeOut(audioEl, 800);
+                    }
+                    if (this._runToken === token) {
+                        audioEl.pause();
+                    }
+                } finally {
+                    try {
+                        audioEl.volume = savedAudioVol;
+                    } catch (_) {}
+                }
+            }
+            if (this._runToken === token) {
+                window.AudioPlayer.isPlaying = false;
+                if (typeof window.AudioPlayer.updatePlayStateUI === "function") {
+                    window.AudioPlayer.updatePlayStateUI();
+                }
+            }
+        }
+
+        // 3) Arrêt Clip Vidéo (#video-modal-player) avec restauration systématique du volume
         const videoPlayer = document.getElementById("video-modal-player");
         if (videoPlayer && !videoPlayer.paused) {
-            if (window.AudioFader && window.AudioFader.enabled) {
-                await window.AudioFader.fadeOut(videoPlayer, 800);
+            const datasetVol = videoPlayer.dataset && videoPlayer.dataset.normalVolume
+                ? parseFloat(videoPlayer.dataset.normalVolume)
+                : NaN;
+            const savedVideoVol = (Number.isFinite(videoPlayer.volume) && videoPlayer.volume > 0)
+                ? videoPlayer.volume
+                : ((Number.isFinite(datasetVol) && datasetVol > 0) ? datasetVol : 1);
+            try {
+                if (window.AudioFader && window.AudioFader.enabled && typeof window.AudioFader.fadeOut === "function") {
+                    await window.AudioFader.fadeOut(videoPlayer, 800);
+                }
+                if (this._runToken === token) {
+                    videoPlayer.pause();
+                }
+            } finally {
+                try {
+                    videoPlayer.volume = savedVideoVol;
+                } catch (_) {}
             }
-            videoPlayer.pause();
+            if (window.AudioPlayer && typeof window.AudioPlayer.updatePlayStateUI === "function") {
+                window.AudioPlayer.updatePlayStateUI();
+            }
         }
-        showToast("🌙 Minuteur de veille : mise en pause automatique de la lecture. Bonne nuit !", "info");
+
+        if (this._runToken === token && typeof showToast === "function") {
+            showToast("Minuteur de veille : mise en pause automatique de la lecture. Bonne nuit !", "info");
+        }
     },
 
     onAlbumEnded() {
@@ -150,6 +209,10 @@ const SleepTimer = {
 function openSleepTimerModal() {
     const modal = document.getElementById("sleep-timer-modal-backdrop");
     if (!modal) return;
+    if (SleepTimer._closeTimerId) {
+        clearTimeout(SleepTimer._closeTimerId);
+        SleepTimer._closeTimerId = null;
+    }
     SleepTimer.updateUI();
     modal.style.display = "flex";
     void modal.offsetWidth;
@@ -159,9 +222,16 @@ function openSleepTimerModal() {
 function closeSleepTimerModal() {
     const modal = document.getElementById("sleep-timer-modal-backdrop");
     if (!modal) return;
+    if (SleepTimer._closeTimerId) {
+        clearTimeout(SleepTimer._closeTimerId);
+        SleepTimer._closeTimerId = null;
+    }
     modal.classList.remove("active");
-    setTimeout(() => {
-        modal.style.display = "none";
+    SleepTimer._closeTimerId = setTimeout(() => {
+        SleepTimer._closeTimerId = null;
+        if (!modal.classList.contains("active")) {
+            modal.style.display = "none";
+        }
     }, 200);
 }
 

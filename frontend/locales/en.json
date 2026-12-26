@@ -477,7 +477,7 @@
     "Réglages appliqués en direct": "Settings applied live",
     "Minuteur de Veille": "Sleep Timer",
     "Arrêt automatique de la musique en douceur avec fondu feutré": "Gentle automatic playback stop with smooth audio fade-out",
-    "⏳ Minuteur actif :": "⏳ Active timer:",
+    "Minuteur actif :": "Active timer:",
     "Désactiver le minuteur": "Disable timer",
     "Courte sieste": "Quick nap",
     "Écoute détendue": "Relaxed listening",
@@ -1386,8 +1386,8 @@
     "Playlist intelligente actualisée avec succès selon vos écoutes !": "Smart playlist refreshed based on your listening history!",
     "Code PIN du Mode Soirée enregistré !": "Party Mode PIN code saved!",
     "Code PIN du Mode Soirée supprimé.": "Party Mode PIN code removed.",
-    "🔒 Mode Soirée Activé ! L'application est verrouillée en mode lecteur.": "🔒 Party Mode Enabled! The application is locked in player mode.",
-    "🔓 Mode Soirée Déverrouillé.": "🔓 Party Mode Unlocked.",
+    "Mode Soirée Activé ! L'application est verrouillée en mode lecteur.": "Party Mode Enabled! The application is locked in player mode.",
+    "Mode Soirée Déverrouillé.": "Party Mode Unlocked.",
     "🔒 Accès restreint : Seule 'Ma Collection' est accessible en Mode Soirée.": "🔒 Restricted access: Only 'My Collection' is accessible in Party Mode.",
     "Le Mode Soirée est activé : saisissez votre code PIN pour accéder aux Paramètres.": "Party Mode is active: enter your PIN code to access Settings.",
     "Veuillez saisir votre code PIN pour accéder aux Paramètres.": "Please enter your PIN code to access Settings.",
@@ -1401,8 +1401,8 @@
     "Voulez-vous vraiment désactiver le verrouillage par code PIN du Mode Soirée ?": "Do you really want to disable the Party Mode PIN lock?",
     "Veuillez d'abord configurer un code PIN à 4 chiffres.": "Please configure a 4-digit PIN code first.",
     "Minuteur de veille désactivé.": "Sleep timer disabled.",
-    "🌙 Minuteur de veille : mise en pause automatique de la lecture. Bonne nuit !": "🌙 Sleep timer: playback automatically paused. Good night!",
-    "🌙 Minuteur de veille activé : extinction à la fin de l'album en cours.": "🌙 Sleep timer enabled: stopping at the end of the current album.",
+    "Minuteur de veille : mise en pause automatique de la lecture. Bonne nuit !": "Sleep timer: playback automatically paused. Good night!",
+    "Minuteur de veille activé : extinction à la fin de l'album en cours.": "Sleep timer enabled: stopping at the end of the current album.",
     "⏹️ Fin de l'album.": "⏹️ End of album.",
     "Album terminé ! Enchaînement du suivant...": "Album finished! Starting next album...",
     "🗑️ File d'attente vidée": "🗑️ Queue cleared",
@@ -1943,7 +1943,7 @@
     "Confirmer la suppression": "Confirm deletion",
     "Enregistrer & Synchroniser": "Save & Sync",
     "Synchronisation...": "Syncing...",
-    "🔢 Renuméroter 01..N": "🔢 Renumber 01..N",
+    "Renuméroter 01..N": "Renumber 01..N",
     "Pistes de l'album (glisser-déposer ou flèches)": "Album tracks (drag & drop or arrows)",
     "Monter cette piste": "Move track up",
     "Descendre cette piste": "Move track down",
@@ -2514,9 +2514,9 @@
       "replace": "Shuffle play (Disabled)"
     },
     {
-      "source": "^🌙 Minuteur de veille activé : extinction dans (\\d+) minutes\\.$",
+      "source": "^Minuteur de veille activé : extinction dans (\\d+) minutes\\.$",
       "flags": "i",
-      "replace": "🌙 Sleep timer enabled: stopping in $1 minutes."
+      "replace": "Sleep timer enabled: stopping in $1 minutes."
     },
     {
       "source": "^Thème d'ambiance sélectionné : (.+)$",

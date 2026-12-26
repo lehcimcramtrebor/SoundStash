@@ -138,6 +138,12 @@ function switchWorkflowTab(tabId) {
         closeWorkshopDrawer();
         return;
     }
+    if (window.isPartyLockActive) {
+        if (window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+            window.PartyLock.requestUnlock("Veuillez saisir votre code PIN pour accéder à l'Atelier.");
+        }
+        return;
+    }
     if (tabId === "tab-settings") {
         openSettingsModal();
         return;
