@@ -1,6 +1,6 @@
-# Moteur Audio, Radios Web, Ambiance & Ponts Système — SoundStash (v6.2.0)
+# Moteur Audio, Streaming, Radios Web, Mode Ambiance & Ponts Système — SoundStash (v7.5.0)
 
-> Document de référence des flux audio/radio/vidéo, du graphe DSP Web Audio API, de la file prioritaire, de la reprise de session, du contrôle du direct (timeshifting) et des intégrations Electron.
+> Document de référence des flux audio/streaming/radio/vidéo, du graphe DSP Web Audio API, de la file prioritaire, du Mix local, de la reprise de session, du contrôle du direct 30 min, du Mode Ambiance 5 univers + Mode Cinéma Ambilight et des intégrations Electron.
 
 ---
 
@@ -8,104 +8,80 @@
 
 | Composant | Fichier(s) | Rôle |
 | :--- | :--- | :--- |
-| **`window.AudioPlayer`** | `frontend/js/player/audio_player.js` (noyau, 2 630 l.) + 9 extensions modulaires : `audio_fader_and_eq.js` (590 l.), `audio_output_devices.js` (398 l.), `player_session_and_queue.js` (1 046 l.), `player_navigation_and_data.js` (1 379 l.), `player_views_grids.js` (1 374 l.), `player_view_all.js` (1 136 l.), `player_unified_search.js` (1 149 l.), `player_videos_hub.js` (850 l.), `player_now_playing_and_sources.js` (1 835 l.) | Lecteur audio unifié, vues Bibliothèque/Catalogue/Recherche, DSP 10 bandes, file prioritaire, reprise de session, `setSinkId`. |
+| **`window.AudioPlayer`** | `frontend/js/player/audio_player.js` + 9 extensions modulaires (`audio_fader_and_eq.js`, `audio_output_devices.js`, `player_session_and_queue.js`, `player_navigation_and_data.js`, `player_views_grids.js`, `player_view_all.js`, `player_unified_search.js`, `player_videos_hub.js`, `player_now_playing_and_sources.js`) | Lecteur audio unifié, vues Bibliothèque/Catalogue/Recherche, DSP 10 bandes, file prioritaire, reprise de session, `setSinkId`, pré-écoute in-place `{ keepWorkshopOpen: true }` et prefetch `N+1`. |
+| **`window.LocalMixManager`** | `frontend/js/player/player_local_mix.js` + `backend/local_mix.py` | Auto-queue **Mix local** 100 % hors-ligne (3 profils, 12 familles de genres, plafond artiste, garde `PartyLock`). |
 | **`window.AudioFader`** | `frontend/js/player/audio_fader_and_eq.js` | Fondus audio progressifs sin/cos (`0,5 s`, fade-in / fade-out annulables). |
-| **`window.RadioManager`** | `frontend/js/player/radio_manager.js` (1 833 l.) + `backend/radio_manager.py` (1 547 l.) | Annuaire Radio Browser, favoris, bouquets/déclinaisons, contrôle du direct RAM 30 min. |
-| **`window.VideoAudioManager`** | `frontend/js/video/video_player.js` (1 251 l.) | Lecteur cinéma 16:9 & concerts, synchronisation audio/FFT avec le Mode Ambiance. |
-| **`window.SleepTimer`** | `frontend/js/extras/sleep_timer.js` (220 l.) | Minuteur de veille (fade-out et mode fin d'album). |
+| **`window.RadioManager`** | `frontend/js/player/radio_manager.js` + `backend/radio_manager.py` | Annuaire Radio Browser, favoris, bouquets/déclinaisons, contrôle du direct RAM 30 min. |
+| **`window.VideoAudioManager`** | `frontend/js/video/video_player.js` | Lecteur cinéma 16:9 & concerts, synchronisation audio/FFT & Mode Cinéma Ambiance (PiP ↔ `center`). |
+| **`window.SleepTimer`** | `frontend/js/extras/sleep_timer.js` | Minuteur de veille (fade-out et mode fin d'album). |
 
 **Règle d'exclusivité mutuelle** : lancer une vidéo/clip/concert, lancer la lecture de toute la collection (`playEntireCollection`) ou déclencher le minuteur de veille (`triggerSleep`) arrête impérativement la capture backend des radios web (`POST /api/radio/stop`, arrêt du polling et `isRadioPlaying = false`).
 
 ---
 
-## 2. Graphe Web Audio API, DSP 10 Bandes, Loudness & Sorties Windows
+## 2. Graphe Web Audio API, DSP 10 Bandes, Pré-écoute Rapide & Sorties Windows
 
-- **Initialisation unique** : `setupAudioContext()` crée **une seule fois** le `MediaElementAudioSourceNode` attaché à l'élément `<audio>` (toute seconde création lève une `InvalidStateError` Chromium).
-- **Chaîne DSP** :
-  - 10 filtres `BiquadFilterNode` pilotés par `EQ_PRESETS` ou les curseurs personnalisés (`onFaderInput`, `applyEqualizerGains`, courbe canvas `renderEqualizerCurve`).
-  - Compensation **Loudness physiologique** indépendante (`setLoudness`, `applyLoudnessGains`, `updateLoudnessUI`).
-  - `AnalyserNode` FFT temps réel exposé via `getAudioFrequencies()` et `getAudioWaveform()` pour le visualiseur Mode Ambiance à 60 FPS (et partagé avec `VideoAudioManager`).
-- **Fondus `AudioFader`** : transitions sinusoïdales (fade-in) et cosinusoïdales (fade-out) traquées dans `activeFades` pour annulation instantanée sur skip/seek. Contournées à l'amorçage d'un flux radio afin d'éviter tout artefact sonore.
-- **Sélection de sortie son Windows (`setSinkId`)** : énumération via `navigator.mediaDevices.enumerateDevices()`, catégorisation iconographique (`getDeviceCategory`), flyout accessible depuis les centres de contrôle et persistance dans `localStorage`.
-
----
-
-## 3. File d'Attente Prioritaire (`userQueue`) & Invariant d'Identité Active (Phase 210)
-
-`playQueueTrack()` conserve volontairement `this.currentIndex` (pour sauvegarder la position dans l'album d'origine via `playbackContext`) tout en activant :
-- `this.currentTrackIsFromQueue = true`
-- `this.currentQueueTrack = <objet piste prioritaire>`
-
-**Règle absolue (anti-régression surlignage / égaliseur / scroll)** :
-- Toutes les vues et sous-systèmes (`updatePlayStateUI`, `openAlbumDetail`, `renderPlayerTab`, `updateActiveTrackInAllContainer`, catalogue `Tout`, recherche dense/unifiée, `scrollToActiveTrack`, `syncSystemMediaState`, `recordCurrentTrackPlay`, `updateHeaderNowPlayingButton`, `AmbientVisualizer.syncState`, `navigateToCurrentlyPlaying`) **doivent** utiliser :
-  - `AudioPlayer.getEffectiveCurrentTrack()`
-  - `AudioPlayer.getEffectiveActiveAlbumPath()`
-  - `AudioPlayer.isAlbumCurrentlyActive(albumPath)`
-  - `AudioPlayer.isTrackCurrentlyPlaying({ trackPath, albumPath, trackIndex, title, streamUrl })`
-  - `AudioPlayer.getActiveTrackScrollKey()` + attribut DOM `data-track-path`.
-- **Interdiction formelle** de retomber sur `this.currentIndex` lorsqu'un titre provient de `userQueue`.
+- **Initialisation unique** : `setupAudioContext()` crée **une seule fois** le `MediaElementAudioSourceNode` attaché à `<audio>` (toute seconde création lève une `InvalidStateError` Chromium).
+- **Chaîne DSP** : 10 filtres `BiquadFilterNode` (`EQ_PRESETS` + courbe canvas), compensation **Loudness physiologique** indépendante et `AnalyserNode` FFT temps réel partagé avec `AmbientVisualizer` et `VideoAudioManager`.
+- **Pré-écoute en ligne accélérée (`/api/stream` + `/api/stream/prefetch`)** :
+  - Backend : pool `httpx.AsyncClient` partagé, résolution `yt-dlp` single-flight (`_inflight_stream_resolutions`) transmettant les `http_headers` anti-403 et préservant le support HTTP `Range` (requis par l'égaliseur Web Audio API).
+  - Frontend : `prefetchOnlineTrack(videoId)` (cache TTL 30 min) déclenché automatiquement à l'ouverture de la modale « Pistes » (1re piste), au survol/focus 150 ms des boutons Play/Casque et au démarrage (`playing`) d'une piste en ligne pour pré-chauffer `N+1`.
+  - **Pré-écoute in-place & indicateur live** : `{ keepWorkshopOpen: true }` maintient l'Atelier ouvert avec `#persistent-player-bar` au premier plan (`z-index: 200110`) ; `syncPreviewPlayingState()` synchronise l'égaliseur CSS 3 barres `.preview-eq-bars` et le toggle Play/Pause dans la modale « Pistes ».
+- **Sortie son Windows (`setSinkId`)** : énumération via `navigator.mediaDevices.enumerateDevices()`, flyout accessible depuis les centres de contrôle (protégé par `PartyLock` en Mode Ambiance) et persistance `localStorage`.
+- **Formatage temps sécurisé** : `AudioPlayer.formatTime(sec)` vérifie `Number.isFinite(sec)` (retourne `"LIVE"` en flux infini ou `"0:00"` — fin de `Infinity:NaN`).
 
 ---
 
-## 4. Smart Playback Resume (Audio & Radio — Phases 185, 205, 206)
+## 3. File d'Attente Prioritaire (`userQueue`), Mix Local & Reprise de Session
 
-- **Clé de persistance** : `localStorage["soundstash_saved_playback_session"]`.
-- **Sauvegarde continue (`savePlaybackSession`)** : déclenchée de façon throttlée (toutes les 2 s en lecture), à la pause, au changement de piste, au seek, sur `beforeunload`/`pagehide`, avant `confirmQuit` et avant `installUpdate`.
-  - Mémorise l'album actif, une fenêtre de **200 pistes** autour de l'index courant (réhydratée intégralement par `hydrateRestoredAllCollection()` pour les collections > 400 titres), `currentIndex`, `currentTime`, `isShuffle`, `repeatMode`, `userQueue`, ainsi que `isRadio: true, currentRadio` pour les flux radio.
-- **Restauration silencieuse au démarrage (`restoreSavedPlaybackSession`)** :
-  - Pré-charge l'UI (barre de lecture persistante, Grand Écran `En cours d'écoute`, `RadioManager.state.currentStation`) en **état pause** avec toast informatif unique (`notifiedOnRestore`).
-  - Pour une radio restaurée, `this.audio.src` reste volontairement vide (`""`) afin de ne consommer aucune bande passante avant que l'utilisateur n'appuie sur Play ou `Espace`.
-- **Invariant critique Phase 206** : dans `AudioPlayer.togglePlayPause()` et `AudioPlayer.play()`, tester **en priorité absolue** `if (this.isRadioPlaying && this.currentRadio)` **avant** `if (!this.audio.src)` — sans quoi l'absence de `src` déclenche le repli `playEntireCollection()`. Si la session est restaurée (`_isRestoringSavedSession` ou `!_hasPlayedInCurrentRun`), déléguer à `RadioManager.playStation(this.currentRadio, { forceReload: true })`. Même garde dans `RadioManager.seekOffset()`.
+- **Invariant d'identité active (Phase 210)** : `playQueueTrack()` conserve `this.currentIndex` mais active `currentTrackIsFromQueue = true` + `currentQueueTrack`. Toutes les vues **doivent** utiliser `AudioPlayer.getEffectiveCurrentTrack()`, `getEffectiveActiveAlbumPath()`, `isAlbumCurrentlyActive()`, `isTrackCurrentlyPlaying()` et `getActiveTrackScrollKey()` (jamais `this.currentIndex` directement).
+- **Mix local hors-ligne (`LocalMixManager`)** : boutons icônes SVG inline `.btn-track-start-mix` (sans clic droit), priorité stricte à la file manuelle, promotion/retrait/régénération auto, motifs i18n et protection `PartyLock`.
+- **Smart Playback Resume (`localStorage["soundstash_saved_playback_session"]`)** : sauvegarde throttlée (2 s), pause, skip, seek, fermeture/update ; restauration silencieuse en pause au démarrage (pour une radio restaurée, `this.audio.src` reste `""`). **Invariant Phase 206** : dans `togglePlayPause()` et `play()`, tester `if (this.isRadioPlaying && this.currentRadio)` **avant** `if (!this.audio.src)`.
 
 ---
 
-## 5. Moteur Radios Web & Contrôle du Direct 30 min (`RadioStreamManager`)
+## 4. Moteur Radios Web & Contrôle du Direct 30 min (`RadioStreamManager`)
 
-### Architecture Mémoire & Anti-Grésillement
-- **Tampon circulaire RAM** : `collections.deque` borné à `MAX_BUFFER_SECONDS = 1800` (**30 minutes**, ~30–40 Mo en RAM, FIFO éphémère, **0 écriture disque/SSD**).
-- **Démultiplexeur ICY exact** : lecture stricte via `_read_exact` selon `icy-metaint`, extrayant `StreamTitle` (`Artiste — Titre`) sans jamais injecter d'octets texte dans les trames MP3/AAC.
-- **Accumulateur de blocs réguliers** : `TARGET_CHUNK_SIZE = 24576` octets (~1,5 s à 128 kbps) encapsulés dans `RadioChunk` (`seq` strictement monotone, horodatage, durée réelle), supprimant les micro-paquets qui provoquaient des famines/grésillements Chromium.
-- **Pré-buffer synchrone** : `RadioStreamManager.start()` attend `_ready_event` (timeout 2,5 s, ~2–3 blocs / ~50 Ko) ; lors de la première connexion à `/api/radio/stream?offset=X`, le backend envoie immédiatement une rafale des derniers blocs.
-- **Arrêt propre** : `iter_audio` intercepte `(GeneratorExit, Exception)` pour libérer immédiatement le flux ; `stream_manager.stop()` est appelé sur `shutdown` et `/api/system/graceful-shutdown`.
-
-### Annuaire, Cache Pays & Bouquets
-- **Miroirs Radio Browser** : round-robin sur 4 miroirs (`de1`, `all`, `nl1`, `at1.api.radio-browser.info`) + résolution automatique `.m3u` / `.m3u8` / `.pls`.
-- **Cache local par pays** : `CONFIG_DIR / "stations_cache/{cc}_stations.json"` (TTL 7 jours), pré-indexé en tâche de fond 6 s après le démarrage (`init_stations_cache_worker`). Secours hors-ligne automatique via `get_all_cached_and_local_stations()` et 13 stations vérifiées `DEFAULT_CURATED_STATIONS`.
-- **Bouquets & Déclinaisons (`group_stations_by_brand`)** : regroupement automatique par marque parente (NRJ, FIP, Jazz Radio, RTL2…), accessible dans la modale bouquet, la colonne gauche et la tracklist du Grand Écran (`GET /api/radio/bouquet`), et le popover ancré du Mode Ambiance (`keepAmbient: true`).
-- **Résilience UI** : anti-coupure au clic sur la station déjà en cours de lecture ; séquençage anti-écrasement asynchrone `_searchSeq` sur les recherches ; pastilles dynamiques de résultats uniquement sur les sous-filtres pays (`/api/radio/pills-counts`).
+- **Tampon circulaire RAM** : `collections.deque` borné à `1800 s` (**30 minutes**, 0 écriture SSD), démultiplexeur ICY exact (`_read_exact`), blocs réguliers `24576 o` (`RadioChunk`), pré-buffer `_ready_event` (2,5 s) et arrêt propre sur `shutdown`.
+- **Annuaire, Cache & Bouquets** : 4 miroirs Radio Browser en round-robin, résolution `.m3u/.m3u8/.pls`, cache pays `CONFIG_DIR/stations_cache/{cc}_stations.json` (TTL 7 j), 13 stations secours `DEFAULT_CURATED_STATIONS`, regroupement par marque (`group_stations_by_brand`) avec popover ancré en Mode Ambiance (`keepAmbient: true`, contrastes sombre & clair vérifiés).
 
 ---
 
-## 6. Mode Ambiance, Ponts Electron, Raccourcis & Verrous NTFS
+## 5. Mode Ambiance (5 Univers + Mode Cinéma Ambilight), Ponts Electron & NTFS
 
-### Mode Ambiance (`synthwave_canvas.js` + `ambient_manager.js`)
-- Quatre thèmes procéduraux audio-réactifs d'élite (`cyberpunk_city`, `infinite_tetris`, `synthwave`, `vector_wireframe`) + backdrops `.webp` statiques (0 % GPU hors ambiance).
-- Dock inférieur élargi (`min(1360px, 95vw)`, jusqu'à `min(1560px, 95vw)` sur ≥ 1680 px) avec **Dock Pin**, popover déclinaisons radio centré dynamiquement et `ScreenWakeLockManager` (`set-display-wake-lock`).
-- Suspension automatique des boucles d'animation GPU lorsque la fenêtre est masquée dans le Systray (`window-hidden` / `window-shown`).
+### Mode Ambiance (`synthwave_canvas.js` + `ambient_manager.js` + `ambient.css` + `video.css`)
+- **5 univers procéduraux audio-réactifs & 10 fonds `.webp` (`frontend/assets/backdrops/`)** :
+  - `synthwave` (cyan `#00f0ff` / magenta `#ff6ec7`)
+  - `subwoofer` (cyan électrique `#22d3ee` / violet néon `#a855f7` — fonds `subwoofer_dark.webp` & `subwoofer_light.webp`)
+  - `cyberpunk_city` (cyan `#00f0ff` / jaune cyber `#facc15`, pluie/étoiles adaptatives 21:9 & 32:9)
+  - `vector_wireframe` (vert phosphore `#00ff88` / émeraude `#10b981`)
+  - `infinite_tetris` (vert rétro `#22c55e` / ambre `#f59e0b`, HUD `SCORE/LEVEL` décalé sous `y >= 102`)
+  - Accents dynamiques pilotés par `data-ambient-universe` sur `#ambient-mode-overlay` (avec variantes contrastées en `[data-theme="light"]`, zéro emoji texte).
+- **Mode Cinéma Vidéo & Halo Ambilight 4 Hz** : retrait des `controls` natifs Chromium en Ambiance, clic PiP ↔ `center` avec badge i18n, atténuation du canvas à `0.22` (~18 FPS) et échantillonnage Ambilight à 4 Hz sur mini-canvas offscreen `16×9`.
+- **Stabilité, Économie GPU & Anti-Veille (`ScreenWakeLockManager`)** :
+  - `#video-modal-backdrop:not(.active)` neutralisé (`display: none; pointer-events: none`) hors lecture vidéo.
+  - Mode veille GPU ~10 FPS sans `ctx.shadowBlur` après 1,5 s de pause ; suspension totale sur `window-hidden` / `document.hidden`.
+  - `shouldPreventSleep()` strictement égal à `Boolean(ambient && playback && !document.hidden)`, garde d'idempotence sans spam IPC et mise à jour sur `visibilitychange` (`hidden`/`visible`).
+- **Dock enrichi, Auto-hide & `PartyLock`** : boutons SVG **Plein écran (`F11`)**, **File d'attente (`L`, `z-index: 10050`)** et **Horloge discrète `HH:MM`** persistée ; micro-bandeau **« À suivre »** sur les 8 dernières secondes ; suspension de `ambient-idle` (3,5 s) tant qu'un popover, tiroir, modale ou drag slider est actif ; curseur maintenu visible sur le dock épinglé ; `PartyLock.requestUnlock` sur Sortie audio Windows et Égaliseur DSP.
 
-### Pont Electron (`main.js` / `preload.js`)
-- Switch Chromium `autoplay-policy=no-user-gesture-required` pour garantir la lecture commandée depuis le Systray / MediaSession.
-- `window.electronAPI.updatePlaybackState(state)` synchronise le menu contextuel du Systray et les `ThumbarButtons` Windows bilingues FR/EN (mode Audio `Prev / Play-Pause / Next` vs mode Radio `Rewind -15s / Play-Pause / Direct`).
-- Événements IPC entrants : `onMediaAction` (`play-pause`, `next`, `prev`, `radio-rewind`, `radio-live`), `onNavigateBack` (bouton latéral souris X1).
+### Pont Electron (`main.js` / `preload.js` / `youtube_auth.js`)
+- Switch `autoplay-policy=no-user-gesture-required` ; `updatePlaybackState` synchronise Systray et `ThumbarButtons` Windows FR/EN (Audio vs Radio) ; IPC `set-display-wake-lock`, `set-app-language`, `onMediaAction`, `onNavigateBack`, `window.soundstashAuth` (Chrome/Edge/Brave + CDP natif).
 
 ### Raccourcis Clavier & Souris (`frontend/js/player/shortcuts.js`)
 | Touche / Action | Effet |
 | :--- | :--- |
 | `Espace` | Lecture / Pause universelle (Audio, Radio ou Vidéo). |
-| `←` / `→` | Seek ±5 s (Audio) ou Timeshift radio. |
+| `←` / `→` | Seek ±5 s (Audio & Vidéo `#video-modal-player`) ou Timeshift radio. |
 | `Shift + ←` / `Shift + →` | Piste préc./suiv. (ou `-15s` / retour Direct en mode Radio). |
-| `↑` / `↓` ou Molette | Volume ±5 % (`M` pour Mute). |
-| `N` | Aller à « En cours d'écoute » / rouvrir la vidéo (sort du Mode Ambiance). |
-| `V` | Alterner l'affichage vidéo. |
-| `T` / `Shift + T` | Activer/quitter le Mode Ambiance / changer de thème. |
-| `Shift + D` | Basculer thème Sombre ↔ Clair. |
-| `E` / `L` / `P` | Ouvrir/fermer l'Égaliseur 10 bandes / la File d'attente / le Mode Soirée (PIN). |
+| `↑` / `↓` ou Molette | Volume ±5 % sur Audio ou Vidéo active (`M` pour Mute). |
+| `N` / `V` | « En cours d'écoute » (quitte Ambiance) / Alterner affichage vidéo. |
+| `T` / `Shift + T` | Activer/quitter le Mode Ambiance / changer d'univers. |
+| `Shift + D` / `Shift + W` | Basculer thème Sombre ↔ Clair / Ouvrir/replier l'Atelier. |
+| `E` / `L` / `P` | Égaliseur 10 bandes / File d'attente / Mode Soirée (PIN). |
 | `Backspace` / Souris X1 | Navigation retour hiérarchique. |
-| `Shift + W` | Ouvrir/replier le tiroir Atelier. |
 | `F11` / `F12` | Plein écran / Réduire la fenêtre. |
 
 ### Protocole de Déverrouillage NTFS (avant édition/suppression disque)
-Pour éviter toute erreur `WinError 5` / `32` sous Windows lorsqu'un fichier en cours de lecture est renommé, déplacé ou mis à la Corbeille, `collection_edit_mode.js` et `tag_editor.js` invoquent dans l'ordre :
 1. `AudioPlayer.releaseAlbumHandle(targetPath)` / `AudioPlayer.suspendPlaybackIfMatching(paths)` ;
 2. Mutation disque / Kid3-CLI côté backend ;
 3. `AudioPlayer.resumeAfterPathRemap(...)` ou `AudioPlayer.cleanupAfterPathDelete(...)`, puis `AudioPlayer.refreshAfterCollectionMutation()`.

@@ -13,7 +13,10 @@
     "youtube_auth.js",
     "package.json",
     "build/icon.ico",
-    "build/icon.png"
+    "build/icon.png",
+    "!scripts/**",
+    "!docs/**",
+    "!AGENT_CONTEXT.md"
   ],
   "extraResources": [
     {

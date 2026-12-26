@@ -1,144 +1,98 @@
-# SoundStash — Contexte Agent IA (Index Compact)
-**Dernière mise à jour** : 2026-12-25 · **Version** : v7.3.1 · **Phase** : v7.3.1 — Manuel Utilisateur & Assistant d'accueil synchronisés FR/EN + SVG
+# SoundStash — Index & Contexte Maître pour Agents IA (v7.5.0)
 
-> **Point d'entrée unique pour tout agent IA** reprenant le travail sur SoundStash.
-> Ce fichier est volontairement maintenu **court (< 250 lignes)**. Les détails d'architecture et l'historique complet vivent dans `docs/` et `.gemini/rules/`.
-
----
-
-## ⚠️ Protocole de Mise à Jour Documentaire (Obligatoire)
-
-1. Effectuer la modification dans le code et lancer les vérifications adaptées (`py_compile`, `node -c`, tests).
-2. **Ne jamais faire grossir `AGENT_CONTEXT.md` au-delà de 250 lignes** :
-   - Nouvelle **règle métier / contrainte technique pérenne** → mettre à jour la section concernée ici et/ou la fiche `docs/*.md` du domaine.
-   - Récit détaillé d'une **nouvelle phase** → ajouter l'entrée en tête de `docs/CHANGELOG_ARCHIVE.md`.
-   - Mettre à jour la ligne **`**Dernière mise à jour**`** en haut de ce fichier.
+> **LIRE CE FICHIER EN PREMIER.** Il constitue la carte d'orientation concise (< 250 lignes) du projet.
+> Pour approfondir un sous-système, charger **uniquement** la fiche thématique correspondante dans `docs/`.
 
 ---
 
-## 📚 Index Documentaire — Quand lire quelle fiche
+## 1. Documentation Thématique (`docs/`)
 
-| Besoin | Fichier de référence |
+| Fiche | Quand la charger |
 | :--- | :--- |
-| **Updater in-app, fermeture NSIS, versioning** *(règle sanctuarisée)* | [.gemini/rules/app-updater.md](.gemini/rules/app-updater.md) & [docs/APP_UPDATER_ARCHITECTURE.md](docs/APP_UPDATER_ARCHITECTURE.md) |
-| **Backend Python (26 modules + `tagger_pkg/`), 150 routes API, `yt-dlp`, Kid3, MusicBrainz, sync, `local_mix.py`** | [docs/ARCHITECTURE_BACKEND.md](docs/ARCHITECTURE_BACKEND.md) |
-| **Frontend modulaire (38 JS, 14 CSS), guide d'intervention rapide** | [docs/ARCHITECTURE_FRONTEND.md](docs/ARCHITECTURE_FRONTEND.md) |
-| **AudioPlayer, DSP 10 bandes, file prioritaire, Radios Web 30 min, Ambiance, raccourcis** | [docs/AUDIO_ENGINE.md](docs/AUDIO_ENGINE.md) |
-| **Historique intégral Phases 1–211 & audit initial** *(investigation uniquement)* | [docs/CHANGELOG_ARCHIVE.md](docs/CHANGELOG_ARCHIVE.md) |
+| [`docs/ARCHITECTURE_BACKEND.md`](docs/ARCHITECTURE_BACKEND.md) | Routes FastAPI, pipeline Innertube/`yt-dlp`/Kid3, staging `.downloading`, intégration transactionnelle, `/api/stream/prefetch`, Export USB/Autoradio, `tagger_pkg/`, `library_sync.py`. |
+| [`docs/ARCHITECTURE_FRONTEND.md`](docs/ARCHITECTURE_FRONTEND.md) | Structure des 14 CSS, 8 partials HTML et 39 modules JS (`frontend/js/*`), Atelier 4 onglets, Sas & Éditeur 1-clic, Export USB 3 profils, guide d'intervention rapide. |
+| [`docs/AUDIO_ENGINE.md`](docs/AUDIO_ENGINE.md) | `AudioPlayer`, `AudioFader`, DSP 10 bandes, `userQueue` (Phase 210), Smart Playback Resume, **Mix local**, Radios Web & timeshift 30 min, **Mode Ambiance 5 univers + Mode Cinéma Ambilight**, ponts Electron, NTFS. |
+| [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md) | Historique détaillé des versions **v7.0.0 → v7.5.0** (à ne lire qu'en cas d'analyse de régression). |
+| [`docs/CHANGELOG_LEGACY_v1_v6.md`](docs/CHANGELOG_LEGACY_v1_v6.md) | Archive historique antérieure (**v1.0 → v6.2.0**, Phases 1 à 211 & audit initial `§12`). |
+
+### Protocole de Maintenance du Contexte
+- **Ne jamais gonfler `AGENT_CONTEXT.md` au-delà de ~250 lignes** : toute nouvelle règle métier va dans la fiche `docs/` concernée, et tout journal de phase dans `docs/CHANGELOG_ARCHIVE.md`.
+- **Aucune dépendance lourde** (ni Python, ni npm) sans validation utilisateur explicite.
 
 ---
 
-## 1. Présentation, Stack & Lancement
+## 2. Vue d'Ensemble & Stack Technique
 
-**SoundStash** est une application de bureau Electron (Windows) permettant d'écouter sa discothèque et des radios web avec contrôle du direct (30 min), de télécharger depuis YouTube Music, de retagger avec Kid3-CLI et d'exporter une collection organisée.
+**SoundStash** (`v7.5.0`) est une application desktop Windows (Electron + FastAPI Python) dédiée à la recherche, au téléchargement, au taggage haute précision (Kid3-CLI, MusicBrainz, iTunes/Apple Music), à l'écoute audiophile (Lecteur local, **Mix local** hors-ligne, Hub Vidéo 16:9, Radios Web avec contrôle du direct 30 min, Mode Ambiance 5 univers + Mode Cinéma Ambilight) et à l'exportation USB / Autoradio de collections multimédias.
 
-| Couche | Technologie |
-| :--- | :--- |
-| Interface | Electron 33 + HTML/CSS/JS vanilla (`frontend/`, globals `window.*`) |
-| Backend | FastAPI + Uvicorn (`backend/app.py`, port `8000`) |
-| Runtime Python | Embarqué dans `python_runtime/python.exe` |
-| Outils embarqués | `bin/yt-dlp.exe` (`nightly@2026.12.18.232715`), `bin/ffmpeg.exe`, `bin/ffprobe.exe`, `bin/kid3/kid3-cli.exe` |
-| APIs externes | YouTube Music Innertube (`WEB_REMIX`), MusicBrainz REST, Apple Music/iTunes Genre, Radio Browser |
-| Logging | `backend/logger.py` → `logs/soundstash.log` (rotatif 5 Mo × 3, UTF-8) |
-
-```text
-main.js (Electron) → spawn python_runtime/python.exe -m uvicorn backend.app:app --port 8000
-```
-- **Rechargement** : toute modification de `backend/*.py` exige un **redémarrage complet d'Electron**. Les fichiers `frontend/*` sont servis sans cache (`NoCacheStaticFiles`).
-- **`CONFIG_DIR` portable** (`backend/config.py`) : racine du projet en développement vs `%APPDATA%\SoundStash` en mode packagé (`_is_packaged == True`).
+- **Packaging** : Electron `v41.0.2` (`main.js`, `preload.js`, `youtube_auth.js`, `electron-builder.json`, `scripts/afterPack.js`).
+- **Backend** : Python 3.13 embarqué (`python_runtime/python.exe`), FastAPI + Uvicorn sur `127.0.0.1:8000` (`backend/app.py` + 9 routeurs `backend/routers/*.py` + package `backend/tagger_pkg/`).
+- **Outils embarqués (`bin/`)** : `yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe`, `kid3/kid3-cli.exe` (priorité absolue via `resolve_tool()`).
+- **Frontend** : HTML/CSS/JS Vanilla modulaire (zéro bundler, 100 % compatible `onclick` inline), bilingue FR/EN temps réel (`frontend/locales/fr.json` & `en.json` — 309/309 clés, zéro emoji texte, icônes SVG `frontend/js/core/icons.js`).
+- **Thèmes** : Mode Sombre (défaut) & Mode Clair (`[data-theme="light"]`, bascule `Shift+D`), accent unifié rouge/corail `--accent` et accents dynamiques par univers en Mode Ambiance.
 
 ---
 
-## 2. Règles Absolues & Invariants Critiques
+## 3. Règles d'Or & Invariants Critiques (À NE JAMAIS CASSER)
 
-### Build, Packaging & Updater *(sanctuarisé)*
-- ❌ **NE JAMAIS lancer `npm run dist:*`** ni aucune compilation/build Electron sans demande explicite de l'utilisateur.
-- ✅ **Installeur NSIS (`install-update` IPC)** : `spawn(installerPath, [], { detached: true, stdio: 'ignore' })` + `child.unref()`, `mainWindow.removeAllListeners('close')`, `hide()`, `tray.destroy()`, arrêt Python via **`taskkill /pid ${pid} /F` SANS `/T`** (*prohibition formelle de `/T`*), puis `app.exit(0)` à 400 ms.
-- ✅ **Source unique de version** : `package.json` → `scripts/afterPack.js` → `backend/version.json` → `get_current_app_version()` / `#app-installed-version` (normalisation SemVer `re.sub(r'^[vV\.\s]+', '', tag)`).
-
-### Vérité Tag-First, Rangement & Collection
-- ✅ **Vérité Tag-First** : les tags audio font foi sur les dossiers/fichiers (`LibrarySync` / `VideoSync`). Toute mutation (`collection_editor.py`) passe sous `_sync_mutation_guard()` (`LibrarySync._sync_lock` + `.sync_fingerprint.json` + événement `library_updated`, garantissant `actions_count == 0`).
-- ✅ **Albums studio** : titres purs et intacts (sauf `(feat. X)` injecté par MusicBrainz).
-- ✅ **Singles / Rips** : dans `Singles & Rips` avec `(Nom Album Origine)` dans le titre.
-- ✅ **Playlists** : suffixe **`[Playlist]`** obligatoire dans le nom du dossier.
-- ✅ **Vidéos / Clips MP4** : dossier racine séparé (`video_export_dir` / `Vidéos SoundStash/`), jamais dans la musique.
-- ✅ **Concerts & œuvres longues (≥ 20 min)** : rangés dans `Artiste/Concerts` (sans muter en vidéo les pistes audio officielles `MUSIC_VIDEO_TYPE_ATV` « Live »).
-- ✅ **Multi-CDs** : agrégation virtuelle et aplatissement physique harmonisé ; retrait universel de `- Topic` / `- Thème`.
-- ✅ **Sas spéciaux** : `_imports` (glisser-déposer auto-classé), `_external`, `_Hors_Analyse` ; exclusion stricte des résidus `.part`.
-- ✅ **Déverrouillage NTFS** : toujours appeler `AudioPlayer.releaseAlbumHandle()` / `suspendPlaybackIfMatching()` avant renommage, retag Kid3 ou mise à la Corbeille Windows (Corbeille par défaut).
-
-### Recherche Innertube, `yt-dlp`, Cookies & Kid3-CLI
-- ✅ **Discrimination stricte** : `OLAK` / `MPREb_` = albums officiels (jamais des playlists `PL...`) ; sous-types `1–3 = single`, `4–6 = ep`, `≥ 7 = album`.
-- ✅ **Qualité & Cookies** : priorité **AAC 256 kbps (`itag 141`)** si `cookies.txt` valide (y compris en reconstitution `integrate_substitute_track`), sinon mode anonyme avec pauses anti rate-limit (`cooldown_album=30s`, `cooldown_single=10s`).
-- ✅ **Alerte cookies expirés** : jamais intrusive au démarrage sur le Lecteur ; affichée **uniquement** à l'ouverture de l'Atelier (`notifyExpiredCookiesOnWorkshopOpen`).
-- ✅ **`yt-dlp` sécurisé** : appel direct `create_subprocess_exec`, `--windows-filenames`, `--newline`, `--parse-metadata` préservant l'artiste natif, lecture stdout par chunks de 4 096 o (`split [\r\n]`), détection dossier en 5 étapes, déduplication 3 niveaux, diagnostics défis JS (`yt_dlp_outdated`).
-- ✅ **Anti-régression `yt-dlp`** (`backend/tool_updater.py`) : `_parse_version_tuple()` contourne le cooldown 24h si le binaire embarqué est plus ancien que `last_version`.
-- ✅ **Kid3-CLI** : session batch `stdin` avec **`select none` obligatoire avant chaque `select`**, guillemets échappés et timeout 30s.
-- ✅ **MusicBrainz** : rate-limit strict **1 req/s** (`sleep(1.1)`), User-Agent obligatoire, cache mémoire `_MB_TRACK_ARTISTS_CACHE`, alignement sur `pos_key` et total `.album_meta.json`.
-
-### Audio, Radios Web, UI, Sécurité & i18n
-- ✅ **File prioritaire `userQueue` (Phase 210)** : `playQueueTrack()` préserve `currentIndex` ; l'UI doit utiliser `getEffectiveCurrentTrack()` / `isTrackCurrentlyPlaying()` et `data-track-path` sans jamais retomber sur `currentIndex` quand `currentTrackIsFromQueue === true`.
-- ✅ **Reprise session Radio (Phase 206)** : dans `togglePlayPause()` et `play()`, intercepter `if (this.isRadioPlaying && this.currentRadio)` **avant** `if (!this.audio.src)` pour éviter de lancer toute la collection.
-- ✅ **Radios Web (`RadioStreamManager`)** : tampon circulaire RAM FIFO 30 min (`1800s`, 0 écriture SSD), démultiplexeur ICY `_read_exact`, accumulateur `24576` octets ; handlers `/api/radio/*` conservés en `def` synchrone (threadpool FastAPI).
-- ✅ **Exclusivité mutuelle** : lancer une vidéo, la collection ou le `SleepTimer` coupe obligatoirement le flux radio (`/api/radio/stop`).
-- ✅ **Mode Édition Collection** : toujours désactivé au démarrage, *Atelier-Gated* et automatiquement verrouillé par `PartyLock.lock()` (PIN Mode Soirée).
-- ✅ **Architecture Frontend** : pas de bundler/ESM cassant les handlers inline `onclick="..."` — API exposées sur `window` ; hiérarchie Z-Index sanctuarisée (Header `1500`, Tiroir Atelier `200 000`, Modales `300 000+`).
-- ✅ **Bilinguisme FR/EN** : `window.I18n` / `window.t()` réversible à chaud (`#cfg-language`, `#wizard-language-select`) + IPC `set-app-language` (Systray & `ThumbarButtons`).
+1. **Redémarrage requis sur le backend** : toute modification de `backend/*.py` exige un redémarrage complet d'Electron (`uvicorn` ne fait pas de hot-reload).
+2. **Isolation `yt-dlp` & Staging `.downloading/`** : appel direct via `asyncio.create_subprocess_exec` (jamais de shell), téléchargement isolé dans `temp_downloads/.downloading/<task_id>/` (ignoré par `_scan_albums_in_dir` et `LibraryWatcher`), rattrapage 2e passe ciblé avant tout verdict incomplet, déplacement atomique uniquement à la fin et purge au démarrage.
+3. **Séparation WS `temp_updated` / `library_updated`** : un changement dans `temp_downloads/` émet `temp_updated` et ne doit jamais invalider la Collection Maître du Lecteur.
+4. **Intégration transactionnelle & Vérité Tag-First** : l'export `temp_downloads` → Bibliothèque Maître utilise une copie 2 phases (`.exp_tmp`) sous `suspend_library_watcher()`, préserve les dossiers réservés (`_external`, `_Hors_Analyse`, `updates`, `.downloading`, `.*`), verrouille `.library_cache.json` via `threading.RLock` + `atomic_write_json()`. Toutes les éditions collection passent sous `LibrarySync._sync_lock` (`_sync_mutation_guard()`).
+5. **Stockage Portable `<library_dir>/.soundstash/`** : playlists, stats et radios sont stockés dans `.soundstash/` avec chemins portables `@library/` / `@video/` et écritures atomiques (`atomic_write_json`). Les données machine (`config.json`, `cookies.txt`, `stations_cache/`, `.cache/`) restent dans `CONFIG_DIR`.
+6. **Pré-écoute & Streaming (`/api/stream`)** : pool `httpx.AsyncClient` partagé, résolution single-flight `yt-dlp` avec `http_headers` anti-403, support HTTP `Range` préservé (EQ Web Audio API) et pré-chauffage asynchrone `POST /api/stream/prefetch`.
+7. **Export USB / Externe sécurisé** : 3 profils (Autoradio Universel, Qualité Originale, Personnalisé), sanitisation FAT32 ASCII, ID3v2.3 forcé + pochettes JPEG baseline `<= 500×500`, `.m4a`, `.m3u` `#EXTINF`, écriture directe et export incrémental via `.soundstash_usb_manifest.json` (ne supprime jamais les fichiers personnels tiers).
+8. **Mode Ambiance & `powerSaveBlocker`** : 5 univers (`synthwave`, `subwoofer`, `cyberpunk_city`, `vector_wireframe`, `infinite_tetris`) + 10 fonds `.webp`, Mode Cinéma Vidéo Ambilight 4 Hz, veille GPU ~10 FPS en pause, anti-veille strict `ambient && playback && !document.hidden` et protection `PartyLock` (sortie audio + EQ).
+9. **Web Audio API & Identité File Prioritaire** : `MediaElementAudioSourceNode` créé une seule fois ; toutes les vues doivent utiliser `AudioPlayer.getEffectiveCurrentTrack()` / `isTrackCurrentlyPlaying()` (jamais `this.currentIndex` quand `currentTrackIsFromQueue === true`).
+10. **Radios Web** : handlers `/api/radio/*` impérativement en `def` synchrone ; dans `AudioPlayer.togglePlayPause()` / `play()`, vérifier `isRadioPlaying && currentRadio` **avant** `!this.audio.src`.
+11. **Verrous NTFS & `PartyLock`** : libérer les handles (`AudioPlayer.releaseAlbumHandle`) avant toute mutation disque ; toute action destructive/config/export/sortie audio doit passer par `PartyLock.requestUnlock(...)`.
 
 ---
 
-## 3. Architecture Condensée du Dépôt
+## 4. Arborescence Synthétique du Dépôt
 
 ```text
 SoundStash/
-├── AGENT_CONTEXT.md           # Ce fichier (index compact < 250 lignes)
-├── main.js / preload.js       # Electron 33, Systray, Thumbar, IPC, Updater
-├── package.json               # Version centrale (7.3.1) & scripts npm
-├── electron-builder.json      # Config packaging portable / NSIS
-├── Build_Environment.bat      # Bootstrap, tests & menu build
-├── backend/                   # 25 modules Python + 9 routeurs APIRouter (voir docs/ARCHITECTURE_BACKEND.md)
-│   ├── app.py                 # Point d'entrée FastAPI épuré (147 l., startup/shutdown, /ws/logs, /static)
-│   ├── ws_manager.py / schemas.py / deps.py  # Socle WebSocket, 55 modèles Pydantic & helpers partagés
-│   ├── routers/               # 9 routeurs métier (system, search_download, streaming_covers, workshop_albums, library_collection, videos, playlists_stats, radio, exporter)
-│   ├── config.py / logger.py  # Config portable & logging rotatif
-│   ├── tagger.py              # Façade (98 l.) ré-exportant backend/tagger_pkg/ (11 modules : text_utils, musicbrainz, covers, album_info, uniformize, export…)
-│   ├── downloader.py / ytm_client.py / genre_service.py
-│   ├── library_indexer.py / library_sync.py / library_curator.py / library_migrator.py
-│   ├── collection_editor.py / cover_restorer.py / video_indexer.py / video_sync.py
-│   ├── playlist_manager.py / playback_stats.py / local_mix.py / radio_manager.py / exporter.py
-│   ├── app_updater.py / tool_updater.py / version.json
-├── frontend/                  # Interface (voir docs/ARCHITECTURE_FRONTEND.md)
-│   ├── index.html             # Squelette DOM (1 173 l.) assemblant 8 partials côté serveur
-│   ├── partials/              # 8 fragments HTML (onglets Atelier, modales, overlay Ambiance, guide)
-│   ├── app.js / style.css     # Orchestrateur JS & point d'entrée @import CSS
-│   ├── css/                   # 14 feuilles CSS spécialisées
-│   ├── js/                    # 38 modules JS (core, ambient, playlists, extras, workshop, editor, library, player, video)
-│   ├── locales/               # Dictionnaires i18n JSON (fr.json, en.json)
-│   ├── assets/backdrops/      # 8 fonds .webp actifs
-│   └── playlist_covers/       # 23 pochettes SVG prédéfinies
-├── bin/                       # yt-dlp.exe, ffmpeg.exe, ffprobe.exe, kid3/kid3-cli.exe (ignorés Git)
-├── python_runtime/            # Python embarqué (ignoré Git)
-├── scripts/                   # afterPack.js, bootstrap_dependencies.py, test_core_modules.js, test_client_script.js, deploy_audit_fixes.py, ...
-├── docs/                      # Fiches thématiques & changelog archivé
-└── .gemini/rules/             # Règles sanctuarisées (app-updater.md)
+├── AGENT_CONTEXT.md           # Ce fichier (index maître < 250 lignes)
+├── main.js / preload.js       # Processus principal Electron, Systray, IPC, Thumbar, WakeLock
+├── youtube_auth.js            # Auth YouTube via navigateur Chromium système + CDP natif
+├── electron-builder.json      # Packaging Windows NSIS + Portable (allowlist stricte + afterPack)
+├── package.json               # Version v7.5.0, scripts npm & dépendances Electron
+├── bin/                       # yt-dlp.exe, ffmpeg.exe, ffprobe.exe, kid3/kid3-cli.exe
+├── build/                     # icon.ico, icon.png (références uniques)
+├── docs/                      # ARCHITECTURE_BACKEND.md, ARCHITECTURE_FRONTEND.md, AUDIO_ENGINE.md,
+│                              # CHANGELOG_ARCHIVE.md (v7.x), CHANGELOG_LEGACY_v1_v6.md (v1–v6)
+├── backend/                   # FastAPI (app.py, ws_manager.py, schemas.py, deps.py, config.py,
+│   ├── routers/               # 9 routeurs APIRouter métier
+│   └── tagger_pkg/            # 11 modules spécialisés derrière la façade backend/tagger.py
+├── frontend/
+│   ├── index.html             # Squelette HTML assemblé côté FastAPI avec partials/*.html
+│   ├── partials/              # 8 fragments HTML équilibrés (Atelier 4 onglets, modales, Ambiance)
+│   ├── app.js / style.css     # Orchestrateur JS et chef d'orchestre @import CSS
+│   ├── css/                   # 14 feuilles CSS spécialisées (variables, player, workshop, ambient...)
+│   ├── js/                    # 39 modules JS (core, player, workshop, editor, library, playlists,
+│   │                          # video, ambient, extras)
+│   ├── locales/               # fr.json & en.json (309/309 clés paritaires, 0 emoji)
+│   └── assets/backdrops/      # 10 fonds WebP (5 univers × dark/light)
+└── scripts/                   # audit_codebase.py, afterPack.js, bootstrap_dependencies.py,
+                               # build_soundstash_assets.py, capture_themes.js,
+                               # generate_preset_covers.py, et suites de tests (voir §5)
 ```
 
 ---
 
-## 4. Commandes Utiles (PowerShell)
+## 5. Suites de Tests & Validation Obligatoire
 
-```powershell
-# Vérifier la syntaxe Python / JavaScript après modification
-python -m py_compile backend/app.py backend/downloader.py backend/tool_updater.py
-node -c frontend/app.js frontend/js/player/audio_player.js
+| Commande | Portée |
+| :--- | :--- |
+| `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=7.5.0`, parité i18n, verrous imbriqués, déréférencements DOM. |
+| `npx electron scripts/test_core_modules.js` | Suite E2E Electron principale (`test_client_script.js`, **339+ assertions**, 0 erreur console, bac à sable isolé). |
+| `npx electron scripts/test_usb_export_e2e.js` | Test E2E Electron dédié à l'onglet Export USB / Externe (détection clés, 2 passes incrémentales, dark/light). |
+| `.\python_runtime\python.exe scripts\test_atelier_lot1.py` | Staging `.downloading/`, rattrapage 2e passe, annulation propre, `check_track_gaps`, séparation WS. |
+| `.\python_runtime\python.exe scripts\test_atelier_lot2.py` | Copie transactionnelle `.exp_tmp`, `suspend_library_watcher`, Multi-CD, `merge`/`overwrite`, cache atomique. |
+| `.\python_runtime\python.exe scripts\test_atelier_lot3.py` | `/api/search/enrich-counts`, anti-tribute, homonymes, `SmartMatcher` singles/vidéos. |
+| `.\python_runtime\python.exe scripts\test_fast_stream_prefetch.py` | Single-flight `yt-dlp`, headers anti-403, support `Range`, `/api/stream/prefetch`. |
+| `.\python_runtime\python.exe scripts\test_usb_exporter.py` | Sanitisation FAT32, ID3v2.3, pochettes JPEG baseline `<= 500×500`, `.m3u`, clips `.mp4`, manifeste incrémental. |
+| `.\python_runtime\python.exe scripts\test_complete_matrix.py` | Matrice complète backend (syntaxe, imports, routes). |
 
-# Suite de tests modulaires sous Electron réel (229 tests, 0 erreur console attendue)
-npx electron scripts/test_core_modules.js
-
-# Suivre / vider les logs applicatifs
-Get-Content "logs\soundstash.log" -Wait -Encoding UTF8
-Set-Content "logs\soundstash.log" -Value ""
-
-# Synchronisation dev SRC / DIST / INST + app.asar (SHA256) — uniquement si nécessaire
-python scripts/deploy_audit_fixes.py
-```
+> **Règle de validation** : avant tout commit, vérifier `node -c` sur chaque fichier JS modifié, `audit_codebase.py` (`exit 0`), les tests Python ciblés et la suite Electron (`100 % PASS`, 0 erreur console, 0 pollution des données utilisateur).
