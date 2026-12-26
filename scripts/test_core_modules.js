@@ -114,7 +114,13 @@ app.whenReady().then(async () => {
 
         await win.loadURL(`http://127.0.0.1:${PORT}/`);
         // Attendre l'initialisation du DOM et des composants
-        const clientScript = fs.readFileSync(path.join(__dirname, 'test_client_script.js'), 'utf-8');
+        const testsDir = path.join(__dirname, 'tests_electron');
+        const testFiles = fs.readdirSync(testsDir)
+            .filter(f => f.endsWith('.js'))
+            .sort((a, b) => a.localeCompare(b, 'en'));
+        const clientScript = testFiles
+            .map(f => fs.readFileSync(path.join(testsDir, f), 'utf-8'))
+            .join('');
         const testResults = await win.webContents.executeJavaScript(clientScript);
 
         console.log('\n=== RÉSULTATS DES TESTS DU SOCLE CORE JS ===');

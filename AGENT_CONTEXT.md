@@ -86,7 +86,7 @@ SoundStash/
 | Commande | Portée |
 | :--- | :--- |
 | `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=7.5.0`, parité i18n, verrous imbriqués, déréférencements DOM. |
-| `npx electron scripts/test_core_modules.js` | Suite E2E Electron principale (`test_client_script.js`, **339+ assertions**, 0 erreur console, bac à sable isolé). |
+| `npx electron scripts/test_core_modules.js` | Suite E2E Electron principale (modules `scripts/tests_electron/*.js`, **339+ assertions**, 0 erreur console, bac à sable isolé). |
 | `npx electron scripts/test_usb_export_e2e.js` | Test E2E Electron dédié à l'onglet Export USB / Externe (détection clés, 2 passes incrémentales, dark/light). |
 | `.\python_runtime\python.exe scripts\test_atelier_lot1.py` | Staging `.downloading/`, rattrapage 2e passe, annulation propre, `check_track_gaps`, séparation WS. |
 | `.\python_runtime\python.exe scripts\test_atelier_lot2.py` | Copie transactionnelle `.exp_tmp`, `suspend_library_watcher`, Multi-CD, `merge`/`overwrite`, cache atomique. |
