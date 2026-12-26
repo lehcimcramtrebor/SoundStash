@@ -130,7 +130,7 @@
                         <div style="font-size: 0.8rem; color: var(--text-muted);">Version actuelle / Nouvelle version</div>
                         <div style="font-weight: 700; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; margin-top: 2px;">
                             <span id="app-update-current-ver" style="color: var(--text-muted);">v3.4.0</span>
-                            <span style="color: var(--accent);">➔</span>
+                            <span class="ui-icon" data-ui-icon="nextTrack" data-ui-icon-size="14" style="color: var(--accent);"></span>
                             <span id="app-update-target-ver" style="color: #10b981;">v...</span>
                         </div>
                     </div>
@@ -259,7 +259,7 @@
                         <input type="radio" name="modal-conflict-choice" value="merge" checked style="margin-top: 4px;">
                         <div style="flex: 1;">
                             <div style="font-weight: 600; font-size: 0.92rem; color: #10b981; display: flex; align-items: center; gap: 6px;">
-                                🔀 Fusionner & Compléter <span style="font-size: 0.75rem; background: rgba(16, 185, 129, 0.2); padding: 2px 6px; border-radius: 4px;">Recommandé</span>
+                                <span class="ui-icon" data-ui-icon="shuffle" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span>Fusionner & Compléter <span style="font-size: 0.75rem; background: rgba(16, 185, 129, 0.2); padding: 2px 6px; border-radius: 4px;">Recommandé</span>
                             </div>
                             <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px;">
                                 Conserve vos fichiers existants sans les écraser, et ajoute uniquement les nouvelles pistes ou morceaux manquants.
@@ -272,7 +272,7 @@
                         <input type="radio" name="modal-conflict-choice" value="overwrite" style="margin-top: 4px;">
                         <div style="flex: 1;">
                             <div style="font-weight: 600; font-size: 0.92rem; color: #ef4444;">
-                                🔄 Remplacer intégralement (Écraser)
+                                <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span>Remplacer intégralement (Écraser)
                             </div>
                             <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px;">
                                 Remplace les anciennes pistes de votre collection par ces nouveaux fichiers (idéal si meilleur rip ou meilleurs tags).
@@ -285,7 +285,7 @@
                         <input type="radio" name="modal-conflict-choice" value="distinct" style="margin-top: 4px;">
                         <div style="flex: 1;">
                             <div style="font-weight: 600; font-size: 0.92rem; color: var(--accent, #89b4fa);">
-                                📁 Conserver les deux (Version distincte)
+                                <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span>Conserver les deux (Version distincte)
                             </div>
                             <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 3px;">
                                 Crée un sous-dossier distinct <code>[Album] (YTM)</code> pour garder les deux versions sans conflit.
@@ -314,7 +314,7 @@
                         </div>
                         <p id="preview-modal-artist" class="preview-modal-artist text-muted">Artiste</p>
                         <div id="preview-availability-badge" class="availability-badge badge-all-ok">
-                            ✓ Vérification des pistes...
+                            <span class="ui-icon" data-ui-icon="check" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:4px;"></span>Vérification des pistes...
                         </div>
                     </div>
                 </div>
@@ -374,7 +374,7 @@
             <!-- Lecteur audio de pré-écoute intégré -->
             <div id="reconstitute-audio-bar" class="reconstitute-audio-bar" style="display: none;">
                 <div class="audio-bar-info">
-                    <span id="audio-bar-pulse-icon" class="audio-bar-pulse">🎵</span>
+                    <span id="audio-bar-pulse-icon" class="audio-bar-pulse ui-icon" data-ui-icon="music" data-ui-icon-size="15"></span>
                     <div class="audio-bar-text">
                         <span id="audio-bar-title" class="audio-bar-track-title">Titre</span>
                         <span id="audio-bar-artist" class="audio-bar-track-artist">Artiste</span>
@@ -397,7 +397,7 @@
         <div class="modal-dialog" style="max-width: 680px; width: 92%;">
             <div class="preview-modal-header" style="padding: 16px 20px;">
                 <div style="display: flex; align-items: center; gap: 12px;">
-                    <div style="font-size: 1.6rem; color: var(--accent);">✨</div>
+                    <div class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="24" style="color: var(--accent);"></div>
                     <div>
                         <h3 class="preview-modal-title" style="font-size: 1.15rem; margin-bottom: 2px;">Éditions MusicBrainz Disponibles</h3>
                         <p class="text-muted" style="font-size: 0.82rem; margin: 0;">Sélectionnez l'édition officielle correspondant à votre album pour appliquer l'ordre, les titres et featurings.</p>
@@ -441,7 +441,7 @@
                         <h3 id="video-modal-title" class="video-modal-title">Titre du clip</h3>
                         <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                             <p id="video-modal-artist" class="video-modal-artist text-muted" style="margin: 0;">Artiste</p>
-                            <button type="button" id="video-modal-tag-artist-btn" class="btn-tag-unknown-artist" style="display: none;" title="Identifier et taguer cet artiste dans l'Atelier">🏷️ Taguer dans l'Atelier</button>
+                            <button type="button" id="video-modal-tag-artist-btn" class="btn-tag-unknown-artist" style="display: none;" title="Identifier et taguer cet artiste dans l'Atelier"><span class="ui-icon" data-ui-icon="genres" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:4px;"></span>Taguer dans l'Atelier</button>
                         </div>
                     </div>
                 </div>

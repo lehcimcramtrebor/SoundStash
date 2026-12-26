@@ -21,7 +21,7 @@ async function renderQuickPresetCovers(category = "all") {
     let html = `
         <div class="preset-cover-card ${selectedQuickCoverUrl === null ? 'is-selected' : ''}" data-cover-url="" data-cover-title="Mosaïque automatique" data-category="all" title="Mosaïque 2x2 automatique des pochettes">
             <div class="preset-mosaic-preview" style="display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,0.06);font-size:0.75rem;font-weight:700;color:var(--text-muted);width:100%;height:100%;">
-                ✨ Auto
+                ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sparkles", 13) : ""} Auto
             </div>
             <div class="preset-cover-name" style="font-size:0.68rem;">Auto</div>
         </div>
@@ -175,11 +175,11 @@ async function openAddToPlaylistModal(spec) {
 
     // Afficher le résumé de l'élément à ajouter
     if (summaryBox) {
-        let typeBadge = `<span class="badge badge-sm badge-info">🎵 Audio</span>`;
+        let typeBadge = `<span class="badge badge-sm badge-info">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("music", 12) : ""} Audio</span>`;
         if (spec.type === "video") {
-            typeBadge = `<span class="badge badge-sm badge-success">🎬 Clip Vidéo</span>`;
+            typeBadge = `<span class="badge badge-sm badge-success">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clips", 12) : ""} Clip Vidéo</span>`;
         } else if (spec.type === "album") {
-            typeBadge = `<span class="badge badge-sm badge-warning">💿 Album Complet (${spec.tracks_count || "?"} pistes)</span>`;
+            typeBadge = `<span class="badge badge-sm badge-warning">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("albums", 12) : ""} Album Complet (${spec.tracks_count || "?"} pistes)</span>`;
         }
 
         const thumb = spec.cover_url || spec.thumbnail_url || "/static/placeholder-cover.svg";
@@ -601,7 +601,7 @@ const UserPlaylists = {
         if (displayList.length === 0) {
             grid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1 / -1; padding: 50px 20px; text-align: center;">
-                    <div style="font-size: 3rem; opacity: 0.5; margin-bottom: 12px;">📑</div>
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 12px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("playlists", 48) : ""}</div>
                     <h3 style="margin-bottom: 8px;">${this.searchFilter ? `Aucune playlist trouvée pour « ${escapeHtml(this.searchFilter)} »` : "Aucune playlist pour l'instant"}</h3>
                     <p class="text-muted" style="max-width: 480px; margin: 0 auto 20px auto; font-size: 0.9rem;">
                         ${this.searchFilter ? "Vérifiez l'orthographe du nom de votre playlist." : "Créez votre première playlist mixte (morceaux audio et clips vidéo) ou envoyez un album complet en 1 clic !"}
@@ -713,7 +713,7 @@ const UserPlaylists = {
         this.isDetailOpen = true;
         this.currentDetailPlaylist = {
             id: "system:all-collection",
-            name: "🌍 Toute la Collection",
+            name: "Toute la Collection",
             cover_url: "/static/playlist_covers/all_collection.svg",
             items_count: 0
         };
@@ -747,11 +747,11 @@ const UserPlaylists = {
         if (mixedBadge) mixedBadge.style.display = "none";
 
         // Affichage immédiat d'un en-tête soigné et du spinner de chargement
-        if (titleEl) titleEl.textContent = "🌍 Toute la Collection";
+        if (titleEl) titleEl.textContent = "Toute la Collection";
         if (descEl) descEl.textContent = "Catalogue intégral — Chargement des morceaux...";
         if (countEl) countEl.textContent = "Chargement en cours...";
         if (durEl) durEl.textContent = "--:--";
-        if (typesEl) typesEl.textContent = "🎵 Audio";
+        if (typesEl) typesEl.textContent = "Audio";
         if (coverEl) coverEl.src = this.getBaseHeroCover();
 
         if (tbody) {
@@ -788,7 +788,7 @@ const UserPlaylists = {
 
             const sysPl = {
                 id: "system:all-collection",
-                name: "🌍 Toute la Collection",
+                name: "Toute la Collection",
                 description: `Catalogue intégral — ${albumsCount} albums • ${tracks.length} pistes`,
                 is_smart: false,
                 is_system: true,
@@ -934,7 +934,7 @@ const UserPlaylists = {
         }
         if (countEl) countEl.textContent = `${pl.items_count} élément${pl.items_count > 1 ? "s" : ""}`;
         if (durEl) durEl.textContent = pl.total_duration_str || "0:00";
-        if (typesEl) typesEl.textContent = `${pl.audio_count} 🎵 Audio • ${pl.video_count} 🎬 Vidéo`;
+        if (typesEl) typesEl.textContent = `${pl.audio_count} Audio • ${pl.video_count} Vidéo`;
         if (mixedBadge) mixedBadge.style.display = (pl.audio_count > 0 && pl.video_count > 0) ? "inline-block" : "none";
 
         const refreshBtn = document.getElementById("btn-refresh-smart-playlist");
@@ -968,7 +968,7 @@ const UserPlaylists = {
                     "random_mix": "Blind-Test Aléatoire"
                 };
                 const smartTypeLabel = SMART_LABELS[pl.smart_type] || "Automatisée";
-                smartBadge.textContent = "✨ Smart Playlist";
+                smartBadge.textContent = "Smart Playlist";
                 smartBadge.title = `Smart Playlist automatisée : ${smartTypeLabel}`;
             }
         } else {
@@ -1012,7 +1012,7 @@ const UserPlaylists = {
             }
 
             const typeLabel = isVideo ? "Clip Vidéo" : "Piste Audio";
-            const typeEmoji = isVideo ? "🎬" : "🎵";
+            const typeEmoji = "";
             tr.dataset.coverSrc = coverSrc;
 
             tr.innerHTML = `
@@ -1438,7 +1438,7 @@ function setCreatePlaylistMode(mode) {
         btnSmart?.classList.add("active");
         if (secStd) secStd.style.display = "none";
         if (secSmart) secSmart.style.display = "block";
-        if (submitText) submitText.textContent = "⚡ Générer la playlist intelligente";
+        if (submitText) submitText.textContent = "Générer la playlist intelligente";
     }
 }
 
@@ -1475,13 +1475,13 @@ function updateSmartCriteriaVisibility() {
 
     if (nameInput) {
         const DEFAULT_NAMES = {
-            "top_played": "🔥 Top Hits de ma collection",
-            "genres": "🔀 Mix Multi-Genres",
-            "top_genres": "💎 Top Titres par Genre",
-            "decade": "⏳ Voyage Années 80",
-            "unplayed": "✨ Pépites Oubliées",
-            "videos_mix": "🎬 100% Clips Vidéo 16:9",
-            "random_mix": "🎲 Blind-Test & Mix Aléatoire"
+            "top_played": "Top Hits de ma collection",
+            "genres": "Mix Multi-Genres",
+            "top_genres": "Top Titres par Genre",
+            "decade": "Voyage Années 80",
+            "unplayed": "Pépites Oubliées",
+            "videos_mix": "100% Clips Vidéo 16:9",
+            "random_mix": "Blind-Test & Mix Aléatoire"
         };
         nameInput.value = DEFAULT_NAMES[val] || "Playlist Intelligente";
     }
@@ -1494,9 +1494,9 @@ async function renderCreatePresetCovers(category = "all") {
     const covers = await fetchPresetCovers();
     let html = `
         <div class="preset-cover-card ${selectedCreateCoverUrl === null ? 'is-selected' : ''}" data-cover-url="" data-cover-title="Mosaïque automatique" data-category="all" title="Mosaïque 2x2 automatique des pochettes d'albums">
-            <div class="preset-mosaic-preview">🖼️</div>
+            <div class="preset-mosaic-preview">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("image", 24) : ""}</div>
             <div class="preset-cover-label">Mosaïque auto</div>
-            <div class="preset-check-badge">✓</div>
+            <div class="preset-check-badge">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 12) : ""}</div>
         </div>
     `;
 
@@ -1507,7 +1507,7 @@ async function renderCreatePresetCovers(category = "all") {
             <div class="preset-cover-card ${isSel ? 'is-selected' : ''}" data-cover-url="${escapeHtml(cov.url)}" data-cover-title="${escapeHtml(cov.title)}" data-category="${escapeHtml(cov.category)}" style="${isHidden ? 'display: none;' : ''}" title="${escapeHtml(cov.title)} (${escapeHtml(cov.category)})">
                 <img src="${escapeHtml(cov.url)}" alt="${escapeHtml(cov.title)}" loading="lazy">
                 <div class="preset-cover-label">${escapeHtml(cov.title)}</div>
-                <div class="preset-check-badge">✓</div>
+                <div class="preset-check-badge">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 12) : ""}</div>
             </div>
         `;
     });
@@ -1559,7 +1559,7 @@ async function renderSmartGenres(forceRefresh = false) {
                     const arr = Array.from(selectedSmartGenres).slice(0, 3);
                     nameInput.value = (typeSelect.value === "top_genres" ? "Top " : "Mix ") + arr.join(" + ");
                 } else {
-                    nameInput.value = typeSelect.value === "top_genres" ? "💎 Top Titres par Genre" : "🔀 Mix Multi-Genres";
+                    nameInput.value = typeSelect.value === "top_genres" ? "Top Titres par Genre" : "Mix Multi-Genres";
                 }
             }
         });
@@ -1591,7 +1591,7 @@ async function openCreatePlaylistModal() {
     const smartNameInput = document.getElementById("smart-pl-name-input");
     const smartLimitSelect = document.getElementById("smart-pl-limit-select");
     if (smartTypeSelect) smartTypeSelect.value = "top_played";
-    if (smartNameInput) smartNameInput.value = "🔥 Top Hits de ma collection";
+    if (smartNameInput) smartNameInput.value = "Top Hits de ma collection";
     if (smartLimitSelect) smartLimitSelect.value = "25";
     selectedSmartGenres.clear();
 
@@ -1631,9 +1631,9 @@ async function renderChangePresetCovers(category = "all") {
     const covers = await fetchPresetCovers();
     let html = `
         <div class="preset-cover-card ${selectedChangeCoverUrl === null ? 'is-selected' : ''}" data-cover-url="" data-cover-title="Mosaïque automatique" data-category="all" title="Mosaïque 2x2 automatique des pochettes d'albums">
-            <div class="preset-mosaic-preview">🖼️</div>
+            <div class="preset-mosaic-preview">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("image", 24) : ""}</div>
             <div class="preset-cover-label">Mosaïque auto</div>
-            <div class="preset-check-badge">✓</div>
+            <div class="preset-check-badge">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 12) : ""}</div>
         </div>
     `;
 
@@ -1644,7 +1644,7 @@ async function renderChangePresetCovers(category = "all") {
             <div class="preset-cover-card ${isSel ? 'is-selected' : ''}" data-cover-url="${escapeHtml(cov.url)}" data-cover-title="${escapeHtml(cov.title)}" data-category="${escapeHtml(cov.category)}" style="${isHidden ? 'display: none;' : ''}" title="${escapeHtml(cov.title)} (${escapeHtml(cov.category)})">
                 <img src="${escapeHtml(cov.url)}" alt="${escapeHtml(cov.title)}" loading="lazy">
                 <div class="preset-cover-label">${escapeHtml(cov.title)}</div>
-                <div class="preset-check-badge">✓</div>
+                <div class="preset-check-badge">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 12) : ""}</div>
             </div>
         `;
     });
@@ -1836,7 +1836,7 @@ function setupUserPlaylists() {
         smartDecadeSelect.addEventListener("change", () => {
             const nameInput = document.getElementById("smart-pl-name-input");
             if (nameInput && smartTypeSelect?.value === "decade") {
-                nameInput.value = `⏳ Voyage Années ${smartDecadeSelect.value}s`;
+                nameInput.value = `Voyage Années ${smartDecadeSelect.value}s`;
             }
         });
     }
@@ -1924,7 +1924,7 @@ function setupUserPlaylists() {
                     }
                     if (data.success || data.playlist) {
                         const pl = data.playlist || data;
-                        showToast(`⚡ Playlist intelligente « ${pl.name || name} » générée (${pl.track_count || pl.items_count || 0} titres) !`, "success");
+                        showToast(`Playlist intelligente « ${pl.name || name} » générée (${pl.track_count || pl.items_count || 0} titres) !`, "success");
                         closeCreatePlaylistModal();
                         await UserPlaylists.loadAndRenderPlaylists(true);
                     } else {

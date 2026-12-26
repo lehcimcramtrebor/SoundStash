@@ -84,7 +84,7 @@
                 </div>
             </div>
             <div class="modal-footer" style="padding: 14px 20px; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
-                <span class="text-muted" style="font-size: 0.8rem;">🔒 Mode sécurisé : Seuls les éléments cochés seront modifiés.</span>
+                <span class="text-muted" style="font-size: 0.8rem;"><span class="ui-icon" data-ui-icon="shield" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span>Mode sécurisé : Seuls les éléments cochés seront modifiés.</span>
                 <div style="display: flex; gap: 10px;">
                     <button type="button" id="audit-cancel-btn" class="btn btn-secondary">Annuler</button>
                     <button type="button" id="audit-apply-btn" class="btn btn-primary" style="display: inline-flex; align-items: center; gap: 6px;">
@@ -155,10 +155,10 @@
                 <!-- Filtres rapides par source -->
                 <div id="cover-search-sources-bar" style="display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap;">
                     <button type="button" class="btn-cover-filter active" data-filter="all">Toutes les sources</button>
-                    <button type="button" class="btn-cover-filter" data-filter="Apple Music">🍎 Apple Music (1200×1200)</button>
-                    <button type="button" class="btn-cover-filter" data-filter="Deezer">🎵 Deezer HD (1000×1000)</button>
-                    <button type="button" class="btn-cover-filter" data-filter="YouTube Music">▶ YouTube Music</button>
-                    <button type="button" class="btn-cover-filter" data-filter="Fichier local" id="cover-filter-local" style="display: none;">📁 Fichier local</button>
+                    <button type="button" class="btn-cover-filter" data-filter="Apple Music"><span class="ui-icon" data-ui-icon="music" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:4px;"></span>Apple Music (1200×1200)</button>
+                    <button type="button" class="btn-cover-filter" data-filter="Deezer"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:4px;"></span>Deezer HD (1000×1000)</button>
+                    <button type="button" class="btn-cover-filter" data-filter="YouTube Music"><span class="ui-icon" data-ui-icon="play" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:4px;"></span>YouTube Music</button>
+                    <button type="button" class="btn-cover-filter" data-filter="Fichier local" id="cover-filter-local" style="display: none;"><span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:4px;"></span>Fichier local</button>
                 </div>
 
                 <div id="cover-search-loading" class="search-loading" style="padding: 30px; display: none;">
@@ -198,7 +198,7 @@
             </div>
             <div class="queue-drawer-header-actions">
                 <button type="button" id="queue-clear-btn" class="btn btn-danger-subtle btn-sm" title="Vider toute la file prioritaire" disabled>
-                    🗑️ Vider
+                    <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span>Vider
                 </button>
                 <button type="button" id="queue-drawer-close-btn" class="modal-close-icon-btn" title="Fermer la file">&times;</button>
             </div>
@@ -209,7 +209,7 @@
             <div class="queue-local-mix-panel" id="queue-local-mix-panel">
                 <div class="queue-local-mix-top">
                     <div class="queue-local-mix-title-wrap">
-                        <span class="queue-local-mix-icon" aria-hidden="true">✨</span>
+                        <span class="queue-local-mix-icon ui-icon" data-ui-icon="sparkles" data-ui-icon-size="15" aria-hidden="true"></span>
                         <div>
                             <div class="queue-local-mix-title" data-i18n="localMix.title">Mix local</div>
                             <div class="queue-local-mix-status" id="local-mix-status-text" data-i18n="localMix.status.off">Inactif (manuel)</div>
@@ -255,7 +255,7 @@
                 <div id="queue-priority-empty" class="queue-empty-state">
                     <span>Aucun titre intercalé pour le moment.</span>
                     <p class="text-muted" style="font-size: 0.8rem; margin: 4px 0 0 0;">
-                        Utilisez <code>⏭️ Lire ensuite</code> ou <code>➕ En file</code> sur un morceau ou un album.
+                        Utilisez <code>Lire ensuite</code> ou <code>En file</code> sur un morceau ou un album.
                     </p>
                 </div>
             </div>
@@ -277,9 +277,9 @@
             <div class="queue-footer-setting">
                 <label for="queue-end-behavior-select">Action en fin d'album :</label>
                 <select id="queue-end-behavior-select" class="queue-select">
-                    <option value="stop">⏹️ Arrêter la lecture (Défaut)</option>
-                    <option value="repeat">🔁 Répéter l'album en boucle</option>
-                    <option value="random">🔀 Enchaîner sur un album aléatoire</option>
+                    <option value="stop">Arrêter la lecture (Défaut)</option>
+                    <option value="repeat">Répéter l'album en boucle</option>
+                    <option value="random">Enchaîner sur un album aléatoire</option>
                 </select>
             </div>
         </div>
@@ -327,12 +327,12 @@
                             <span id="quick-selected-cover-badge" class="badge badge-sm badge-secondary" style="font-size: 0.72rem;">Mosaïque automatique</span>
                         </div>
                         <div class="preset-covers-category-bar quick-cover-cats" id="quick-covers-category-bar" style="margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 4px;">
-                            <button type="button" class="btn-cover-cat active" data-cat="all">🌟 Tous</button>
-                            <button type="button" class="btn-cover-cat" data-cat="retrogaming">🕹️ Retrogaming</button>
-                            <button type="button" class="btn-cover-cat" data-cat="gaming">🎮 Gaming</button>
-                            <button type="button" class="btn-cover-cat" data-cat="synthwave">🌆 Synthwave</button>
-                            <button type="button" class="btn-cover-cat" data-cat="chill">🌌 Chill</button>
-                            <button type="button" class="btn-cover-cat" data-cat="vintage">📼 Vintage</button>
+                            <button type="button" class="btn-cover-cat active" data-cat="all"><span class="ui-icon" data-ui-icon="star" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Tous</button>
+                            <button type="button" class="btn-cover-cat" data-cat="retrogaming"><span class="ui-icon" data-ui-icon="gamepad" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Retrogaming</button>
+                            <button type="button" class="btn-cover-cat" data-cat="gaming"><span class="ui-icon" data-ui-icon="gamepad" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Gaming</button>
+                            <button type="button" class="btn-cover-cat" data-cat="synthwave"><span class="ui-icon" data-ui-icon="sunset" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Synthwave</button>
+                            <button type="button" class="btn-cover-cat" data-cat="chill"><span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Chill</button>
+                            <button type="button" class="btn-cover-cat" data-cat="vintage"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Vintage</button>
                         </div>
                         <div class="preset-covers-grid quick-preset-covers-grid" id="quick-preset-covers-grid" style="max-height: 125px; overflow-y: auto; padding: 4px;">
                             <!-- Grille alimentée en JS avec la tuile Mosaïque auto -->
@@ -399,13 +399,13 @@
                             Type d'automatisation
                         </label>
                         <select id="smart-pl-type-select" class="form-control form-select" style="font-size: 0.88rem;">
-                            <option value="top_played" selected>🔥 Les plus écoutés (Top Hits de votre collection)</option>
-                            <option value="genres">🔀 Mix multi-genres (ex: Rock + Synthwave)</option>
-                            <option value="top_genres">💎 Les plus écoutés dans les genres sélectionnés</option>
-                            <option value="decade">⏳ Voyage dans le temps (Années 70s, 80s, 90s, 2000s...)</option>
-                            <option value="unplayed">✨ Pépites oubliées (Titres jamais ou peu écoutés)</option>
-                            <option value="videos_mix">🎬 100% Clips Vidéo 16:9</option>
-                            <option value="random_mix">🎲 Blind-Test &amp; Mix Aléatoire Total</option>
+                            <option value="top_played" selected>Les plus écoutés (Top Hits de votre collection)</option>
+                            <option value="genres">Mix multi-genres (ex: Rock + Synthwave)</option>
+                            <option value="top_genres">Les plus écoutés dans les genres sélectionnés</option>
+                            <option value="decade">Voyage dans le temps (Années 70s, 80s, 90s, 2000s...)</option>
+                            <option value="unplayed">Pépites oubliées (Titres jamais ou peu écoutés)</option>
+                            <option value="videos_mix">100% Clips Vidéo 16:9</option>
+                            <option value="random_mix">Blind-Test &amp; Mix Aléatoire Total</option>
                         </select>
                     </div>
 
@@ -465,16 +465,16 @@
 
                     <!-- Filtre des thèmes -->
                     <div class="preset-covers-category-bar" id="create-covers-category-bar">
-                        <button type="button" class="btn-cover-cat active" data-cat="all">🌟 Tous</button>
-                        <button type="button" class="btn-cover-cat" data-cat="retrogaming">🕹️ Retrogaming</button>
-                        <button type="button" class="btn-cover-cat" data-cat="gaming">🎮 Gaming</button>
-                        <button type="button" class="btn-cover-cat" data-cat="eight_bit">👾 8-Bit</button>
-                        <button type="button" class="btn-cover-cat" data-cat="cinema">🎬 Cinéma</button>
-                        <button type="button" class="btn-cover-cat" data-cat="instruments">🎸 Instruments</button>
-                        <button type="button" class="btn-cover-cat" data-cat="vehicles">🏎️ Véhicules</button>
-                        <button type="button" class="btn-cover-cat" data-cat="synthwave">🌆 Synthwave</button>
-                        <button type="button" class="btn-cover-cat" data-cat="vintage">📼 Vintage</button>
-                        <button type="button" class="btn-cover-cat" data-cat="chill">🌌 Chill</button>
+                        <button type="button" class="btn-cover-cat active" data-cat="all"><span class="ui-icon" data-ui-icon="star" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Tous</button>
+                        <button type="button" class="btn-cover-cat" data-cat="retrogaming"><span class="ui-icon" data-ui-icon="gamepad" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Retrogaming</button>
+                        <button type="button" class="btn-cover-cat" data-cat="gaming"><span class="ui-icon" data-ui-icon="gamepad" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Gaming</button>
+                        <button type="button" class="btn-cover-cat" data-cat="eight_bit"><span class="ui-icon" data-ui-icon="tetris" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>8-Bit</button>
+                        <button type="button" class="btn-cover-cat" data-cat="cinema"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Cinéma</button>
+                        <button type="button" class="btn-cover-cat" data-cat="instruments"><span class="ui-icon" data-ui-icon="music" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Instruments</button>
+                        <button type="button" class="btn-cover-cat" data-cat="vehicles"><span class="ui-icon" data-ui-icon="car" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Véhicules</button>
+                        <button type="button" class="btn-cover-cat" data-cat="synthwave"><span class="ui-icon" data-ui-icon="sunset" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Synthwave</button>
+                        <button type="button" class="btn-cover-cat" data-cat="vintage"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Vintage</button>
+                        <button type="button" class="btn-cover-cat" data-cat="chill"><span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Chill</button>
                     </div>
 
                     <!-- Grille des miniatures -->
@@ -513,22 +513,22 @@
                 <div style="display: flex; align-items: center; justify-content: space-between;">
                     <span class="text-muted" style="font-size: 0.85rem;">Sélectionnez une illustration thématique vectorielle :</span>
                     <button type="button" id="btn-cover-restore-mosaic" class="btn btn-ghost btn-sm" style="font-size: 0.78rem;">
-                        🖼️ Rétablir la mosaïque
+                        <span class="ui-icon" data-ui-icon="image" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span>Rétablir la mosaïque
                     </button>
                 </div>
 
                 <!-- Filtre des thèmes -->
                 <div class="preset-covers-category-bar" id="change-covers-category-bar">
-                    <button type="button" class="btn-cover-cat active" data-cat="all">🌟 Tous</button>
-                    <button type="button" class="btn-cover-cat" data-cat="retrogaming">🕹️ Retrogaming</button>
-                    <button type="button" class="btn-cover-cat" data-cat="gaming">🎮 Gaming</button>
-                    <button type="button" class="btn-cover-cat" data-cat="eight_bit">👾 8-Bit</button>
-                    <button type="button" class="btn-cover-cat" data-cat="cinema">🎬 Cinéma</button>
-                    <button type="button" class="btn-cover-cat" data-cat="instruments">🎸 Instruments</button>
-                    <button type="button" class="btn-cover-cat" data-cat="vehicles">🏎️ Véhicules</button>
-                    <button type="button" class="btn-cover-cat" data-cat="synthwave">🌆 Synthwave</button>
-                    <button type="button" class="btn-cover-cat" data-cat="vintage">📼 Vintage</button>
-                    <button type="button" class="btn-cover-cat" data-cat="chill">🌌 Chill</button>
+                    <button type="button" class="btn-cover-cat active" data-cat="all"><span class="ui-icon" data-ui-icon="star" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Tous</button>
+                    <button type="button" class="btn-cover-cat" data-cat="retrogaming"><span class="ui-icon" data-ui-icon="gamepad" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Retrogaming</button>
+                    <button type="button" class="btn-cover-cat" data-cat="gaming"><span class="ui-icon" data-ui-icon="gamepad" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Gaming</button>
+                    <button type="button" class="btn-cover-cat" data-cat="eight_bit"><span class="ui-icon" data-ui-icon="tetris" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>8-Bit</button>
+                    <button type="button" class="btn-cover-cat" data-cat="cinema"><span class="ui-icon" data-ui-icon="clips" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Cinéma</button>
+                    <button type="button" class="btn-cover-cat" data-cat="instruments"><span class="ui-icon" data-ui-icon="music" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Instruments</button>
+                    <button type="button" class="btn-cover-cat" data-cat="vehicles"><span class="ui-icon" data-ui-icon="car" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Véhicules</button>
+                    <button type="button" class="btn-cover-cat" data-cat="synthwave"><span class="ui-icon" data-ui-icon="sunset" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Synthwave</button>
+                    <button type="button" class="btn-cover-cat" data-cat="vintage"><span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Vintage</button>
+                    <button type="button" class="btn-cover-cat" data-cat="chill"><span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Chill</button>
                 </div>
 
                 <!-- Grille des miniatures -->
@@ -583,17 +583,17 @@
                 <div class="eq-presets-bar">
                     <span class="eq-presets-title">Presets :</span>
                     <div class="eq-presets-list" id="eq-presets-list">
-                        <button type="button" class="eq-preset-btn active" data-preset="flat">🎶 Plat</button>
-                        <button type="button" class="eq-preset-btn" data-preset="bass_boost">🔊 Bass Boost</button>
-                        <button type="button" class="eq-preset-btn" data-preset="bass_treble">⚡ Bass & Treble</button>
-                        <button type="button" class="eq-preset-btn" data-preset="rock">🎸 Rock</button>
-                        <button type="button" class="eq-preset-btn" data-preset="vocal">🎤 Vocal</button>
-                        <button type="button" class="eq-preset-btn" data-preset="electro">🎛️ Électro</button>
-                        <button type="button" class="eq-preset-btn" data-preset="jazz">🎷 Jazz</button>
-                        <button type="button" class="eq-preset-btn" data-preset="classical">🎻 Classique</button>
-                        <button type="button" class="eq-preset-btn" data-preset="acoustic">🪕 Acoustique</button>
-                        <button type="button" class="eq-preset-btn" data-preset="treble_boost">💎 Brillance</button>
-                        <button type="button" class="eq-preset-btn" data-preset="custom">🛠️ Personnalisé</button>
+                        <button type="button" class="eq-preset-btn active" data-preset="flat"><span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Plat</button>
+                        <button type="button" class="eq-preset-btn" data-preset="bass_boost"><span class="ui-icon" data-ui-icon="subwoofer" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Bass Boost</button>
+                        <button type="button" class="eq-preset-btn" data-preset="bass_treble"><span class="ui-icon" data-ui-icon="single" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Bass & Treble</button>
+                        <button type="button" class="eq-preset-btn" data-preset="rock"><span class="ui-icon" data-ui-icon="flame" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Rock</button>
+                        <button type="button" class="eq-preset-btn" data-preset="vocal"><span class="ui-icon" data-ui-icon="artists" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Vocal</button>
+                        <button type="button" class="eq-preset-btn" data-preset="electro"><span class="ui-icon" data-ui-icon="rip" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Électro</button>
+                        <button type="button" class="eq-preset-btn" data-preset="jazz"><span class="ui-icon" data-ui-icon="music" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Jazz</button>
+                        <button type="button" class="eq-preset-btn" data-preset="classical"><span class="ui-icon" data-ui-icon="concerts" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Classique</button>
+                        <button type="button" class="eq-preset-btn" data-preset="acoustic"><span class="ui-icon" data-ui-icon="rip" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Acoustique</button>
+                        <button type="button" class="eq-preset-btn" data-preset="treble_boost"><span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Brillance</button>
+                        <button type="button" class="eq-preset-btn" data-preset="custom"><span class="ui-icon" data-ui-icon="wrench" data-ui-icon-size="13" style="vertical-align:-2px;margin-right:3px;"></span>Personnalisé</button>
                     </div>
                 </div>
 
@@ -694,7 +694,7 @@
                     <div class="eq-loudness-header">
                         <div class="eq-loudness-info">
                             <div class="eq-loudness-badge-title">
-                                <span class="eq-loudness-icon">🎚️</span>
+                                <span class="eq-loudness-icon ui-icon" data-ui-icon="volume" data-ui-icon-size="16"></span>
                                 <strong>Loudness Physiologique</strong>
                                 <span class="badge badge-sm" id="eq-loudness-badge">Désactivé (0 dB)</span>
                             </div>

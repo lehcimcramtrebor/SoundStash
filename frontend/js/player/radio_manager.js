@@ -411,7 +411,7 @@ const RadioManager = {
                         genreSelect.appendChild(tempOpt);
                     }
                     tempOpt.value = filter;
-                    tempOpt.textContent = `🏷️ ${cleanTag}`;
+                    tempOpt.textContent = cleanTag;
                     genreSelect.value = filter;
                 }
             } else {
@@ -562,7 +562,7 @@ const RadioManager = {
             setTimeout(() => card.classList.remove("is-highlighted-pulse"), 2500);
         }
         if (typeof showToast === "function") {
-            showToast(`📻 ${station.name || "Station en direct"}`, "info", 1800);
+            showToast(`${station.name || "Station en direct"}`, "info", 1800);
         }
     },
 
@@ -922,7 +922,7 @@ const RadioManager = {
 
         // Ligne de pagination "Charger plus"
         const plusIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("plus", 14)) || "+";
-        const checkIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("check", 14)) || "✓";
+        const checkIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("check", 14)) || "";
         if (totalCount > currentLimit) {
             const remaining = totalCount - currentLimit;
             cardsHtml += `
@@ -962,7 +962,7 @@ const RadioManager = {
                     if (!this.state.favorites.some(f => (f.id || f.stationuuid || f.url) === stId)) {
                         this.state.favorites.unshift(station);
                     }
-                    if (typeof showToast === "function") showToast(`⭐ Station ajoutée aux favoris : ${station.name}`, "success");
+                    if (typeof showToast === "function") showToast(`Station ajoutée aux favoris : ${station.name}`, "success");
                 } else {
                     this.state.favorites = this.state.favorites.filter(f => (f.id || f.stationuuid || f.url) !== stId);
                     if (typeof showToast === "function") showToast(`Station retirée des favoris : ${station.name}`, "info");
@@ -1125,7 +1125,7 @@ const RadioManager = {
                 ap.renderPlayerTab();
             }
             if (typeof showToast === "function") {
-                showToast(`📻 Déjà à l'écoute : ${actualStation.name || "Station en direct"}`, "info", 1800);
+                showToast(`Déjà à l'écoute : ${actualStation.name || "Station en direct"}`, "info", 1800);
             }
             return;
         }
@@ -1136,7 +1136,7 @@ const RadioManager = {
 
         if (typeof showToast === "function") {
             const titleDisplay = actualStation.name || station.name || "Radio Web";
-            showToast(`📻 Connexion au direct : ${titleDisplay}...`, "info", 2000);
+            showToast(`Connexion au direct : ${titleDisplay}...`, "info", 2000);
         }
 
         try {
@@ -1171,7 +1171,7 @@ const RadioManager = {
         } catch (err) {
             console.error("[RadioManager] Échec lecture radio:", err);
             if (typeof showToast === "function") {
-                showToast(`⚠️ Impossible de lire cette radio : ${err.message || err}`, "warning");
+                showToast(`Impossible de lire cette radio : ${err.message || err}`, "warning");
             }
             this.state.isPlaying = false;
             this.renderGrid();
@@ -1255,8 +1255,8 @@ const RadioManager = {
             const vId = v.id || v.stationuuid || v.url;
             const isThisPlaying = (isPlaying && currentStId === vId);
             const vSub = v.sub_label
-                ? (v.sub_label_type === "location" ? `📍 ${v.sub_label}` : `🏷️ ${v.sub_label}`)
-                : (v.sub_label_type === "parent" ? "🇫🇷 Direct National" : v.name);
+                ? (v.sub_label_type === "location" ? `${v.sub_label}` : `${v.sub_label}`)
+                : (v.sub_label_type === "parent" ? "Direct National" : v.name);
             const fmt = v.bitrate ? `${v.codec || "MP3"} ${v.bitrate}k` : (v.codec || "MP3");
             const originalIdx = (group.variants || []).findIndex(x => (x.id || x.stationuuid || x.url) === vId);
             const targetIdx = originalIdx >= 0 ? originalIdx : 0;
@@ -1500,7 +1500,7 @@ const RadioManager = {
         const geSeekSlider = document.getElementById("player-now-playing-radio-seek-slider");
         if (geLiveStatus) {
             geLiveStatus.className = `radio-live-pill ${isLive ? 'is-live' : 'is-behind'}`;
-            geLiveStatus.textContent = isLive ? '🔴 EN DIRECT' : '⚡ ' + curText;
+            geLiveStatus.innerHTML = isLive ? '<span class="radio-live-dot"></span> EN DIRECT' : escapeHtml(curText);
         }
         if (geCurPos) {
             geCurPos.textContent = curText;
@@ -1536,9 +1536,9 @@ const RadioManager = {
 
         if (typeof showToast === "function") {
             if (this.state.isLive) {
-                showToast("🔴 Reprise du direct en temps réel", "info", 1500);
+                showToast("Reprise du direct en temps réel", "info", 1500);
             } else {
-                showToast(`⏳ Retour en arrière : -${formatSeconds(Math.abs(offsetSeconds))}`, "info", 1500);
+                showToast(`Retour en arrière : -${formatSeconds(Math.abs(offsetSeconds))}`, "info", 1500);
             }
         }
 
@@ -1577,7 +1577,7 @@ const RadioManager = {
 
         let html = "";
         codes.forEach(code => {
-            const country = WORLD_COUNTRIES.find(c => c.code === code) || { code: code, name: code, flag: "🌐" };
+            const country = WORLD_COUNTRIES.find(c => c.code === code) || { code: code, name: code, flag: "" };
             const isAct = (activeFilter === `country:${code}`);
             html += `<button type="button" class="subfilter-pill ${isAct ? 'active' : ''}" data-radio-filter="country:${escapeHtml(country.code)}">${escapeHtml(country.flag)} ${escapeHtml(country.name)}</button>`;
         });
@@ -1721,7 +1721,7 @@ const RadioManager = {
         this.closeCountriesModal();
 
         if (typeof showToast === "function") {
-            showToast(`🌍 ${codes.length} pays configuré(s) pour les Radios Web !`, "success", 2500);
+            showToast(`${codes.length} pays configuré(s) pour les Radios Web !`, "success", 2500);
         }
     },
 
@@ -1763,14 +1763,14 @@ const RadioManager = {
             const resp = await fetch(`/api/radio/test?url=${encodeURIComponent(url)}`, { method: "POST" });
             const data = await resp.json();
             if (data.success) {
-                statusEl.textContent = `✓ Flux valide (${data.content_type || "Audio"}) ! Prêt à diffuser.`;
+                statusEl.textContent = `Flux valide (${data.content_type || "Audio"}) ! Prêt à diffuser.`;
                 statusEl.className = "alert-text text-success";
             } else {
-                statusEl.textContent = `⚠️ Impossible de joindre le flux : ${data.error || "Erreur réseau"}`;
+                statusEl.textContent = `Impossible de joindre le flux : ${data.error || "Erreur réseau"}`;
                 statusEl.className = "alert-text text-danger";
             }
         } catch (e) {
-            statusEl.textContent = `⚠️ Erreur de test : ${e.message}`;
+            statusEl.textContent = `Erreur de test : ${e.message}`;
             statusEl.className = "alert-text text-danger";
         }
     },
@@ -1804,7 +1804,7 @@ const RadioManager = {
 
             if (resp.ok) {
                 const data = await resp.json();
-                if (typeof showToast === "function") showToast(`✓ Radio personnalisée ajoutée : ${name}`, "success");
+                if (typeof showToast === "function") showToast(`Radio personnalisée ajoutée : ${name}`, "success");
                 this.closeCustomRadioModal();
                 await this.loadLocalRadios();
                 this.setFilter("favorites");
