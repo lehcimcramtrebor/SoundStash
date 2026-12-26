@@ -2784,6 +2784,261 @@
             }
         }
 
+        // 37. Refonte Mode Ambiance (feat/ambient-mode-overhaul) : stabilité, anti-veille, accents, Mode Cinéma, dock & PartyLock
+        {
+            const origThemeMode = document.documentElement.getAttribute("data-theme") || "dark";
+            const origThemeIdx = window.AmbientThemeManager ? window.AmbientThemeManager.currentThemeIndex : 0;
+            const origIsFs = window.isAppFullscreen;
+            const origPartyActive = window.isPartyLockActive;
+            const origRequestUnlock = window.PartyLock ? window.PartyLock.requestUnlock : null;
+            const origClockEnabled = window.AmbientVisualizer ? window.AmbientVisualizer.isClockEnabled : true;
+            const origIsPlaying = window.AudioPlayer ? window.AudioPlayer.isPlaying : false;
+            const origIsRadio = window.AudioPlayer ? window.AudioPlayer.isRadioPlaying : false;
+            const origCurrentRadio = window.AudioPlayer ? window.AudioPlayer.currentRadio : null;
+            const origCurrentAlbum = window.AudioPlayer ? window.AudioPlayer.currentAlbum : null;
+            const origPlaylist = window.AudioPlayer ? window.AudioPlayer.playlist : [];
+            const origActivePlaylist = window.AudioPlayer ? window.AudioPlayer.activePlaylist : [];
+            const origCurrentIndex = window.AudioPlayer ? window.AudioPlayer.currentIndex : 0;
+            const origRepeatMode = window.AudioPlayer ? window.AudioPlayer.repeatMode : "all";
+            const origUserQueue = window.AudioPlayer && Array.isArray(window.AudioPlayer.userQueue) ? window.AudioPlayer.userQueue.slice() : [];
+            const origGetBouquet = window.RadioManager ? window.RadioManager.getBouquetForStation : null;
+
+            try {
+                // 37.1 formatTime(Infinity) -> "LIVE" (plus jamais "Infinity:NaN")
+                const infAp = window.AudioPlayer ? window.AudioPlayer.formatTime(Infinity) : "";
+                const infUtil = window.formatTime ? window.formatTime(Infinity) : "";
+                const nanAp = window.AudioPlayer ? window.AudioPlayer.formatTime(NaN) : "";
+                const negAp = window.AudioPlayer ? window.AudioPlayer.formatTime(-12) : "";
+                assert(
+                    "Mode Ambiance — formatTime(Infinity) retourne 'LIVE' (0 'Infinity:NaN') et garde NaN/négatif à '0:00'",
+                    infAp === "LIVE" && infUtil === "LIVE" && nanAp === "0:00" && negAp === "0:00",
+                    `infAp='${infAp}', infUtil='${infUtil}', nan='${nanAp}', neg='${negAp}'`
+                );
+
+                // Préparer un album synthétique de 2 pistes pour entrer en Mode Ambiance
+                if (window.AudioPlayer) {
+                    window.AudioPlayer.isRadioPlaying = false;
+                    window.AudioPlayer.currentRadio = null;
+                    window.AudioPlayer.isPlaying = true;
+                    window.AudioPlayer.repeatMode = "all";
+                    window.AudioPlayer.userQueue = [];
+                    window.AudioPlayer.currentAlbum = { title: "Outrun", artist: "Kavinsky", path: "Kavinsky/Outrun", cover_url: "/static/placeholder-cover.svg" };
+                    window.AudioPlayer.playlist = [
+                        { title: "Testarossa Autodrive", artist: "Kavinsky", duration_seconds: 210 },
+                        { title: "Nightcall", artist: "Kavinsky", duration_seconds: 258 }
+                    ];
+                    window.AudioPlayer.activePlaylist = window.AudioPlayer.playlist.slice();
+                    window.AudioPlayer.currentIndex = 0;
+                }
+
+                window.AmbientVisualizer.enter();
+
+                // 37.2 Absence de zone fantôme #video-modal-backdrop hors lecture vidéo
+                const vBackdrop = document.getElementById("video-modal-backdrop");
+                if (vBackdrop) vBackdrop.classList.remove("active");
+                const hitX = Math.round(window.innerWidth / 2);
+                const hitY = Math.max(80, window.innerHeight - 220);
+                const hitEl = document.elementFromPoint(hitX, hitY);
+                const hitIsPhantomVideo = Boolean(hitEl && hitEl.closest && hitEl.closest("#video-modal-backdrop"));
+                const vBackdropHidden = Boolean(vBackdrop && window.getComputedStyle(vBackdrop).display === "none");
+                assert(
+                    "Mode Ambiance — Aucune zone morte fantôme #video-modal-backdrop au-dessus du dock hors lecture vidéo",
+                    !hitIsPhantomVideo && vBackdropHidden,
+                    `hitPhantom=${hitIsPhantomVideo}, backdropDisplay=${vBackdrop ? window.getComputedStyle(vBackdrop).display : 'null'}, hitTag=${hitEl ? (hitEl.id || hitEl.tagName) : 'null'}`
+                );
+
+                // 37.3 ScreenWakeLockManager : false en pause plein écran et quand document.hidden === true
+                window.isAppFullscreen = true;
+                window.AudioPlayer.isPlaying = false;
+                const wakeWhenPausedFullscreen = window.ScreenWakeLockManager.shouldPreventSleep();
+
+                let wakeWhenHidden = false;
+                const origHiddenDesc = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+                try {
+                    window.AudioPlayer.isPlaying = true;
+                    window.AudioPlayer.isRadioPlaying = true;
+                    const wakeWhenActiveRadio = window.ScreenWakeLockManager.shouldPreventSleep();
+                    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+                    wakeWhenHidden = window.ScreenWakeLockManager.shouldPreventSleep();
+                    delete document.hidden;
+                    window.AudioPlayer.isRadioPlaying = false;
+                    assert(
+                        "Mode Ambiance — Anti-veille relâchée en pause plein écran et fenêtre cachée (active uniquement en lecture)",
+                        wakeWhenPausedFullscreen === false && wakeWhenActiveRadio === true && wakeWhenHidden === false,
+                        `pausedFs=${wakeWhenPausedFullscreen}, activeRadio=${wakeWhenActiveRadio}, hidden=${wakeWhenHidden}`
+                    );
+                } finally {
+                    if (Object.prototype.hasOwnProperty.call(document, "hidden")) delete document.hidden;
+                    if (!origHiddenDesc) delete document.hidden;
+                    window.AudioPlayer.isRadioPlaying = false;
+                }
+
+                // 37.4 Accents dynamiques des 5 univers (data-ambient-universe) + 5e fond subwoofer + 0 emoji
+                document.documentElement.setAttribute("data-theme", "dark");
+                window.AmbientThemeManager.theme = "dark";
+                const overlayEl = document.getElementById("ambient-mode-overlay");
+                window.AmbientThemeManager.setTheme(3, false); // vector_wireframe
+                const univAttr3 = overlayEl ? overlayEl.getAttribute("data-ambient-universe") : "";
+                const accent3 = overlayEl ? window.getComputedStyle(overlayEl).getPropertyValue("--ambient-accent").trim().toLowerCase() : "";
+
+                window.AmbientThemeManager.setTheme(1, false); // subwoofer
+                const univAttr1 = overlayEl ? overlayEl.getAttribute("data-ambient-universe") : "";
+                const backdropBg = document.getElementById("ambient-backdrop-image")?.style.backgroundImage || "";
+                const subwooferBackdropOk = backdropBg.includes("subwoofer_dark.webp");
+
+                const emojiReAmb = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{23F0}-\u{23FF}]/u;
+                const overlayHasNoEmoji = !emojiReAmb.test(overlayEl ? overlayEl.textContent : "");
+                const themesHaveNoEmoji = window.AmbientThemeManager.themes.every(t => !emojiReAmb.test(`${t.name} ${t.icon || ""}`));
+
+                assert(
+                    "Mode Ambiance — 5 univers à accents dynamiques (data-ambient-universe), fond subwoofer_dark.webp et 0 emoji",
+                    window.AmbientThemeManager.themes.length === 5 &&
+                    univAttr3 === "vector_wireframe" &&
+                    accent3 === "#00ff88" &&
+                    univAttr1 === "subwoofer" &&
+                    subwooferBackdropOk &&
+                    overlayHasNoEmoji &&
+                    themesHaveNoEmoji,
+                    `len=${window.AmbientThemeManager.themes.length}, u3=${univAttr3} (${accent3}), u1=${univAttr1}, bg='${backdropBg}', noEmoji=${overlayHasNoEmoji && themesHaveNoEmoji}`
+                );
+
+                // 37.5 Contraste Mode Clair du popover Déclinaisons Radio
+                document.documentElement.setAttribute("data-theme", "light");
+                if (window.RadioManager) {
+                    const mockSt = { stationuuid: "st-1", name: "FIP", sub_label: "Direct National", sub_label_type: "parent", bitrate: 192 };
+                    const mockSt2 = { stationuuid: "st-2", name: "FIP Electro", sub_label: "Electro", sub_label_type: "theme", bitrate: 192 };
+                    window.RadioManager.getBouquetForStation = async () => ({ brand: "FIP", mainStation: mockSt, variants: [mockSt, mockSt2] });
+                    window.AudioPlayer.isRadioPlaying = true;
+                    window.AudioPlayer.currentRadio = mockSt;
+                    window.AudioPlayer.isPlaying = true;
+                    window.AmbientVisualizer.syncState();
+                    await new Promise(r => setTimeout(r, 50));
+                }
+                const varPop = document.getElementById("ambient-radio-variants-popover");
+                if (varPop) varPop.style.display = "flex";
+                const popTitleEl = document.querySelector(".ambient-variants-popover-title");
+                const popItemNameEl = document.querySelector(".ambient-variants-popover-item:not(.is-active) .ambient-variants-item-name");
+                const titleColorLight = popTitleEl ? window.getComputedStyle(popTitleEl).color : "";
+                const itemColorLight = popItemNameEl ? window.getComputedStyle(popItemNameEl).color : "";
+                if (varPop) varPop.style.display = "none";
+                window.AudioPlayer.isRadioPlaying = false;
+                window.AudioPlayer.currentRadio = null;
+                window.AmbientVisualizer.syncState();
+
+                assert(
+                    "Mode Ambiance — Popover Déclinaisons Radio parfaitement lisible en Mode Clair (texte sombre non blanc)",
+                    Boolean(titleColorLight && titleColorLight !== "rgb(255, 255, 255)" && itemColorLight && itemColorLight !== "rgb(255, 255, 255)"),
+                    `titleColor='${titleColorLight}', itemColor='${itemColorLight}'`
+                );
+
+                // 37.6 Boutons Plein écran, Horloge, File d'attente (z-index > 10000) & Bandeau « À suivre » (8 dernières secondes)
+                document.documentElement.setAttribute("data-theme", "dark");
+                const fsBtnAmb = document.getElementById("ambient-fullscreen-btn");
+                const clockBtnAmb = document.getElementById("ambient-clock-btn");
+                const clockWidget = document.getElementById("ambient-clock-widget");
+                const queueBtnAmb = document.getElementById("ambient-queue-btn");
+                const queueDrawerEl = document.getElementById("player-queue-drawer");
+                const queueZIndex = queueDrawerEl ? parseInt(window.getComputedStyle(queueDrawerEl).zIndex || "0", 10) : 0;
+
+                const prevClockState = window.AmbientVisualizer.isClockEnabled;
+                if (clockBtnAmb) clockBtnAmb.click();
+                const toggledClockVis = clockWidget ? (clockWidget.style.display !== "none") : false;
+                const clockToggleWorked = (toggledClockVis === !prevClockState);
+                if (clockBtnAmb) clockBtnAmb.click(); // Restaurer
+
+                // Test bandeau À suivre : caché à t=30/210, visible à t=205/210 (reste 5s <= 8s)
+                window.AmbientVisualizer.updateUpNextBanner(30, 210);
+                const upNextPill = document.getElementById("ambient-up-next-pill");
+                const hiddenEarly = Boolean(upNextPill && !upNextPill.classList.contains("visible"));
+                window.AmbientVisualizer.updateUpNextBanner(205, 210);
+                const shownLast8s = Boolean(upNextPill && upNextPill.classList.contains("visible") && upNextPill.textContent.includes("Nightcall"));
+                window.AmbientVisualizer.hideUpNextBanner(true);
+
+                assert(
+                    "Mode Ambiance — Boutons Plein écran / Horloge / File d'attente (z-index > 10000) & bandeau 'À suivre' (8s)",
+                    Boolean(fsBtnAmb && clockBtnAmb && queueBtnAmb) &&
+                    queueZIndex > 10000 &&
+                    clockToggleWorked &&
+                    hiddenEarly &&
+                    shownLast8s,
+                    `btns=${Boolean(fsBtnAmb && clockBtnAmb && queueBtnAmb)}, queueZ=${queueZIndex}, clockToggle=${clockToggleWorked}, earlyHidden=${hiddenEarly}, last8s=${shownLast8s}`
+                );
+
+                // 37.7 Protection PartyLock sur Sortie audio Windows & Égaliseur DSP dans le dock Ambiance
+                let unlockPromptsCount = 0;
+                window.isPartyLockActive = true;
+                if (window.PartyLock) {
+                    window.PartyLock.requestUnlock = () => { unlockPromptsCount++; };
+                }
+                document.getElementById("ambient-audio-output-btn")?.click();
+                document.getElementById("ambient-eq-btn")?.click();
+                const flyoutBlocked = !window.AudioPlayer.isAudioOutputFlyoutOpen;
+                const eqBlocked = !window.AudioPlayer.isEqualizerModalOpen;
+
+                assert(
+                    "Mode Ambiance — Protection PartyLock active sur Sortie audio Windows et Égaliseur DSP",
+                    unlockPromptsCount === 2 && flyoutBlocked && eqBlocked,
+                    `prompts=${unlockPromptsCount}, flyoutBlocked=${flyoutBlocked}, eqBlocked=${eqBlocked}`
+                );
+
+                // 37.8 Mode Cinéma Vidéo : clic PiP (380px) <-> center (grand format > 600px + ambient-cinema-center + controls masqués)
+                window.isPartyLockActive = false;
+                const vDialog = document.getElementById("video-theater-dialog");
+                const vPlayerEl = document.getElementById("video-modal-player");
+                if (vBackdrop && vDialog && vPlayerEl) {
+                    const prevCurrentVid = window.currentModalVideoItem;
+                    window.currentModalVideoItem = { title: "Cinema Test", artist: "Daft Punk" };
+                    vBackdrop.classList.add("active");
+                    window.setVideoAmbientPosition("bottom-center", false);
+                    const pipW = vDialog.getBoundingClientRect().width;
+                    vDialog.click(); // Doit basculer en 'center' + Mode Cinéma
+                    const centerHasClass = vDialog.classList.contains("ambient-pos-center") && document.body.classList.contains("ambient-cinema-center");
+                    const controlsRemovedInAmbient = !vPlayerEl.hasAttribute("controls") && vPlayerEl.controls === false;
+                    vDialog.style.setProperty("transition", "none", "important");
+                    void vDialog.offsetWidth;
+                    const centerW = vDialog.getBoundingClientRect().width;
+                    vDialog.style.removeProperty("transition");
+                    vDialog.click(); // Second clic -> retour PiP bottom-center
+                    const backToPip = vDialog.classList.contains("ambient-pos-bottom-center") && !document.body.classList.contains("ambient-cinema-center");
+                    vBackdrop.classList.remove("active");
+                    window.currentModalVideoItem = prevCurrentVid;
+                    window.syncVideoAmbientControls();
+
+                    assert(
+                        "Mode Ambiance — Mode Cinéma Vidéo : clic PiP (380px) <-> Grand Format center (> 600px), halo actif & controls natifs retirés",
+                        Math.round(pipW) === 380 && centerW > 600 && centerHasClass && controlsRemovedInAmbient && backToPip,
+                        `pipW=${Math.round(pipW)}, centerW=${Math.round(centerW)}, cinema=${centerHasClass}, noControls=${controlsRemovedInAmbient}, backToPip=${backToPip}`
+                    );
+                }
+            } finally {
+                window.isPartyLockActive = origPartyActive;
+                if (window.PartyLock && origRequestUnlock) window.PartyLock.requestUnlock = origRequestUnlock;
+                if (window.RadioManager && origGetBouquet) window.RadioManager.getBouquetForStation = origGetBouquet;
+                window.isAppFullscreen = origIsFs;
+                document.documentElement.setAttribute("data-theme", origThemeMode);
+                if (window.AmbientThemeManager) {
+                    window.AmbientThemeManager.theme = origThemeMode;
+                    window.AmbientThemeManager.setTheme(origThemeIdx, false);
+                }
+                if (window.AmbientVisualizer) {
+                    window.AmbientVisualizer.isClockEnabled = origClockEnabled;
+                    try { localStorage.setItem("ytm_ambient_clock_enabled", String(origClockEnabled)); } catch (_) {}
+                    if (window.AmbientVisualizer.isActive) window.AmbientVisualizer.exit();
+                }
+                if (window.AudioPlayer) {
+                    window.AudioPlayer.isPlaying = origIsPlaying;
+                    window.AudioPlayer.isRadioPlaying = origIsRadio;
+                    window.AudioPlayer.currentRadio = origCurrentRadio;
+                    window.AudioPlayer.currentAlbum = origCurrentAlbum;
+                    window.AudioPlayer.playlist = origPlaylist;
+                    window.AudioPlayer.activePlaylist = origActivePlaylist;
+                    window.AudioPlayer.currentIndex = origCurrentIndex;
+                    window.AudioPlayer.repeatMode = origRepeatMode;
+                    window.AudioPlayer.userQueue = origUserQueue;
+                }
+            }
+        }
+
         return results;
     } catch (e) {
         return [{ name: "EXEC_ERROR", pass: false, details: e.stack || e.message }];

@@ -16,6 +16,13 @@ const testUserDataDir = path.join(testSandboxRoot, 'electron_userdata');
 fs.mkdirSync(testConfigDir, { recursive: true });
 fs.mkdirSync(testTempDir, { recursive: true });
 fs.mkdirSync(testUserDataDir, { recursive: true });
+// Pré-écrire un config.json isolé pour empêcher tout repli vers le config.json réel de l'utilisateur
+fs.writeFileSync(path.join(testConfigDir, 'config.json'), JSON.stringify({
+    library_dir: '',
+    video_library_dir: '',
+    video_export_dir: '',
+    first_run_completed: true
+}, null, 2), 'utf-8');
 app.setPath('userData', testUserDataDir);
 
 function cleanupSandbox() {

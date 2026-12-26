@@ -16,7 +16,7 @@ const AmbientThemeManager = {
     theme: "dark",
     currentThemeIndex: 0,
 
-    // Lissage dynamique des composantes audio
+    // Lissage dynamique des composantes audio & économie GPU en pause
     smoothedBass: 0,
     smoothedMid: 0,
     smoothedTreble: 0,
@@ -29,6 +29,9 @@ const AmbientThemeManager = {
     percussionPulse: 0,
     kickPulse: 0,
     snarePulse: 0,
+    _pausedSince: 0,
+    _lastLowPowerRenderTs: 0,
+    isLowPowerIdle: false,
 
     init() {
         this.canvas = document.getElementById("synthwave-canvas");
@@ -96,7 +99,7 @@ const AmbientThemeManager = {
         const currentTheme = this.themes[this.currentThemeIndex] || this.themes[0];
         const themeId = currentTheme ? currentTheme.id : "synthwave";
         const mode = this.theme === "light" ? "light" : "dark";
-        const BACKDROP_THEMES = new Set(["synthwave", "cyberpunk_city", "vector_wireframe", "infinite_tetris"]);
+        const BACKDROP_THEMES = new Set(["synthwave", "subwoofer", "cyberpunk_city", "vector_wireframe", "infinite_tetris"]);
         if (!BACKDROP_THEMES.has(themeId)) {
             backdropImg.style.backgroundImage = "none";
             return;
@@ -104,6 +107,40 @@ const AmbientThemeManager = {
 
         const imgUrl = `/static/assets/backdrops/${themeId}_${mode}.webp`;
         backdropImg.style.backgroundImage = `url('${imgUrl}')`;
+    },
+
+    isAnyMediaPlaying() {
+        const player = (typeof AudioPlayer !== "undefined" && AudioPlayer) || (window.AudioPlayer || null);
+        const videoEl = document.getElementById("video-modal-player");
+        const isVideoActive = Boolean(
+            videoEl &&
+            !videoEl.paused &&
+            (videoEl.src || videoEl.srcObject) &&
+            (window.currentModalVideoItem || document.getElementById("video-modal-backdrop")?.classList.contains("active") || window.isVideoPlayingInBackground)
+        );
+        const isAudioActive = Boolean(
+            player &&
+            player.isPlaying &&
+            ((player.audio && !player.audio.paused) || player.isRadioPlaying)
+        );
+        return isVideoActive || isAudioActive;
+    },
+
+    getThemeDisplayName(theme) {
+        if (!theme) return "";
+        if (theme.nameKey && window.I18n && typeof window.I18n.tk === "function") {
+            const translated = window.I18n.tk(theme.nameKey);
+            if (translated && translated !== theme.nameKey) return translated;
+        }
+        return theme.name || "";
+    },
+
+    getThemeIconSvg(theme, size = 15) {
+        if (!theme) return "";
+        if (theme.iconKey && typeof window.getUiIconSvg === "function") {
+            return window.getUiIconSvg(theme.iconKey, size);
+        }
+        return "";
     },
 
     handleResize() {
@@ -277,7 +314,12 @@ const AmbientThemeManager = {
         this.updateStaticBackdrop();
 
         if (notify && typeof showToast === "function" && document.body.classList.contains("ambient-mode-active")) {
-            showToast(`${newTheme.icon} ${newTheme.name} (${this.currentThemeIndex + 1}/${this.themes.length})`, "info", 1800);
+            const displayName = this.getThemeDisplayName(newTheme);
+            const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+            const msg = tk
+                ? tk("ambient.themeSwitchedToast", { name: displayName, index: this.currentThemeIndex + 1, total: this.themes.length })
+                : `${displayName} (${this.currentThemeIndex + 1}/${this.themes.length})`;
+            showToast(msg, "info", 1800);
         }
     },
 
@@ -287,10 +329,21 @@ const AmbientThemeManager = {
         const iconEl = document.getElementById("ambient-theme-icon");
         const nameEl = document.getElementById("ambient-theme-name");
         const pillEl = document.getElementById("ambient-theme-pill");
-        if (iconEl) iconEl.textContent = t.icon;
-        if (nameEl) nameEl.textContent = t.name;
+        const overlayEl = document.getElementById("ambient-mode-overlay");
+
+        if (overlayEl) overlayEl.setAttribute("data-ambient-universe", t.id);
+        if (document.body) document.body.setAttribute("data-ambient-universe", t.id);
+
+        if (iconEl) {
+            iconEl.innerHTML = this.getThemeIconSvg(t, 15);
+        }
+        const displayName = this.getThemeDisplayName(t);
+        if (nameEl) nameEl.textContent = displayName;
         if (pillEl) {
-            pillEl.title = `Thème : ${t.name} (Touche T ou Clic pour changer)`;
+            const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+            pillEl.title = tk
+                ? tk("ambient.themePillTitle", { theme: displayName })
+                : `Thème : ${displayName} (Maj+T ou Clic pour changer)`;
         }
     },
 
@@ -302,6 +355,8 @@ const AmbientThemeManager = {
         if (this.canvas) {
             this.canvas.style.display = "block";
         }
+        this._pausedSince = 0;
+        this.isLowPowerIdle = false;
         this.handleResize();
         if (!this.animationId) {
             this.lastTime = performance.now();
@@ -314,6 +369,8 @@ const AmbientThemeManager = {
             cancelAnimationFrame(this.animationId);
             this.animationId = null;
         }
+        this._pausedSince = 0;
+        this.isLowPowerIdle = false;
         if (this.canvas) {
             this.canvas.style.display = "none";
         }
@@ -323,12 +380,41 @@ const AmbientThemeManager = {
         const isAmbientNow = document.body.classList.contains("ambient-mode-active");
         if (!isAmbientNow) {
             this.animationId = null;
+            this._pausedSince = 0;
+            this.isLowPowerIdle = false;
             if (this.canvas) this.canvas.style.display = "none";
             return;
         }
 
         this.animationId = requestAnimationFrame((ts) => this.animate(ts));
         const now = timestamp || performance.now();
+
+        const isPlayingNow = this.isAnyMediaPlaying();
+        const isCinemaCenter = document.body.classList.contains("ambient-cinema-center");
+
+        if (!isPlayingNow) {
+            if (!this._pausedSince) this._pausedSince = now;
+            if ((now - this._pausedSince) >= 1500) {
+                this.isLowPowerIdle = true;
+                // Mode veille éco en pause prolongée : ~10 FPS sans shadowBlur coûteux
+                if ((now - this._lastLowPowerRenderTs) < 96) {
+                    return;
+                }
+                this._lastLowPowerRenderTs = now;
+            } else {
+                this.isLowPowerIdle = false;
+            }
+        } else {
+            this._pausedSince = 0;
+            this.isLowPowerIdle = false;
+            // En Mode Cinéma (vidéo grand format au centre, canvas assombri à 0.22), cadence douce ~18 FPS
+            if (isCinemaCenter) {
+                if ((now - this._lastLowPowerRenderTs) < 54) {
+                    return;
+                }
+                this._lastLowPowerRenderTs = now;
+            }
+        }
 
         const dt = Math.min(Math.max((now - this.lastTime) * 0.001, 0.001), 0.1);
         this.lastTime = now;
@@ -343,12 +429,30 @@ const AmbientThemeManager = {
         const isLight = this.theme === "light";
         const isAmbient = document.body.classList.contains("ambient-mode-active");
         const audio = this.getAudioMetrics();
+        const suppressBlur = Boolean(this.isLowPowerIdle || document.body.classList.contains("ambient-cinema-center"));
+
+        if (suppressBlur) {
+            const proto = Object.getPrototypeOf(ctx);
+            const desc = proto ? Object.getOwnPropertyDescriptor(proto, "shadowBlur") : null;
+            if (desc && typeof desc.set === "function") {
+                desc.set.call(ctx, 0);
+                Object.defineProperty(ctx, "shadowBlur", {
+                    configurable: true,
+                    get() { return 0; },
+                    set() {}
+                });
+            }
+        }
 
         const activeTheme = this.themes[this.currentThemeIndex] || this.themes[0];
         try {
             activeTheme.render(this.canvas, ctx, audio, time, dt, isLight, isAmbient);
         } catch (err) {
             console.error("Theme render error:", activeTheme.name, err);
+        } finally {
+            if (suppressBlur && Object.prototype.hasOwnProperty.call(ctx, "shadowBlur")) {
+                delete ctx.shadowBlur;
+            }
         }
     },
 
@@ -362,7 +466,9 @@ const AmbientThemeManager = {
         {
             id: "synthwave",
             name: "Synthwave 80s",
-            icon: "🌴",
+            nameKey: "ambient.theme.synthwave",
+            iconKey: "sunset",
+            icon: "",
             gridOffset: 0,
             init() { this.gridOffset = 0; },
             render(canvas, ctx, audio, time, dt, isLight, isAmbient) {
@@ -574,7 +680,9 @@ const AmbientThemeManager = {
         {
             id: "subwoofer",
             name: "Cyber Subwoofer",
-            icon: "🔊",
+            nameKey: "ambient.theme.subwoofer",
+            iconKey: "subwoofer",
+            icon: "",
             coneExcursion: 0,
             coneVelocity: 0,
             shockwaves: [],
@@ -1187,16 +1295,22 @@ const AmbientThemeManager = {
         {
             id: "cyberpunk_city",
             name: "Night City Filaire",
-            icon: "🏙️",
+            nameKey: "ambient.theme.cyberpunk_city",
+            iconKey: "city",
+            icon: "",
             rainDrops: [],
             buildings: [],
             shakeTimer: 0,
+            _rainSpanW: 0,
             init() {
                 this.rainDrops = [];
+                const spanW = Math.max(window.innerWidth || 1920, 1920);
+                const spanH = Math.max(window.innerHeight || 1080, 1080);
+                this._rainSpanW = spanW;
                 for (let i = 0; i < 140; i++) {
                     this.rainDrops.push({
-                        x: Math.random() * 2500,
-                        y: Math.random() * 1400,
+                        x: Math.random() * (spanW + 400) - 200,
+                        y: Math.random() * (spanH + 200),
                         len: 14 + Math.random() * 22,
                         speed: 450 + Math.random() * 550
                     });
@@ -1221,6 +1335,13 @@ const AmbientThemeManager = {
                 const energy = audio.energy || 0;
 
                 if (!this.buildings.length) this.init();
+                if (w > (this._rainSpanW || 0) + 60) {
+                    const prevW = this._rainSpanW || 1920;
+                    for (let j = 0; j < this.rainDrops.length; j++) {
+                        this.rainDrops[j].x = ((this.rainDrops[j].x + 200) / (prevW + 400)) * (w + 400) - 200;
+                    }
+                    this._rainSpanW = w;
+                }
 
                 // Screen shake sec et percutant UNIQUEMENT sur impact de grosse caisse
                 if (kick > 0.58) this.shakeTimer = 0.16;
@@ -1409,7 +1530,9 @@ const AmbientThemeManager = {
         {
             id: "vector_wireframe",
             name: "Vectoriel 1983",
-            icon: "📐",
+            nameKey: "ambient.theme.vector_wireframe",
+            iconKey: "wireframe",
+            icon: "",
             rotX: 0,
             rotY: 0,
             stars: [],
@@ -1417,8 +1540,9 @@ const AmbientThemeManager = {
                 this.rotX = 0;
                 this.rotY = 0;
                 this.stars = [];
+                const spanW = Math.max(window.innerWidth || 1920, 3840);
                 for (let i = 0; i < 70; i++) {
-                    this.stars.push({ x: Math.random() * 2000, y: Math.random() * 800 });
+                    this.stars.push({ x: Math.random() * spanW, y: Math.random() * 800 });
                 }
             },
             render(canvas, ctx, audio, time, dt, isLight, isAmbient) {
@@ -1594,7 +1718,9 @@ const AmbientThemeManager = {
         {
             id: "infinite_tetris",
             name: "Puits Tetris Rétro",
-            icon: "🧱",
+            nameKey: "ambient.theme.infinite_tetris",
+            iconKey: "tetris",
+            icon: "",
             fallY: 0,
             activePieceType: 0,
             lineFlashTimer: 0,
@@ -1604,9 +1730,10 @@ const AmbientThemeManager = {
                 this.activePieceType = 0;
                 this.lineFlashTimer = 0;
                 this.matrixRain = [];
+                const spanW = Math.max(window.innerWidth || 1920, 3840);
                 for (let i = 0; i < 40; i++) {
                     this.matrixRain.push({
-                        x: Math.random() * 2000,
+                        x: Math.random() * spanW,
                         y: Math.random() * 1200,
                         speed: 80 + Math.random() * 140,
                         color: ["#9bbc0f", "#8bac0f", "#306230", "#38bdf8", "#ec4899", "#f59e0b"][Math.floor(Math.random() * 6)]
@@ -1725,13 +1852,13 @@ const AmbientThemeManager = {
                     }
                 }
 
-                // HUD Rétro Arcade en haut
+                // HUD Rétro Arcade décalé sous la barre haute (.ambient-top-bar) pour éviter tout chevauchement
                 ctx.font = "bold 14px monospace";
                 ctx.fillStyle = isLight ? "#1f3d1f" : "#8bac0f";
-                ctx.fillText(`SCORE: ${(time * 120).toFixed(0).padStart(6, '0')}`, 30, 40);
-                ctx.fillText(`LEVEL: ${(1 + Math.floor(time / 30))}`, 30, 60);
-                ctx.fillText(`LINES: ${(Math.floor(time * 2))}`, w - 160, 40);
-                ctx.fillText(`PERC: ${(perc * 100).toFixed(0)}%`, w - 160, 60);
+                ctx.fillText(`SCORE: ${(time * 120).toFixed(0).padStart(6, '0')}`, 32, 102);
+                ctx.fillText(`LEVEL: ${(1 + Math.floor(time / 30))}`, 32, 122);
+                ctx.fillText(`LINES: ${(Math.floor(time * 2))}`, w - 160, 102);
+                ctx.fillText(`PERC: ${(perc * 100).toFixed(0)}%`, w - 160, 122);
 
                 // OSCILLOSCOPE MATRICIEL TETRIS : Ligne de briques néon sur toute la largeur
                 const wave = audio.waveform;

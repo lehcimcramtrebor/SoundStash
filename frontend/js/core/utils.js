@@ -15,7 +15,21 @@ function triggerBackNavigation() {
     if (now - lastBackNavigationTime < 250) return false; // Anti-rebond
     lastBackNavigationTime = now;
 
-    // 00. Si le Mode Ambiance est actif : le quitter en priorité absolue sans altérer la vue sous-jacente
+    // 00. Si un tiroir ou flyout est ouvert par-dessus le Mode Ambiance, le refermer d'abord
+    if (window.AudioPlayer && window.AudioPlayer.isAudioOutputFlyoutOpen && typeof window.AudioPlayer.closeAudioOutputFlyout === "function") {
+        window.AudioPlayer.closeAudioOutputFlyout();
+        return true;
+    }
+    if (window.AudioPlayer && window.AudioPlayer.isQueueDrawerOpen && typeof window.AudioPlayer.closeQueueDrawer === "function") {
+        window.AudioPlayer.closeQueueDrawer();
+        return true;
+    }
+    if (window.AudioPlayer && window.AudioPlayer.isEqualizerModalOpen && typeof window.AudioPlayer.closeEqualizerModal === "function") {
+        window.AudioPlayer.closeEqualizerModal();
+        return true;
+    }
+
+    // 00b. Si le Mode Ambiance est actif : le quitter sans altérer la vue sous-jacente
     if (window.AmbientVisualizer && window.AmbientVisualizer.isActive) {
         window.AmbientVisualizer.exit();
         return true;
@@ -165,7 +179,10 @@ function cleanArtistName(artist) {
 window.cleanArtistName = cleanArtistName;
 
 function formatTime(sec) {
-    if (!sec || isNaN(sec)) return "0:00";
+    if (sec === Infinity || sec === Number.POSITIVE_INFINITY) {
+        return (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk("ambient.live") : "LIVE";
+    }
+    if (typeof sec !== "number" || !Number.isFinite(sec) || sec <= 0) return "0:00";
     const m = Math.floor(sec / 60);
     const s = Math.floor(sec % 60);
     return `${m}:${s < 10 ? '0' : ''}${s}`;

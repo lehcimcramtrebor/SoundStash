@@ -412,6 +412,11 @@ function setupTabs() {
                 e.stopPropagation();
                 return;
             }
+            if (window.AudioPlayer && window.AudioPlayer.isAudioOutputFlyoutOpen) {
+                window.AudioPlayer.closeAudioOutputFlyout();
+                e.stopPropagation();
+                return;
+            }
             if (window.AudioPlayer && window.AudioPlayer.isEqualizerModalOpen) {
                 window.AudioPlayer.closeEqualizerModal();
                 e.stopPropagation();
@@ -423,6 +428,12 @@ function setupTabs() {
                 return;
             }
             if (window.AmbientVisualizer && window.AmbientVisualizer.isActive) {
+                const variantsPop = document.getElementById("ambient-radio-variants-popover");
+                if (variantsPop && variantsPop.style.display === "flex") {
+                    variantsPop.style.display = "none";
+                    e.stopPropagation();
+                    return;
+                }
                 window.AmbientVisualizer.exit();
                 e.stopPropagation();
                 return;

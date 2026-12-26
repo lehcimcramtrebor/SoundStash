@@ -18,6 +18,13 @@ const testUsbTargetDir = path.join(testSandboxRoot, 'fake_usb_root');
 [testConfigDir, testTempDir, testUserDataDir, testSrcDir, testUsbTargetDir].forEach(d => {
     fs.mkdirSync(d, { recursive: true });
 });
+// Pré-écrire un config.json isolé pour empêcher tout repli vers le config.json réel de l'utilisateur
+fs.writeFileSync(path.join(testConfigDir, 'config.json'), JSON.stringify({
+    library_dir: '',
+    video_library_dir: '',
+    video_export_dir: '',
+    first_run_completed: true
+}, null, 2), 'utf-8');
 app.setPath('userData', testUserDataDir);
 
 // Captures visuelles temporaires hors dépôt Git (conservées dans os.tmpdir() pour inspection visuelle)

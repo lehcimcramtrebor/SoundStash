@@ -15,6 +15,28 @@ function setupPlayerShortcutsAndWheel() {
         return false;
     }
 
+    function getActiveVideoElement() {
+        const vPlayer = document.getElementById("video-modal-player");
+        const vBackdrop = document.getElementById("video-modal-backdrop");
+        const hasVid = Boolean(
+            vPlayer &&
+            (vPlayer.src || vPlayer.srcObject) &&
+            (window.currentModalVideoItem || (vBackdrop && vBackdrop.classList.contains("active")) || window.isVideoPlayingInBackground)
+        );
+        return hasVid ? vPlayer : null;
+    }
+
+    function syncVideoVolumeUI(vPlayer) {
+        if (!vPlayer) return;
+        const isSilent = Boolean(vPlayer.muted || vPlayer.volume === 0);
+        const ambOn = document.getElementById("ambient-icon-vol-on");
+        const ambOff = document.getElementById("ambient-icon-vol-off");
+        const ambSlider = document.getElementById("ambient-volume-slider");
+        if (ambOn) ambOn.style.display = isSilent ? "none" : "block";
+        if (ambOff) ambOff.style.display = isSilent ? "block" : "none";
+        if (ambSlider) ambSlider.value = isSilent ? 0 : vPlayer.volume;
+    }
+
     // 1. Raccourcis Clavier Universels au Bureau
     window.addEventListener("keydown", (e) => {
         // Laisser passer si on tape dans un champ de formulaire ou recherche
@@ -81,7 +103,12 @@ function setupPlayerShortcutsAndWheel() {
             if (e.shiftKey) {
                 if (window.AudioPlayer) window.AudioPlayer.playPrev();
             } else {
-                if (window.AudioPlayer) window.AudioPlayer.seekRelative(-5);
+                const vPlayer = getActiveVideoElement();
+                if (vPlayer && Number.isFinite(vPlayer.duration) && vPlayer.duration > 0) {
+                    vPlayer.currentTime = Math.max(0, (vPlayer.currentTime || 0) - 5);
+                } else if (window.AudioPlayer) {
+                    window.AudioPlayer.seekRelative(-5);
+                }
             }
             return;
         }
@@ -92,7 +119,12 @@ function setupPlayerShortcutsAndWheel() {
             if (e.shiftKey) {
                 if (window.AudioPlayer) window.AudioPlayer.playNext();
             } else {
-                if (window.AudioPlayer) window.AudioPlayer.seekRelative(5);
+                const vPlayer = getActiveVideoElement();
+                if (vPlayer && Number.isFinite(vPlayer.duration) && vPlayer.duration > 0) {
+                    vPlayer.currentTime = Math.min(vPlayer.duration, (vPlayer.currentTime || 0) + 5);
+                } else if (window.AudioPlayer) {
+                    window.AudioPlayer.seekRelative(5);
+                }
             }
             return;
         }
@@ -100,10 +132,16 @@ function setupPlayerShortcutsAndWheel() {
         // Flèche Haut : Volume +5%
         if (e.key === "ArrowUp") {
             e.preventDefault();
+            const vPlayer = getActiveVideoElement();
             if (window.AudioPlayer) {
-                const curVol = window.AudioPlayer.isMuted ? 0 : window.AudioPlayer.volume;
-                const newVol = Math.min(1, parseFloat((curVol + 0.05).toFixed(2)));
+                const baseVol = vPlayer ? (vPlayer.muted ? 0 : vPlayer.volume) : (window.AudioPlayer.isMuted ? 0 : window.AudioPlayer.volume);
+                const newVol = Math.min(1, parseFloat((baseVol + 0.05).toFixed(2)));
                 if (window.AudioPlayer.isMuted && newVol > 0) window.AudioPlayer.isMuted = false;
+                if (vPlayer) {
+                    if (vPlayer.muted && newVol > 0) vPlayer.muted = false;
+                    vPlayer.volume = newVol;
+                    vPlayer.dataset.normalVolume = String(newVol);
+                }
                 window.AudioPlayer.setVolume(newVol);
             }
             return;
@@ -112,9 +150,14 @@ function setupPlayerShortcutsAndWheel() {
         // Flèche Bas : Volume -5%
         if (e.key === "ArrowDown") {
             e.preventDefault();
+            const vPlayer = getActiveVideoElement();
             if (window.AudioPlayer) {
-                const curVol = window.AudioPlayer.isMuted ? 0 : window.AudioPlayer.volume;
-                const newVol = Math.max(0, parseFloat((curVol - 0.05).toFixed(2)));
+                const baseVol = vPlayer ? (vPlayer.muted ? 0 : vPlayer.volume) : (window.AudioPlayer.isMuted ? 0 : window.AudioPlayer.volume);
+                const newVol = Math.max(0, parseFloat((baseVol - 0.05).toFixed(2)));
+                if (vPlayer) {
+                    vPlayer.volume = newVol;
+                    vPlayer.dataset.normalVolume = String(newVol);
+                }
                 window.AudioPlayer.setVolume(newVol);
             }
             return;
@@ -123,7 +166,11 @@ function setupPlayerShortcutsAndWheel() {
         // Touche M : Couper / Rétablir le son (Mute)
         if (!e.shiftKey && (e.key === "m" || e.key === "M")) {
             e.preventDefault();
-            if (window.AudioPlayer) {
+            const vPlayer = getActiveVideoElement();
+            if (vPlayer) {
+                vPlayer.muted = !vPlayer.muted;
+                syncVideoVolumeUI(vPlayer);
+            } else if (window.AudioPlayer) {
                 window.AudioPlayer.toggleMute();
             }
             return;
@@ -205,6 +252,17 @@ function setupPlayerShortcutsAndWheel() {
         // Touche E : Ouvrir / Fermer l'Égaliseur 10 Bandes DSP
         if (!e.shiftKey && (e.key === "e" || e.key === "E")) {
             e.preventDefault();
+            if (window.isPartyLockActive && window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+                const msg = (window.I18n && typeof window.I18n.tk === "function")
+                    ? window.I18n.tk("ambient.partyLockEqPrompt")
+                    : "Entrez votre code PIN pour accéder à l'égaliseur DSP :";
+                window.PartyLock.requestUnlock(msg, () => {
+                    if (window.AudioPlayer && typeof window.AudioPlayer.toggleEqualizerModal === "function") {
+                        window.AudioPlayer.toggleEqualizerModal();
+                    }
+                });
+                return;
+            }
             if (window.AudioPlayer && typeof window.AudioPlayer.toggleEqualizerModal === "function") {
                 window.AudioPlayer.toggleEqualizerModal();
             }
@@ -250,10 +308,16 @@ function setupPlayerShortcutsAndWheel() {
         e.preventDefault();
         const delta = e.deltaY < 0 ? 0.05 : -0.05;
         if (!window.AudioPlayer) return;
-        const curVol = window.AudioPlayer.isMuted ? 0 : window.AudioPlayer.volume;
+        const vPlayer = getActiveVideoElement();
+        const curVol = vPlayer ? (vPlayer.muted ? 0 : vPlayer.volume) : (window.AudioPlayer.isMuted ? 0 : window.AudioPlayer.volume);
         const newVol = Math.max(0, Math.min(1, parseFloat((curVol + delta).toFixed(2))));
         if (window.AudioPlayer.isMuted && delta > 0) {
             window.AudioPlayer.isMuted = false;
+        }
+        if (vPlayer) {
+            if (vPlayer.muted && delta > 0) vPlayer.muted = false;
+            vPlayer.volume = newVol;
+            vPlayer.dataset.normalVolume = String(newVol);
         }
         window.AudioPlayer.setVolume(newVol);
     };
