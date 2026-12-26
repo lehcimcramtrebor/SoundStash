@@ -1,16 +1,29 @@
-# 🎵 SoundStash v7.4.0
+# 🎵 SoundStash v7.5.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
 [![Electron](https://img.shields.io/badge/Electron-33.2.1-47848F.svg)](https://www.electronjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![Python](https://python.org/)](https://python.org/)
-[![Tests](https://img.shields.io/badge/Tests-283%2F283%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-339%2F339%20passed-brightgreen.svg)]()
 [![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20Lossless%20%7C%2010--Band%20EQ-orange.svg)]()
 
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v7.5.0
+
+### 🚗 Export USB / Autoradio Universel & Mise à Jour Incrémentale
+- **Compatibilité Autoradio FAT32 / ID3v2.3** : Profil *Autoradio Universel* en 1 clic (MP3 320 kbps CBR avec tags ID3v2.3 forcés même sur source `.mp3`, translittération ASCII stricte `sanitize_car_filename`, pochettes JPEG baseline `500×500`, conteneur AAC `.m4a`, extraction audio des clips `.mp4` hybrides, normalisation volume EBU R128 en option).
+- **Détection USB, Écriture Directe & Manifeste Incrémental** : Raccourcis natifs des clés USB amovibles sous Windows, écriture directe à la racine avec préfixe séquentiel `001 - Artiste - Titre` et `.m3u` / `.m3u8` par playlist, jauge visuelle d'occupation, bouton **Ouvrir le dossier** et mise à jour rapide via `.soundstash_usb_manifest.json` préservant intégralement les fichiers personnels tiers.
+
+### ✨ Refonte Complète du Mode Ambiance (5 Univers & Mode Cinéma Ambilight)
+- **5 Univers Visuels & Accents Dynamiques** : Ajout du 5e fond statique `subwoofer_{dark,light}.webp` (10 fichiers `.webp` complets), palette d'accents CSS dynamique par univers (`data-ambient-universe`), zéro emoji (100 % icônes SVG `icons.js`), contrastes Mode Clair corrigés sur les Déclinaisons Radio et HUD Tetris décalé sous la barre haute.
+- **Mode Cinéma Vidéo & Halo Ambilight** : En grand format centré, retrait des contrôles natifs Chromium, bascule PiP ↔ `center` au clic, assombrissement doux du fond (`0.22`) et halo Ambilight bicolore échantillonné à 4 Hz.
+- **Stabilité, Économie GPU & Dock Enrichi** : Suppression de la zone fantôme vidéo hors lecture, anti-veille strictement limitée à la lecture active fenêtre visible, mode veille Canvas ~10 FPS après 1,5 s de pause, boutons **Plein écran (`F11`)**, **File d'attente (`L`)** au premier plan, **Horloge discrète `HH:MM`**, micro-bandeau **« À suivre »** (8 dernières secondes) et protection `PartyLock` sur la sortie audio et l'égaliseur DSP.
 
 ---
 
