@@ -1,9 +1,24 @@
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 app.disableHardwareAcceleration();
+
+// Isolation userData temporaire pour ne jamais polluer la session utilisateur
+const tempUserData = fs.mkdtempSync(path.join(os.tmpdir(), 'soundstash-capture-themes-'));
+app.setPath('userData', tempUserData);
+
+// Liste canonique des 5 univers visuels supportés (incluant Cyber Subwoofer)
+const EXPECTED_BACKDROP_THEMES = [
+    'synthwave',
+    'subwoofer',
+    'cyberpunk_city',
+    'vector_wireframe',
+    'infinite_tetris'
+];
+const onlyFilter = (process.argv.find(a => a.startsWith('--only=')) || '').slice(7).trim();
 
 app.whenReady().then(async () => {
     const win = new BrowserWindow({
@@ -74,6 +89,8 @@ app.whenReady().then(async () => {
 
             for (let i = 0; i < themes.length; i++) {
                 const t = themes[i];
+                if (!${JSON.stringify(EXPECTED_BACKDROP_THEMES)}.includes(t.id)) continue;
+                if (${JSON.stringify(onlyFilter)} && t.id !== ${JSON.stringify(onlyFilter)}) continue;
                 for (const mode of ['dark', 'light']) {
                     const isLight = (mode === 'light');
                     try {
@@ -107,27 +124,32 @@ app.whenReady().then(async () => {
     // Flou d'optique de lentille naturel (GaussianBlur radius=7.0), sans aucune distorsion de couleur
     try {
         console.log('Application du flou de lentille...');
+        const projectRoot = path.join(__dirname, '..');
+        const bundledPython = path.join(projectRoot, 'python_runtime', 'python.exe');
+        const pythonBin = fs.existsSync(bundledPython) ? bundledPython : 'python';
+        const pyScriptPath = path.join(os.tmpdir(), `process_backdrops_${Date.now()}.py`);
         const pyScript = `
 from PIL import Image, ImageFilter
 from pathlib import Path
+import sys
 
-d = Path('frontend/assets/backdrops')
+d = Path(sys.argv[1])
 for p in d.glob('*_raw.png'):
     im = Image.open(p)
-    # Flou d'optique de lentille naturel et soyeux (radius=7.0 sur 1080p, équivalent au flou de référence 576p)
     blurred = im.filter(ImageFilter.GaussianBlur(radius=7.0))
-    
     base_name = p.stem.replace('_raw', '')
-    blurred.save(d / f'{base_name}.webp', 'WEBP', quality=92)
+    blurred.save(d / f'{base_name}.webp', 'WEBP', quality=82)
     p.unlink()
 print("Images de fond optimisées avec succès !")
 `;
-        fs.writeFileSync(path.join(outputDir, 'process_backdrops.py'), pyScript, 'utf-8');
-        execSync(`python "${path.join(outputDir, 'process_backdrops.py')}"`, { stdio: 'inherit' });
-        fs.unlinkSync(path.join(outputDir, 'process_backdrops.py'));
+        fs.writeFileSync(pyScriptPath, pyScript, 'utf-8');
+        execFileSync(pythonBin, [pyScriptPath, outputDir], { stdio: 'inherit' });
+        fs.unlinkSync(pyScriptPath);
         console.log('Traitement terminé avec succès !');
     } catch (e) {
         console.error('Erreur traitement python:', e);
+    } finally {
+        try { fs.rmSync(tempUserData, { recursive: true, force: true }); } catch (_) {}
     }
 
     app.quit();

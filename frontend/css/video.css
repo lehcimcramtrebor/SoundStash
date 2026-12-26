@@ -394,9 +394,21 @@ video::-internal-media-controls-overflow-button {
 }
 
 /* =========================================================
-   Mode Ambiance Vidéo : Vignette Néon 16:9 en bas à gauche
+   Mode Ambiance Vidéo : Vignette Néon 16:9 & Mode Cinéma
    ========================================================= */
-body.ambient-mode-active #video-modal-backdrop {
+body.ambient-mode-active #video-modal-backdrop:not(.active) {
+    display: none !important;
+    pointer-events: none !important;
+    opacity: 0 !important;
+}
+
+body.ambient-mode-active #video-modal-backdrop:not(.active) .video-dialog,
+body.ambient-mode-active #video-modal-backdrop:not(.active) .video-dialog::before {
+    display: none !important;
+    pointer-events: none !important;
+}
+
+body.ambient-mode-active #video-modal-backdrop.active {
     pointer-events: none !important;
     padding: 0 !important;
     display: block !important;
@@ -418,13 +430,54 @@ body.ambient-mode-active .video-dialog {
     max-height: none !important;
     aspect-ratio: 16 / 9 !important;
     border-radius: 12px !important;
-    border: 2px solid #00f0ff !important;
-    box-shadow: 0 0 25px rgba(0, 240, 255, 0.6), 0 0 50px rgba(255, 42, 75, 0.4) !important;
+    border: 2px solid var(--ambient-accent, #00f0ff) !important;
+    box-shadow: 0 0 25px var(--ambient-accent-glow, rgba(0, 240, 255, 0.55)), 0 0 50px var(--ambient-accent-secondary-glow, rgba(255, 42, 75, 0.35)) !important;
     z-index: 10006 !important;
     pointer-events: auto !important;
     cursor: pointer;
     overflow: visible !important;
-    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), left 0.45s cubic-bezier(0.16, 1, 0.3, 1), right 0.45s cubic-bezier(0.16, 1, 0.3, 1), top 0.45s cubic-bezier(0.16, 1, 0.3, 1), bottom 0.45s cubic-bezier(0.16, 1, 0.3, 1), width 0.45s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease !important;
+    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), left 0.45s cubic-bezier(0.16, 1, 0.3, 1), right 0.45s cubic-bezier(0.16, 1, 0.3, 1), top 0.45s cubic-bezier(0.16, 1, 0.3, 1), bottom 0.45s cubic-bezier(0.16, 1, 0.3, 1), width 0.45s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease, border-color 0.3s ease !important;
+}
+
+/* Fond noir cinéma garanti même si le thème global de l'application était en Mode Clair */
+body.ambient-mode-active.ambient-cinema-center {
+    background-color: #05070e !important;
+    background-image: none !important;
+}
+
+/* Masquage intégral des contrôles natifs Chromium en Mode Ambiance (piloté par le dock) */
+body.ambient-mode-active .video-modal-player::-webkit-media-controls,
+body.ambient-mode-active .video-modal-player::-webkit-media-controls-enclosure {
+    display: none !important;
+}
+
+/* Halo Ambilight doux du Mode Cinéma (actif uniquement en position center) */
+.video-ambilight-halo {
+    display: none;
+    position: absolute;
+    inset: -42px;
+    border-radius: 28px;
+    pointer-events: none;
+    z-index: 1;
+    opacity: 0;
+    background: radial-gradient(
+        ellipse at 35% 45%,
+        rgba(var(--ambilight-rgb, 0, 240, 255), 0.52) 0%,
+        rgba(var(--ambilight-rgb-2, 168, 85, 247), 0.36) 48%,
+        rgba(0, 0, 0, 0) 78%
+    );
+    filter: blur(42px);
+    transition: opacity 0.5s ease, background 0.45s ease;
+}
+
+body.ambient-mode-active.ambient-cinema-center #video-modal-backdrop.active .video-dialog.ambient-pos-center .video-ambilight-halo {
+    display: block;
+    opacity: 0.92;
+}
+
+body.ambient-mode-active.ambient-cinema-center .synthwave-canvas {
+    opacity: 0.22 !important;
+    transition: opacity 0.45s ease;
 }
 
 body.ambient-mode-active .video-modal-body,
@@ -553,9 +606,9 @@ body.ambient-mode-active.ambient-idle .video-ambient-nav {
     height: 42px;
     border-radius: 50%;
     background: rgba(6, 9, 20, 0.94);
-    border: 2px solid #00f0ff;
-    color: #00f0ff;
-    box-shadow: 0 0 20px rgba(0, 240, 255, 0.7), 0 4px 14px rgba(0, 0, 0, 0.8), inset 0 0 10px rgba(0, 240, 255, 0.25);
+    border: 2px solid var(--ambient-accent, #00f0ff);
+    color: var(--ambient-accent, #00f0ff);
+    box-shadow: 0 0 20px var(--ambient-accent-glow, rgba(0, 240, 255, 0.7)), 0 4px 14px rgba(0, 0, 0, 0.8);
     display: none;
     align-items: center;
     justify-content: center;
@@ -567,9 +620,9 @@ body.ambient-mode-active.ambient-idle .video-ambient-nav {
 }
 
 .btn-ambient-arrow:hover {
-    background: #00f0ff;
+    background: var(--ambient-accent, #00f0ff);
     color: #05070f;
-    box-shadow: 0 0 28px rgba(0, 240, 255, 1), 0 0 12px #ffffff;
+    box-shadow: 0 0 28px var(--ambient-accent-glow, rgba(0, 240, 255, 1)), 0 0 12px #ffffff;
     transform: scale(1.15);
 }
 
@@ -632,27 +685,35 @@ body.ambient-mode-active .video-dialog.ambient-pos-center #btn-ambient-move-down
     display: flex;
 }
 
-/* Badge indicatif au survol pour restaurer le grand écran */
-body.ambient-mode-active .video-dialog::after {
-    content: "⤢ Cliquer pour agrandir";
-    position: absolute;
-    bottom: 8px;
-    right: 8px;
-    background: rgba(0, 0, 0, 0.78);
-    color: #00f0ff;
-    font-size: 0.72rem;
-    font-weight: 600;
-    padding: 3px 8px;
-    border-radius: 6px;
-    backdrop-filter: blur(6px);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 0.2s ease;
-    border: 1px solid rgba(0, 240, 255, 0.45);
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+/* Badge indicatif i18n au survol pour agrandir / réduire la vidéo en Mode Ambiance */
+.video-ambient-zoom-hint {
+    display: none;
 }
 
-body.ambient-mode-active .video-dialog:hover::after {
+body.ambient-mode-active #video-modal-backdrop.active .video-ambient-zoom-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    position: absolute;
+    bottom: 10px;
+    right: 10px;
+    z-index: 25;
+    background: rgba(6, 9, 20, 0.84);
+    color: var(--ambient-accent, #00f0ff);
+    font-size: 0.73rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+    border: 1px solid var(--ambient-accent-border, rgba(0, 240, 255, 0.45));
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.55);
+}
+
+body.ambient-mode-active:not(.ambient-idle) #video-modal-backdrop.active .video-dialog:hover .video-ambient-zoom-hint {
     opacity: 1;
 }
 

@@ -369,7 +369,8 @@ Object.assign(window.AudioPlayer, {
 
         let activeDev = null;
         let activeCategory = "speaker";
-        let label = "Sortie par défaut";
+        const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+        let label = tk ? tk("ambient.audioOutDefault") : "Sortie par défaut";
 
         if (this.audioOutputDeviceId && this.audioOutputDeviceId !== "default") {
             activeDev = (this.availableAudioOutputDevices || []).find(d => d.deviceId === this.audioOutputDeviceId);
@@ -381,7 +382,8 @@ Object.assign(window.AudioPlayer, {
             const defDev = (this.availableAudioOutputDevices || []).find(d => d.deviceId === "default");
             if (defDev) {
                 activeCategory = this.getDeviceCategory(defDev);
-                label = `Par défaut (${this.getCleanDeviceLabel(defDev)})`;
+                const defClean = this.getCleanDeviceLabel(defDev);
+                label = tk ? tk("ambient.audioOutDefaultNamed", { device: defClean }) : `Par défaut (${defClean})`;
             }
         }
 
@@ -391,7 +393,9 @@ Object.assign(window.AudioPlayer, {
         if (miniIcon) miniIcon.outerHTML = iconSvg.replace('<svg ', '<svg id="mini-player-audio-output-icon" ');
         if (ambientIcon) ambientIcon.outerHTML = ambientIconSvg.replace('<svg ', '<svg id="ambient-audio-output-icon" ');
 
-        const titleText = `Sortie son : ${label} (Cliquer pour changer)`;
+        const titleText = tk
+            ? tk("ambient.audioOutButtonTitle", { device: label })
+            : `Sortie son : ${label} (Cliquer pour changer)`;
         if (miniBtn) miniBtn.title = titleText;
         if (ambientBtn) ambientBtn.title = titleText;
     },

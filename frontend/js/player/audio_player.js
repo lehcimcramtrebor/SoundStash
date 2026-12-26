@@ -2063,6 +2063,9 @@ const AudioPlayer = {
         if (playerTimeCur) playerTimeCur.textContent = this.formatTime(cur);
         if (ambientSeekBar && !this.isSeeking) ambientSeekBar.value = pct;
         if (ambientTimeCur) ambientTimeCur.textContent = this.formatTime(cur);
+        if (window.AmbientVisualizer && window.AmbientVisualizer.isActive && typeof window.AmbientVisualizer.updateUpNextBanner === "function") {
+            window.AmbientVisualizer.updateUpNextBanner(cur, dur);
+        }
     },
 
     seekRelative(seconds) {
@@ -2097,7 +2100,10 @@ const AudioPlayer = {
     },
 
     formatTime(sec) {
-        if (!sec || isNaN(sec)) return "0:00";
+        if (sec === Infinity || sec === Number.POSITIVE_INFINITY) {
+            return (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk("ambient.live") : "LIVE";
+        }
+        if (typeof sec !== "number" || !Number.isFinite(sec) || sec <= 0) return "0:00";
         const m = Math.floor(sec / 60);
         const s = Math.floor(sec % 60);
         return `${m}:${s < 10 ? '0' : ''}${s}`;

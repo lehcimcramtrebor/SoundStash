@@ -166,13 +166,13 @@
         </div>
     </div>
 
-    <!-- OVERLAY MODE AMBIANCE PLEIN ÉCRAN (Visualiseur Soirée / Immersion Synthwave) -->
-    <div id="ambient-mode-overlay" class="ambient-mode-overlay" style="display: none;">
+    <!-- OVERLAY MODE AMBIANCE PLEIN ÉCRAN (Visualiseur Soirée / Immersion Multi-Univers) -->
+    <div id="ambient-mode-overlay" class="ambient-mode-overlay" data-ambient-universe="synthwave" style="display: none;">
         <!-- Barre Supérieure Délicate : Titre & Bouton Quitter -->
         <div class="ambient-top-bar">
             <button type="button" id="ambient-theme-pill" class="ambient-theme-pill" title="Changer de thème visuel (Raccourci: Maj+T ou Clic)">
                 <span class="ambient-pulse-dot"></span>
-                <span id="ambient-theme-icon" class="ambient-theme-icon">🌴</span>
+                <span id="ambient-theme-icon" class="ambient-theme-icon" data-ui-icon="sunset" data-ui-icon-size="15"></span>
                 <span id="ambient-theme-name" class="ambient-theme-name">Synthwave 80s</span>
                 <span class="ambient-theme-switch-hint">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
@@ -188,8 +188,21 @@
             </button>
         </div>
 
-        <!-- Centre Aérien : Laisser le soleil, la grille 3D et l'onde sonore réactive respirer pleinement ! -->
+        <!-- Horloge discrète optionnelle (reste lisible à basse opacité en veille ambient-idle) -->
+        <div id="ambient-clock-widget" class="ambient-clock-widget" style="display: none;" aria-label="Horloge">
+            <span class="ambient-clock-icon" data-ui-icon="clock" data-ui-icon-size="14"></span>
+            <span id="ambient-clock-time" class="ambient-clock-time">00:00</span>
+        </div>
+
+        <!-- Centre Aérien : Laisser la scène visuelle et l'onde sonore réactive respirer pleinement -->
         <div class="ambient-center-spacer"></div>
+
+        <!-- Micro-bandeau « À suivre » (8 dernières secondes, indépendant du masquage du dock) -->
+        <div id="ambient-up-next-pill" class="ambient-up-next-pill" style="display: none;" aria-live="polite">
+            <span class="ambient-up-next-icon" data-ui-icon="nextTrack" data-ui-icon-size="13"></span>
+            <span id="ambient-up-next-prefix" class="ambient-up-next-prefix">À suivre :</span>
+            <span id="ambient-up-next-text" class="ambient-up-next-text"></span>
+        </div>
 
         <!-- Dock Flottant Inférieur : Contrôles Essentiels Haut de Gamme -->
         <div class="ambient-dock-container">
@@ -198,7 +211,8 @@
                 <div id="ambient-radio-variants-popover" class="ambient-variants-popover" style="display: none;">
                     <div class="ambient-variants-popover-header">
                         <div class="ambient-variants-popover-title">
-                            <span>✨ Déclinaisons</span>
+                            <span class="ambient-variants-title-icon" data-ui-icon="sparkles" data-ui-icon-size="14"></span>
+                            <span id="ambient-variants-title-text">Déclinaisons</span>
                             <span id="ambient-variants-count-badge" class="badge-tab-count count-positive">0</span>
                         </div>
                         <button type="button" id="ambient-variants-close-btn" class="ambient-variants-close-btn" title="Fermer">&times;</button>
@@ -216,7 +230,7 @@
                             <div id="ambient-track-title" class="ambient-track-title" title="Titre du morceau">Titre du morceau</div>
                             <!-- Bouton Déclinaisons Radio dans le centre de commandes (Mode Ambiance) -->
                             <button type="button" id="ambient-radio-variants-btn" class="ambient-radio-variants-pill" style="display: none;" title="Changer de déclinaison radio">
-                                <span class="ambient-variants-icon">✨</span>
+                                <span class="ambient-variants-icon" data-ui-icon="sparkles" data-ui-icon-size="13"></span>
                                 <span id="ambient-radio-variants-label" class="ambient-variants-label">Déclinaisons</span>
                                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M7 10l5 5 5-5z"/></svg>
                             </button>
@@ -270,6 +284,10 @@
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
                         <span class="eq-active-dot" id="ambient-eq-dot" style="display: none;"></span>
                     </button>
+                    <button type="button" id="ambient-queue-btn" class="ambient-btn" title="File d'attente &amp; Mix local (Raccourci: L)" style="position: relative;">
+                        <span data-ui-icon="queue" data-ui-icon-size="18"></span>
+                        <span class="ambient-queue-dot" id="ambient-queue-dot" style="display: none;"></span>
+                    </button>
                     <button type="button" id="ambient-theme-dock-btn" class="ambient-btn" title="Changer d'univers visuel (Raccourci: Maj+T)">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19.4c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0l1.9-1.9C9.36 19.64 10.63 20 12 20c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 15c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/><circle cx="12" cy="12" r="3"/></svg>
                     </button>
@@ -283,6 +301,13 @@
                     </button>
                     <button type="button" id="ambient-video-toggle-btn" class="ambient-btn ambient-btn-video-toggle" title="Afficher / Masquer la vidéo (Raccourci: V)">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12zm-11-2.5l6-4.5-6-4.5v9z"/></svg>
+                    </button>
+                    <button type="button" id="ambient-clock-btn" class="ambient-btn ambient-clock-btn" title="Afficher / Masquer l'horloge">
+                        <span data-ui-icon="clock" data-ui-icon-size="17"></span>
+                    </button>
+                    <button type="button" id="ambient-fullscreen-btn" class="ambient-btn" title="Basculer en plein écran (F11)">
+                        <span id="ambient-fs-icon-expand" data-ui-icon="fullscreen" data-ui-icon-size="17"></span>
+                        <span id="ambient-fs-icon-compress" data-ui-icon="fullscreenExit" data-ui-icon-size="17" style="display: none;"></span>
                     </button>
                     <button type="button" id="ambient-lock-btn" class="ambient-btn ambient-lock-btn locked" title="Centre de commande verrouillé (maintenu affiché) - Cliquer pour masquer automatiquement">
                         <svg id="ambient-icon-locked" viewBox="0 0 24 24" width="17" height="17" fill="currentColor">

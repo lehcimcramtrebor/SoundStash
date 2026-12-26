@@ -73,7 +73,17 @@ const UI_ICON_PATHS = {
     x: `<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>`,
     usb: `<circle cx="10" cy="7" r="1"/><circle cx="4" cy="20" r="1"/><path d="M4.7 19.3 19 5"/><path d="m21 3-3 1 2 2Z"/><path d="M9.26 7.68 5 12l2 5"/><path d="m10 14 5 2 3.5-3.5"/><path d="m18 12 1-1 1 1-1 1Z"/>`,
     car: `<path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><circle cx="7.5" cy="17" r="1.8"/><circle cx="16.5" cy="17" r="1.8"/><path d="M3 17h2"/><path d="M19 17h2"/><path d="M5 12h14"/>`,
-    volume: `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>`
+    volume: `<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>`,
+    sunset: `<path d="M17 18a5 5 0 0 0-10 0"/><line x1="12" y1="9" x2="12" y2="4"/><line x1="4.93" y1="10.93" x2="6.34" y2="12.34"/><line x1="19.07" y1="10.93" x2="17.66" y2="12.34"/><line x1="2" y1="18" x2="22" y2="18"/><line x1="6" y1="21" x2="18" y2="21"/>`,
+    subwoofer: `<rect x="4" y="2" width="16" height="20" rx="2.5"/><circle cx="12" cy="14" r="4.2"/><circle cx="12" cy="14" r="1.3"/><line x1="12" y1="6" x2="12.01" y2="6"/>`,
+    city: `<path d="M3 21h18"/><path d="M5 21V7l5-3v17"/><path d="M14 21V9l5 2v10"/><line x1="7.5" y1="9" x2="7.51" y2="9"/><line x1="7.5" y1="13" x2="7.51" y2="13"/><line x1="16.5" y1="13" x2="16.51" y2="13"/><line x1="16.5" y1="17" x2="16.51" y2="17"/>`,
+    wireframe: `<polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/><polyline points="3 7 12 12 21 7"/><line x1="12" y1="22" x2="12" y2="12"/>`,
+    tetris: `<rect x="3.5" y="6" width="5" height="5" rx="0.8"/><rect x="9.5" y="6" width="5" height="5" rx="0.8"/><rect x="15.5" y="6" width="5" height="5" rx="0.8"/><rect x="9.5" y="12" width="5" height="5" rx="0.8"/>`,
+    fullscreen: `<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>`,
+    fullscreenExit: `<polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/>`,
+    queue: `<line x1="9" y1="6" x2="21" y2="6"/><line x1="9" y1="12" x2="21" y2="12"/><line x1="9" y1="18" x2="21" y2="18"/><polygon points="3 5 6.5 7 3 9 3 5"/>`,
+    clock: `<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>`,
+    nextTrack: `<polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/>`
 };
 
 function getUiIconSvg(name, size = 16, extraClass = "") {

@@ -466,6 +466,8 @@
                     <button type="button" id="video-modal-close-btn" class="modal-close-icon-btn" title="Fermer la vue vidéo (l'audio continue)">&times;</button>
                 </div>
             </div>
+            <!-- Halo Ambilight Mode Cinéma (actif uniquement en position center du Mode Ambiance) -->
+            <div class="video-ambilight-halo" id="video-ambilight-halo" aria-hidden="true"></div>
             <!-- Flèches de Positionnement en Mode Ambiance -->
             <div class="video-ambient-nav" id="video-ambient-nav">
                 <button type="button" class="btn-ambient-arrow arrow-left" id="btn-ambient-move-left" title="Déplacer à gauche (Mode Ambiance)">
@@ -481,6 +483,7 @@
                     <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/></svg>
                 </button>
             </div>
+            <div class="video-ambient-zoom-hint" id="video-ambient-zoom-hint" aria-hidden="true"></div>
             <div class="video-modal-body">
                 <div class="video-player-container">
                     <div id="video-modal-spinner" class="video-player-spinner" style="display: none;">

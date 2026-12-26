@@ -1430,25 +1430,38 @@ const RadioManager = {
         const isLive = (offset >= -2);
         this.state.isLive = isLive;
 
-        const liveText = isLive ? "🔴 EN DIRECT" : "⚡ Revenir au direct";
+        const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+        const liveLabel = tk ? tk("ambient.radioLiveBadge") : "EN DIRECT";
+        const backLiveLabel = tk ? tk("ambient.radioBackToLive") : "Revenir au direct";
+        const boltSvg = (window.getUiIconSvg) ? window.getUiIconSvg("single", 12) : "";
+        const liveInnerHtml = isLive
+            ? `<span class="radio-live-dot" aria-hidden="true"></span><span>${liveLabel}</span>`
+            : `${boltSvg}<span>${backLiveLabel}</span>`;
+        const liveTitle = isLive
+            ? (tk ? tk("ambient.radioLiveTooltip") : "Flux diffusé en direct")
+            : (tk ? tk("ambient.radioJumpToLiveTooltip") : "Cliquez pour sauter au direct");
         const curText = isLive ? "0:00" : `-${formatSeconds(Math.abs(offset))}`;
 
         if (miniTimeCur) miniTimeCur.textContent = curText;
         if (playerTimeCur) playerTimeCur.textContent = curText;
 
+        const bindSafeJumpToLive = (el) => {
+            if (!el || el._hasLiveClickListener) return;
+            el._hasLiveClickListener = true;
+            el.addEventListener("click", () => {
+                if (window.AudioPlayer && window.AudioPlayer.isRadioPlaying && !this.state.isLive) {
+                    this.jumpToLive();
+                }
+            });
+        };
+
         if (miniTimeTot) {
-            miniTimeTot.innerHTML = `<span class="radio-live-pill ${isLive ? 'is-live' : 'is-behind'}" title="${isLive ? 'Flux diffusé en direct' : 'Cliquez pour sauter au direct'}">${liveText}</span>`;
-            if (!isLive && !miniTimeTot._hasLiveClickListener) {
-                miniTimeTot._hasLiveClickListener = true;
-                miniTimeTot.addEventListener("click", () => this.jumpToLive());
-            }
+            miniTimeTot.innerHTML = `<span class="radio-live-pill ${isLive ? 'is-live' : 'is-behind'}" title="${liveTitle}">${liveInnerHtml}</span>`;
+            if (!isLive) bindSafeJumpToLive(miniTimeTot);
         }
         if (playerTimeTot) {
-            playerTimeTot.innerHTML = `<span class="radio-live-pill ${isLive ? 'is-live' : 'is-behind'}" title="${isLive ? 'Flux diffusé en direct' : 'Cliquez pour sauter au direct'}">${liveText}</span>`;
-            if (!isLive && !playerTimeTot._hasLiveClickListener) {
-                playerTimeTot._hasLiveClickListener = true;
-                playerTimeTot.addEventListener("click", () => this.jumpToLive());
-            }
+            playerTimeTot.innerHTML = `<span class="radio-live-pill ${isLive ? 'is-live' : 'is-behind'}" title="${liveTitle}">${liveInnerHtml}</span>`;
+            if (!isLive) bindSafeJumpToLive(playerTimeTot);
         }
 
         // Synchroniser le Mode Soirée (Ambient Mode) s'il est actif
@@ -1457,11 +1470,8 @@ const RadioManager = {
         const ambSeekBar = document.getElementById("ambient-seek-bar");
         if (ambTimeCur) ambTimeCur.textContent = curText;
         if (ambTimeTot) {
-            ambTimeTot.innerHTML = `<span class="radio-live-pill ${isLive ? 'is-live' : 'is-behind'}" title="${isLive ? 'Flux diffusé en direct' : 'Cliquez pour sauter au direct'}">${liveText}</span>`;
-            if (!isLive && !ambTimeTot._hasLiveClickListener) {
-                ambTimeTot._hasLiveClickListener = true;
-                ambTimeTot.addEventListener("click", () => this.jumpToLive());
-            }
+            ambTimeTot.innerHTML = `<span class="radio-live-pill ${isLive ? 'is-live' : 'is-behind'}" title="${liveTitle}">${liveInnerHtml}</span>`;
+            if (!isLive) bindSafeJumpToLive(ambTimeTot);
         }
 
         // Configuration de la barre de défilement (de -bufSec à 0)
