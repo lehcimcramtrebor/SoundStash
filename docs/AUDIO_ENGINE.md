@@ -1,4 +1,4 @@
-# Moteur Audio, Streaming, Radios Web, Mode Ambiance & Ponts Système — SoundStash (v7.5.0)
+# Moteur Audio, Streaming, Radios Web, Mode Ambiance & Ponts Système — SoundStash (v7.5.1)
 
 > Document de référence des flux audio/streaming/radio/vidéo, du graphe DSP Web Audio API, de la file prioritaire, du Mix local, de la reprise de session, du contrôle du direct 30 min, du Mode Ambiance 5 univers + Mode Cinéma Ambilight et des intégrations Electron.
 

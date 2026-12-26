@@ -1,4 +1,4 @@
-# Architecture Frontend Modulaire — SoundStash (v7.5.0)
+# Architecture Frontend Modulaire — SoundStash (v7.5.1)
 
 > Guide de référence technique couvrant les 14 feuilles CSS, les 8 fragments HTML, les 39 modules JS, l'Atelier 4 onglets (Sas & Éditeur 1-clic, Export USB 3 profils), le Mode Ambiance 5 univers et les conventions de validation.
 
@@ -7,9 +7,9 @@
 ## 1. Principes Fondamentaux
 
 1. **Modularité Forte & Zéro Bundler** : chaque fichier CSS et JS traite un domaine métier délimité ; tous les objets publics sont exposés sur `window` pour compatibilité totale avec les gestionnaires inline.
-2. **Design System v7.5.0** : accent unifié rouge/corail `--accent` (zéro néon `#00f0ff` résiduel hors univers Mode Ambiance), thèmes Sombre & Clair (`[data-theme="light"]`, bascule `Shift+D`), **zéro emoji texte** (icônes SVG exclusives via `frontend/js/core/icons.js`).
+2. **Design System v7.5.1** : accent unifié rouge/corail `--accent` (zéro néon `#00f0ff` résiduel hors univers Mode Ambiance), thèmes Sombre & Clair (`[data-theme="light"]`, bascule `Shift+D`), **zéro emoji texte** (icônes SVG exclusives via `frontend/js/core/icons.js`).
 3. **Internationalisation FR / EN stricte** : dictionnaires JSON (`frontend/locales/fr.json` & `en.json`, 309/309 clés paritaires) chargés par `frontend/js/core/i18n.js` (`t()`, `tk()`, `data-i18n`).
-4. **Validation Systématique** : `node -c`, `python scripts/audit_codebase.py` (`?v=7.5.0`, 0 déréférencement DOM dangereux) et suites Electron (`scripts/test_core_modules.js`, `scripts/test_usb_export_e2e.js`).
+4. **Validation Systématique** : `node -c`, `python scripts/audit_codebase.py` (`?v=7.5.1`, 0 déréférencement DOM dangereux) et suites Electron (`scripts/test_core_modules.js`, `scripts/test_usb_export_e2e.js`).
 
 ---
 
@@ -38,7 +38,7 @@
 
 ## 3. Fragments HTML (`frontend/partials/`) & Modules JS (`frontend/js/`)
 
-`frontend/index.html` (assemblé côté FastAPI par `render_index_html()` avec les **8 fragments HTML** de `frontend/partials/`) charge **39 modules JS** (`?v=7.5.0`) :
+`frontend/index.html` (assemblé côté FastAPI par `render_index_html()` avec les **8 fragments HTML** de `frontend/partials/`) charge **39 modules JS** (`?v=7.5.1`) :
 
 | Fragment HTML (`frontend/partials/`) | Contenu |
 | :--- | :--- |
@@ -85,7 +85,7 @@
 ## 5. Procédure de Validation Frontend
 
 1. **Syntaxe JS** : `node -c frontend/js/<domaine>/<fichier>.js` (et `frontend/app.js`).
-2. **Audit statique & cache-busters** : `.\python_runtime\python.exe scripts\audit_codebase.py` (`exit 0`, 100 % `?v=7.5.0`, parité FR/EN).
+2. **Audit statique & cache-busters** : `.\python_runtime\python.exe scripts\audit_codebase.py` (`exit 0`, 100 % `?v=7.5.1`, parité FR/EN).
 3. **Suites Electron réelles** :
    - `npx electron scripts/test_core_modules.js` (**339+ PASS**, 0 erreur console, bac à sable isolé).
    - `npx electron scripts/test_usb_export_e2e.js` (validation E2E Export USB dark/light).

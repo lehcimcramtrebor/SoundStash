@@ -5,7 +5,7 @@
  */
 
 window.AppUpdater = {
-    currentVersion: "7.5.0",
+    currentVersion: "7.5.1",
     latestRelease: null,
     isChecking: false,
     isDownloading: false,

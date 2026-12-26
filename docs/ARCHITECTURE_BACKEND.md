@@ -1,4 +1,4 @@
-# Architecture Backend — SoundStash (v7.5.0)
+# Architecture Backend — SoundStash (v7.5.1)
 
 > Document de référence couvrant le serveur FastAPI, les modules Python, le pipeline d'acquisition `yt-dlp` / Innertube / Kid3-CLI, l'intégration transactionnelle, le streaming pré-chauffé, l'export USB/Autoradio et le catalogue des routes HTTP / WebSocket.
 
