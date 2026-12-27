@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0f1118">
+    <title>SoundStash Remote</title>
+    <style>
+        :root {
+            --bg: #0f1118;
+            --card: #181c28;
+            --card-alt: #202638;
+            --border: rgba(148, 163, 184, 0.2);
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #ff2a4b;
+            --accent-soft: rgba(255, 42, 75, 0.16);
+            --warn: #f59e0b;
+            --warn-bg: rgba(245, 158, 11, 0.15);
+            --ok: #22c55e;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            width: 100%;
+            min-height: 100%;
+            background: var(--bg);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            overscroll-behavior: none;
+        }
+        body {
+            display: flex;
+            flex-direction: column;
+            min-height: 100dvh;
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+        }
+        .screen { display: none; flex: 1; flex-direction: column; }
+        .screen.active { display: flex; }
+
+        /* Écran PIN */
+        .pin-screen {
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            gap: 18px;
+        }
+        .pin-card {
+            width: 100%;
+            max-width: 360px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 28px 22px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+        }
+        .brand-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            background: var(--accent-soft);
+            color: var(--accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .pin-title { font-size: 1.25rem; font-weight: 700; text-align: center; }
+        .pin-sub { font-size: 0.86rem; color: var(--muted); text-align: center; line-height: 1.4; }
+        .pin-input {
+            width: 100%;
+            height: 56px;
+            border-radius: 14px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--text);
+            font-size: 1.75rem;
+            font-weight: 700;
+            letter-spacing: 0.35em;
+            text-align: center;
+            outline: none;
+        }
+        .pin-input:focus { border-color: var(--accent); }
+        .pin-btn {
+            width: 100%;
+            min-height: 48px;
+            border: none;
+            border-radius: 14px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.98rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .pin-btn:disabled { opacity: 0.55; }
+        .pin-error {
+            font-size: 0.84rem;
+            color: #fb7185;
+            min-height: 20px;
+            text-align: center;
+        }
+
+        /* Header & Bandeau PartyLock */
+        .remote-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 12px 16px;
+            border-bottom: 1px solid var(--border);
+            background: var(--card);
+        }
+        .remote-header-brand {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-weight: 700;
+            font-size: 0.98rem;
+        }
+        .conn-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--muted);
+        }
+        .conn-dot.online { background: var(--ok); }
+        .header-logout {
+            min-width: 44px;
+            min-height: 44px;
+            border: none;
+            border-radius: 10px;
+            background: transparent;
+            color: var(--muted);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .party-banner {
+            display: none;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 16px;
+            background: var(--warn-bg);
+            border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+            color: #fcd34d;
+            font-size: 0.84rem;
+            font-weight: 600;
+        }
+        .party-banner.visible { display: flex; }
+
+        /* Contenu onglets */
+        .tab-pane {
+            display: none;
+            flex: 1;
+            overflow-y: auto;
+            padding: 18px 18px 24px;
+        }
+        .tab-pane.active { display: flex; flex-direction: column; }
+
+        /* Onglet Lecteur */
+        .player-pane {
+            align-items: center;
+            justify-content: center;
+            gap: 18px;
+            max-width: 440px;
+            width: 100%;
+            margin: 0 auto;
+        }
+        .cover-box {
+            width: min(240px, 62vw);
+            aspect-ratio: 1 / 1;
+            border-radius: 20px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+        }
+        .cover-box img { width: 100%; height: 100%; object-fit: cover; display: none; }
+        .cover-box img.visible { display: block; }
+        .cover-placeholder { color: var(--muted); opacity: 0.6; }
+        .track-meta { width: 100%; text-align: center; display: flex; flex-direction: column; gap: 4px; }
+        .track-title-row { display: flex; align-items: center; justify-content: center; gap: 8px; }
+        .live-pill {
+            display: none;
+            font-size: 0.68rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+            padding: 2px 7px;
+            border-radius: 6px;
+            background: var(--accent);
+            color: #ffffff;
+        }
+        .live-pill.visible { display: inline-block; }
+        .track-title {
+            font-size: 1.18rem;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .track-artist {
+            font-size: 0.9rem;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .progress-block { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+        .progress-slider, .vol-slider {
+            width: 100%;
+            height: 6px;
+            accent-color: var(--accent);
+            cursor: pointer;
+        }
+        .time-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.76rem;
+            color: var(--muted);
+            font-variant-numeric: tabular-nums;
+        }
+        .transport-row {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+            width: 100%;
+        }
+        .ctrl-btn {
+            min-width: 52px;
+            min-height: 52px;
+            border-radius: 50%;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .ctrl-btn:active { transform: scale(0.94); }
+        .ctrl-btn:disabled { opacity: 0.4; pointer-events: none; }
+        .ctrl-btn-play {
+            min-width: 66px;
+            min-height: 66px;
+            border: none;
+            background: var(--accent);
+            color: #ffffff;
+            box-shadow: 0 10px 24px rgba(255, 42, 75, 0.35);
+        }
+        .vol-row {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            border-radius: 14px;
+            background: var(--card);
+            border: 1px solid var(--border);
+        }
+        .icon-action-btn {
+            min-width: 44px;
+            min-height: 44px;
+            border: none;
+            border-radius: 10px;
+            background: transparent;
+            color: var(--text);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .icon-action-btn:disabled { opacity: 0.4; pointer-events: none; }
+        .ambient-toggle-btn {
+            width: 100%;
+            min-height: 48px;
+            border-radius: 14px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 0.92rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            cursor: pointer;
+        }
+        .ambient-toggle-btn.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: #ffffff;
+        }
+        .ambient-toggle-btn:disabled { opacity: 0.4; pointer-events: none; }
+
+        /* Listes File & Radios */
+        .list-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            max-width: 560px;
+            width: 100%;
+            margin: 0 auto;
+        }
+        .list-item {
+            width: 100%;
+            min-height: 54px;
+            padding: 10px 14px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            text-align: left;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            cursor: pointer;
+        }
+        .list-item.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+        }
+        .list-item:disabled { opacity: 0.45; pointer-events: none; }
+        .list-item-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+        .list-item-title { font-size: 0.92rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .list-item-sub { font-size: 0.78rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .empty-list {
+            text-align: center;
+            color: var(--muted);
+            padding: 40px 16px;
+            font-size: 0.9rem;
+        }
+        .stop-radio-btn {
+            min-height: 44px;
+            border-radius: 12px;
+            border: 1px solid rgba(255, 42, 75, 0.45);
+            background: var(--accent-soft);
+            color: #ffffff;
+            font-weight: 600;
+            margin-bottom: 10px;
+            cursor: pointer;
+        }
+
+        /* Barre d'onglets basse */
+        .bottom-nav {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            background: var(--card);
+            border-top: 1px solid var(--border);
+        }
+        .nav-tab {
+            min-height: 56px;
+            border: none;
+            background: transparent;
+            color: var(--muted);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .nav-tab.active { color: var(--accent); }
+    </style>
+</head>
+<body>
+    <!-- ÉCRAN DE CONNEXION PIN -->
+    <main id="screen-pin" class="screen pin-screen active">
+        <div class="pin-card">
+            <div class="brand-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                    <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                    <circle cx="12" cy="19" r="1.4"/>
+                    <path d="M2 8.82a15 15 0 0 1 20 0"/>
+                </svg>
+            </div>
+            <h1 class="pin-title">SoundStash Remote</h1>
+            <p id="pin-subtitle" class="pin-sub">Saisissez le code PIN à 6 chiffres affiché dans les Paramètres de SoundStash.</p>
+            <input id="pin-input" class="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="PIN">
+            <button id="pin-submit" class="pin-btn" type="button">Connecter</button>
+            <div id="pin-error" class="pin-error" role="alert"></div>
+        </div>
+    </main>
+
+    <!-- ÉCRAN TÉLÉCOMMANDE -->
+    <div id="screen-remote" class="screen">
+        <header class="remote-header">
+            <div class="remote-header-brand">
+                <span id="conn-dot" class="conn-dot" aria-hidden="true"></span>
+                <span>SoundStash Remote</span>
+            </div>
+            <button id="btn-logout" class="header-logout" type="button" title="Déconnexion" aria-label="Déconnexion">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                    <polyline points="16 17 21 12 16 7"/>
+                    <line x1="21" y1="12" x2="9" y2="12"/>
+                </svg>
+            </button>
+        </header>
+
+        <div id="party-banner" class="party-banner" role="status">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="5" y="11" width="14" height="10" rx="2"/>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            </svg>
+            <span id="party-banner-text">Mode Soirée actif sur le PC : contrôles temporairement verrouillés.</span>
+        </div>
+
+        <!-- ONGLET LECTEUR -->
+        <section id="pane-player" class="tab-pane player-pane active">
+            <div class="cover-box">
+                <img id="rm-cover" alt="Cover">
+                <svg id="rm-cover-placeholder" class="cover-placeholder" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9"/>
+                    <circle cx="12" cy="12" r="2.5"/>
+                </svg>
+            </div>
+
+            <div class="track-meta">
+                <div class="track-title-row">
+                    <span id="rm-live-pill" class="live-pill">LIVE</span>
+                    <div id="rm-title" class="track-title">SoundStash</div>
+                </div>
+                <div id="rm-artist" class="track-artist">Aucune lecture en cours</div>
+            </div>
+
+            <div id="rm-progress-block" class="progress-block">
+                <input id="rm-seek" class="progress-slider" type="range" min="0" max="100" step="0.1" value="0" aria-label="Progression">
+                <div class="time-row">
+                    <span id="rm-cur-time">0:00</span>
+                    <span id="rm-dur-time">0:00</span>
+                </div>
+            </div>
+
+            <div class="transport-row">
+                <button id="rm-btn-prev" class="ctrl-btn" type="button" aria-label="Précédent">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                </button>
+                <button id="rm-btn-play" class="ctrl-btn ctrl-btn-play" type="button" aria-label="Lecture / Pause">
+                    <svg id="rm-icon-play" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                    <svg id="rm-icon-pause" viewBox="0 0 24 24" width="28" height="28" fill="currentColor" style="display:none;" aria-hidden="true"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                </button>
+                <button id="rm-btn-next" class="ctrl-btn" type="button" aria-label="Suivant">
+                    <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                </button>
+            </div>
+
+            <div class="vol-row">
+                <button id="rm-btn-mute" class="icon-action-btn" type="button" aria-label="Muet">
+                    <svg id="rm-icon-vol-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+                    <svg id="rm-icon-vol-off" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+                </button>
+                <input id="rm-vol" class="vol-slider" type="range" min="0" max="1" step="0.02" value="0.85" aria-label="Volume">
+            </div>
+
+            <button id="rm-btn-ambient" class="ambient-toggle-btn" type="button">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                </svg>
+                <span id="rm-ambient-label">Mode Ambiance</span>
+            </button>
+        </section>
+
+        <!-- ONGLET FILE D'ATTENTE -->
+        <section id="pane-queue" class="tab-pane">
+            <div id="rm-queue-list" class="list-wrap"></div>
+        </section>
+
+        <!-- ONGLET RADIOS WEB -->
+        <section id="pane-radios" class="tab-pane">
+            <div class="list-wrap">
+                <button id="rm-btn-stop-radio" class="stop-radio-btn" type="button" style="display:none;">Arrêter la Radio Web</button>
+                <div id="rm-radios-list" class="list-wrap"></div>
+            </div>
+        </section>
+
+        <nav class="bottom-nav" aria-label="Navigation">
+            <button class="nav-tab active" data-tab="player" type="button">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+                <span id="nav-label-player">Lecteur</span>
+            </button>
+            <button class="nav-tab" data-tab="queue" type="button">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                <span id="nav-label-queue">File</span>
+            </button>
+            <button class="nav-tab" data-tab="radios" type="button">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19" r="1.2"/></svg>
+                <span id="nav-label-radios">Radios</span>
+            </button>
+        </nav>
+    </div>
+
+    <script>
+        (function () {
+            const TOKEN_KEY = "soundstash_remote_token";
+            let token = "";
+            let ws = null;
+            let reconnectDelay = 1000;
+            let reconnectTimer = null;
+            let lastCoverVer = -1;
+            let isSeeking = false;
+            let currentState = null;
+
+            const screenPin = document.getElementById("screen-pin");
+            const screenRemote = document.getElementById("screen-remote");
+            const pinInput = document.getElementById("pin-input");
+            const pinSubmit = document.getElementById("pin-submit");
+            const pinError = document.getElementById("pin-error");
+            const connDot = document.getElementById("conn-dot");
+            const partyBanner = document.getElementById("party-banner");
+
+            const coverImg = document.getElementById("rm-cover");
+            const coverPh = document.getElementById("rm-cover-placeholder");
+            const livePill = document.getElementById("rm-live-pill");
+            const titleEl = document.getElementById("rm-title");
+            const artistEl = document.getElementById("rm-artist");
+            const progressBlock = document.getElementById("rm-progress-block");
+            const seekEl = document.getElementById("rm-seek");
+            const curTimeEl = document.getElementById("rm-cur-time");
+            const durTimeEl = document.getElementById("rm-dur-time");
+            const iconPlay = document.getElementById("rm-icon-play");
+            const iconPause = document.getElementById("rm-icon-pause");
+            const volEl = document.getElementById("rm-vol");
+            const iconVolOn = document.getElementById("rm-icon-vol-on");
+            const iconVolOff = document.getElementById("rm-icon-vol-off");
+            const btnAmbient = document.getElementById("rm-btn-ambient");
+            const btnStopRadio = document.getElementById("rm-btn-stop-radio");
+            const queueListEl = document.getElementById("rm-queue-list");
+            const radiosListEl = document.getElementById("rm-radios-list");
+
+            function fmtTime(sec) {
+                const n = Number(sec);
+                if (!Number.isFinite(n) || n < 0) return "0:00";
+                const m = Math.floor(n / 60);
+                const s = Math.floor(n % 60);
+                return m + ":" + (s < 10 ? "0" : "") + s;
+            }
+
+            function showPinScreen(msg) {
+                if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+                if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+                token = "";
+                try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
+                screenRemote.classList.remove("active");
+                screenPin.classList.add("active");
+                if (msg) pinError.textContent = msg;
+                pinInput.focus();
+            }
+
+            function showRemoteScreen() {
+                screenPin.classList.remove("active");
+                screenRemote.classList.add("active");
+                pinError.textContent = "";
+                connectWs();
+                fetchState();
+            }
+
+            async function authenticate(pinVal) {
+                const clean = String(pinVal || "").replace(/\D/g, "").slice(0, 6);
+                if (clean.length !== 6) {
+                    pinError.textContent = "Entrez un code PIN à 6 chiffres.";
+                    return;
+                }
+                pinSubmit.disabled = true;
+                pinError.textContent = "";
+                try {
+                    const res = await fetch("/api/remote/auth", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ pin: clean })
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || !data.token) {
+                        pinError.textContent = data.detail || "PIN invalide.";
+                        return;
+                    }
+                    token = data.token;
+                    try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) {}
+                    if (window.location.search) {
+                        try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
+                    }
+                    showRemoteScreen();
+                } catch (e) {
+                    pinError.textContent = "Impossible de joindre SoundStash.";
+                } finally {
+                    pinSubmit.disabled = false;
+                }
+            }
+
+            async function fetchState() {
+                if (!token) return;
+                try {
+                    const res = await fetch("/api/remote/state", {
+                        headers: { "Authorization": "Bearer " + token }
+                    });
+                    if (res.status === 401) {
+                        showPinScreen("Session expirée. Saisissez le PIN.");
+                        return;
+                    }
+                    if (res.ok) {
+                        const st = await res.json();
+                        renderState(st);
+                    }
+                } catch (e) {}
+            }
+
+            function sendCommand(cmd, payload) {
+                if (!token) return;
+                if (currentState && currentState.partyLocked) return;
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ cmd: cmd, payload: payload !== undefined ? payload : null }));
+                    return;
+                }
+                fetch("/api/remote/command", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": "Bearer " + token
+                    },
+                    body: JSON.stringify({ cmd: cmd, payload: payload !== undefined ? payload : null })
+                }).then((res) => {
+                    if (res.status === 401) showPinScreen("Session révoquée.");
+                }).catch(() => {});
+            }
+
+            function connectWs() {
+                if (!token) return;
+                if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+                const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+                const url = proto + "//" + window.location.host + "/ws/remote?token=" + encodeURIComponent(token);
+                try {
+                    ws = new WebSocket(url);
+                } catch (e) {
+                    scheduleReconnect();
+                    return;
+                }
+                ws.onopen = function () {
+                    reconnectDelay = 1000;
+                    connDot.classList.add("online");
+                };
+                ws.onmessage = function (ev) {
+                    try {
+                        const msg = JSON.parse(ev.data);
+                        if (msg && msg.type === "state" && msg.state) {
+                            renderState(msg.state);
+                        }
+                    } catch (e) {}
+                };
+                ws.onclose = function (ev) {
+                    connDot.classList.remove("online");
+                    ws = null;
+                    if (ev && ev.code === 4401) {
+                        showPinScreen("Session déconnectée par SoundStash.");
+                        return;
+                    }
+                    scheduleReconnect();
+                };
+                ws.onerror = function () {
+                    connDot.classList.remove("online");
+                };
+            }
+
+            function scheduleReconnect() {
+                if (!token || reconnectTimer) return;
+                reconnectTimer = setTimeout(function () {
+                    reconnectTimer = null;
+                    connectWs();
+                    reconnectDelay = Math.min(10000, reconnectDelay * 1.8);
+                }, reconnectDelay);
+            }
+
+            function renderState(st) {
+                if (!st || typeof st !== "object") return;
+                currentState = st;
+                const isEn = st.lang === "en";
+
+                document.getElementById("nav-label-player").textContent = isEn ? "Player" : "Lecteur";
+                document.getElementById("nav-label-queue").textContent = isEn ? "Queue" : "File";
+                document.getElementById("nav-label-radios").textContent = isEn ? "Radios" : "Radios";
+                document.getElementById("rm-ambient-label").textContent = isEn ? "Ambient Mode" : "Mode Ambiance";
+                document.getElementById("party-banner-text").textContent = isEn
+                    ? "Party Lock active on PC: remote controls are temporarily locked."
+                    : "Mode Soirée actif sur le PC : contrôles temporairement verrouillés.";
+                btnStopRadio.textContent = isEn ? "Stop Web Radio" : "Arrêter la Radio Web";
+
+                const locked = Boolean(st.partyLocked);
+                partyBanner.classList.toggle("visible", locked);
+                document.getElementById("rm-btn-prev").disabled = locked;
+                document.getElementById("rm-btn-play").disabled = locked;
+                document.getElementById("rm-btn-next").disabled = locked;
+                document.getElementById("rm-btn-mute").disabled = locked;
+                volEl.disabled = locked;
+                seekEl.disabled = locked || Boolean(st.isRadio);
+                btnAmbient.disabled = locked;
+
+                titleEl.textContent = st.title || "SoundStash";
+                artistEl.textContent = st.artist || (isEn ? "Ready to play" : "Aucune lecture en cours");
+                livePill.classList.toggle("visible", Boolean(st.isRadio));
+                progressBlock.style.opacity = st.isRadio ? "0.4" : "1";
+
+                iconPlay.style.display = st.isPlaying ? "none" : "block";
+                iconPause.style.display = st.isPlaying ? "block" : "none";
+
+                const dur = Number(st.duration || 0);
+                const cur = Number(st.currentTime || 0);
+                if (!isSeeking) {
+                    if (st.isRadio) {
+                        seekEl.value = 100;
+                        curTimeEl.textContent = "LIVE";
+                        durTimeEl.textContent = "";
+                    } else {
+                        const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+                        seekEl.value = pct.toFixed(1);
+                        curTimeEl.textContent = fmtTime(cur);
+                        durTimeEl.textContent = fmtTime(dur);
+                    }
+                }
+
+                volEl.value = String(typeof st.volume === "number" ? st.volume : 0.85);
+                const isMuted = Boolean(st.muted || st.volume === 0);
+                iconVolOn.style.display = isMuted ? "none" : "block";
+                iconVolOff.style.display = isMuted ? "block" : "none";
+                btnAmbient.classList.toggle("active", Boolean(st.ambientActive));
+
+                // Pochette active (servie uniquement via /api/remote/cover côté serveur)
+                if (st.hasCover) {
+                    if (lastCoverVer !== st.coverVersion || !coverImg.classList.contains("visible")) {
+                        lastCoverVer = st.coverVersion;
+                        coverImg.src = "/api/remote/cover?token=" + encodeURIComponent(token) + "&v=" + encodeURIComponent(String(st.coverVersion || 0));
+                        coverImg.classList.add("visible");
+                        coverPh.style.display = "none";
+                    }
+                } else {
+                    coverImg.classList.remove("visible");
+                    coverImg.removeAttribute("src");
+                    coverPh.style.display = "block";
+                }
+
+                // File d'attente
+                const q = Array.isArray(st.queue) ? st.queue : [];
+                queueListEl.innerHTML = "";
+                if (!q.length) {
+                    const emp = document.createElement("div");
+                    emp.className = "empty-list";
+                    emp.textContent = isEn ? "Queue is empty." : "La file d'attente est vide.";
+                    queueListEl.appendChild(emp);
+                } else {
+                    q.forEach(function (item) {
+                        const b = document.createElement("button");
+                        b.type = "button";
+                        b.className = "list-item" + (item.isCurrent ? " active" : "");
+                        b.disabled = locked;
+                        const main = document.createElement("div");
+                        main.className = "list-item-main";
+                        const t = document.createElement("div");
+                        t.className = "list-item-title";
+                        t.textContent = item.title || "Track";
+                        const s = document.createElement("div");
+                        s.className = "list-item-sub";
+                        s.textContent = item.artist || item.album || "";
+                        main.appendChild(t);
+                        main.appendChild(s);
+                        b.appendChild(main);
+                        b.addEventListener("click", function () {
+                            sendCommand("play-queue-index", { index: item.index, fromUserQueue: Boolean(item.fromUserQueue) });
+                        });
+                        queueListEl.appendChild(b);
+                    });
+                }
+
+                // Radios Web
+                btnStopRadio.style.display = st.isRadio ? "block" : "none";
+                btnStopRadio.disabled = locked;
+                const radios = Array.isArray(st.radios) ? st.radios : [];
+                radiosListEl.innerHTML = "";
+                if (!radios.length) {
+                    const empR = document.createElement("div");
+                    empR.className = "empty-list";
+                    empR.textContent = isEn ? "No Web Radio stations loaded yet." : "Aucune station Radio Web chargée.";
+                    radiosListEl.appendChild(empR);
+                } else {
+                    radios.forEach(function (rad) {
+                        const b = document.createElement("button");
+                        b.type = "button";
+                        b.className = "list-item" + (rad.isActive ? " active" : "");
+                        b.disabled = locked;
+                        const main = document.createElement("div");
+                        main.className = "list-item-main";
+                        const t = document.createElement("div");
+                        t.className = "list-item-title";
+                        t.textContent = rad.name || rad.id;
+                        const s = document.createElement("div");
+                        s.className = "list-item-sub";
+                        s.textContent = rad.country || rad.tags || "Radio";
+                        main.appendChild(t);
+                        main.appendChild(s);
+                        b.appendChild(main);
+                        b.addEventListener("click", function () {
+                            sendCommand("play-radio", { id: rad.id, name: rad.name });
+                        });
+                        radiosListEl.appendChild(b);
+                    });
+                }
+            }
+
+            // Événements UI
+            pinSubmit.addEventListener("click", function () { authenticate(pinInput.value); });
+            pinInput.addEventListener("keydown", function (e) {
+                if (e.key === "Enter") authenticate(pinInput.value);
+            });
+            document.getElementById("btn-logout").addEventListener("click", function () { showPinScreen(""); });
+            document.getElementById("rm-btn-prev").addEventListener("click", function () { sendCommand("prev"); });
+            document.getElementById("rm-btn-play").addEventListener("click", function () { sendCommand("play-pause"); });
+            document.getElementById("rm-btn-next").addEventListener("click", function () { sendCommand("next"); });
+            document.getElementById("rm-btn-mute").addEventListener("click", function () { sendCommand("mute"); });
+            btnAmbient.addEventListener("click", function () { sendCommand("toggle-ambient"); });
+            btnStopRadio.addEventListener("click", function () { sendCommand("stop-radio"); });
+
+            volEl.addEventListener("input", function () {
+                sendCommand("volume", parseFloat(volEl.value));
+            });
+            seekEl.addEventListener("pointerdown", function () { isSeeking = true; });
+            seekEl.addEventListener("pointerup", function () { isSeeking = false; });
+            seekEl.addEventListener("change", function () {
+                isSeeking = false;
+                if (!currentState || currentState.isRadio) return;
+                const dur = Number(currentState.duration || 0);
+                if (dur > 0) {
+                    const sec = (parseFloat(seekEl.value) / 100) * dur;
+                    sendCommand("seek", sec);
+                }
+            });
+
+            document.querySelectorAll(".nav-tab").forEach(function (tabBtn) {
+                tabBtn.addEventListener("click", function () {
+                    const target = tabBtn.getAttribute("data-tab");
+                    document.querySelectorAll(".nav-tab").forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
+                    document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === "pane-" + target); });
+                });
+            });
+
+            coverImg.addEventListener("error", function () {
+                coverImg.classList.remove("visible");
+                coverPh.style.display = "block";
+            });
+
+            // Auto-connexion via ?pin=... (QR code) ou sessionStorage
+            const params = new URLSearchParams(window.location.search);
+            const urlPin = params.get("pin");
+            const savedTok = (function () { try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } })();
+            if (urlPin && /^\d{6}$/.test(urlPin.trim())) {
+                pinInput.value = urlPin.trim();
+                authenticate(urlPin.trim());
+            } else if (savedTok) {
+                token = savedTok;
+                showRemoteScreen();
+            }
+        })();
+    </script>
+</body>
+</html>

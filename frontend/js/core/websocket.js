@@ -401,6 +401,12 @@ function scheduleBadgeReset(delay = 5000) {
 // Réception & Dispatch des Événements WebSocket
 // ===================================================
 function handleWsEvent(data) {
+    if (data.type === "remote_command") {
+        if (window.RemoteBridge && typeof window.RemoteBridge.handleCommand === "function") {
+            window.RemoteBridge.handleCommand(data.cmd, data.payload);
+        }
+        return;
+    }
     if (data.type === "export_progress") {
         window.dispatchEvent(new CustomEvent("ws_export_progress", { detail: data.data }));
         return;

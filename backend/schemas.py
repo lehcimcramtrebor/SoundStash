@@ -149,6 +149,8 @@ class UpdateConfigRequest(BaseModel):
     audio_lufs_enabled: Optional[bool] = None
     audio_lufs_target: Optional[float] = None
     audio_gapless_enabled: Optional[bool] = None
+    remote_enabled: Optional[bool] = None
+    remote_port: Optional[int] = None
     language: Optional[str] = None
     radio_country_codes: Optional[List[str]] = None
     local_mix_default_profile: Optional[str] = None
@@ -168,6 +170,11 @@ class CookieRefreshResultRequest(BaseModel):
 class LoudnessScanRequest(BaseModel):
     force: bool = False
     target_lufs: Optional[float] = None
+
+
+class RemoteToggleRequest(BaseModel):
+    enabled: bool
+    port: Optional[int] = None
 
 class MatchSearchItem(BaseModel):
     title: str

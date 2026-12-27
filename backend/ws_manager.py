@@ -119,6 +119,17 @@ def dispatch_temp_updated():
     _dispatch_ws_payload(payload, "dispatch_temp_updated")
 
 
+def dispatch_remote_command(cmd: str, payload=None):
+    """Relaie une commande provenant de la télécommande mobile LAN vers le renderer PC."""
+    msg = {
+        "type": "remote_command",
+        "cmd": str(cmd or ""),
+        "payload": payload,
+        "timestamp": time.time()
+    }
+    _dispatch_ws_payload(msg, "dispatch_remote_command")
+
+
 set_temp_updated_callback(dispatch_temp_updated)
 
 

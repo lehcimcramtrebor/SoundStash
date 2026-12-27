@@ -346,6 +346,18 @@
     "miniPlayer.closeWindow": "Fermer le mini-lecteur",
     "miniPlayer.partyLockBlocked": "Mode Soirée actif : déverrouillez pour contrôler la lecture.",
     "tray.minimizeToTrayDirect": "Réduire dans la zone de notification à la fermeture",
-    "tray.minimizeToTrayDirectHint": "Masque directement la fenêtre dans la zone de notification Windows au clic sur la croix (utilisez Quitter depuis l'icône du Tray pour fermer)."
+    "tray.minimizeToTrayDirectHint": "Masque directement la fenêtre dans la zone de notification Windows au clic sur la croix (utilisez Quitter depuis l'icône du Tray pour fermer).",
+    "remote.settings.cardTitle": "Télécommande mobile (LAN)",
+    "remote.settings.enableLabel": "Activer la télécommande sur le réseau Wi-Fi local (opt-in)",
+    "remote.settings.portLabel": "Port",
+    "remote.settings.hint": "Démarre un serveur local isolé protégé par code PIN 6 chiffres pour piloter SoundStash depuis votre smartphone sur le même Wi-Fi.",
+    "remote.settings.urlLabel": "Adresse locale :",
+    "remote.settings.pinLabel": "Code PIN :",
+    "remote.settings.connectedLabel": "Appareils connectés :",
+    "remote.settings.regenPinBtn": "Nouveau PIN",
+    "remote.settings.disconnectAllBtn": "Déconnecter tout",
+    "remote.settings.firewallHint": "Note : lors de la première activation, autorisez l'accès sur le réseau privé si le Pare-feu Windows vous le demande.",
+    "remote.settings.pinRegenToast": "Nouveau code PIN généré. Appareils déconnectés.",
+    "remote.settings.disconnectToast": "Tous les appareils mobiles ont été déconnectés."
   }
 }

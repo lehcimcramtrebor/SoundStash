@@ -16,12 +16,14 @@ from backend.library_indexer import library_indexer
 from backend.library_sync import heal_album_covers, library_watcher
 from backend.logger import get_logger
 from backend.loudness_analyzer import loudness_analyzer
+from backend.remote_control import remote_control_service
 from backend.radio_manager import init_stations_cache_worker, radio_manager
 from backend.routers import (
     exporter_router,
     library_collection_router,
     playlists_stats_router,
     radio_router,
+    remote_router,
     search_download_router,
     streaming_covers_router,
     system_router,
@@ -83,6 +85,11 @@ async def app_startup_sync_watcher():
     asyncio.create_task(_startup_cover_healing())
     user_radio_countries = getattr(config, "radio_country_codes", ["FR", "BE", "CH", "CA", "GB", "US"])
     init_stations_cache_worker(user_radio_countries)
+    if getattr(config, "remote_enabled", False):
+        try:
+            remote_control_service.start(port=getattr(config, "remote_port", 8766))
+        except Exception as e:
+            logger.warning(f"Impossible de démarrer la télécommande LAN au démarrage : {e}")
 
 
 @app.on_event("shutdown")
@@ -102,6 +109,10 @@ async def app_shutdown_sync_watcher():
         pass
     try:
         loudness_analyzer.stop(wait=False)
+    except Exception:
+        pass
+    try:
+        remote_control_service.stop(timeout=2.0)
     except Exception:
         pass
     try:
@@ -164,6 +175,7 @@ app.include_router(library_collection_router.router)
 app.include_router(videos_router.router)
 app.include_router(playlists_stats_router.router)
 app.include_router(radio_router.router)
+app.include_router(remote_router.router)
 app.include_router(exporter_router.router)
 
 

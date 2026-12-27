@@ -427,6 +427,7 @@ function setupSettings() {
     }
 
     setupAudioLufsAndGaplessControls();
+    setupLanRemoteControls();
 
     setupAppReset();
 }
@@ -1635,6 +1636,20 @@ async function loadConfiguration() {
         }
         if (typeof refreshLoudnessStatus === "function") {
             refreshLoudnessStatus();
+        }
+        const remoteEnabledEl = document.getElementById("cfg-remote-enabled");
+        const remotePortEl = document.getElementById("cfg-remote-port");
+        const isRemoteOn = Boolean(data.remote_enabled === true);
+        if (remoteEnabledEl) remoteEnabledEl.checked = isRemoteOn;
+        if (remotePortEl) remotePortEl.value = String(data.remote_port || 8766);
+        if (window.RemoteBridge && typeof window.RemoteBridge.setEnabled === "function") {
+            window.RemoteBridge.setEnabled(isRemoteOn);
+        }
+        if (isRemoteOn && typeof refreshRemoteLanStatus === "function") {
+            refreshRemoteLanStatus();
+        } else {
+            const det = document.getElementById("remote-lan-details");
+            if (det) det.style.display = "none";
         }
         if (window.LocalMixManager && typeof window.LocalMixManager.syncFromConfig === "function") {
             window.LocalMixManager.syncFromConfig(data);
@@ -3177,3 +3192,115 @@ window.setupCloseConfirmModal = setupCloseConfirmModal;
 window.setupFloatingFullscreen = setupFloatingFullscreen;
 window.refreshLoudnessStatus = refreshLoudnessStatus;
 window.stopLoudnessStatusPolling = stopLoudnessStatusPolling;
+
+function renderRemoteLanStatusUI(status) {
+    if (!status || typeof status !== "object") return;
+    const enabledEl = document.getElementById("cfg-remote-enabled");
+    const portEl = document.getElementById("cfg-remote-port");
+    const detailsEl = document.getElementById("remote-lan-details");
+    const qrEl = document.getElementById("remote-qr-container");
+    const urlEl = document.getElementById("remote-lan-url");
+    const pinEl = document.getElementById("remote-lan-pin");
+    const countEl = document.getElementById("remote-connected-count");
+
+    const isActive = Boolean(status.enabled && status.running);
+    if (enabledEl) enabledEl.checked = Boolean(status.enabled);
+    if (portEl && status.port) portEl.value = String(status.port);
+    if (detailsEl) detailsEl.style.display = isActive ? "block" : "none";
+    if (qrEl) {
+        if (isActive && status.qr_svg) {
+            qrEl.innerHTML = status.qr_svg;
+            const svg = qrEl.querySelector("svg");
+            if (svg) {
+                svg.style.width = "100%";
+                svg.style.height = "100%";
+            }
+        } else {
+            qrEl.innerHTML = "";
+        }
+    }
+    if (urlEl && status.url) urlEl.textContent = status.url;
+    if (pinEl && status.pin) pinEl.textContent = status.pin;
+    if (countEl) countEl.textContent = String(status.connected_clients || 0);
+
+    if (window.RemoteBridge && typeof window.RemoteBridge.setEnabled === "function") {
+        window.RemoteBridge.setEnabled(isActive);
+    }
+}
+
+async function refreshRemoteLanStatus() {
+    try {
+        const res = await fetch("/api/remote/status");
+        if (!res.ok) return null;
+        const data = await res.json();
+        renderRemoteLanStatusUI(data);
+        return data;
+    } catch (e) {
+        return null;
+    }
+}
+
+function setupLanRemoteControls() {
+    const toggleEl = document.getElementById("cfg-remote-enabled");
+    const portEl = document.getElementById("cfg-remote-port");
+    const regenBtn = document.getElementById("btn-remote-regen-pin");
+    const discBtn = document.getElementById("btn-remote-disconnect-all");
+
+    if (toggleEl && !toggleEl._soundstashBound) {
+        toggleEl._soundstashBound = true;
+        toggleEl.addEventListener("change", async () => {
+            const wantOn = Boolean(toggleEl.checked);
+            const portVal = parseInt(portEl ? portEl.value : "8766", 10) || 8766;
+            try {
+                const res = await fetch("/api/remote/toggle", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ enabled: wantOn, port: portVal })
+                });
+                const data = await res.json();
+                renderRemoteLanStatusUI(data);
+                if (data.last_error && wantOn && typeof showToast === "function") {
+                    showToast(data.last_error, "warning");
+                }
+            } catch (e) {
+                toggleEl.checked = !wantOn;
+            }
+        });
+    }
+
+    if (regenBtn && !regenBtn._soundstashBound) {
+        regenBtn._soundstashBound = true;
+        regenBtn.addEventListener("click", async () => {
+            try {
+                const res = await fetch("/api/remote/regenerate-pin", { method: "POST" });
+                if (res.ok) {
+                    const data = await res.json();
+                    renderRemoteLanStatusUI(data);
+                    const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+                    if (typeof showToast === "function") {
+                        showToast(tk ? tk("remote.settings.pinRegenToast") : "Nouveau code PIN généré. Appareils déconnectés.", "info");
+                    }
+                }
+            } catch (e) {}
+        });
+    }
+
+    if (discBtn && !discBtn._soundstashBound) {
+        discBtn._soundstashBound = true;
+        discBtn.addEventListener("click", async () => {
+            try {
+                const res = await fetch("/api/remote/disconnect-all", { method: "POST" });
+                if (res.ok) {
+                    const data = await res.json();
+                    renderRemoteLanStatusUI(data);
+                    const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+                    if (typeof showToast === "function") {
+                        showToast(tk ? tk("remote.settings.disconnectToast") : "Tous les appareils mobiles ont été déconnectés.", "info");
+                    }
+                }
+            } catch (e) {}
+        });
+    }
+}
+
+window.refreshRemoteLanStatus = refreshRemoteLanStatus;

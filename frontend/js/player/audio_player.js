@@ -362,6 +362,9 @@ const AudioPlayer = {
             if (window.MiniPlayerBridge && typeof window.MiniPlayerBridge.pushState === "function") {
                 window.MiniPlayerBridge.pushState(false);
             }
+            if (window.RemoteBridge && typeof window.RemoteBridge.pushState === "function") {
+                window.RemoteBridge.pushState(false);
+            }
             if (this.isSeeking) return;
             this.updateProgressUI();
         });
@@ -2047,6 +2050,9 @@ const AudioPlayer = {
                 artist: artist,
                 album: album
             });
+        }
+        if (window.RemoteBridge && typeof window.RemoteBridge.pushState === "function") {
+            window.RemoteBridge.pushState(true);
         }
     },
 

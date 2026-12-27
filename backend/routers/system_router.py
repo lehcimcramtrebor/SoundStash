@@ -17,6 +17,7 @@ from backend.deps import _is_safe_audio_path, sync_portable_storage_managers
 from backend.downloader import download_manager
 from backend.loudness_analyzer import loudness_analyzer
 from backend.lyrics_service import get_track_lyrics
+from backend.remote_control import remote_control_service
 from backend.tagger import open_in_explorer, safe_rmtree
 from backend.logger import get_log_info, clear_log_file, get_logger
 from backend.library_indexer import library_indexer
@@ -82,6 +83,8 @@ async def get_configuration():
         "audio_lufs_enabled": getattr(config, "audio_lufs_enabled", False),
         "audio_lufs_target": getattr(config, "audio_lufs_target", -14.0),
         "audio_gapless_enabled": getattr(config, "audio_gapless_enabled", True),
+        "remote_enabled": getattr(config, "remote_enabled", False),
+        "remote_port": getattr(config, "remote_port", 8766),
         "language": getattr(config, "language", "auto"),
         "radio_country_codes": getattr(config, "radio_country_codes", ["FR", "BE", "CH", "CA", "GB", "US"]),
         "local_mix_default_profile": getattr(config, "local_mix_default_profile", "balanced"),
@@ -154,6 +157,15 @@ async def update_configuration(req: UpdateConfigRequest):
             pass
     if req.audio_gapless_enabled is not None:
         config.audio_gapless_enabled = bool(req.audio_gapless_enabled)
+    if req.remote_enabled is not None:
+        config.remote_enabled = bool(req.remote_enabled)
+    if req.remote_port is not None:
+        try:
+            rp = int(req.remote_port)
+            if 1024 <= rp <= 65535:
+                config.remote_port = rp
+        except (ValueError, TypeError):
+            pass
     if req.language is not None and req.language.strip().lower() in ("auto", "fr", "en"):
         config.language = req.language.strip().lower()
     if req.radio_country_codes is not None:
@@ -662,6 +674,10 @@ async def graceful_shutdown_endpoint():
         pass
     try:
         loudness_analyzer.stop(wait=False)
+    except Exception:
+        pass
+    try:
+        remote_control_service.stop(timeout=2.0)
     except Exception:
         pass
 

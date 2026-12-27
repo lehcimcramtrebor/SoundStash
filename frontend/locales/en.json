@@ -3902,6 +3902,18 @@
     "miniPlayer.closeWindow": "Close mini-player",
     "miniPlayer.partyLockBlocked": "Party Lock active: unlock to control playback.",
     "tray.minimizeToTrayDirect": "Minimize to notification area on close",
-    "tray.minimizeToTrayDirectHint": "Hides the window directly to the Windows system tray when clicking close (use Quit from the tray icon to exit)."
+    "tray.minimizeToTrayDirectHint": "Hides the window directly to the Windows system tray when clicking close (use Quit from the tray icon to exit).",
+    "remote.settings.cardTitle": "Mobile Remote Control (LAN)",
+    "remote.settings.enableLabel": "Enable remote control on local Wi-Fi network (opt-in)",
+    "remote.settings.portLabel": "Port",
+    "remote.settings.hint": "Starts an isolated local server protected by a 6-digit PIN to control SoundStash from your smartphone on the same Wi-Fi.",
+    "remote.settings.urlLabel": "Local address:",
+    "remote.settings.pinLabel": "PIN code:",
+    "remote.settings.connectedLabel": "Connected devices:",
+    "remote.settings.regenPinBtn": "New PIN",
+    "remote.settings.disconnectAllBtn": "Disconnect all",
+    "remote.settings.firewallHint": "Note: on first activation, allow private network access if prompted by Windows Firewall.",
+    "remote.settings.pinRegenToast": "New PIN generated. All mobile devices disconnected.",
+    "remote.settings.disconnectToast": "All mobile devices have been disconnected."
   }
 }
