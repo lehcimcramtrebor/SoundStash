@@ -473,6 +473,11 @@ app.whenReady().then(async () => {
                         if (document.documentElement.scrollWidth > window.innerWidth + 1) anyHorizontalOverflow = true;
                         if (body && body.scrollWidth > body.clientWidth + 2) anyHorizontalOverflow = true;
                     }
+                    window.switchSettingsSubtab('subtab-appearance');
+                    await new Promise(r => setTimeout(r, 20));
+                    const langSelect = document.getElementById('cfg-language');
+                    const langWidth = langSelect ? Math.round(langSelect.getBoundingClientRect().width) : 0;
+
                     window.switchSettingsSubtab('subtab-libraries');
 
                     const mR = modal ? modal.getBoundingClientRect() : null;
@@ -480,6 +485,21 @@ app.whenReady().then(async () => {
                     const bR = body ? body.getBoundingClientRect() : null;
                     const fR = footer ? footer.getBoundingClientRect() : null;
                     const maxBtnHeight = btns.reduce((acc, b) => Math.max(acc, Math.round(b.getBoundingClientRect().height)), 0);
+                    const truncatedSidebarLabels = btns
+                        .map(b => {
+                            const lbl = b.querySelector('span:not(.ui-icon)');
+                            const btnTrunc = b.scrollWidth > b.clientWidth + 1;
+                            const lblTrunc = lbl ? (lbl.scrollWidth > lbl.clientWidth + 1) : false;
+                            return (btnTrunc || lblTrunc) ? {
+                                tab: b.getAttribute('data-subtab'),
+                                text: (lbl ? lbl.textContent : b.textContent || '').trim(),
+                                btnScrollW: b.scrollWidth,
+                                btnClientW: b.clientWidth,
+                                lblScrollW: lbl ? lbl.scrollWidth : 0,
+                                lblClientW: lbl ? lbl.clientWidth : 0
+                            } : null;
+                        })
+                        .filter(Boolean);
 
                     window.closeSettingsModal();
                     return {
@@ -487,6 +507,8 @@ app.whenReady().then(async () => {
                         innerH: window.innerHeight,
                         anyHorizontalOverflow,
                         maxBtnHeight,
+                        langWidth,
+                        truncatedSidebarLabels,
                         modalRect: mR ? { left: Math.round(mR.left), right: Math.round(mR.right), width: Math.round(mR.width), bottom: Math.round(mR.bottom) } : null,
                         navRect: nR ? { left: Math.round(nR.left), right: Math.round(nR.right), top: Math.round(nR.top), bottom: Math.round(nR.bottom), width: Math.round(nR.width) } : null,
                         bodyRect: bR ? { left: Math.round(bR.left), right: Math.round(bR.right), top: Math.round(bR.top), bottom: Math.round(bR.bottom), width: Math.round(bR.width) } : null,
@@ -507,6 +529,8 @@ app.whenReady().then(async () => {
                 s.navRect && s.bodyRect &&
                 s.bodyRect.left >= s.navRect.right - 2 &&
                 s.maxBtnHeight > 0 && s.maxBtnHeight <= 48 &&
+                Array.isArray(s.truncatedSidebarLabels) && s.truncatedSidebarLabels.length === 0 &&
+                s.langWidth >= 380 &&
                 s.footerRect && s.footerRect.bottom <= s.innerH &&
                 !s.anyHorizontalOverflow
             );
@@ -516,7 +540,7 @@ app.whenReady().then(async () => {
                 !s760.anyHorizontalOverflow
             );
             testResults.push({
-                name: 'Paramètres Responsive (760, 1024, 1440, 2560) — Barre latérale 232px côte à côte, <=1100px centré, footer visible, 0 overflow & empilé <=820px',
+                name: 'Paramètres Responsive (760, 1024, 1440, 2560) — Barre latérale 232px sans troncature, #cfg-language >=380px, <=1100px centré, footer visible & 0 overflow',
                 pass: desktopSettingsOk && compactSettingsOk,
                 details: (desktopSettingsOk && compactSettingsOk) ? '' : JSON.stringify({ s1024, s1440, s2560, s760 })
             });
