@@ -27,6 +27,133 @@ AUDIO_EXTENSIONS = {".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"}
 
 USB_MANIFEST_FILENAME = ".soundstash_usb_manifest.json"
+VALID_PLAYLIST_EXPORT_MODES = ("artist_album", "playlist_folder")
+
+
+def normalize_playlist_export_modes(raw_modes: Any) -> Dict[str, str]:
+    """Normalise une map {playlist_id: 'artist_album' | 'playlist_folder'} (rétrocompatible)."""
+    if not isinstance(raw_modes, dict):
+        return {}
+    out: Dict[str, str] = {}
+    for k, v in raw_modes.items():
+        pl_id = str(k or "").strip()
+        if pl_id.startswith("playlist:"):
+            pl_id = pl_id[len("playlist:"):].strip()
+        mode = str(v or "").strip().lower()
+        if pl_id and mode in VALID_PLAYLIST_EXPORT_MODES:
+            out[pl_id] = mode
+    return out
+
+
+def _clean_export_segment(text: str, car_safe: bool, max_len: int = 75, fallback: str = "Track", is_folder: bool = False) -> str:
+    if car_safe:
+        return sanitize_car_filename(text, max_len=max_len, fallback=fallback)
+    return sanitize_folder_name(text) if is_folder else sanitize_filename(text, max_len=max_len * 2)
+
+
+def compute_video_copy_target_path(
+    dest_root: Path,
+    item: Dict[str, Any],
+    idx: int,
+    folder_structure: str,
+    car_safe: bool,
+    target_ext: str,
+) -> Tuple[Path, str]:
+    """Calcule (target_folder, base_stem) pour une vidéo copiée sans extraction audio."""
+    artist = item.get("artist") or "Artiste Inconnu"
+    title = item.get("title") or Path(item.get("source_path", "")).stem or "Video"
+    clean_art = _clean_export_segment(artist, car_safe=car_safe, max_len=50, fallback="Artist", is_folder=False)
+    clean_title = _clean_export_segment(title, car_safe=car_safe, max_len=65, fallback="Video", is_folder=False)
+    pl_mode = item.get("playlist_export_mode")
+    if pl_mode == "playlist_folder":
+        pl_name = item.get("playlist_name") or "Playlist"
+        clean_pl_dir = _clean_export_segment(pl_name, car_safe=car_safe, max_len=64, fallback="Playlist", is_folder=True)
+        pl_total = int(item.get("playlist_total") or 0)
+        pl_digits = 3 if pl_total >= 100 else 2
+        pl_seq = int(item.get("playlist_seq") or idx)
+        pl_seq_prefix = f"{pl_seq:0{pl_digits}d}"
+        target_folder = dest_root / "Playlists" / clean_pl_dir
+        base_stem = f"{pl_seq_prefix} - {clean_art} - {clean_title}"
+    else:
+        target_folder = dest_root if folder_structure == "flat" else (dest_root / "Video")
+        base_stem = f"{clean_art} - {clean_title}"
+    if car_safe and len(base_stem) > 80:
+        base_stem = base_stem[:80].rstrip(" .-")
+    return target_folder, base_stem
+
+
+def compute_audio_target_path(
+    dest_root: Path,
+    item: Dict[str, Any],
+    idx: int,
+    seq_digits: int,
+    folder_structure: str,
+    car_safe: bool,
+) -> Tuple[Path, str]:
+    """
+    Calcule (target_folder, base_stem) partagé à l'identique entre `ExportManager`
+    et `usb_profiles._plan_expected_entries` :
+    - `playlist_export_mode == "playlist_folder"` -> `Playlists/<Nom>/<NN> - <Artiste> - <Titre>` (3 chiffres si >= 100 titres)
+    - `playlist_export_mode == "artist_album"`    -> `<Artiste>/<Album>/<NN_orig> - <Titre>` (vrai numéro de piste conservé)
+    - sinon                                       -> structure globale (`flat` / `artist_album_combined` / `artist_album_track`)
+    """
+    src_path = Path(item.get("source_path", ""))
+    item_type = item.get("item_type", "track")
+    is_extracted_video = item_type == "video"
+    title = item.get("title") or src_path.stem
+    artist = item.get("artist") or "Artiste Inconnu"
+    album = item.get("album") or "Album Inconnu"
+    track_num = item.get("track_num", idx)
+    from_playlist = bool(item.get("from_playlist", False))
+    pl_mode = item.get("playlist_export_mode")
+
+    clean_art_folder = _clean_export_segment(artist, car_safe=car_safe, max_len=55, fallback="Artist", is_folder=True)
+    clean_alb_folder = _clean_export_segment(album, car_safe=car_safe, max_len=55, fallback="Album", is_folder=True)
+    clean_art_file = _clean_export_segment(artist, car_safe=car_safe, max_len=40, fallback="Artist", is_folder=False)
+    clean_alb_file = _clean_export_segment(album, car_safe=car_safe, max_len=35, fallback="Album", is_folder=False)
+    clean_title = _clean_export_segment(title, car_safe=car_safe, max_len=55, fallback="Track", is_folder=False)
+
+    seq_num = int(item.get("playlist_seq") or idx)
+    seq_prefix = f"{seq_num:0{seq_digits}d}"
+    try:
+        t_num_int = int(str(track_num).split("/")[0].strip())
+        if t_num_int <= 0:
+            raise ValueError("non-positive track number")
+        t_num_prefix = f"{t_num_int:02d}"
+    except Exception:
+        t_num_prefix = _clean_export_segment(str(track_num), car_safe=car_safe, max_len=6, fallback=f"{idx:02d}")
+
+    if pl_mode == "playlist_folder":
+        pl_name = item.get("playlist_name") or "Playlist"
+        clean_pl_dir = _clean_export_segment(pl_name, car_safe=car_safe, max_len=64, fallback="Playlist", is_folder=True)
+        pl_total = int(item.get("playlist_total") or 0)
+        pl_digits = 3 if pl_total >= 100 else 2
+        pl_seq_prefix = f"{seq_num:0{pl_digits}d}"
+        target_folder = dest_root / "Playlists" / clean_pl_dir
+        base_stem = f"{pl_seq_prefix} - {clean_art_file} - {clean_title}"
+    elif pl_mode == "artist_album":
+        target_folder = dest_root / clean_art_folder / clean_alb_folder
+        base_stem = f"{t_num_prefix} - {clean_title}"
+    elif folder_structure == "flat":
+        target_folder = dest_root
+        if car_safe or from_playlist or is_extracted_video:
+            base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
+        else:
+            base_stem = f"{clean_art_file} - {clean_alb_file} - {t_num_prefix} - {clean_title}"
+    elif folder_structure == "artist_album_combined":
+        target_folder = dest_root / _clean_export_segment(f"{artist} - {album}", car_safe=car_safe, max_len=75, fallback="Album", is_folder=True)
+        if car_safe and from_playlist:
+            base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
+        else:
+            base_stem = f"{t_num_prefix} - {clean_title}"
+    else:  # "artist_album_track"
+        target_folder = dest_root / clean_art_folder / clean_alb_folder
+        base_stem = f"{t_num_prefix} - {clean_title}"
+
+    if car_safe and len(base_stem) > 80:
+        base_stem = base_stem[:80].rstrip(" .-")
+
+    return target_folder, base_stem
 _WINDOWS_RESERVED_NAMES = (
     {"CON", "PRN", "AUX", "NUL"}
     | {f"COM{i}" for i in range(1, 10)}
@@ -607,61 +734,125 @@ class ExportManager:
                     alb_meta = albums_by_path[gp_key]
 
         fast_tags: Dict[str, Any] = {}
-        if t_meta is None and not (raw.get("title") and raw.get("artist")):
+        if t_meta is None and (not (raw.get("title") and raw.get("artist")) or not raw.get("album")):
             try:
                 fast_tags = extract_audio_tags_fast(path_obj) or {}
             except Exception:
                 fast_tags = {}
 
+        # Consultation légère SQLite pour récupérer le vrai track_number / album / artist si absent de l'index mémoire
+        db_row: Dict[str, Any] = {}
+        if t_meta is None or not getattr(t_meta, "track_number", None):
+            try:
+                from backend.db import get_db
+
+                db_inst = get_db()
+                norm_db_path = os.path.normpath(t_str)
+                with db_inst.connection() as conn:
+                    r = conn.execute(
+                        "SELECT title, artist, album, album_artist, year, genre, track_number, duration FROM tracks WHERE path = ? OR LOWER(path) = LOWER(?) LIMIT 1",
+                        (norm_db_path, norm_db_path),
+                    ).fetchone()
+                    if r is not None:
+                        db_row = dict(r)
+            except Exception:
+                db_row = {}
+
+        mutagen_tags: Dict[str, Any] = {}
+        need_mutagen_track_num = not (
+            (t_meta is not None and getattr(t_meta, "track_number", None))
+            or db_row.get("track_number")
+            or raw.get("track_num")
+            or raw.get("track_number")
+        )
+        if need_mutagen_track_num:
+            try:
+                import mutagen
+
+                mf = mutagen.File(str(path_obj), easy=True)
+                if mf:
+                    for key_m in ("tracknumber", "album", "artist", "albumartist", "title", "date", "genre"):
+                        vals = mf.get(key_m)
+                        if vals:
+                            mutagen_tags[key_m] = str(vals[0]).strip()
+            except Exception:
+                mutagen_tags = {}
+
         title = (
             (getattr(t_meta, "title", None) if t_meta else None)
+            or db_row.get("title")
             or raw.get("title")
             or fast_tags.get("title")
+            or mutagen_tags.get("title")
             or re.sub(r"^\s*\d{1,3}[\s.\-_]+", "", path_obj.stem).strip()
             or path_obj.stem
         )
         artist = (
             (getattr(t_meta, "artist", None) if t_meta else None)
             or (getattr(alb_meta, "artist", None) if alb_meta else None)
+            or db_row.get("album_artist")
+            or db_row.get("artist")
             or raw.get("artist")
             or fast_tags.get("artist")
+            or mutagen_tags.get("albumartist")
+            or mutagen_tags.get("artist")
             or (parent_dir.parent.name if parent_dir and parent_dir.parent else "Artiste Inconnu")
         )
         album = (
             (getattr(alb_meta, "album", None) or getattr(alb_meta, "title", None) if alb_meta else None)
+            or db_row.get("album")
             or raw.get("album")
             or raw.get("album_title")
             or fast_tags.get("album")
+            or mutagen_tags.get("album")
             or (parent_dir.name if parent_dir else "Album Inconnu")
         )
         year = str(
             (getattr(alb_meta, "year", "") if alb_meta else "")
+            or db_row.get("year")
             or raw.get("year")
             or fast_tags.get("year")
+            or mutagen_tags.get("date")
             or ""
         )
         genre = (
             (getattr(alb_meta, "genre", "") if alb_meta else "")
+            or db_row.get("genre")
             or raw.get("genre")
             or fast_tags.get("genre")
+            or mutagen_tags.get("genre")
             or ""
         )
 
         duration_sec = (
             (getattr(t_meta, "duration_sec", None) if t_meta else None)
+            or self._parse_duration_sec(db_row.get("duration"))
             or self._parse_duration_sec(raw.get("duration_sec") or raw.get("duration") or raw.get("duration_seconds"))
             or int(fast_tags.get("duration_sec") or 0)
         )
 
-        track_num = None
-        if t_meta is not None:
-            track_num = getattr(t_meta, "track_number", None) or indexed_idx
-        if not track_num:
-            track_num = raw.get("track_num") or raw.get("track_number")
+        def _parse_pos_track_num(val: Any) -> Optional[int]:
+            if val is None or val == "":
+                return None
+            try:
+                num = int(str(val).split("/")[0].strip())
+                return num if num > 0 else None
+            except Exception:
+                return None
+
+        track_num = (
+            _parse_pos_track_num(getattr(t_meta, "track_number", None) if t_meta is not None else None)
+            or _parse_pos_track_num(db_row.get("track_number"))
+            or _parse_pos_track_num(raw.get("track_num") or raw.get("track_number"))
+            or _parse_pos_track_num(mutagen_tags.get("tracknumber"))
+            or _parse_pos_track_num(indexed_idx)
+        )
         if not track_num:
             m = re.match(r"^\s*(\d{1,3})[\s.\-_]+", path_obj.stem)
             if m:
-                track_num = int(m.group(1))
+                parsed_prefix = int(m.group(1))
+                if parsed_prefix > 0:
+                    track_num = parsed_prefix
         if not track_num:
             track_num = 1
 
@@ -674,6 +865,7 @@ class ExportManager:
         return {
             "source_path": t_str,
             "source_key": t_key,
+            "export_key": t_key,
             "item_type": "track",
             "title": title,
             "artist": artist,
@@ -685,6 +877,10 @@ class ExportManager:
             "album_path": album_path,
             "from_playlist": bool(raw.get("from_playlist", False)),
             "playlist_seq": raw.get("playlist_seq"),
+            "playlist_export_mode": raw.get("playlist_export_mode"),
+            "playlist_id": raw.get("playlist_id"),
+            "playlist_name": raw.get("playlist_name"),
+            "playlist_total": raw.get("playlist_total"),
         }
 
     def resolve_playlist_for_export(self, playlist_id: str) -> Optional[Dict[str, Any]]:
@@ -849,10 +1045,16 @@ class ExportManager:
         audio_bitrate: str = "320k",
         video_mode: str = "copy",
         car_safe: bool = False,
+        playlist_export_modes: Optional[Dict[str, str]] = None,
     ) -> Dict[str, Any]:
         """Calcule le nombre d'éléments, la taille estimée après conversion et l'espace libre réel."""
         stats: Dict[str, Any] = {"missing_count": 0, "missing_files": [], "duplicates_skipped": 0}
-        resolved_items = self._resolve_items(items, export_all_library, stats_out=stats)
+        resolved_items = self._resolve_items(
+            items,
+            export_all_library,
+            stats_out=stats,
+            playlist_export_modes=playlist_export_modes,
+        )
         total_items = len(resolved_items)
         audio_count = sum(1 for it in resolved_items if it.get("item_type") == "track")
         video_count = sum(1 for it in resolved_items if it.get("item_type") == "video")
@@ -913,10 +1115,12 @@ class ExportManager:
         export_all_library: bool,
         stats_out: Optional[Dict[str, Any]] = None,
         playlists_out: Optional[List[Dict[str, Any]]] = None,
+        playlist_export_modes: Optional[Dict[str, str]] = None,
     ) -> List[Dict[str, Any]]:
         """Résout la liste complète des pistes et vidéos à partir des sélections (albums, morceaux, vidéos, playlists)."""
         resolved: List[Dict[str, Any]] = []
         seen_paths: Dict[str, Dict[str, Any]] = {}
+        pl_modes = normalize_playlist_export_modes(playlist_export_modes)
 
         def _record_missing(label: str):
             if stats_out is not None:
@@ -958,17 +1162,19 @@ class ExportManager:
                             entry = {
                                 "source_path": f_str,
                                 "source_key": f_key,
+                                "export_key": f_key,
                                 "item_type": "track",
                                 "title": t_title,
                                 "artist": alb_artist,
                                 "album": alb_title,
                                 "year": alb_year,
                                 "genre": alb_genre,
-                                "track_num": idx,
+                                "track_num": (getattr(t_meta, "track_number", None) if t_meta else None) or idx,
                                 "duration_sec": t_dur,
                                 "album_path": str(alb_path),
                                 "from_playlist": False,
                                 "playlist_seq": None,
+                                "playlist_export_mode": None,
                             }
                             seen_paths[f_key] = entry
                             resolved.append(entry)
@@ -1027,17 +1233,19 @@ class ExportManager:
                             entry = {
                                 "source_path": f_str,
                                 "source_key": f_key,
+                                "export_key": f_key,
                                 "item_type": "track",
                                 "title": t_title,
                                 "artist": alb_artist,
                                 "album": alb_title,
                                 "year": alb_year,
                                 "genre": alb_genre,
-                                "track_num": idx,
+                                "track_num": (getattr(t_meta, "track_number", None) if t_meta else None) or idx,
                                 "duration_sec": t_dur,
                                 "album_path": str(path_obj),
                                 "from_playlist": False,
                                 "playlist_seq": None,
+                                "playlist_export_mode": None,
                             }
                             seen_paths[f_key] = entry
                             resolved.append(entry)
@@ -1051,9 +1259,12 @@ class ExportManager:
             if is_video_file:
                 v_str = str(path_obj)
                 v_key = self._norm_path_key(path_obj)
-                if v_key in seen_paths:
+                v_pl_mode = raw_entry.get("playlist_export_mode")
+                v_pl_id = raw_entry.get("playlist_id")
+                v_dedup_key = f"pl_folder:{v_pl_id}:{v_key}" if (v_pl_mode == "playlist_folder" and v_pl_id) else v_key
+                if v_dedup_key in seen_paths:
                     _record_dup()
-                    return seen_paths[v_key]
+                    return seen_paths[v_dedup_key]
                 v_idx_meta = videos_by_path.get(v_key) or {}
                 v_dur = (
                     self._parse_duration_sec(raw_entry.get("duration_sec") or raw_entry.get("duration") or raw_entry.get("duration_seconds"))
@@ -1064,6 +1275,7 @@ class ExportManager:
                 entry = {
                     "source_path": v_str,
                     "source_key": v_key,
+                    "export_key": v_dedup_key,
                     "item_type": "video",
                     "title": v_title,
                     "artist": v_artist,
@@ -1075,18 +1287,26 @@ class ExportManager:
                     "album_path": None,
                     "from_playlist": bool(raw_entry.get("from_playlist", False)),
                     "playlist_seq": raw_entry.get("playlist_seq"),
+                    "playlist_export_mode": v_pl_mode,
+                    "playlist_id": v_pl_id,
+                    "playlist_name": raw_entry.get("playlist_name"),
+                    "playlist_total": raw_entry.get("playlist_total"),
                 }
-                seen_paths[v_key] = entry
+                seen_paths[v_dedup_key] = entry
                 resolved.append(entry)
                 return entry
 
             # Piste audio individuelle
             t_key = self._norm_path_key(path_obj)
-            if t_key in seen_paths:
+            t_pl_mode = raw_entry.get("playlist_export_mode")
+            t_pl_id = raw_entry.get("playlist_id")
+            t_dedup_key = f"pl_folder:{t_pl_id}:{t_key}" if (t_pl_mode == "playlist_folder" and t_pl_id) else t_key
+            if t_dedup_key in seen_paths:
                 _record_dup()
-                return seen_paths[t_key]
+                return seen_paths[t_dedup_key]
             entry = self._resolve_single_track(path_obj, raw_entry, albums_by_path, tracks_by_path)
-            seen_paths[t_key] = entry
+            entry["export_key"] = t_dedup_key
+            seen_paths[t_dedup_key] = entry
             resolved.append(entry)
             return entry
 
@@ -1114,8 +1334,14 @@ class ExportManager:
                     continue
 
                 pl_name = str(pl_data.get("name") or raw.get("title") or "Playlist").strip() or "Playlist"
-                pl_entries: List[Dict[str, Any]] = []
-                seq_counter = 0
+                explicit_pl_mode = pl_modes.get(pl_id)
+                if not explicit_pl_mode:
+                    raw_inline_mode = str(raw.get("export_mode") or "").strip().lower()
+                    if raw_inline_mode in VALID_PLAYLIST_EXPORT_MODES:
+                        explicit_pl_mode = raw_inline_mode
+
+                # Pré-filtrer les éléments valides pour connaître le nombre exact (padding 2 vs 3 chiffres >= 100)
+                valid_pl_rows: List[Tuple[Dict[str, Any], str, str]] = []
                 for pl_item in (pl_data.get("items") or []):
                     if not isinstance(pl_item, dict):
                         continue
@@ -1124,6 +1350,12 @@ class ExportManager:
                     if not cand_path or not Path(cand_path).exists():
                         _record_missing(pl_item.get("title") or (Path(cand_path).name if cand_path else "Élément sans chemin"))
                         continue
+                    valid_pl_rows.append((pl_item, pl_item_type, cand_path))
+
+                pl_total_count = len(valid_pl_rows)
+                pl_entries: List[Dict[str, Any]] = []
+                seq_counter = 0
+                for pl_item, pl_item_type, cand_path in valid_pl_rows:
                     seq_counter += 1
                     res_entry = _append_resolved_entry({
                         "type": "video" if pl_item_type == "video" else "track",
@@ -1137,11 +1369,16 @@ class ExportManager:
                         "track_num": pl_item.get("track_num") or pl_item.get("track_number"),
                         "from_playlist": True,
                         "playlist_seq": seq_counter,
+                        "playlist_export_mode": explicit_pl_mode,
+                        "playlist_id": pl_id,
+                        "playlist_name": pl_name,
+                        "playlist_total": pl_total_count,
                     })
                     if res_entry is not None:
                         res_entry["in_any_playlist"] = True
                         pl_entries.append({
                             "source_key": res_entry["source_key"],
+                            "export_key": res_entry.get("export_key") or res_entry["source_key"],
                             "title": res_entry.get("title") or "Piste",
                             "artist": res_entry.get("artist") or "Artiste",
                             "duration_sec": int(res_entry.get("duration_sec") or 0),
@@ -1151,6 +1388,7 @@ class ExportManager:
                     playlists_out.append({
                         "id": pl_id,
                         "name": pl_name,
+                        "mode": explicit_pl_mode,
                         "entries": pl_entries,
                     })
             else:
@@ -1316,6 +1554,7 @@ class ExportManager:
         generate_playlist = bool(config_payload.get("generate_playlist", True))
         raw_items = config_payload.get("items", [])
         export_all_library = bool(config_payload.get("export_all_library", False))
+        playlist_export_modes = normalize_playlist_export_modes(config_payload.get("playlist_export_modes"))
 
         if profile == "autoradio":
             car_safe = True
@@ -1338,6 +1577,7 @@ class ExportManager:
             export_all_library,
             stats_out=resolve_stats,
             playlists_out=playlist_specs,
+            playlist_export_modes=playlist_export_modes,
         )
         if resolve_stats["missing_count"] > 0:
             logger.warning(f"[Export] {resolve_stats['missing_count']} fichier(s) introuvable(s) ignoré(s) lors de la résolution.")
@@ -1384,11 +1624,6 @@ class ExportManager:
 
         seq_digits = max(3, len(str(self.total_items)))
 
-        def _clean_seg(text: str, max_len: int = 75, fallback: str = "Track", is_folder: bool = False) -> str:
-            if car_safe:
-                return sanitize_car_filename(text, max_len=max_len, fallback=fallback)
-            return sanitize_folder_name(text) if is_folder else sanitize_filename(text, max_len=max_len * 2)
-
         def _get_prepared_cover(album_path_str: Optional[str], src_media_path: Path, is_video_src: bool, temp_cache_dir: Path) -> Optional[Path]:
             cache_key = ""
             src_cover: Optional[Path] = None
@@ -1432,12 +1667,14 @@ class ExportManager:
                 item_type = item.get("item_type", "track")
                 src_path = Path(item.get("source_path", ""))
                 src_key = item.get("source_key") or self._norm_path_key(src_path)
+                export_key = item.get("export_key") or src_key
                 title = item.get("title") or src_path.stem
                 artist = item.get("artist") or "Artiste Inconnu"
                 album = item.get("album") or "Album Inconnu"
                 track_num = item.get("track_num", idx)
                 album_path = item.get("album_path")
                 from_playlist = bool(item.get("from_playlist", False))
+                pl_mode = item.get("playlist_export_mode")
 
                 with self.lock:
                     self.current_item_title = title
@@ -1459,12 +1696,16 @@ class ExportManager:
                     is_video_copy = (item_type == "video") and (video_mode != "extract_audio")
 
                     if is_video_copy:
-                        clean_art = _clean_seg(artist, max_len=50, fallback="Artist", is_folder=False)
-                        clean_title = _clean_seg(title, max_len=65, fallback="Video", is_folder=False)
                         target_ext = src_path.suffix.lower()
-                        target_folder = dest_root if folder_structure == "flat" else (dest_root / "Video")
+                        target_folder, base_stem = compute_video_copy_target_path(
+                            dest_root=dest_root,
+                            item=item,
+                            idx=idx,
+                            folder_structure=folder_structure,
+                            car_safe=car_safe,
+                            target_ext=target_ext,
+                        )
                         target_folder.mkdir(parents=True, exist_ok=True)
-                        base_stem = f"{clean_art} - {clean_title}"
                         target_file = target_folder / f"{base_stem}{target_ext}"
                         with seen_dest_lock:
                             if str(target_file).lower() in seen_dest_files:
@@ -1529,41 +1770,15 @@ class ExportManager:
                     eff_fmt = "mp3" if (car_safe and audio_mode == "copy") else audio_format
                     target_ext = src_path.suffix.lower() if will_copy_raw else _target_extension_for_format(eff_fmt)
 
-                    clean_art_folder = _clean_seg(artist, max_len=55, fallback="Artist", is_folder=True)
-                    clean_alb_folder = _clean_seg(album, max_len=55, fallback="Album", is_folder=True)
-                    clean_art_file = _clean_seg(artist, max_len=40, fallback="Artist", is_folder=False)
-                    clean_alb_file = _clean_seg(album, max_len=35, fallback="Album", is_folder=False)
-                    clean_title = _clean_seg(title, max_len=55, fallback="Track", is_folder=False)
-
                     seq_num = int(item.get("playlist_seq") or idx)
-                    seq_prefix = f"{seq_num:0{seq_digits}d}"
-                    try:
-                        t_num_int = int(str(track_num).split("/")[0])
-                        t_num_prefix = f"{t_num_int:02d}"
-                    except Exception:
-                        t_num_prefix = _clean_seg(str(track_num), max_len=6, fallback=f"{idx:02d}")
-
-                    if folder_structure == "flat":
-                        target_folder = dest_root
-                        if car_safe or from_playlist or is_extracted_video:
-                            base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
-                        else:
-                            base_stem = f"{clean_art_file} - {clean_alb_file} - {t_num_prefix} - {clean_title}"
-                    elif folder_structure == "artist_album_combined":
-                        target_folder = dest_root / _clean_seg(f"{artist} - {album}", max_len=75, fallback="Album", is_folder=True)
-                        if car_safe and from_playlist:
-                            base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
-                        else:
-                            base_stem = f"{t_num_prefix} - {clean_title}"
-                    else:  # "artist_album_track"
-                        target_folder = dest_root / clean_art_folder / clean_alb_folder
-                        if car_safe and from_playlist:
-                            base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
-                        else:
-                            base_stem = f"{t_num_prefix} - {clean_title}"
-
-                    if car_safe and len(base_stem) > 80:
-                        base_stem = base_stem[:80].rstrip(" .-")
+                    target_folder, base_stem = compute_audio_target_path(
+                        dest_root=dest_root,
+                        item=item,
+                        idx=idx,
+                        seq_digits=seq_digits,
+                        folder_structure=folder_structure,
+                        car_safe=car_safe,
+                    )
 
                     target_folder.mkdir(parents=True, exist_ok=True)
                     target_file = target_folder / f"{base_stem}{target_ext}"
@@ -1606,7 +1821,9 @@ class ExportManager:
                                     "dest_size": d_stat.st_size,
                                 }
                             with playlist_lock:
-                                exported_audio_by_key[src_key] = (rel_posix, item)
+                                exported_audio_by_key[export_key] = (rel_posix, item)
+                                if export_key == src_key:
+                                    exported_audio_by_key[src_key] = (rel_posix, item)
                                 ordered_audio_tracks.append((idx, rel_posix, item))
                             with self.lock:
                                 self.skipped_count += 1
@@ -1623,6 +1840,10 @@ class ExportManager:
                                 is_video_src=is_extracted_video,
                                 temp_cache_dir=temp_cov_dir,
                             )
+                            use_seq_tag = (
+                                pl_mode == "playlist_folder"
+                                or (pl_mode is None and car_safe and (from_playlist or folder_structure == "flat"))
+                            )
                             self._convert_audio_ffmpeg(
                                 src_path=src_path,
                                 dest_path=tmp_file,
@@ -1633,7 +1854,7 @@ class ExportManager:
                                 normalize_volume=normalize_volume,
                                 is_video_source=is_extracted_video,
                                 external_cover_jpg=ext_cover,
-                                seq_track_num=seq_num if (car_safe and (from_playlist or folder_structure == "flat")) else None,
+                                seq_track_num=seq_num if use_seq_tag else None,
                             )
 
                         if self.cancel_requested:
@@ -1651,13 +1872,16 @@ class ExportManager:
                                 "dest_size": final_sz,
                             }
                         with playlist_lock:
-                            exported_audio_by_key[src_key] = (rel_posix, item)
+                            exported_audio_by_key[export_key] = (rel_posix, item)
+                            if export_key == src_key:
+                                exported_audio_by_key[src_key] = (rel_posix, item)
                             ordered_audio_tracks.append((idx, rel_posix, item))
                         with self.lock:
                             self.audio_exported_count += 1
 
-                    # Copie de cover.jpg réelle (JPEG baseline) par dossier d'album (jamais à la racine en mode plat)
-                    if copy_cover_art and album_path and folder_structure != "flat" and target_folder != dest_root:
+                    # Copie de cover.jpg réelle (JPEG baseline) par dossier d'album (y compris playlist en mode artist_album)
+                    allow_cover_folder = (pl_mode == "artist_album") or (pl_mode != "playlist_folder" and folder_structure != "flat")
+                    if copy_cover_art and album_path and allow_cover_folder and target_folder != dest_root:
                         folder_key = str(target_folder).lower()
                         should_copy_cover = False
                         with copied_covers_lock:
@@ -1815,7 +2039,7 @@ class ExportManager:
                 for pl_spec in playlist_specs:
                     spec_rows: List[Tuple[str, str, str, int]] = []
                     for ent in pl_spec.get("entries", []):
-                        mapped = exported_audio_by_key.get(ent["source_key"])
+                        mapped = exported_audio_by_key.get(ent.get("export_key") or ent["source_key"]) or exported_audio_by_key.get(ent["source_key"])
                         if mapped:
                             rel_p, it_meta = mapped
                             spec_rows.append((

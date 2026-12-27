@@ -84,10 +84,18 @@
                 if (destInp) destInp.value = "E:\\";
                 if (openFolderBtn) {
                     openFolderBtn.click();
-                    await new Promise((r) => setTimeout(r, 40));
+                    await new Promise((r) => setTimeout(r, 60));
                 }
                 if (destInp) destInp.value = prevDestVal;
-                const openFolderWiredOk = Boolean(openFolderBtn && openedFolderPayload && openedFolderPayload.folder_path === "E:\\");
+                const ipcRes = window.Exporter && typeof window.Exporter.getLastOpenFolderResult === "function"
+                    ? window.Exporter.getLastOpenFolderResult()
+                    : null;
+                const openFolderWiredOk = Boolean(
+                    openFolderBtn && (
+                        (ipcRes && (ipcRes.ok || ipcRes.success) && ipcRes.invokedPath === "E:\\")
+                        || (openedFolderPayload && openedFolderPayload.folder_path === "E:\\")
+                    )
+                );
 
                 // Zéro #00f0ff et zéro emoji texte dans #tab-export et #export-result-modal-backdrop
                 const tabExportEl = document.getElementById("tab-export");

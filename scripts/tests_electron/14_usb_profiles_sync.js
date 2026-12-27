@@ -149,4 +149,131 @@
                 missingFr.length === 0 && missingEn.length === 0 && !hasEmoji,
                 JSON.stringify({ missingFr, missingEn, hasEmoji })
             );
+
+            // 44.5 Sélecteur de mode d'export par playlist (Artiste / Album vs Dossier Playlist, SVG, 0 emoji)
+            const exp = window.Exporter;
+            const prevCart = exp && typeof exp.getCart === "function" ? exp.getCart() : [];
+            let plSelectorOk = false;
+            try {
+                if (exp) {
+                    exp.clearExportCart();
+                    exp.addToExportCart({
+                        type: "playlist",
+                        id: "pl_ui_test_1",
+                        playlist_id: "pl_ui_test_1",
+                        path: "playlist:pl_ui_test_1",
+                        title: "Soirée Test UI",
+                        tracks_count: 5,
+                        audio_count: 5,
+                        video_count: 0
+                    }, { silent: true });
+
+                    const cartList = document.getElementById("export-cart-items-list");
+                    const toggleEl = cartList ? cartList.querySelector('.export-pl-mode-toggle[data-playlist-id="pl_ui_test_1"]') : null;
+                    const btnAA = toggleEl ? toggleEl.querySelector('.export-pl-mode-btn[data-pl-mode="artist_album"]') : null;
+                    const btnPF = toggleEl ? toggleEl.querySelector('.export-pl-mode-btn[data-pl-mode="playlist_folder"]') : null;
+                    const toggleText = toggleEl ? toggleEl.textContent : "";
+
+                    const defaultMode = exp.getPlaylistExportMode("pl_ui_test_1");
+                    if (btnAA) btnAA.click();
+                    const afterClickAA = exp.getPlaylistExportMode("pl_ui_test_1");
+                    const inSettings = exp.getSettings().playlist_export_modes || {};
+
+                    // Vérifie la restauration via applySavedProfileConfig (avec puis sans playlist_export_modes legacy)
+                    exp.applySavedProfileConfig({
+                        profile: "original",
+                        items: exp.getCart(),
+                        playlist_export_modes: { pl_ui_test_1: "playlist_folder" }
+                    }, "Test Mode Restore");
+                    const afterRestorePF = exp.getPlaylistExportMode("pl_ui_test_1");
+
+                    exp.applySavedProfileConfig({
+                        profile: "original",
+                        items: exp.getCart()
+                    }, "Legacy Profile Without Modes");
+                    const afterLegacy = exp.getPlaylistExportMode("pl_ui_test_1");
+
+                    plSelectorOk = Boolean(
+                        toggleEl && btnAA && btnPF &&
+                        toggleEl.querySelectorAll("svg").length >= 2 &&
+                        !emojiRe.test(toggleText) &&
+                        defaultMode === "playlist_folder" &&
+                        afterClickAA === "artist_album" &&
+                        inSettings["pl_ui_test_1"] === "artist_album" &&
+                        afterRestorePF === "playlist_folder" &&
+                        afterLegacy === "playlist_folder"
+                    );
+                }
+            } finally {
+                if (exp) {
+                    exp.clearExportCart();
+                    if (prevCart.length > 0) exp.addToExportCart(prevCart, { silent: true });
+                }
+            }
+            assert(
+                "Export USB v2 — Sélecteur par playlist (Artiste/Album vs Dossier Playlist), persistance profil & 0 emoji",
+                plSelectorOk,
+                JSON.stringify({ plSelectorOk })
+            );
+
+            // 44.6 Bouton « Ouvrir le dossier » de la modale de fin d'export USB -> passe par le vrai bridge IPC open-folder avec chemin normalisé non vide
+            const resultModal = document.getElementById("export-result-modal-backdrop");
+            const openFolderBtn = document.getElementById("export-result-open-folder-btn");
+            let openFolderRes = null;
+            let openFolderTestOk = false;
+            try {
+                if (exp && resultModal && openFolderBtn) {
+                    exp.showExportSuccessModal({
+                        destination_dir: "D:/FakeUsb/SoundStash_Export",
+                        audio_exported_count: 3,
+                        video_exported_count: 0,
+                        skipped_count: 0,
+                        removed_obsolete_count: 0,
+                        errors_count: 0,
+                        elapsed_sec: 1.2
+                    });
+
+                    openFolderBtn.click();
+                    await new Promise(r => setTimeout(r, 80));
+
+                    openFolderRes = typeof exp.getLastOpenFolderResult === "function" ? exp.getLastOpenFolderResult() : null;
+                    const expectedPath = "D:\\FakeUsb\\SoundStash_Export";
+                    openFolderTestOk = Boolean(
+                        openFolderRes &&
+                        openFolderRes.ok === true &&
+                        openFolderRes.via === "electronAPI.openFolder" &&
+                        openFolderRes.invokedPath === expectedPath &&
+                        openFolderRes.path === expectedPath &&
+                        resultModal.dataset.exportDir === expectedPath
+                    );
+                }
+            } finally {
+                if (resultModal) {
+                    resultModal.classList.remove("active");
+                    resultModal.style.display = "none";
+                }
+            }
+            assert(
+                "Export USB v2 — Clic sur « Ouvrir le dossier » déclenche IPC open-folder avec le chemin exact normalisé",
+                openFolderTestOk,
+                JSON.stringify({ openFolderRes, openFolderTestOk })
+            );
+
+            // 44.7 Parité stricte FR/EN des nouvelles clés mode playlist & openFolder (0 emoji)
+            const newModeKeys = [
+                "exportPlaylist.modeArtistAlbum",
+                "exportPlaylist.modePlaylistFolder",
+                "exportPlaylist.modeArtistAlbumTip",
+                "exportPlaylist.modePlaylistFolderTip",
+                "exportPlaylist.modeHint",
+                "usbExport.openFolderMissing"
+            ];
+            const missingModeFr = newModeKeys.filter(k => typeof frDict[k] !== "string" || !frDict[k].trim());
+            const missingModeEn = newModeKeys.filter(k => typeof enDict[k] !== "string" || !enDict[k].trim());
+            const hasModeEmoji = newModeKeys.some(k => emojiRe.test(String(frDict[k] || "")) || emojiRe.test(String(enDict[k] || "")));
+            assert(
+                "i18n Export USB v2 — Parité FR/EN des clés mode playlist & dossier (6 clés) & 0 emoji",
+                missingModeFr.length === 0 && missingModeEn.length === 0 && !hasModeEmoji,
+                JSON.stringify({ missingModeFr, missingModeEn, hasModeEmoji })
+            );
         }

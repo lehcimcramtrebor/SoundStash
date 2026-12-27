@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
-const { spawn, exec } = require('child_process');
+const { spawn, exec, execFile } = require('child_process');
 const youtubeAuth = require('./youtube_auth');
 const { createTrayAndMiniPlayerController } = require('./electron_tray_mini');
 
@@ -119,23 +119,104 @@ ipcMain.handle('trash-item', async (event, targetPath) => {
     }
 });
 
+function normalizeLocalFsPath(rawPath) {
+    if (!rawPath || typeof rawPath !== 'string') return '';
+    let cleaned = rawPath.trim();
+    if (!cleaned) return '';
+    if (process.platform === 'win32') {
+        cleaned = cleaned.replace(/\//g, '\\');
+        if (/^[a-zA-Z]:$/.test(cleaned)) {
+            cleaned += '\\';
+        }
+    }
+    return path.resolve(path.normalize(cleaned));
+}
+
+function bringWindowsExplorerToFront(dirPath) {
+    if (process.platform !== 'win32' || !dirPath) return;
+    try {
+        // Active au premier plan une fenêtre Explorateur déjà ouverte sur ce dossier (sans aucune fenêtre console)
+        const psScript = [
+            '$target = $env:SS_OPEN_DIR;',
+            'if (-not $target) { exit 0 }',
+            '$normTarget = $target.TrimEnd("\\").ToLowerInvariant();',
+            'try {',
+            '  $shell = New-Object -ComObject Shell.Application;',
+            '  Add-Type -TypeDefinition "using System; using System.Runtime.InteropServices; public class SSWinFocus { [DllImport(\\"user32.dll\\")] public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow); [DllImport(\\"user32.dll\\")] public static extern bool SetForegroundWindow(IntPtr hWnd); }" -ErrorAction SilentlyContinue;',
+            '  foreach ($w in $shell.Windows()) {',
+            '    try {',
+            '      $p = $w.Document.Folder.Self.Path;',
+            '      if ($p -and $p.TrimEnd("\\").ToLowerInvariant() -eq $normTarget) {',
+            '        $h = [IntPtr]$w.HWND;',
+            '        [SSWinFocus]::ShowWindowAsync($h, 9) | Out-Null;',
+            '        [SSWinFocus]::SetForegroundWindow($h) | Out-Null;',
+            '        break;',
+            '      }',
+            '    } catch {}',
+            '  }',
+            '} catch {}',
+        ].join(' ');
+        execFile(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psScript],
+            {
+                windowsHide: true,
+                timeout: 2500,
+                env: Object.assign({}, process.env, { SS_OPEN_DIR: dirPath }),
+            },
+            () => {}
+        );
+    } catch (_) {}
+}
+
 // Handler IPC pour ouvrir un fichier vidéo avec le lecteur système par défaut (permettant la diffusion TV LG / DLNA)
 ipcMain.handle('open-path', async (event, targetPath) => {
     try {
-        if (!targetPath || typeof targetPath !== 'string') {
-            return { success: false, error: 'Chemin invalide' };
+        const resolved = normalizeLocalFsPath(targetPath);
+        if (!resolved) {
+            return { success: false, ok: false, error: 'Chemin invalide' };
         }
-        if (!fs.existsSync(targetPath)) {
-            return { success: false, error: 'Fichier introuvable sur le disque' };
+        if (!fs.existsSync(resolved)) {
+            return { success: false, ok: false, error: 'Fichier introuvable sur le disque' };
         }
-        const errMsg = await shell.openPath(targetPath);
+        const errMsg = await shell.openPath(resolved);
         if (errMsg) {
-            return { success: false, error: errMsg };
+            return { success: false, ok: false, error: errMsg };
         }
-        return { success: true };
+        return { success: true, ok: true, path: resolved };
     } catch (e) {
         console.error('Erreur shell.openPath:', e);
-        return { success: false, error: e.message || String(e) };
+        return { success: false, ok: false, error: e.message || String(e) };
+    }
+});
+
+// Handler IPC dédié à l'ouverture d'un dossier dans l'Explorateur Windows au premier plan
+ipcMain.handle('open-folder', async (event, targetPath) => {
+    try {
+        const resolved = normalizeLocalFsPath(targetPath);
+        if (!resolved) {
+            return { success: false, ok: false, error: 'Chemin de dossier invalide' };
+        }
+        if (!fs.existsSync(resolved)) {
+            return { success: false, ok: false, error: 'Dossier introuvable sur le disque' };
+        }
+        const stat = fs.statSync(resolved);
+        const dirPath = stat.isDirectory() ? resolved : path.dirname(resolved);
+        const errMsg = await shell.openPath(dirPath);
+        if (errMsg) {
+            if (process.platform === 'win32') {
+                execFile('explorer.exe', [dirPath], { windowsHide: true }, () => {});
+            } else {
+                return { success: false, ok: false, error: errMsg };
+            }
+        }
+        if (process.platform === 'win32') {
+            setTimeout(() => bringWindowsExplorerToFront(dirPath), 180);
+        }
+        return { success: true, ok: true, path: dirPath };
+    } catch (e) {
+        console.error('Erreur open-folder:', e);
+        return { success: false, ok: false, error: e.message || String(e) };
     }
 });
 

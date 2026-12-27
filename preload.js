@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     selectFiles: (initialDir) => ipcRenderer.invoke('select-files', initialDir),
     trashItem: (targetPath) => ipcRenderer.invoke('trash-item', targetPath),
     openPath: (targetPath) => ipcRenderer.invoke('open-path', targetPath),
+    openFolder: (targetPath) => ipcRenderer.invoke('open-folder', targetPath),
     showItemInFolder: (targetPath) => ipcRenderer.invoke('show-item-in-folder', targetPath),
     openExternal: (url) => ipcRenderer.invoke('open-external', url),
     updatePlaybackState: (state) => ipcRenderer.send('playback-state-changed', state),

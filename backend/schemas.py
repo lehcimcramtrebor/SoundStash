@@ -1,5 +1,5 @@
-from typing import List, Optional, Union
-from pydantic import BaseModel
+from typing import Dict, List, Literal, Optional, Union
+from pydantic import BaseModel, Field
 
 # Modèles Pydantic pour requêtes
 class DownloadRequest(BaseModel):
@@ -403,6 +403,7 @@ class ExportEstimateRequest(BaseModel):
     audio_bitrate: str = "320k"
     video_mode: str = "extract_audio"  # copy | extract_audio
     car_safe: bool = True
+    playlist_export_modes: Dict[str, Literal["artist_album", "playlist_folder"]] = Field(default_factory=dict)
 
 class ExportStartRequest(BaseModel):
     export_name: str = "Export SoundStash"
@@ -420,6 +421,7 @@ class ExportStartRequest(BaseModel):
     normalize_volume: bool = False
     items: List[dict] = []
     export_all_library: bool = False
+    playlist_export_modes: Dict[str, Literal["artist_album", "playlist_folder"]] = Field(default_factory=dict)
 
 class ExportOpenFolderRequest(BaseModel):
     folder_path: str

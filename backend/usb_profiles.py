@@ -27,7 +27,10 @@ from backend.exporter import (
     ExportManager,
     _parse_bitrate_bps,
     _target_extension_for_format,
+    compute_audio_target_path,
+    compute_video_copy_target_path,
     export_manager,
+    normalize_playlist_export_modes,
     sanitize_car_filename,
     sanitize_filename,
 )
@@ -73,6 +76,7 @@ def normalize_profile_config(raw_config: Optional[Dict[str, Any]]) -> Dict[str, 
         folder_structure = "flat"
 
     items = cfg.get("items") if isinstance(cfg.get("items"), list) else []
+    playlist_export_modes = normalize_playlist_export_modes(cfg.get("playlist_export_modes"))
 
     return {
         "profile": profile_mode,
@@ -91,6 +95,7 @@ def normalize_profile_config(raw_config: Optional[Dict[str, Any]]) -> Dict[str, 
         "normalize_volume": bool(cfg.get("normalize_volume", False)),
         "export_all_library": bool(cfg.get("export_all_library", False)),
         "delete_orphans": bool(cfg.get("delete_orphans", False)),
+        "playlist_export_modes": playlist_export_modes,
         "items": items,
     }
 
@@ -218,11 +223,6 @@ def _plan_expected_entries(
     seen_dest_files: Set[str] = set()
     planned: List[Dict[str, Any]] = []
 
-    def _clean_seg(text: str, max_len: int = 75, fallback: str = "Track", is_folder: bool = False) -> str:
-        if car_safe:
-            return sanitize_car_filename(text, max_len=max_len, fallback=fallback)
-        return sanitize_folder_name(text) if is_folder else sanitize_filename(text, max_len=max_len * 2)
-
     for idx, item in enumerate(resolved_items, start=1):
         src_path = Path(item.get("source_path", ""))
         if not src_path.is_file():
@@ -242,11 +242,15 @@ def _plan_expected_entries(
         is_video_copy = (item_type == "video") and (video_mode != "extract_audio")
 
         if is_video_copy:
-            clean_art = _clean_seg(artist, max_len=50, fallback="Artist", is_folder=False)
-            clean_title = _clean_seg(title, max_len=65, fallback="Video", is_folder=False)
             target_ext = src_path.suffix.lower()
-            target_folder = dest_root if folder_structure == "flat" else (dest_root / "Video")
-            base_stem = f"{clean_art} - {clean_title}"
+            target_folder, base_stem = compute_video_copy_target_path(
+                dest_root=dest_root,
+                item=item,
+                idx=idx,
+                folder_structure=folder_structure,
+                car_safe=car_safe,
+                target_ext=target_ext,
+            )
             target_file = target_folder / f"{base_stem}{target_ext}"
             if str(target_file).lower() in seen_dest_files:
                 target_file = target_folder / f"{base_stem}_{idx}{target_ext}"
@@ -258,41 +262,14 @@ def _plan_expected_entries(
             eff_fmt = "mp3" if (car_safe and audio_mode == "copy") else audio_format
             target_ext = src_path.suffix.lower() if will_copy_raw else _target_extension_for_format(eff_fmt)
 
-            clean_art_folder = _clean_seg(artist, max_len=55, fallback="Artist", is_folder=True)
-            clean_alb_folder = _clean_seg(album, max_len=55, fallback="Album", is_folder=True)
-            clean_art_file = _clean_seg(artist, max_len=40, fallback="Artist", is_folder=False)
-            clean_alb_file = _clean_seg(album, max_len=35, fallback="Album", is_folder=False)
-            clean_title = _clean_seg(title, max_len=55, fallback="Track", is_folder=False)
-
-            seq_num = int(item.get("playlist_seq") or idx)
-            seq_prefix = f"{seq_num:0{seq_digits}d}"
-            try:
-                t_num_int = int(str(track_num).split("/")[0])
-                t_num_prefix = f"{t_num_int:02d}"
-            except Exception:
-                t_num_prefix = _clean_seg(str(track_num), max_len=6, fallback=f"{idx:02d}")
-
-            if folder_structure == "flat":
-                target_folder = dest_root
-                if car_safe or from_playlist or is_extracted_video:
-                    base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
-                else:
-                    base_stem = f"{clean_art_file} - {clean_alb_file} - {t_num_prefix} - {clean_title}"
-            elif folder_structure == "artist_album_combined":
-                target_folder = dest_root / _clean_seg(f"{artist} - {album}", max_len=75, fallback="Album", is_folder=True)
-                if car_safe and from_playlist:
-                    base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
-                else:
-                    base_stem = f"{t_num_prefix} - {clean_title}"
-            else:
-                target_folder = dest_root / clean_art_folder / clean_alb_folder
-                if car_safe and from_playlist:
-                    base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
-                else:
-                    base_stem = f"{t_num_prefix} - {clean_title}"
-
-            if car_safe and len(base_stem) > 80:
-                base_stem = base_stem[:80].rstrip(" .-")
+            target_folder, base_stem = compute_audio_target_path(
+                dest_root=dest_root,
+                item=item,
+                idx=idx,
+                seq_digits=seq_digits,
+                folder_structure=folder_structure,
+                car_safe=car_safe,
+            )
 
             target_file = target_folder / f"{base_stem}{target_ext}"
             if str(target_file).lower() in seen_dest_files:
@@ -360,6 +337,7 @@ def compute_usb_sync_diff(
     resolved_items = mgr._resolve_items(
         cfg.get("items", []),
         bool(cfg.get("export_all_library", False)),
+        playlist_export_modes=cfg.get("playlist_export_modes"),
     )
 
     manifest, manifest_corrupt = load_usb_manifest_safe(dest_root) if target_exists else (

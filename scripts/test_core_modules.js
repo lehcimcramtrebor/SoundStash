@@ -100,6 +100,12 @@ app.whenReady().then(async () => {
         ipcMain.handle('mini-player:toggle', () => ({ open: true }));
         ipcMain.handle('mini-player:close', () => ({ open: false }));
         ipcMain.handle('window:show-main', () => ({ shown: true }));
+        ipcMain.handle('open-folder', (ev, targetPath) => ({
+            success: true,
+            ok: true,
+            path: String(targetPath || ''),
+            stub: true
+        }));
 
         // Vérification directe côté Main de la génération des bitmaps RGBA pour setThumbarButtons
         let thumbarCheck = { ok: false, sizes: {} };

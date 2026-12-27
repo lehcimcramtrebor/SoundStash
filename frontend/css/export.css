@@ -1040,3 +1040,78 @@ body.light-mode .export-radio-label {
     background: rgba(220, 38, 38, 0.12);
     color: #b91c1c;
 }
+
+/* ==========================================================================
+   v8.0 : Sélecteur compact de mode d'export par playlist (Artiste/Album vs Dossier Playlist)
+   ========================================================================== */
+.export-pl-mode-toggle {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px;
+    border-radius: 7px;
+    background: rgba(128, 128, 128, 0.12);
+    border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.export-pl-mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--text-muted, #94a3b8);
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.export-pl-mode-btn:hover {
+    color: var(--text-main);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.export-pl-mode-btn.active {
+    background: var(--accent-soft, rgba(255, 42, 75, 0.16));
+    border-color: var(--accent-border, rgba(255, 42, 75, 0.42));
+    color: var(--accent-text, var(--accent));
+}
+
+.export-pl-mode-hint {
+    font-size: 0.76rem;
+    color: var(--text-muted, #94a3b8);
+    margin: 0 0 8px 4px;
+    line-height: 1.35;
+}
+
+.export-cart-item-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    margin-left: 8px;
+}
+
+.export-picker-playlist-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+[data-theme="light"] .export-pl-mode-toggle {
+    background: var(--surface-pill, rgba(15, 23, 42, 0.05));
+    border-color: var(--border-color);
+}
+
+[data-theme="light"] .export-pl-mode-btn:hover {
+    background: rgba(15, 23, 42, 0.06);
+}

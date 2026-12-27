@@ -64,6 +64,7 @@ def estimate_export(req: ExportEstimateRequest):
         audio_bitrate=req.audio_bitrate,
         video_mode=req.video_mode,
         car_safe=req.car_safe,
+        playlist_export_modes=req.playlist_export_modes,
     )
 
 
@@ -89,15 +90,25 @@ def cancel_export_job():
 
 @router.post("/api/export/open-folder")
 def open_export_folder(req: ExportOpenFolderRequest):
-    p = Path(req.folder_path)
+    raw_path = (req.folder_path or "").strip()
+    if not raw_path:
+        raise HTTPException(status_code=400, detail="Chemin de dossier vide.")
+    if sys.platform == "win32":
+        norm_str = os.path.normpath(raw_path.replace("/", "\\"))
+        if len(norm_str) == 2 and norm_str[1] == ":":
+            norm_str += "\\"
+    else:
+        norm_str = os.path.normpath(raw_path)
+    p = Path(norm_str)
     if not p.exists():
         raise HTTPException(status_code=404, detail="Dossier d'exportation introuvable sur le disque.")
+    target_dir = p if p.is_dir() else p.parent
     try:
         if sys.platform == "win32":
-            os.startfile(str(p))
+            os.startfile(str(target_dir))
         else:
-            subprocess.Popen(["xdg-open", str(p)])
-        return {"success": True}
+            subprocess.Popen(["xdg-open", str(target_dir)])
+        return {"success": True, "path": str(target_dir)}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erreur d'ouverture du dossier : {e}")
 
