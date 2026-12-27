@@ -898,6 +898,50 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 svc.stop(timeout=3.0)
                 db.close_all_connections()
 
+    # ------------------------------------------------------------------
+    # 11. PWA installable : Service Worker /sw.js + manifeste strict + icônes
+    # ------------------------------------------------------------------
+    def test_11_pwa_service_worker_and_strict_manifest(self):
+        with tempfile.TemporaryDirectory(prefix="ss_pwa_") as tmp:
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=Path(tmp) / "owner.json")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+
+                # 11A. GET /sw.js public (sans auth), Content-Type JS, Service-Worker-Allowed, ne cache jamais /api/
+                code_sw, body_sw, hdrs_sw = _http_req(f"{base}/sw.js")
+                self.assertEqual(code_sw, 200)
+                hdrs_lower = {k.lower(): v for k, v in hdrs_sw.items()}
+                self.assertIn("javascript", hdrs_lower.get("content-type", "").lower())
+                self.assertEqual(hdrs_lower.get("service-worker-allowed"), "/")
+                self.assertIn("no-cache", hdrs_lower.get("cache-control", "").lower())
+                self.assertIn("skipWaiting", body_sw)
+                self.assertIn("clients.claim", body_sw)
+                self.assertIn("/api/", body_sw)
+
+                # 11B. GET /manifest.webmanifest strict (id, start_url, scope, standalone, 192 & 512 distincts)
+                code_m, body_m, hdrs_m = _http_req(f"{base}/manifest.webmanifest")
+                self.assertEqual(code_m, 200)
+                m = json.loads(body_m)
+                self.assertEqual(m.get("id"), "/")
+                self.assertEqual(m.get("start_url"), "/")
+                self.assertEqual(m.get("scope"), "/")
+                self.assertEqual(m.get("display"), "standalone")
+                icons = m.get("icons") or []
+                self.assertTrue(any(ic.get("sizes") == "192x192" and ic.get("purpose") == "any" for ic in icons))
+                self.assertTrue(any(ic.get("sizes") == "512x512" and ic.get("purpose") == "any" for ic in icons))
+                self.assertTrue(any(ic.get("sizes") == "512x512" and ic.get("purpose") == "maskable" for ic in icons))
+                for ic in icons:
+                    self.assertNotIn(" ", str(ic.get("purpose", "")), "Ne pas combiner 'any maskable' sur la même entrée")
+
+                for icon_ep in ("/icon-192.png", "/icon-512.png"):
+                    with urllib.request.urlopen(f"{base}{icon_ep}", timeout=3.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertTrue(resp.read().startswith(b"\x89PNG"))
+            finally:
+                svc.stop(timeout=3.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

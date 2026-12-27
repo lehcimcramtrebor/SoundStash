@@ -1955,6 +1955,7 @@ class RemoteControlService:
         @remote_app.get("/manifest.webmanifest")
         async def serve_pwa_manifest():
             manifest = {
+                "id": "/",
                 "name": "SoundStash Remote",
                 "short_name": "SoundStash",
                 "start_url": "/",
@@ -1964,14 +1965,69 @@ class RemoteControlService:
                 "background_color": "#0f1118",
                 "theme_color": "#0f1118",
                 "icons": [
-                    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
-                    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+                    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+                    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+                    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
                 ],
             }
             return Response(
                 content=json.dumps(manifest, ensure_ascii=False),
                 media_type="application/manifest+json",
                 headers={"Cache-Control": "public, max-age=3600"},
+            )
+
+        @remote_app.get("/sw.js")
+        async def serve_pwa_service_worker():
+            sw_script = """/* SoundStash LAN Remote — Service Worker minimal network-first */
+const CACHE_NAME = "soundstash-remote-v1";
+const STATIC_PATHS = new Set(["/", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/favicon.svg"]);
+
+self.addEventListener("install", (event) => {
+    event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
+    event.waitUntil(
+        caches.keys()
+            .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+            .then(() => self.clients.claim())
+    );
+});
+
+self.addEventListener("fetch", (event) => {
+    const req = event.request;
+    if (!req || req.method !== "GET") return;
+    let url;
+    try {
+        url = new URL(req.url);
+    } catch (e) {
+        return;
+    }
+    if (url.origin !== self.location.origin) return;
+    if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/ws/")) return;
+    if (!STATIC_PATHS.has(url.pathname) && req.mode !== "navigate") return;
+
+    event.respondWith(
+        fetch(req)
+            .then((res) => {
+                if (res && res.ok && STATIC_PATHS.has(url.pathname)) {
+                    const clone = res.clone();
+                    caches.open(CACHE_NAME).then((cache) => cache.put(req, clone)).catch(() => {});
+                }
+                return res;
+            })
+            .catch(() => caches.match(req))
+    );
+});
+"""
+            return Response(
+                content=sw_script,
+                media_type="application/javascript; charset=utf-8",
+                headers={
+                    "Cache-Control": "no-cache, no-store, must-revalidate",
+                    "Service-Worker-Allowed": "/",
+                },
             )
 
         @remote_app.get("/icon-192.png")

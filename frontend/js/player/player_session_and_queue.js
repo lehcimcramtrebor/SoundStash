@@ -397,6 +397,15 @@ Object.assign(window.AudioPlayer, {
 
     playQueueTrack(track) {
         if (!track) return;
+        // Stopper proprement toute Radio Web active avant de démarrer une piste de file / Jukebox
+        if (this.isRadioPlaying) {
+            this.isRadioPlaying = false;
+            this.currentRadio = null;
+            fetch("/api/radio/stop", { method: "POST" }).catch(() => {});
+            if (window.RadioManager && typeof window.RadioManager.stopStatusPolling === "function") {
+                window.RadioManager.stopStatusPolling();
+            }
+        }
         // Mémoriser le contexte d'origine pour un retour propre si piste manuelle (hors Mix continu)
         if (track.autoMix) {
             this._localMixSingleSeed = true;
@@ -411,6 +420,7 @@ Object.assign(window.AudioPlayer, {
         this.currentQueueTrack = track;
         this.currentTrack = track;
         this.currentTrackPlayLogged = false;
+        this.isPlaying = true;
 
         const isVideo = Boolean(
             track.type === "video" ||
@@ -480,6 +490,12 @@ Object.assign(window.AudioPlayer, {
         }
         this.showPlayerBar();
         this.updateMiniDockVisibility();
+        if (this.isQueueDrawerOpen && typeof this.renderQueueDrawer === "function") {
+            this.renderQueueDrawer();
+        }
+        if (typeof this.updateActiveTrackInAllContainer === "function") {
+            this.updateActiveTrackInAllContainer();
+        }
         this.syncSystemMediaState();
         if (window.LocalMixManager) window.LocalMixManager.onTrackStarted(track);
         if (window.AmbientVisualizer && window.AmbientVisualizer.isActive && typeof window.AmbientVisualizer.syncState === "function") {

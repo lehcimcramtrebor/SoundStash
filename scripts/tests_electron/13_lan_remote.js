@@ -545,4 +545,122 @@
                     !l2HasEmoji,
                 JSON.stringify({ jbSettingsUiOk, fifoAndBadgeOk, bannerOk, remoteLot2HtmlOk, l2MissingFr, l2MissingEn, l2HasEmoji })
             );
+
+            // 43.11 PWA installable (/sw.js + beforeinstallprompt) & synchro complète de « L'écoute en cours » PC sur commandes remote
+            const pwaSwHtmlOk = remoteHtmlText.includes('serviceWorker.register("/sw.js"') &&
+                remoteHtmlText.includes("beforeinstallprompt") &&
+                remoteHtmlText.includes('id="btn-pwa-install"') &&
+                !emojiRe.test(remoteHtmlText);
+
+            let pcSyncOk = false;
+            const origState43 = {
+                userQueue: Array.isArray(ap.userQueue) ? ap.userQueue.slice() : [],
+                currentTrack: ap.currentTrack,
+                currentQueueTrack: ap.currentQueueTrack,
+                currentTrackIsFromQueue: ap.currentTrackIsFromQueue,
+                currentAlbum: ap.currentAlbum,
+                nowPlayingDisplayAlbum: ap.nowPlayingDisplayAlbum,
+                nowPlayingDisplayTracks: ap.nowPlayingDisplayTracks,
+                playlist: Array.isArray(ap.playlist) ? ap.playlist.slice() : [],
+                activePlaylist: Array.isArray(ap.activePlaylist) ? ap.activePlaylist.slice() : [],
+                isRadioPlaying: ap.isRadioPlaying,
+                currentRadio: ap.currentRadio,
+                isQueueDrawerOpen: ap.isQueueDrawerOpen,
+                party: window.isPartyLockActive
+            };
+            const origAudioPlay = ap.audio ? ap.audio.play : null;
+            const origAudioLoad = ap.audio ? ap.audio.load : null;
+            try {
+                window.isPartyLockActive = false;
+                if (ap.audio) {
+                    ap.audio.play = () => Promise.resolve();
+                    ap.audio.load = () => {};
+                }
+                // Simuler démarrage à froid ou sortie de Radio Web + ouverture tiroir file
+                ap.isRadioPlaying = true;
+                ap.currentRadio = { name: "Radio Test", id: "r_test" };
+                ap.currentAlbum = null;
+                ap.nowPlayingDisplayAlbum = null;
+                ap.nowPlayingDisplayTracks = null;
+                ap.playlist = [];
+                ap.activePlaylist = [];
+                ap.userQueue = [];
+                ap.isQueueDrawerOpen = true;
+
+                // 1) queue-track -> met à jour la file et le DOM du tiroir file
+                rb.handleCommand("queue-track", {
+                    request_id: "req_sync_1",
+                    track_id: 91,
+                    path: "D:\\Music\\ArtistA\\AlbumA\\01 Queued Song.flac",
+                    title: "Queued Song",
+                    artist: "ArtistA",
+                    album: "AlbumA",
+                    requested_by: "Sophie",
+                    requested_by_session_id: "s_sophie"
+                }, "guest");
+                const prioListEl = document.getElementById("queue-priority-list");
+                const queueDomUpdated = Boolean(
+                    ap.userQueue.length === 1 &&
+                    prioListEl && prioListEl.textContent.includes("Queued Song") && prioListEl.textContent.includes("Sophie")
+                );
+
+                // 2) play-track -> stoppe la radio, met à jour barre lecteur + vue Écoute en cours (#player-main-layout / #player-track-title) + badge Demandé par
+                rb.handleCommand("play-track", {
+                    track_id: 92,
+                    path: "D:\\Music\\ArtistB\\AlbumB\\01 Instant Hit.flac",
+                    title: "Instant Hit",
+                    artist: "ArtistB",
+                    album: "AlbumB",
+                    requested_by: "Marc",
+                    requested_by_session_id: "s_marc"
+                }, "owner");
+
+                const mainLayoutEl = document.getElementById("player-main-layout");
+                const pTitleEl = document.getElementById("player-track-title");
+                const miniTitleEl = document.getElementById("mini-player-title");
+                const playTrackDomOk = Boolean(
+                    ap.isRadioPlaying === false &&
+                    ap.currentTrack && ap.currentTrack.title === "Instant Hit" &&
+                    miniTitleEl && miniTitleEl.textContent === "Instant Hit" &&
+                    miniReqBadge && miniReqBadge.style.display !== "none" && miniReqBadge.textContent.includes("Marc") &&
+                    mainLayoutEl && mainLayoutEl.style.display !== "none" &&
+                    pTitleEl && pTitleEl.textContent.includes("AlbumB")
+                );
+
+                // 3) play-queue-index (depuis userQueue) -> bascule sur Queued Song et vide userQueue
+                rb.handleCommand("play-queue-index", { index: 0, fromUserQueue: true }, "owner");
+                const playQueueDomOk = Boolean(
+                    ap.userQueue.length === 0 &&
+                    ap.currentTrack && ap.currentTrack.title === "Queued Song" &&
+                    miniTitleEl && miniTitleEl.textContent === "Queued Song" &&
+                    miniReqBadge && miniReqBadge.textContent.includes("Sophie")
+                );
+
+                pcSyncOk = Boolean(queueDomUpdated && playTrackDomOk && playQueueDomOk);
+            } finally {
+                if (ap.audio) {
+                    if (origAudioPlay) ap.audio.play = origAudioPlay;
+                    if (origAudioLoad) ap.audio.load = origAudioLoad;
+                }
+                ap.userQueue = origState43.userQueue;
+                ap.currentTrack = origState43.currentTrack;
+                ap.currentQueueTrack = origState43.currentQueueTrack;
+                ap.currentTrackIsFromQueue = origState43.currentTrackIsFromQueue;
+                ap.currentAlbum = origState43.currentAlbum;
+                ap.nowPlayingDisplayAlbum = origState43.nowPlayingDisplayAlbum;
+                ap.nowPlayingDisplayTracks = origState43.nowPlayingDisplayTracks;
+                ap.playlist = origState43.playlist;
+                ap.activePlaylist = origState43.activePlaylist;
+                ap.isRadioPlaying = origState43.isRadioPlaying;
+                ap.currentRadio = origState43.currentRadio;
+                ap.isQueueDrawerOpen = origState43.isQueueDrawerOpen;
+                window.isPartyLockActive = origState43.party;
+                if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
+            }
+
+            assert(
+                "Télécommande LAN — PWA installable (/sw.js + beforeinstallprompt) & synchro complète Écoute en cours / File PC",
+                pwaSwHtmlOk && pcSyncOk,
+                JSON.stringify({ pwaSwHtmlOk, pcSyncOk })
+            );
         }

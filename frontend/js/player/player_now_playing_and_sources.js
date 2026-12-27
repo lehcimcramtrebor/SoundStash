@@ -18,10 +18,28 @@ Object.assign(window.AudioPlayer, {
     },
 
     getNowPlayingDisplayData() {
-        const album = this.nowPlayingDisplayAlbum || this.currentAlbum || null;
-        const tracks = (Array.isArray(this.nowPlayingDisplayTracks) && this.nowPlayingDisplayTracks.length > 0)
+        let album = this.nowPlayingDisplayAlbum || this.currentAlbum || null;
+        let tracks = (Array.isArray(this.nowPlayingDisplayTracks) && this.nowPlayingDisplayTracks.length > 0)
             ? this.nowPlayingDisplayTracks
             : (Array.isArray(this.playlist) ? this.playlist : []);
+        if (!album && tracks.length === 0 && !this.isRadioPlaying) {
+            const cur = (typeof this.getEffectiveCurrentTrack === "function" ? this.getEffectiveCurrentTrack() : null)
+                || this.currentQueueTrack
+                || this.currentTrack
+                || null;
+            if (cur && (cur.title || cur.filepath || cur.path)) {
+                const albPath = this.resolveTrackAlbumPath(cur);
+                album = {
+                    title: cur.album || cur.title || "Album",
+                    artist: cur.artist || "",
+                    year: cur.year || "",
+                    genre: cur.genre || "",
+                    cover_url: cur.cover_url || (albPath ? `/api/audio/cover?path=${encodeURIComponent(albPath)}` : "/static/placeholder-cover.svg"),
+                    path: albPath || ""
+                };
+                tracks = [cur];
+            }
+        }
         return { album, tracks };
     },
 

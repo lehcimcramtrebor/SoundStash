@@ -323,6 +323,62 @@
             return true;
         },
 
+        _refreshPcNowPlayingUI(opts = {}) {
+            const ap = window.AudioPlayer;
+            if (!ap) return;
+            const trackChanged = Boolean(opts.trackChanged);
+            const queueChanged = Boolean(opts.queueChanged);
+            const radioChanged = Boolean(opts.radioChanged);
+            const progressChanged = Boolean(opts.progressChanged);
+
+            const isRadio = Boolean(ap.isRadioPlaying && ap.currentRadio);
+            const effTrack = (!isRadio && typeof ap.getEffectiveCurrentTrack === "function")
+                ? ap.getEffectiveCurrentTrack()
+                : ap.currentTrack;
+
+            if (!isRadio && effTrack && (trackChanged || radioChanged)) {
+                if (typeof ap.updateCurrentTrackUI === "function") {
+                    ap.updateCurrentTrackUI(effTrack);
+                }
+            }
+            if (trackChanged || radioChanged) {
+                if (typeof ap.renderPlayerTab === "function") {
+                    ap.renderPlayerTab();
+                }
+                if (typeof ap.updateActiveTrackInAllContainer === "function") {
+                    ap.updateActiveTrackInAllContainer();
+                }
+            }
+            if (typeof ap.updatePlayStateUI === "function") {
+                ap.updatePlayStateUI();
+            }
+            if (progressChanged && typeof ap.updateProgressUI === "function") {
+                ap.updateProgressUI();
+            }
+            if (queueChanged || trackChanged || radioChanged) {
+                if (typeof ap.updateQueueBadges === "function") {
+                    ap.updateQueueBadges();
+                }
+                if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") {
+                    ap.renderQueueDrawer();
+                }
+            }
+            if (trackChanged && !isRadio && effTrack && window.LyricsViewer && typeof window.LyricsViewer.loadForTrack === "function") {
+                window.LyricsViewer.loadForTrack(effTrack);
+            }
+            if (typeof ap.syncSystemMediaState === "function") {
+                ap.syncSystemMediaState();
+            }
+            this.pushState(true);
+        },
+
+        _resolveAlbumFolder(rawPath) {
+            const fp = String(rawPath || "").trim();
+            if (!fp) return "";
+            const idx = Math.max(fp.lastIndexOf("/"), fp.lastIndexOf("\\"));
+            return idx > 0 ? fp.slice(0, idx) : "";
+        },
+
         handleCommand(cmd, payload = null, role = "guest") {
             const ap = window.AudioPlayer;
             if (!ap || !cmd) return false;
@@ -337,27 +393,49 @@
                 ap.eqAudioCtx.resume().catch(() => {});
             }
 
-            if (cmd === "play-pause") {
+            if (cmd === "play-pause" || cmd === "toggle") {
                 ap.togglePlayPause();
-                this.pushState(true);
+                this._refreshPcNowPlayingUI({});
+                return true;
+            }
+            if (cmd === "play") {
+                if (!ap.isPlaying) {
+                    if (typeof ap.play === "function") ap.play();
+                    else if (typeof ap.togglePlayPause === "function") ap.togglePlayPause();
+                }
+                this._refreshPcNowPlayingUI({});
+                return true;
+            }
+            if (cmd === "pause") {
+                if (ap.isPlaying) {
+                    if (typeof ap.pause === "function") ap.pause();
+                    else if (typeof ap.togglePlayPause === "function") ap.togglePlayPause();
+                }
+                this._refreshPcNowPlayingUI({});
                 return true;
             }
             if (cmd === "next") {
                 if (ap.isRadioPlaying && window.RadioManager && typeof window.RadioManager.jumpToLive === "function") {
                     window.RadioManager.jumpToLive();
+                    this._refreshPcNowPlayingUI({ radioChanged: true });
                 } else if (typeof ap.playNext === "function") {
                     ap.playNext();
+                    this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
+                } else {
+                    this.pushState(true);
                 }
-                this.pushState(true);
                 return true;
             }
             if (cmd === "prev") {
                 if (ap.isRadioPlaying && window.RadioManager && typeof window.RadioManager.seekRelative === "function") {
                     window.RadioManager.seekRelative(-15);
+                    this._refreshPcNowPlayingUI({ radioChanged: true });
                 } else if (typeof ap.playPrev === "function") {
                     ap.playPrev();
+                    this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
+                } else {
+                    this.pushState(true);
                 }
-                this.pushState(true);
                 return true;
             }
             if (cmd === "seek") {
@@ -370,8 +448,7 @@
                 } catch (e) {
                     return false;
                 }
-                if (typeof ap.updateProgressUI === "function") ap.updateProgressUI();
-                this.pushState(true);
+                this._refreshPcNowPlayingUI({ progressChanged: true });
                 return true;
             }
             if (cmd === "volume") {
@@ -400,21 +477,20 @@
                 const match = pool.find((s) => s && (String(s.stationuuid || s.id || "") === wantedId || String(s.name || "") === wantedId));
                 if (!match) return false;
                 rm.playStation(match);
-                this.pushState(true);
+                this._refreshPcNowPlayingUI({ radioChanged: true, queueChanged: true });
                 return true;
             }
             if (cmd === "stop-radio") {
                 if (ap.isRadioPlaying) {
-                    ap.pause();
+                    if (typeof ap.pause === "function") ap.pause();
                     ap.isRadioPlaying = false;
                     ap.currentRadio = null;
                     fetch("/api/radio/stop", { method: "POST" }).catch(() => {});
                     if (window.RadioManager && typeof window.RadioManager.stopStatusPolling === "function") {
                         window.RadioManager.stopStatusPolling();
                     }
-                    if (typeof ap.updatePlayStateUI === "function") ap.updatePlayStateUI();
                 }
-                this.pushState(true);
+                this._refreshPcNowPlayingUI({ radioChanged: true, queueChanged: true });
                 return true;
             }
             if (cmd === "play-queue-index") {
@@ -423,14 +499,24 @@
                 if (!Number.isFinite(idx) || idx < 0) return false;
                 if (payload.fromUserQueue && Array.isArray(ap.userQueue) && idx < ap.userQueue.length) {
                     const [picked] = ap.userQueue.splice(idx, 1);
-                    if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
                     if (typeof ap.playQueueTrack === "function") ap.playQueueTrack(picked);
-                    this.pushState(true);
+                    this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
                     return true;
                 }
-                if (Array.isArray(ap.playlist) && idx < ap.playlist.length && typeof ap.playTrackAtIndex === "function") {
+                const targetList = (Array.isArray(ap.activePlaylist) && ap.activePlaylist.length > 0)
+                    ? ap.activePlaylist
+                    : (Array.isArray(ap.playlist) ? ap.playlist : []);
+                if (idx < targetList.length && typeof ap.playTrackAtIndex === "function") {
+                    if (ap.isRadioPlaying) {
+                        ap.isRadioPlaying = false;
+                        ap.currentRadio = null;
+                        fetch("/api/radio/stop", { method: "POST" }).catch(() => {});
+                        if (window.RadioManager && typeof window.RadioManager.stopStatusPolling === "function") {
+                            window.RadioManager.stopStatusPolling();
+                        }
+                    }
                     ap.playTrackAtIndex(idx);
-                    this.pushState(true);
+                    this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
                     return true;
                 }
                 return false;
@@ -438,7 +524,8 @@
             if (cmd === "queue-track" || cmd === "play-track") {
                 if (!payload || typeof payload !== "object" || !payload.path) return false;
                 const rawPath = String(payload.path);
-                const covSource = String(payload.cover_path || rawPath);
+                const albumFolder = this._resolveAlbumFolder(rawPath);
+                const covSource = String(payload.cover_path || albumFolder || rawPath);
                 const reqBy = (typeof payload.requested_by === "string" && payload.requested_by.trim())
                     ? payload.requested_by.trim()
                     : null;
@@ -453,6 +540,7 @@
                     title: String(payload.title || "Track"),
                     artist: String(payload.artist || ""),
                     album: String(payload.album || ""),
+                    album_path: albumFolder || undefined,
                     duration: Number(payload.duration || 0),
                     track_number: payload.track_number != null ? payload.track_number : null,
                     filepath: rawPath,
@@ -463,17 +551,16 @@
                 };
                 if (cmd === "queue-track") {
                     this.enqueueJukeboxTrack(trackObj);
-                    this.pushState(true);
+                    this._refreshPcNowPlayingUI({ queueChanged: true });
                     return true;
                 }
                 if (payload.remove_duplicate_track_id != null && Array.isArray(ap.userQueue)) {
                     const dupId = Number(payload.remove_duplicate_track_id);
                     ap.userQueue = ap.userQueue.filter((it) => !it || Number(it.track_id != null ? it.track_id : it.id) !== dupId);
-                    if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
                 }
                 if (typeof ap.playQueueTrack === "function") {
                     ap.playQueueTrack(trackObj);
-                    this.pushState(true);
+                    this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
                     return true;
                 }
                 return false;
@@ -484,9 +571,7 @@
                 const before = ap.userQueue.length;
                 ap.userQueue = ap.userQueue.filter((it) => !it || it.request_id !== reqId);
                 if (ap.userQueue.length !== before) {
-                    if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
-                    if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") ap.renderQueueDrawer();
-                    this.pushState(true);
+                    this._refreshPcNowPlayingUI({ queueChanged: true });
                     return true;
                 }
                 return false;
@@ -497,9 +582,7 @@
                 const before = ap.userQueue.length;
                 ap.userQueue = ap.userQueue.filter((it) => !it || it.requested_by_session_id !== sid);
                 if (ap.userQueue.length !== before) {
-                    if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
-                    if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") ap.renderQueueDrawer();
-                    this.pushState(true);
+                    this._refreshPcNowPlayingUI({ queueChanged: true });
                     return true;
                 }
                 return false;

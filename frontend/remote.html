@@ -473,6 +473,21 @@
             cursor: pointer;
         }
         .owner-guests-btn.visible { display: inline-flex; }
+        .pwa-install-btn {
+            display: none;
+            align-items: center;
+            gap: 5px;
+            min-height: 36px;
+            padding: 0 10px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 42, 75, 0.45);
+            background: var(--accent-soft);
+            color: #ffffff;
+            font-size: 0.76rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .pwa-install-btn.visible { display: inline-flex; }
         .owner-req-banner {
             display: none;
             flex-direction: column;
@@ -919,6 +934,10 @@
                 </span>
             </div>
             <div class="header-actions">
+                <button id="btn-pwa-install" class="pwa-install-btn" type="button" aria-label="Installer">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span id="pwa-install-label">Installer</span>
+                </button>
                 <button id="btn-owner-guests" class="owner-guests-btn" type="button" aria-label="Invités">
                     <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                     <span id="owner-guests-btn-count">0</span>
@@ -1140,6 +1159,9 @@
             const jukeboxBanner = document.getElementById("jukebox-banner");
             const rmRequestedBy = document.getElementById("rm-requested-by");
             const btnOwnerGuests = document.getElementById("btn-owner-guests");
+            const btnPwaInstall = document.getElementById("btn-pwa-install");
+            const pwaInstallLabel = document.getElementById("pwa-install-label");
+            let deferredInstallPrompt = null;
             const ownerGuestsBtnCount = document.getElementById("owner-guests-btn-count");
             const ownerGuestsDrawer = document.getElementById("owner-guests-drawer");
             const ownerGuestsList = document.getElementById("owner-guests-list");
@@ -1622,6 +1644,9 @@
                 document.getElementById("nav-label-player").textContent = isEn ? "Player" : "Lecteur";
                 document.getElementById("nav-label-queue").textContent = isEn ? "Queue" : "File";
                 document.getElementById("nav-label-radios").textContent = isEn ? "Radios" : "Radios";
+                if (pwaInstallLabel) {
+                    pwaInstallLabel.textContent = isEn ? "Install" : "Installer";
+                }
                 const navLib = document.getElementById("nav-label-library");
                 if (navLib) navLib.textContent = isEn ? "Library" : "Bibliothèque";
                 const tabArt = document.getElementById("lib-tab-artists");
@@ -2297,6 +2322,55 @@
                 coverImg.classList.remove("visible");
                 coverPh.style.display = "block";
             });
+
+            // Enregistrement Service Worker minimal & bouton d'installation PWA natif
+            function isStandalonePwa() {
+                try {
+                    return Boolean(
+                        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+                        window.navigator.standalone === true
+                    );
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            if ("serviceWorker" in navigator) {
+                try {
+                    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
+                } catch (e) {}
+            }
+
+            window.addEventListener("beforeinstallprompt", function (ev) {
+                ev.preventDefault();
+                deferredInstallPrompt = ev;
+                if (btnPwaInstall && !isStandalonePwa()) {
+                    btnPwaInstall.classList.add("visible");
+                }
+            });
+
+            window.addEventListener("appinstalled", function () {
+                deferredInstallPrompt = null;
+                if (btnPwaInstall) btnPwaInstall.classList.remove("visible");
+            });
+
+            if (btnPwaInstall) {
+                btnPwaInstall.addEventListener("click", async function () {
+                    if (!deferredInstallPrompt) return;
+                    btnPwaInstall.disabled = true;
+                    try {
+                        deferredInstallPrompt.prompt();
+                        const choice = await deferredInstallPrompt.userChoice;
+                        if (choice && choice.outcome === "accepted") {
+                            btnPwaInstall.classList.remove("visible");
+                        }
+                    } catch (e) {
+                    } finally {
+                        deferredInstallPrompt = null;
+                        btnPwaInstall.disabled = false;
+                    }
+                });
+            }
 
             // Pré-remplir le pseudo mémorisé localement
             const savedNick = (function () { try { return localStorage.getItem(NICK_STORAGE_KEY) || ""; } catch (e) { return ""; } })();
