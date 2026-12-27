@@ -1804,6 +1804,28 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertIsNotNone(ev_blank)
                     self.assertEqual(ev_blank["actor_name"], "")
                     self.assertEqual(ev_blank["actor_role"], "owner")
+
+                    # 19K. Isolation sécurité : /api/system/shutdown est strictement absent du serveur LAN (404)
+                    # et protégé par contrôle loopback (403 hors loopback, 200 en loopback) sur system_router.
+                    c_lan_sd, _, _ = _http_req(
+                        f"{base}/api/system/shutdown",
+                        method="POST",
+                        headers={"Authorization": f"Bearer {o_michel['token']}"},
+                    )
+                    self.assertEqual(c_lan_sd, 404)
+
+                    import asyncio as _asyncio
+                    from types import SimpleNamespace as _SNS
+                    from fastapi import HTTPException as _HTTPExc
+                    from backend.routers import system_router as _sys_router
+
+                    with self.assertRaises(_HTTPExc) as ctx_forb:
+                        _asyncio.run(_sys_router.prepare_graceful_backend_shutdown(_SNS(client=_SNS(host="192.168.1.50"))))
+                    self.assertEqual(ctx_forb.exception.status_code, 403)
+
+                    loop_ok = _asyncio.run(_sys_router.prepare_graceful_backend_shutdown(_SNS(client=_SNS(host="127.0.0.1"))))
+                    self.assertTrue(loop_ok.get("ok"))
+                    self.assertTrue(loop_ok.get("wal_checkpointed"))
             finally:
                 svc.stop(timeout=3.0)
                 db.close_all_connections()

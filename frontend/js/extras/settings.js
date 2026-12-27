@@ -1928,11 +1928,14 @@ async function loadConfiguration() {
         ];
 
         toolEntries.forEach(t => {
+            const safeName = typeof escapeHtml === "function" ? escapeHtml(t.name || "") : String(t.name || "");
+            const safePath = typeof escapeHtml === "function" ? escapeHtml(t.path || "") : String(t.path || "");
+            const safeDisplay = typeof escapeHtml === "function" ? escapeHtml(t.path || "Non trouvé") : String(t.path || "Non trouvé");
             const div = document.createElement("div");
             div.className = "tool-item";
             div.innerHTML = `
-                <span class="tool-name">${t.name}</span>
-                <span class="tool-path" title="${t.path}">${t.path || "Non trouvé"}</span>
+                <span class="tool-name">${safeName}</span>
+                <span class="tool-path" title="${safePath}">${safeDisplay}</span>
             `;
             toolsList.appendChild(div);
         });

@@ -101,10 +101,11 @@
             );
 
             // 46.3 Verrouillage strict du scroll arrière-plan (classe settings-modal-open + blocage WheelEvent hors zone / en butée + nettoyage fermeture)
+            const activePlayerPane = document.querySelector("#player-content-card .player-view-pane:not([style*='display: none'])") || document.getElementById("player-content-card") || document.body;
             const spacer = document.createElement("div");
             spacer.id = "__test_bg_scroll_spacer__";
             spacer.style.cssText = "height: 2600px; width: 1px; pointer-events: none;";
-            document.body.appendChild(spacer);
+            activePlayerPane.appendChild(spacer);
 
             let scrollLockReport = {};
             try {

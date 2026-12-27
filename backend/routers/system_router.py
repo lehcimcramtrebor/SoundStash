@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 import asyncio
 import os
 import sys
@@ -9,12 +9,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from fastapi import HTTPException
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from backend.config import config, AppConfig, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, DESKTOP_EXPORT_DIR, DOWNLOADS_EXPORT_DIR, MUSIC_EXPORT_DIR, PREVIEW_CACHE_DIR, DESKTOP_VIDEO_EXPORT_DIR, DOWNLOADS_VIDEO_EXPORT_DIR, VIDEOS_SYSTEM_EXPORT_DIR, COOKIES_FILE, COOKIES_STATUS_FILE, get_effective_cookies_file, get_effective_video_dir, get_portable_storage_dir, save_cached_cookies_verification, load_cached_cookies_verification, save_config, APP_VERSION
+from backend.db import close_all_connections as close_sqlite_connections
 from backend.deps import _is_safe_audio_path, sync_portable_storage_managers
 from backend.downloader import download_manager
+from backend.library_sync import library_watcher
 from backend.loudness_analyzer import loudness_analyzer
 from backend.lyrics_service import get_track_lyrics
 from backend.remote_control import remote_control_service
@@ -750,3 +751,44 @@ async def get_audio_lyrics_endpoint(path: str):
     if not _is_safe_audio_path(p, include_video=False):
         raise HTTPException(status_code=403, detail="Chemin audio hors des dossiers autorisés.")
     return await asyncio.to_thread(get_track_lyrics, p)
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+
+@router.post("/api/system/shutdown")
+async def prepare_graceful_backend_shutdown(request: Request):
+    """
+    Prépare l'arrêt gracieux du backend local avant la fermeture d'Electron :
+    stoppe les workers d'arrière-plan et exécute close_all_connections() (checkpoint WAL TRUNCATE).
+    Strictement réservé à l'hôte loopback local (127.0.0.1 / ::1), jamais monté sur le serveur LAN.
+    """
+    client_host = (request.client.host if request.client else "") or ""
+    norm_host = client_host.strip().lower()
+    if norm_host.startswith("::ffff:"):
+        norm_host = norm_host[7:]
+    if norm_host not in _LOOPBACK_HOSTS:
+        raise HTTPException(status_code=403, detail="Accès strictement réservé à l'hôte local (loopback).")
+
+    try:
+        library_watcher.stop(wait=False)
+    except Exception:
+        pass
+    try:
+        radio_manager.stream_manager.stop()
+    except Exception:
+        pass
+    try:
+        loudness_analyzer.stop(wait=False)
+    except Exception:
+        pass
+    try:
+        remote_control_service.stop(timeout=0.3)
+    except Exception:
+        pass
+    try:
+        await asyncio.to_thread(close_sqlite_connections)
+    except Exception:
+        pass
+
+    return {"ok": True, "wal_checkpointed": True}

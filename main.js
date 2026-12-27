@@ -712,7 +712,7 @@ function updateTrayMenu() {
 }
 
 // Fonction centrale pour fermer proprement l'application
-function doQuit() {
+async function doQuit() {
     isQuitting = true;
     if (displayWakeLockId !== null && powerSaveBlocker.isStarted(displayWakeLockId)) {
         try {
@@ -721,7 +721,7 @@ function doQuit() {
         } catch (e) {}
         displayWakeLockId = null;
     }
-    killPythonServer();
+    await shutdownAndKillPythonServer(500);
     trayMini.destroyAll();
     app.quit();
 }
@@ -832,8 +832,8 @@ ipcMain.handle('install-update', async (event, installerPath) => {
         displayWakeLockId = null;
     }
 
-    // 3. Fermer le backend Python pour libérer TOUS les fichiers du répertoire SoundStash
-    killPythonServer();
+    // 3. Fermer proprement le backend Python (checkpoint WAL <= 500ms puis taskkill) pour libérer TOUS les fichiers
+    await shutdownAndKillPythonServer(500);
 
     // 4. Détruire le Systray et le Mini-lecteur
     trayMini.destroyAll();
@@ -1116,8 +1116,52 @@ function createMainWindow(port) {
     });
 }
 
-// Fermeture propre du backend Python (et de tout son arbre de sous-processus yt-dlp/ffmpeg)
+let _gracefulShutdownSent = false;
+let _gracefulShutdownDone = false;
+
+// Pré-arrêt gracieux du backend (checkpoint SQLite WAL TRUNCATE, plafond strict 500 ms)
+function requestGracefulBackendShutdown(timeoutMs = 500) {
+    if (_gracefulShutdownSent || !pythonProcess || !serverPort) {
+        return Promise.resolve(false);
+    }
+    _gracefulShutdownSent = true;
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = (ok) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), Math.max(100, Math.min(500, Number(timeoutMs) || 500)));
+        if (typeof timer.unref === 'function') timer.unref();
+        try {
+            const req = http.request({
+                hostname: '127.0.0.1',
+                port: serverPort,
+                path: '/api/system/shutdown',
+                method: 'POST',
+                headers: { 'Content-Length': '0' },
+                timeout: timeoutMs
+            }, (res) => {
+                res.resume();
+                res.on('end', () => finish(res.statusCode === 200));
+            });
+            req.on('error', () => finish(false));
+            req.on('timeout', () => {
+                try { req.destroy(); } catch (_) {}
+                finish(false);
+            });
+            req.end();
+        } catch (_) {
+            finish(false);
+        }
+    });
+}
+
+// Fermeture forcée du backend Python (et de tout son arbre de sous-processus yt-dlp/ffmpeg)
 function killPythonServer() {
+    _gracefulShutdownDone = true;
     if (pythonProcess && pythonProcess.pid) {
         const pid = pythonProcess.pid;
         pythonProcess = null;
@@ -1137,6 +1181,13 @@ function killPythonServer() {
             console.error('[Electron] Erreur arrêt Python:', e);
         }
     }
+}
+
+async function shutdownAndKillPythonServer(timeoutMs = 500) {
+    try {
+        await requestGracefulBackendShutdown(timeoutMs);
+    } catch (_) {}
+    killPythonServer();
 }
 
 // Cycle de vie Electron
@@ -1255,15 +1306,24 @@ powerMonitor.on('resume', async () => {
 });
 
 app.on('window-all-closed', () => {
-    killPythonServer();
     trayMini.destroyAll();
     if (process.platform !== 'darwin') {
         app.quit();
+    } else {
+        killPythonServer();
     }
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
     isQuitting = true;
+    if (pythonProcess && !_gracefulShutdownDone) {
+        event.preventDefault();
+        shutdownAndKillPythonServer(500).finally(() => {
+            trayMini.destroyAll();
+            app.quit();
+        });
+        return;
+    }
     killPythonServer();
     trayMini.destroyAll();
 });

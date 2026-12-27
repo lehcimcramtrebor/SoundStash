@@ -183,9 +183,10 @@
                 );
 
                 // 47.5 Verrouillage strict du scroll arrière-plan sur les DEUX modales (Guide de découverte & Manuel v8.0)
+                const activePlayerPane = document.querySelector("#player-content-card .player-view-pane:not([style*='display: none'])") || document.getElementById("player-content-card") || document.body;
                 const spacer = document.createElement("div");
                 spacer.style.cssText = "height: 2600px; width: 1px; pointer-events: none;";
-                document.body.appendChild(spacer);
+                activePlayerPane.appendChild(spacer);
                 try {
                     const dispatchCancelableWheel = (target, deltaY) => {
                         const ev = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
@@ -194,11 +195,11 @@
                     };
 
                     window.scrollTo(0, 64);
-                    const bgStart = Math.round(window.scrollY || 0);
 
                     // A. Guide de découverte ouvert
                     window.openStartupGuideModal(0);
                     await new Promise(r => setTimeout(r, 40));
+                    const sgBgBefore = Math.round(window.scrollY || 0);
                     const sgHasClass = document.documentElement.classList.contains("startup-guide-modal-open") &&
                         document.body.classList.contains("startup-guide-modal-open");
                     const sgBlockedBackdrop = dispatchCancelableWheel(startupBackdrop, 120);
@@ -207,14 +208,17 @@
                     const sgBody = document.getElementById("startup-guide-body");
                     sgBody.scrollTop = 0;
                     const sgBlockedTopBoundary = dispatchCancelableWheel(sgBody, -100);
+                    const sgBgUnchanged = Math.round(window.scrollY || 0) === sgBgBefore;
                     window.closeStartupGuideModal();
                     await new Promise(r => setTimeout(r, 230));
                     const sgUnlockedAfterClose = !document.documentElement.classList.contains("startup-guide-modal-open") &&
                         !dispatchCancelableWheel(document.body, 120);
 
                     // B. Manuel Utilisateur v8.0 ouvert
+                    window.scrollTo(0, 64);
                     window.openUserGuideModal();
                     await new Promise(r => setTimeout(r, 40));
+                    const ugBgBefore = Math.round(window.scrollY || 0);
                     const ugHasClass = document.documentElement.classList.contains("user-guide-modal-open") &&
                         document.body.classList.contains("user-guide-modal-open");
                     const ugBlockedBackdrop = dispatchCancelableWheel(userGuideBackdrop, 120);
@@ -225,7 +229,7 @@
                     const ugAllowsInnerDown = (userGuideContent.scrollHeight > userGuideContent.clientHeight + 5)
                         ? !dispatchCancelableWheel(userGuideContent, 120)
                         : true;
-                    const bgEnd = Math.round(window.scrollY || 0);
+                    const ugBgUnchanged = Math.round(window.scrollY || 0) === ugBgBefore;
                     window.closeUserGuideModal();
                     await new Promise(r => setTimeout(r, 230));
                     const ugUnlockedAfterClose = !document.documentElement.classList.contains("user-guide-modal-open") &&
@@ -233,13 +237,13 @@
 
                     assert(
                         "Manuel v8.0 & Guide de découverte — Verrouillage strict du scroll arrière-plan (backdrop, en-tête, pied, butées & libération fermeture)",
-                        sgHasClass && sgBlockedBackdrop && sgBlockedHeader && sgBlockedFooter && sgBlockedTopBoundary && sgUnlockedAfterClose &&
+                        sgHasClass && sgBlockedBackdrop && sgBlockedHeader && sgBlockedFooter && sgBlockedTopBoundary && sgBgUnchanged && sgUnlockedAfterClose &&
                             ugHasClass && ugBlockedBackdrop && ugBlockedHeader && ugBlockedFooter && ugBlockedTopBoundary && ugAllowsInnerDown &&
-                            bgStart === bgEnd && ugUnlockedAfterClose,
+                            ugBgUnchanged && ugUnlockedAfterClose,
                         JSON.stringify({
-                            sgHasClass, sgBlockedBackdrop, sgBlockedHeader, sgBlockedFooter, sgBlockedTopBoundary, sgUnlockedAfterClose,
+                            sgHasClass, sgBlockedBackdrop, sgBlockedHeader, sgBlockedFooter, sgBlockedTopBoundary, sgBgUnchanged, sgUnlockedAfterClose,
                             ugHasClass, ugBlockedBackdrop, ugBlockedHeader, ugBlockedFooter, ugBlockedTopBoundary, ugAllowsInnerDown,
-                            bgStart, bgEnd, ugUnlockedAfterClose
+                            ugBgUnchanged, ugUnlockedAfterClose
                         })
                     );
                 } finally {

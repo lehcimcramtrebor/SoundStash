@@ -5,7 +5,7 @@
 > - la section §16. Historique des décisions importantes (Phases 1 à 211, v1.0 à v6.2.0) ;
 > - la section §12. Points en attente / bugs connus (journal d'audit initial v1.x/v2.x).
 >
-> Pour les versions récentes (**v7.0.0 → v7.5.0**), consulter [docs/CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
+> Pour les versions récentes (**v7.0.0 → v8.0.0**), consulter [docs/CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md).
 
 ---
 
