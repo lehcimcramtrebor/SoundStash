@@ -1067,6 +1067,248 @@
 
     window.RemoteRequestBanner = RemoteRequestBanner;
 
+    // =========================================================
+    // Formatage unifié & Toasts activité Télécommande LAN (PC + au-dessus Mode Ambiance)
+    // =========================================================
+    function _actTr(key, fallback, vars) {
+        let out = _qrTr(key, fallback);
+        if (vars && typeof vars === "object") {
+            Object.keys(vars).forEach((k) => {
+                out = out.replace(new RegExp(`\\{${k}\\}`, "g"), String(vars[k]));
+            });
+        }
+        return out;
+    }
+
+    function _fmtActivityTimeSec(secVal) {
+        const n = Number(secVal || 0);
+        if (!Number.isFinite(n) || n < 0) return "0:00";
+        const m = Math.floor(n / 60);
+        const s = Math.floor(n % 60);
+        return `${m}:${s < 10 ? "0" : ""}${s}`;
+    }
+
+    function formatRemoteActivityEntry(entry) {
+        const e = entry && typeof entry === "object" ? entry : {};
+        const cat = String(e.category || "other");
+        const act = String(e.action || "");
+        const det = (e.detail && typeof e.detail === "object") ? e.detail : {};
+        const isOwner = String(e.actor_role || "").toLowerCase() === "owner";
+        const actorLabel = isOwner
+            ? _actTr("remote.activity.hostLabel", "Hôte")
+            : String(e.actor_name || _actTr("remote.activity.guestLabel", "Invité"));
+
+        const iconMap = {
+            volume: "volume",
+            playback: "play",
+            queue: "music",
+            radio: "radios",
+            ambient: "sparkles",
+            download: "import",
+            session: "user"
+        };
+        const iconName = iconMap[cat] || "activity";
+        const fmtLabel = String(det.format || "original").toLowerCase() === "mp3"
+            ? _actTr("remote.download.formatMp3", "MP3 320k")
+            : _actTr("remote.download.formatOriginal", "Original");
+
+        let actionText = "";
+        if (act === "volume") {
+            const pct = Math.max(0, Math.min(100, parseInt(det.value != null ? det.value : 0, 10) || 0));
+            actionText = _actTr("remote.activity.action.volume", "a réglé le volume à {value} %", { value: pct });
+        } else if (act === "mute") {
+            const isMuted = typeof det.muted === "boolean"
+                ? det.muted
+                : Boolean(window.AudioPlayer && window.AudioPlayer.isMuted);
+            actionText = isMuted
+                ? _actTr("remote.activity.action.muted", "a coupé le son")
+                : _actTr("remote.activity.action.unmuted", "a rétabli le son");
+        } else if (act === "play") {
+            actionText = _actTr("remote.activity.action.play", "a repris la lecture");
+        } else if (act === "pause") {
+            actionText = _actTr("remote.activity.action.pause", "a mis en pause");
+        } else if (act === "toggle" || act === "play-pause") {
+            const playingNow = typeof det.playing === "boolean"
+                ? det.playing
+                : Boolean(window.AudioPlayer && window.AudioPlayer.isPlaying);
+            actionText = playingNow
+                ? _actTr("remote.activity.action.play", "a repris la lecture")
+                : _actTr("remote.activity.action.pause", "a mis en pause");
+        } else if (act === "next") {
+            actionText = _actTr("remote.activity.action.next", "est passé au titre suivant");
+        } else if (act === "prev") {
+            actionText = _actTr("remote.activity.action.prev", "est revenu au titre précédent");
+        } else if (act === "seek") {
+            actionText = _actTr("remote.activity.action.seek", "s'est déplacé à {time}", {
+                time: _fmtActivityTimeSec(det.position)
+            });
+        } else if (act === "play_track") {
+            const label = det.artist ? `${det.title || ""} — ${det.artist}` : (det.title || "");
+            actionText = _actTr("remote.activity.action.playTrack", "a lancé « {title} »", { title: label });
+        } else if (act === "queue_track") {
+            actionText = _actTr("remote.activity.action.queueTrack", "a ajouté « {title} » à la file", {
+                title: det.title || ""
+            });
+        } else if (act === "play_queue_index") {
+            actionText = det.title
+                ? _actTr("remote.activity.action.playQueueTrack", "a lancé « {title} » depuis la file", { title: det.title })
+                : _actTr("remote.activity.action.playQueueIndex", "a changé de titre dans la file");
+        } else if (act === "reorder_queue") {
+            actionText = det.title
+                ? _actTr("remote.activity.action.reorderQueueTitle", "a réordonné « {title} » dans la file", { title: det.title })
+                : _actTr("remote.activity.action.reorderQueue", "a réordonné la file d'attente");
+        } else if (act === "remove_queue") {
+            actionText = det.title
+                ? _actTr("remote.activity.action.removeQueueTitle", "a retiré « {title} » de la file", { title: det.title })
+                : _actTr("remote.activity.action.removeQueue", "a retiré un titre de la file");
+        } else if (act === "clear_queue") {
+            actionText = _actTr("remote.activity.action.clearQueue", "a vidé la file d'attente");
+        } else if (act === "play_radio") {
+            actionText = _actTr("remote.activity.action.playRadio", "a lancé la radio « {name} »", {
+                name: det.name || "Radio"
+            });
+        } else if (act === "stop_radio") {
+            actionText = _actTr("remote.activity.action.stopRadio", "a arrêté la radio Web");
+        } else if (act === "toggle_ambient") {
+            const ambOn = typeof det.active === "boolean"
+                ? det.active
+                : Boolean(window.RemoteBridge && window.RemoteBridge._isAmbientActive());
+            actionText = ambOn
+                ? _actTr("remote.activity.action.ambientEnter", "a activé le Mode Ambiance")
+                : _actTr("remote.activity.action.ambientExit", "a quitté le Mode Ambiance");
+        } else if (act === "download_prepare") {
+            actionText = _actTr("remote.activity.action.downloadPrepare", "prépare « {label} » ({format})", {
+                label: det.label || "",
+                format: fmtLabel
+            });
+        } else if (act === "download_start") {
+            actionText = _actTr("remote.activity.action.downloadStart", "télécharge « {label} » ({format})", {
+                label: det.label || det.filename || "",
+                format: fmtLabel
+            });
+        } else if (act === "download_cancel") {
+            actionText = _actTr("remote.activity.action.downloadCancel", "a annulé le téléchargement de « {label} »", {
+                label: det.label || ""
+            });
+        } else if (act === "guest_connected") {
+            actionText = _actTr("remote.activity.action.guestConnected", "a rejoint la télécommande");
+        } else {
+            actionText = act;
+        }
+
+        const iconSvg = typeof window.getUiIconSvg === "function"
+            ? window.getUiIconSvg(iconName, 15)
+            : "";
+
+        return {
+            iconName,
+            iconSvg,
+            isOwner,
+            actorLabel,
+            actionText
+        };
+    }
+    window.formatRemoteActivityEntry = formatRemoteActivityEntry;
+
+    const RemoteActivityToast = {
+        MAX_VISIBLE: 3,
+        _items: [],
+
+        _getContainer() {
+            return document.getElementById("remote-activity-toasts");
+        },
+
+        _dismissItem(rec, immediate = false) {
+            if (!rec) return;
+            if (rec.timer) {
+                clearTimeout(rec.timer);
+                rec.timer = null;
+            }
+            this._items = this._items.filter((x) => x !== rec);
+            if (!rec.el) return;
+            if (immediate) {
+                rec.el.remove();
+                return;
+            }
+            rec.el.classList.remove("visible");
+            rec.el.classList.add("leaving");
+            setTimeout(() => {
+                if (rec.el && rec.el.parentNode) rec.el.remove();
+            }, 220);
+        },
+
+        clearAll() {
+            const copy = this._items.slice();
+            copy.forEach((rec) => this._dismissItem(rec, true));
+            const cont = this._getContainer();
+            if (cont) cont.innerHTML = "";
+        },
+
+        show(entry) {
+            if (!entry || typeof entry !== "object") return false;
+            if (entry.show_toast === false) return false;
+            if (window.remoteActivityNotificationsEnabled === false) return false;
+            const cont = this._getContainer();
+            if (!cont) return false;
+
+            const fmt = formatRemoteActivityEntry(entry);
+            const durMs = entry.category === "download" ? 4500 : 3500;
+            const cKey = entry.coalesce_key ? String(entry.coalesce_key) : null;
+
+            // Coalescence sur place si un toast actif porte la même coalesce_key
+            if (cKey) {
+                const existing = this._items.find((it) => it.coalesceKey === cKey);
+                if (existing && existing.el) {
+                    const icoBox = existing.el.querySelector(".remote-activity-toast-icon");
+                    const txtBox = existing.el.querySelector(".remote-activity-toast-text");
+                    if (icoBox) icoBox.innerHTML = fmt.iconSvg;
+                    if (txtBox) txtBox.textContent = fmt.actionText;
+                    if (existing.timer) clearTimeout(existing.timer);
+                    existing.timer = setTimeout(() => this._dismissItem(existing, false), durMs);
+                    return true;
+                }
+            }
+
+            // Plafond strict de 3 toasts simultanés : retirer le plus ancien si dépassement
+            while (this._items.length >= this.MAX_VISIBLE) {
+                this._dismissItem(this._items[0], true);
+            }
+
+            const card = document.createElement("div");
+            card.className = "remote-activity-toast";
+            if (cKey) card.setAttribute("data-coalesce-key", cKey);
+
+            const icoSpan = document.createElement("span");
+            icoSpan.className = "remote-activity-toast-icon";
+            icoSpan.setAttribute("aria-hidden", "true");
+            icoSpan.innerHTML = fmt.iconSvg;
+
+            const bodyDiv = document.createElement("div");
+            bodyDiv.className = "remote-activity-toast-body";
+
+            const actorSpan = document.createElement("span");
+            actorSpan.className = "remote-activity-actor-pill" + (fmt.isOwner ? " is-owner" : "");
+            actorSpan.textContent = fmt.actorLabel;
+
+            const textSpan = document.createElement("span");
+            textSpan.className = "remote-activity-toast-text";
+            textSpan.textContent = fmt.actionText;
+
+            bodyDiv.appendChild(actorSpan);
+            bodyDiv.appendChild(textSpan);
+            card.appendChild(icoSpan);
+            card.appendChild(bodyDiv);
+            cont.appendChild(card);
+
+            const rec = { el: card, coalesceKey: cKey, timer: null };
+            this._items.push(rec);
+            requestAnimationFrame(() => card.classList.add("visible"));
+            rec.timer = setTimeout(() => this._dismissItem(rec, false), durMs);
+            return true;
+        }
+    };
+    window.RemoteActivityToast = RemoteActivityToast;
+
     // Écouteur en phase capture : intercepte Échap avant le Mode Ambiance (sans le quitter)
     // et ouvre/ferme l'overlay QR sur la touche Q (libre dans SoundStash).
     window.addEventListener("keydown", (e) => {

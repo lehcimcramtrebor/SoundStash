@@ -711,6 +711,35 @@
                                     </div>
                                 </div>
 
+                                <!-- Notifications PC & Journal d'activité de session (RAM uniquement, v8.0) -->
+                                <div id="remote-activity-box" style="margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-subtle, rgba(148,163,184,0.24)); background: var(--bg-secondary, rgba(148,163,184,0.05));">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+                                        <div style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 0.85rem; color: var(--text-primary);">
+                                            <span class="ui-icon" data-ui-icon="activity" data-ui-icon-size="15" aria-hidden="true"></span>
+                                            <span data-i18n="remote.activity.logTitle">Journal d'activité (session en cours)</span>
+                                            <span id="remote-activity-log-count" class="remote-instance-id-badge">0</span>
+                                        </div>
+                                        <button type="button" id="btn-remote-activity-clear" class="btn-secondary" style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 7px; font-size: 0.76rem; cursor: pointer;">
+                                            <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="12" aria-hidden="true"></span>
+                                            <span data-i18n="remote.activity.clearBtn">Effacer</span>
+                                        </button>
+                                    </div>
+
+                                    <label class="checkbox-label" style="margin-top: 6px;">
+                                        <input type="checkbox" id="cfg-remote-activity-notifs" checked>
+                                        <span data-i18n="remote.activity.notifsLabel">Notifications d'activité sur le PC</span>
+                                    </label>
+                                    <p class="settings-field-hint" style="margin: 4px 0 8px 26px;" data-i18n="remote.activity.notifsHint">
+                                        Affiche discrètement en temps réel qui agit depuis la télécommande LAN, y compris par-dessus le Mode Ambiance.
+                                    </p>
+
+                                    <p class="settings-field-hint" style="margin: 0 0 8px 0; font-style: italic;" data-i18n="remote.activity.ramOnlyHint">
+                                        En mémoire uniquement — effacé à la fermeture de SoundStash.
+                                    </p>
+                                    <div id="remote-activity-log-empty" class="settings-field-hint" style="margin: 0;" data-i18n="remote.activity.empty">Aucune action télécommande enregistrée depuis le lancement.</div>
+                                    <div id="remote-activity-log-list" class="remote-activity-log-list"></div>
+                                </div>
+
                                 <!-- Accès Propriétaire permanent (v8.0) -->
                                 <div id="remote-owner-pin-box" style="margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-subtle, rgba(148,163,184,0.24)); background: var(--bg-secondary, rgba(148,163,184,0.05));">
                                     <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">

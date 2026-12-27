@@ -1061,4 +1061,99 @@
                 }
                 if (typeof ap13.updateQueueBadges === "function") ap13.updateQueueBadges();
             }
+
+            // ------------------------------------------------------------------
+            // 43.14 Notifications temps réel PC / par-dessus Mode Ambiance & Journal d'activité RAM
+            // ------------------------------------------------------------------
+            const toastCont = document.getElementById("remote-activity-toasts");
+            const ambOv = document.getElementById("ambient-mode-overlay");
+            const qrOv = document.getElementById("remote-qr-overlay");
+
+            const zToast = toastCont ? parseInt(window.getComputedStyle(toastCont).zIndex, 10) : 0;
+            const zAmb = ambOv ? parseInt(window.getComputedStyle(ambOv).zIndex, 10) : 0;
+            const zQr = qrOv ? parseInt(window.getComputedStyle(qrOv).zIndex, 10) : 0;
+            const zOrderAboveAmbientOk = Boolean(
+                toastCont && ambOv && qrOv &&
+                Number.isFinite(zToast) && Number.isFinite(zAmb) && Number.isFinite(zQr) &&
+                zToast > zAmb && zToast < zQr &&
+                window.getComputedStyle(toastCont).pointerEvents === "none"
+            );
+
+            const prevNotifFlag = window.remoteActivityNotificationsEnabled;
+            window.remoteActivityNotificationsEnabled = true;
+            if (window.RemoteActivityToast) window.RemoteActivityToast.clearAll();
+            if (typeof window.renderRemoteActivityLogUI === "function") window.renderRemoteActivityLogUI([]);
+
+            // A. Coalescence sur place sur 3 volumes successifs -> 1 seule carte avec la dernière valeur (82 %)
+            const baseTs = Date.now() / 1000;
+            [40, 62, 82].forEach((val, idx) => {
+                window.handleWsEvent({
+                    type: "remote_activity",
+                    data: {
+                        id: "act_vol_1",
+                        timestamp: baseTs + idx * 0.1,
+                        actor_name: "Camille",
+                        actor_role: "guest",
+                        session_id: "sid_cam",
+                        category: "volume",
+                        action: "volume",
+                        detail: { value: val },
+                        coalesce_key: "vol:sid_cam",
+                        show_toast: true
+                    }
+                });
+            });
+            const cardsAfterVol = toastCont ? toastCont.querySelectorAll(".remote-activity-toast") : [];
+            const volText = cardsAfterVol.length === 1 ? cardsAfterVol[0].textContent : "";
+            const volCoalesceOk = Boolean(
+                cardsAfterVol.length === 1 &&
+                volText.includes("Camille") &&
+                volText.includes("82") &&
+                !emojiRe.test(volText)
+            );
+
+            // B. Plafond strict à 3 toasts simultanés sur 5 événements distincts
+            if (window.RemoteActivityToast) window.RemoteActivityToast.clearAll();
+            const distinctEvents = [
+                { id: "e1", actor_name: "Hôte", actor_role: "owner", category: "playback", action: "pause", detail: {} },
+                { id: "e2", actor_name: "Léo", actor_role: "guest", category: "queue", action: "queue_track", detail: { title: "Digital Love" } },
+                { id: "e3", actor_name: "Hôte", actor_role: "owner", category: "download", action: "download_prepare", detail: { label: "Discovery", format: "mp3", is_album: true } },
+                { id: "e4", actor_name: "Inès", actor_role: "guest", category: "radio", action: "play_radio", detail: { name: "FIP" } },
+                { id: "e5", actor_name: "Hôte", actor_role: "owner", category: "download", action: "download_start", detail: { label: "One More Time", format: "original", is_album: false } }
+            ];
+            distinctEvents.forEach((ev, idx) => {
+                window.handleWsEvent({
+                    type: "remote_activity",
+                    data: Object.assign({ timestamp: baseTs + idx, session_id: "s" + idx, show_toast: true }, ev)
+                });
+            });
+            const cardsAfterBurst = toastCont ? toastCont.querySelectorAll(".remote-activity-toast") : [];
+            const cap3Ok = cardsAfterBurst.length === 3 &&
+                Array.from(cardsAfterBurst).every((el) => !emojiRe.test(el.textContent || ""));
+
+            // C. Paramètres PC : interrupteur notifications + journal de session en direct + Effacer + parité FR/EN
+            const actNotifCb = document.getElementById("cfg-remote-activity-notifs");
+            const actLogList = document.getElementById("remote-activity-log-list");
+            const actLogCount = document.getElementById("remote-activity-log-count");
+            const actClearBtn = document.getElementById("btn-remote-activity-clear");
+            const settingsLogRenderedOk = Boolean(
+                actNotifCb && actLogList && actLogCount && actClearBtn &&
+                actLogList.querySelectorAll(".remote-activity-log-row").length >= 5 &&
+                Number(actLogCount.textContent) >= 5
+            );
+            if (typeof window.renderRemoteActivityLogUI === "function") window.renderRemoteActivityLogUI([]);
+            const settingsLogClearOk = Boolean(
+                actLogList && actLogList.querySelectorAll(".remote-activity-log-row").length === 0 &&
+                actLogCount && actLogCount.textContent === "0"
+            );
+
+            // Nettoyage toasts & restauration flag
+            if (window.RemoteActivityToast) window.RemoteActivityToast.clearAll();
+            window.remoteActivityNotificationsEnabled = prevNotifFlag;
+
+            assert(
+                "Télécommande LAN — Notifications PC au-dessus du Mode Ambiance, coalescence, plafond 3 toasts & journal RAM Paramètres",
+                zOrderAboveAmbientOk && volCoalesceOk && cap3Ok && settingsLogRenderedOk && settingsLogClearOk,
+                JSON.stringify({ zOrderAboveAmbientOk, zToast, zAmb, zQr, volCoalesceOk, cap3Ok, settingsLogRenderedOk, settingsLogClearOk })
+            );
         }

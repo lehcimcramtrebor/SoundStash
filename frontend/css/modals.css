@@ -2854,6 +2854,143 @@ body.party-lock-active #playlist-hero-cover {
     border-color: var(--accent, #ff2a4b);
 }
 
+/* ==========================================================================
+   TOASTS ACTIVITÉ TÉLÉCOMMANDE LAN (AU-DESSUS DU MODE AMBIANCE) & JOURNAL RAM
+   ========================================================================== */
+.remote-activity-toasts {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    z-index: 345000 !important;
+    pointer-events: none;
+    width: min(370px, calc(100vw - 32px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.remote-activity-toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 13px;
+    border-radius: 13px;
+    background: rgba(14, 17, 24, 0.88);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+    color: #f8fafc;
+    font-size: 0.84rem;
+    line-height: 1.35;
+    opacity: 0;
+    transform: translateX(18px);
+    transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.remote-activity-toast.visible {
+    opacity: 1;
+    transform: translateX(0);
+}
+
+.remote-activity-toast.leaving {
+    opacity: 0;
+    transform: translateX(14px);
+}
+
+.remote-activity-toast-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: rgba(255, 42, 75, 0.18);
+    color: #ff6b84;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.remote-activity-toast-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 5px;
+}
+
+.remote-activity-actor-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    background: rgba(148, 163, 184, 0.2);
+    color: #f1f5f9;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.remote-activity-actor-pill.is-owner {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.remote-activity-toast-text {
+    color: #e2e8f0;
+    word-break: break-word;
+}
+
+.remote-activity-log-list {
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.remote-activity-log-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.18));
+    background: var(--bg-primary, rgba(255, 255, 255, 0.02));
+    font-size: 0.8rem;
+    min-width: 0;
+}
+
+.remote-activity-time {
+    font-family: var(--font-mono, 'JetBrains Mono', monospace);
+    font-size: 0.72rem;
+    color: var(--text-muted, var(--text-secondary));
+    flex-shrink: 0;
+}
+
+.remote-activity-log-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent, #ff2a4b);
+    flex-shrink: 0;
+}
+
+.remote-activity-log-text {
+    flex: 1;
+    min-width: 0;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+
 
 
 

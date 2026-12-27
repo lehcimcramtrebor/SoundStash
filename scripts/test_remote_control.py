@@ -1656,6 +1656,130 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 svc.stop(timeout=3.0)
                 db.close_all_connections()
 
+    # ------------------------------------------------------------------
+    # 19. Activité temps réel PC/Ambiance & journal RAM non persistant (coalescence, maxlen=100, 0 fuite, 404 LAN)
+    # ------------------------------------------------------------------
+    def test_19_remote_activity_log_coalescing_downloads_and_ephemeral(self):
+        import time as _time
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_act_log_") as tmp:
+            tmp_path = Path(tmp)
+            alb_dir = tmp_path / "SecretActRoot" / "Daft" / "LiveSet"
+            alb_dir.mkdir(parents=True, exist_ok=True)
+            t1 = alb_dir / "01 - Track One.mp3"
+            t1.write_bytes(b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 32)
+            db = SoundStashDB(tmp_path / "act.db")
+            db.upsert_tracks_batch([
+                {"path": str(t1), "title": "Track One", "artist": "Daft", "album": "LiveSet", "duration": 180.0, "track_number": 1},
+            ])
+            store_path = tmp_path / "owner.json"
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=store_path, db=db)
+            svc.set_owner_pin("445566")
+            base = f"http://127.0.0.1:{port}"
+            emitted = []
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                with mock.patch.object(rc_mod, "dispatch_remote_event", side_effect=lambda ev, d: emitted.append((ev, d))), \
+                     mock.patch.object(rc_mod, "dispatch_remote_command"):
+                    o_res = svc.check_pin_and_issue_token("445566", "10.0.15.1", nickname="Hôte")
+                    g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.15.2", nickname="Zoé")
+                    o_hdr = {"Authorization": f"Bearer {o_res['token']}"}
+                    g_hdr = {"Authorization": f"Bearer {g_res['token']}"}
+
+                    # 19A. Connexion invité enregistrée (guest_connected)
+                    act_events = [d for ev, d in emitted if ev == "remote_activity"]
+                    self.assertTrue(any(e["action"] == "guest_connected" and e["actor_name"] == "Zoé" for e in act_events))
+
+                    # 19B. Volume + Play/Pause + Queue pour owner et guest + coalescence sur 3 volumes rapprochés
+                    for v in (0.4, 0.55, 0.75):
+                        self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "volume", "payload": v}, headers=g_hdr)[0], 200)
+                    vol_entries = [e for e in svc.get_activity_log() if e["action"] == "volume" and e["actor_name"] == "Zoé"]
+                    self.assertEqual(len(vol_entries), 1, "3 changements de volume rapides doivent fusionner en 1 entrée")
+                    self.assertEqual(vol_entries[0]["detail"]["value"], 75)
+
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "play-pause"}, headers=o_hdr)[0], 200)
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 1}}, headers=g_hdr)[0], 200)
+
+                    # 19C. Téléchargement piste originale -> download_start (format="original")
+                    c_d1, b_d1, _ = _http_req(f"{base}/api/library/download/prepare", method="POST", payload={"type": "track", "track_id": 1, "format": "original"}, headers=o_hdr)
+                    self.assertEqual(c_d1, 200)
+                    dl1_url = json.loads(b_d1)["download_url"]
+                    with urllib.request.urlopen(f"{base}{dl1_url}", timeout=4.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        _ = resp.read()
+                    self.assertTrue(any(
+                        e["action"] == "download_start" and e["detail"].get("format") == "original" and e["actor_role"] == "owner"
+                        for e in svc.get_activity_log()
+                    ))
+
+                    # 19D. Téléchargement album .zip (MP3) -> download_prepare + download_start (is_album=True)
+                    fmt_alb = "mp3" if svc.is_download_transcode_available() else "original"
+                    c_da, b_da, _ = _http_req(f"{base}/api/library/download/prepare", method="POST", payload={"type": "album", "album": "LiveSet", "artist": "Daft", "format": fmt_alb}, headers=o_hdr)
+                    self.assertEqual(c_da, 200)
+                    jid = json.loads(b_da)["job_id"]
+                    zip_url = None
+                    for _ in range(50):
+                        jst = json.loads(_http_req(f"{base}/api/library/download/status/{jid}", headers=o_hdr)[1])
+                        if jst["status"] == "ready":
+                            zip_url = jst["download_url"]
+                            break
+                        _time.sleep(0.05)
+                    self.assertIsNotNone(zip_url)
+                    with urllib.request.urlopen(f"{base}{zip_url}", timeout=4.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        _ = resp.read()
+                    log_now = svc.get_activity_log()
+                    self.assertTrue(any(e["action"] == "download_prepare" and e["detail"].get("is_album") is True for e in log_now))
+                    self.assertTrue(any(e["action"] == "download_start" and e["detail"].get("is_album") is True and e["detail"].get("format") == fmt_alb for e in log_now))
+
+                    # 19E. Aucune fuite de chemin disque dans le journal RAM
+                    raw_log_json = json.dumps(log_now, ensure_ascii=False)
+                    self.assertNotIn("SecretActRoot", raw_log_json)
+                    self.assertNotIn(":\\", raw_log_json)
+
+                    # 19F. Commandes refusées (403 permission_denied ou 423 PartyLock) -> ZERO événement ni entrée journal
+                    before_count = len(svc.get_activity_log())
+                    c_403, _, _ = _http_req(f"{base}/api/library/download/prepare", method="POST", payload={"type": "track", "track_id": 1, "format": "original"}, headers=g_hdr)
+                    self.assertEqual(c_403, 403)
+                    svc.update_state_from_pc({"title": "Track One", "partyLocked": True})
+                    c_423, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "next"}, headers=g_hdr)
+                    self.assertEqual(c_423, 423)
+                    self.assertEqual(len(svc.get_activity_log()), before_count)
+                    svc.update_state_from_pc({"title": "Track One", "partyLocked": False})
+
+                    # 19G. Désactiver remote_activity_notifications -> show_toast=False mais journal RAM toujours alimenté
+                    svc.set_activity_notifications(False)
+                    emitted.clear()
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "next"}, headers=o_hdr)[0], 200)
+                    ev_next = [d for ev, d in emitted if ev == "remote_activity" and d["action"] == "next"]
+                    self.assertEqual(len(ev_next), 1)
+                    self.assertFalse(ev_next[0]["show_toast"])
+                    self.assertEqual(svc.get_activity_log()[0]["action"], "next")
+
+                    # 19H. Plafond strict maxlen=100
+                    for i in range(115):
+                        svc._emit_remote_activity("Zoé", "guest", g_res["session_id"], "playback", "next", detail={"seq": i})
+                    self.assertEqual(len(svc.get_activity_log()), 100)
+
+                    # 19I. Effacement RAM + absence totale sur le serveur LAN (404) + zéro persistance disque
+                    svc.clear_activity_log()
+                    self.assertEqual(svc.get_activity_log(), [])
+                    self.assertEqual(_http_req(f"{base}/api/remote/activity-log", headers=o_hdr)[0], 404)
+                    self.assertEqual(_http_req(f"{base}/api/remote/activity-log/clear", method="POST", headers=o_hdr)[0], 404)
+                    persisted_txt = store_path.read_text(encoding="utf-8")
+                    self.assertNotIn("guest_connected", persisted_txt)
+                    self.assertNotIn("download_start", persisted_txt)
+                    self.assertNotIn("Track One", persisted_txt)
+
+                    # Un redémarrage repart toujours avec un journal vide
+                    svc_fresh = rc_mod.RemoteControlService(port=_find_free_port(), owner_store_path=store_path, db=db)
+                    self.assertEqual(svc_fresh.get_activity_log(), [])
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

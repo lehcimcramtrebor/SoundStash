@@ -42,6 +42,7 @@ function switchSettingsSubtab(subtabId) {
     if (subtabId === "subtab-remote") {
         if (typeof refreshRemoteLanStatus === "function") refreshRemoteLanStatus().catch(() => {});
         if (typeof refreshRemoteFirewallStatus === "function") refreshRemoteFirewallStatus().catch(() => {});
+        if (typeof refreshRemoteActivityLog === "function") refreshRemoteActivityLog().catch(() => {});
     }
     if (subtabId === "subtab-maintenance") {
         if (typeof refreshLogsInfo === "function") refreshLogsInfo();
@@ -3223,6 +3224,11 @@ function renderRemoteLanStatusUI(status) {
     if (instBadge && status.instance_id) {
         instBadge.textContent = `#${status.instance_id}`;
     }
+    const actNotifEl = document.getElementById("cfg-remote-activity-notifs");
+    if (typeof status.remote_activity_notifications === "boolean") {
+        window.remoteActivityNotificationsEnabled = status.remote_activity_notifications;
+        if (actNotifEl) actNotifEl.checked = status.remote_activity_notifications;
+    }
 
     const isActive = Boolean(status.enabled && status.running);
     if (enabledEl) enabledEl.checked = Boolean(status.enabled);
@@ -3347,6 +3353,86 @@ function renderRemoteJukeboxUI(status) {
     });
 }
 window.renderRemoteJukeboxUI = renderRemoteJukeboxUI;
+
+let _remoteActivityLogEntries = [];
+
+function _formatActivityClock(tsSec) {
+    try {
+        const d = tsSec ? new Date(Number(tsSec) * 1000) : new Date();
+        return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    } catch (e) {
+        return "--:--:--";
+    }
+}
+
+function renderRemoteActivityLogUI(entries) {
+    if (Array.isArray(entries)) {
+        _remoteActivityLogEntries = entries.slice(0, 100);
+    }
+    const listEl = document.getElementById("remote-activity-log-list");
+    const emptyEl = document.getElementById("remote-activity-log-empty");
+    const countEl = document.getElementById("remote-activity-log-count");
+    if (countEl) countEl.textContent = String(_remoteActivityLogEntries.length);
+    if (emptyEl) emptyEl.style.display = _remoteActivityLogEntries.length === 0 ? "block" : "none";
+    if (!listEl) return;
+
+    listEl.innerHTML = "";
+    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+    _remoteActivityLogEntries.forEach((entry) => {
+        if (!entry || typeof entry !== "object") return;
+        const fmt = typeof window.formatRemoteActivityEntry === "function"
+            ? window.formatRemoteActivityEntry(entry)
+            : {
+                iconSvg: "",
+                isOwner: entry.actor_role === "owner",
+                actorLabel: entry.actor_name || "Invité",
+                actionText: entry.action || ""
+            };
+        const row = document.createElement("div");
+        row.className = "remote-activity-log-row";
+        if (entry.id) row.setAttribute("data-activity-id", String(entry.id));
+        row.innerHTML = `
+            <span class="remote-activity-time">${esc(_formatActivityClock(entry.timestamp))}</span>
+            <span class="remote-activity-log-icon" aria-hidden="true">${fmt.iconSvg}</span>
+            <span class="remote-activity-actor-pill${fmt.isOwner ? " is-owner" : ""}">${esc(fmt.actorLabel)}</span>
+            <span class="remote-activity-log-text" title="${esc(fmt.actionText)}">${esc(fmt.actionText)}</span>
+        `;
+        listEl.appendChild(row);
+    });
+}
+
+function appendRemoteActivityLogEntry(entry) {
+    if (!entry || typeof entry !== "object") return;
+    if (entry.id) {
+        const idx = _remoteActivityLogEntries.findIndex((x) => x && x.id === entry.id);
+        if (idx >= 0) {
+            _remoteActivityLogEntries.splice(idx, 1);
+        }
+    }
+    _remoteActivityLogEntries.unshift(entry);
+    if (_remoteActivityLogEntries.length > 100) {
+        _remoteActivityLogEntries = _remoteActivityLogEntries.slice(0, 100);
+    }
+    renderRemoteActivityLogUI(_remoteActivityLogEntries);
+}
+
+async function refreshRemoteActivityLog() {
+    try {
+        const res = await fetch("/api/remote/activity-log");
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && Array.isArray(data.entries)) {
+            renderRemoteActivityLogUI(data.entries);
+        }
+        return data;
+    } catch (e) {
+        return null;
+    }
+}
+
+window.renderRemoteActivityLogUI = renderRemoteActivityLogUI;
+window.appendRemoteActivityLogEntry = appendRemoteActivityLogEntry;
+window.refreshRemoteActivityLog = refreshRemoteActivityLog;
 
 function renderRemoteOwnerUI(status) {
     if (!status || typeof status !== "object") return;
@@ -3557,6 +3643,42 @@ function setupLanRemoteControls() {
     if (jbApplyAllBtn && !jbApplyAllBtn._soundstashBound) {
         jbApplyAllBtn._soundstashBound = true;
         jbApplyAllBtn.addEventListener("click", () => _saveJukeboxSettings(true));
+    }
+
+    const actNotifToggle = document.getElementById("cfg-remote-activity-notifs");
+    const actClearBtn = document.getElementById("btn-remote-activity-clear");
+    if (actNotifToggle && !actNotifToggle._soundstashBound) {
+        actNotifToggle._soundstashBound = true;
+        actNotifToggle.addEventListener("change", async () => {
+            const wantOn = Boolean(actNotifToggle.checked);
+            window.remoteActivityNotificationsEnabled = wantOn;
+            try {
+                const res = await fetch("/api/remote/activity-notifications", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ enabled: wantOn })
+                });
+                if (res.ok) {
+                    const st = await res.json();
+                    renderRemoteLanStatusUI(st);
+                }
+            } catch (e) {}
+        });
+    }
+    if (actClearBtn && !actClearBtn._soundstashBound) {
+        actClearBtn._soundstashBound = true;
+        actClearBtn.addEventListener("click", async () => {
+            actClearBtn.disabled = true;
+            try {
+                const res = await fetch("/api/remote/activity-log/clear", { method: "POST" });
+                if (res.ok) {
+                    renderRemoteActivityLogUI([]);
+                }
+            } catch (e) {
+            } finally {
+                actClearBtn.disabled = false;
+            }
+        });
     }
     if (guestsListEl && !guestsListEl._soundstashBound) {
         guestsListEl._soundstashBound = true;

@@ -222,6 +222,10 @@ class RemoteGuestKickRequest(BaseModel):
 class RemoteQueueRemoveRequest(BaseModel):
     request_id: str
 
+
+class RemoteActivityNotificationsRequest(BaseModel):
+    enabled: bool
+
 class MatchSearchItem(BaseModel):
     title: str
     artist: Optional[str] = ""

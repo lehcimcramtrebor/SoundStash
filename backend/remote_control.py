@@ -15,6 +15,7 @@ Architecture de sécurité :
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import ctypes
 import hashlib
 import hmac
@@ -79,6 +80,8 @@ DOWNLOAD_MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024  # 4 Go
 DOWNLOAD_MAX_ACTIVE_PER_SESSION = 1
 DOWNLOAD_MAX_ACTIVE_GLOBAL = 2
 DOWNLOAD_FFMPEG_TIMEOUT = 180.0
+ACTIVITY_LOG_MAXLEN = 100
+ACTIVITY_COALESCE_WINDOW_SECONDS = 3.0
 _DOWNLOAD_INVALID_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]+')
 
 _AUDIO_MIME_MAP: Dict[str, str] = {
@@ -417,6 +420,10 @@ class RemoteControlService:
         self._download_jobs: Dict[str, Dict[str, Any]] = {}
         self._download_tickets: Dict[str, str] = {}
 
+        # Journal d'activité de session strictement en RAM (JAMAIS persisté sur disque)
+        self._activity_notifications_enabled: bool = True
+        self._activity_log: deque = deque(maxlen=ACTIVITY_LOG_MAXLEN)
+
         # Identification multi-PC & Accès Propriétaire permanent (PBKDF2-HMAC-SHA256 salé + tokens SHA-256)
         self._instance_id: str = ""
         self._instance_name: str = ""
@@ -553,6 +560,8 @@ class RemoteControlService:
                             self._guest_jukebox_only = bool(data.get("remote_guest_jukebox_only", False))
                         if "remote_guest_max_queue" in data:
                             self._guest_max_queue = self._clamp_max_queue(data.get("remote_guest_max_queue"))
+                        if "remote_activity_notifications" in data:
+                            self._activity_notifications_enabled = bool(data.get("remote_activity_notifications", True))
                         raw_iid = str(data.get("remote_instance_id") or "").strip().upper()
                         if INSTANCE_ID_RE.match(raw_iid):
                             self._instance_id = raw_iid
@@ -577,6 +586,7 @@ class RemoteControlService:
         )
         self._guest_jukebox_only = bool(getattr(config, "remote_guest_jukebox_only", False))
         self._guest_max_queue = self._clamp_max_queue(getattr(config, "remote_guest_max_queue", DEFAULT_GUEST_MAX_QUEUE))
+        self._activity_notifications_enabled = bool(getattr(config, "remote_activity_notifications", True))
 
         raw_iid = str(getattr(config, "remote_instance_id", "") or "").strip().upper()
         if INSTANCE_ID_RE.match(raw_iid):
@@ -603,6 +613,7 @@ class RemoteControlService:
             max_q = int(self._guest_max_queue)
             inst_id = self._instance_id
             inst_name = self._instance_name
+            act_notif = bool(self._activity_notifications_enabled)
 
         if self._owner_store_path is not None:
             atomic_write_json(
@@ -614,6 +625,7 @@ class RemoteControlService:
                     "remote_guest_max_queue": max_q,
                     "remote_instance_id": inst_id,
                     "remote_instance_name": inst_name,
+                    "remote_activity_notifications": act_notif,
                 },
                 indent=2,
             )
@@ -625,7 +637,111 @@ class RemoteControlService:
         config.remote_guest_max_queue = max_q
         config.remote_instance_id = inst_id
         config.remote_instance_name = inst_name
+        config.remote_activity_notifications = act_notif
         save_config(config)
+
+    # ------------------------------------------------------------------
+    # Journal d'activité de session (RAM uniquement) & bus remote_activity
+    # ------------------------------------------------------------------
+
+    def set_activity_notifications(self, enabled: bool) -> Dict[str, Any]:
+        """Active ou désactive les toasts visuels PC pour les actions télécommande LAN."""
+        with self._lock:
+            self._activity_notifications_enabled = bool(enabled)
+        self._save_owner_auth_state()
+        return self.get_status()
+
+    def get_activity_log(self) -> List[Dict[str, Any]]:
+        """Retourne les entrées du journal RAM du plus récent au plus ancien (sans jamais rien lire/écrire sur disque)."""
+        with self._lock:
+            out: List[Dict[str, Any]] = []
+            for entry in reversed(self._activity_log):
+                clean = {k: v for k, v in entry.items() if not k.startswith("_")}
+                if isinstance(clean.get("detail"), dict):
+                    clean["detail"] = dict(clean["detail"])
+                out.append(clean)
+            return out
+
+    def clear_activity_log(self) -> None:
+        """Vide immédiatement le journal d'activité de session en RAM."""
+        with self._lock:
+            self._activity_log.clear()
+
+    def _emit_remote_activity(
+        self,
+        actor_name: str,
+        actor_role: str,
+        session_id: str,
+        category: str,
+        action: str,
+        detail: Optional[Dict[str, Any]] = None,
+        coalesce_key: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Enregistre une action LAN validée dans le journal circulaire RAM (avec coalescence 3 s)
+        et la diffuse au PC via ws_manager (`remote_activity`).
+        Ne jamais appeler sur une commande refusée (401/403/423/429).
+        """
+        clean_role = "owner" if str(actor_role or "").lower() == "owner" else "guest"
+        clean_actor = str(actor_name or ("Hôte" if clean_role == "owner" else "Invité")).strip()[:32]
+        clean_sid = str(session_id or "")[:32]
+        clean_cat = str(category or "other").strip()[:24]
+        clean_act = str(action or "").strip()[:36]
+        clean_ck = str(coalesce_key).strip()[:64] if coalesce_key else None
+
+        safe_detail: Dict[str, Any] = {}
+        if isinstance(detail, dict):
+            for k, v in detail.items():
+                if k in ("path", "filepath", "cover_path", "temp_dir", "file_path"):
+                    continue
+                if isinstance(v, str):
+                    safe_detail[k] = v[:180]
+                elif isinstance(v, (bool, int, float)) or v is None:
+                    safe_detail[k] = v
+
+        now_ts = time.time()
+        now_mono = time.monotonic()
+
+        with self._lock:
+            show_toast = bool(self._activity_notifications_enabled)
+            coalesced = False
+            if clean_ck and len(self._activity_log) > 0:
+                last = self._activity_log[-1]
+                if (
+                    last.get("coalesce_key") == clean_ck
+                    and (now_mono - float(last.get("_mono", 0.0))) <= ACTIVITY_COALESCE_WINDOW_SECONDS
+                ):
+                    last["timestamp"] = now_ts
+                    last["_mono"] = now_mono
+                    last["action"] = clean_act
+                    last["detail"] = dict(safe_detail)
+                    last["show_toast"] = show_toast
+                    public_entry = {k: v for k, v in last.items() if not k.startswith("_")}
+                    public_entry["detail"] = dict(safe_detail)
+                    public_entry["coalesced"] = True
+                    coalesced = True
+
+            if not coalesced:
+                entry = {
+                    "id": secrets.token_hex(8),
+                    "timestamp": now_ts,
+                    "actor_name": clean_actor,
+                    "actor_role": clean_role,
+                    "session_id": clean_sid,
+                    "category": clean_cat,
+                    "action": clean_act,
+                    "detail": dict(safe_detail),
+                    "coalesce_key": clean_ck,
+                    "show_toast": show_toast,
+                    "_mono": now_mono,
+                }
+                self._activity_log.append(entry)
+                public_entry = {k: v for k, v in entry.items() if not k.startswith("_")}
+                public_entry["detail"] = dict(safe_detail)
+                public_entry["coalesced"] = False
+
+        dispatch_remote_event("remote_activity", public_entry)
+        return public_entry
 
     def get_instance_info(self) -> Dict[str, Any]:
         with self._lock:
@@ -927,6 +1043,14 @@ class RemoteControlService:
                     "instance_id": self._instance_id,
                 }
                 self._notify_guests_updated()
+                self._emit_remote_activity(
+                    actor_name=clean_nick,
+                    actor_role="guest",
+                    session_id=session_id,
+                    category="session",
+                    action="guest_connected",
+                    detail={},
+                )
                 return res_guest_ok
 
             # Échec PIN : incrémenter le compteur et bloquer 60s après 5 essais
@@ -2008,6 +2132,18 @@ class RemoteControlService:
         dispatch_remote_command("queue-track", pc_payload, role=role)
         self._broadcast_state_to_mobiles(snapshot)
         self._notify_guests_updated()
+        self._emit_remote_activity(
+            actor_name=nickname,
+            actor_role=role,
+            session_id=session_id,
+            category="queue",
+            action="queue_track",
+            detail={
+                "title": str(resolved.get("title") or ""),
+                "artist": str(resolved.get("artist") or ""),
+                "media_type": media_type,
+            },
+        )
         return {
             "ok": True,
             "status_code": 200,
@@ -2067,6 +2203,15 @@ class RemoteControlService:
             )
             self._broadcast_state_to_mobiles(snapshot)
             self._notify_guests_updated()
+            if session_id != "pc":
+                self._emit_remote_activity(
+                    actor_name=str(sess.get("nickname") or "Hôte"),
+                    actor_role="owner",
+                    session_id=session_id,
+                    category="queue",
+                    action="remove_queue",
+                    detail={"title": str(removed.get("title") or "")},
+                )
             return {"ok": True, "status_code": 200, "queue_index": q_idx, "request_id": rem_req_id, "title": removed.get("title", "")}
 
         if not clean_id:
@@ -2089,9 +2234,24 @@ class RemoteControlService:
         dispatch_remote_command("remove-queue-request", {"request_id": clean_id}, role=role)
         self._broadcast_state_to_mobiles(snapshot)
         self._notify_guests_updated()
+        if session_id != "pc":
+            self._emit_remote_activity(
+                actor_name=str(sess.get("nickname") or ("Hôte" if role == "owner" else "Invité")),
+                actor_role=role,
+                session_id=session_id,
+                category="queue",
+                action="remove_queue",
+                detail={"title": str(removed.get("title") or "")},
+            )
         return {"ok": True, "status_code": 200, "request_id": clean_id, "title": removed.get("title", "")}
 
-    def reorder_queue(self, from_index: Any, to_index: Any, role: str = "guest") -> Dict[str, Any]:
+    def reorder_queue(
+        self,
+        from_index: Any,
+        to_index: Any,
+        role: str = "guest",
+        session: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """Réordonne la file d'attente à venir (strictement réservé au propriétaire, HTTP 403 sinon)."""
         if str(role or "").lower() != "owner":
             return {"ok": False, "status_code": 403, "error": "forbidden", "detail": "Action réservée au propriétaire."}
@@ -2103,6 +2263,7 @@ class RemoteControlService:
         except (TypeError, ValueError):
             return {"ok": False, "status_code": 400, "error": "invalid_index", "detail": "Indices invalides."}
 
+        moved_title = ""
         with self._lock:
             cur_q = list(self._state.get("queue") or [])
             q_len = len(cur_q)
@@ -2110,6 +2271,7 @@ class RemoteControlService:
                 return {"ok": False, "status_code": 400, "error": "index_out_of_range", "detail": "Indices hors bornes de la file active."}
             if fi != ti:
                 moved = cur_q.pop(fi)
+                moved_title = str(moved.get("title") or "")
                 cur_q.insert(ti, moved)
                 for i, item in enumerate(cur_q):
                     item["queue_index"] = i
@@ -2126,9 +2288,18 @@ class RemoteControlService:
         if fi != ti:
             dispatch_remote_command("reorder-queue", {"from_index": fi, "to_index": ti}, role="owner")
             self._broadcast_state_to_mobiles(snapshot)
+            sess = session or {}
+            self._emit_remote_activity(
+                actor_name=str(sess.get("nickname") or "Hôte"),
+                actor_role="owner",
+                session_id=str(sess.get("session_id") or ""),
+                category="queue",
+                action="reorder_queue",
+                detail={"from_index": fi, "to_index": ti, "title": moved_title},
+            )
         return {"ok": True, "status_code": 200, "from_index": fi, "to_index": ti}
 
-    def clear_queue(self, role: str = "guest") -> Dict[str, Any]:
+    def clear_queue(self, role: str = "guest", session: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Vide toute la file d'attente à venir (strictement réservé au propriétaire, HTTP 403 sinon)."""
         if str(role or "").lower() != "owner":
             return {"ok": False, "status_code": 403, "error": "forbidden", "detail": "Action réservée au propriétaire."}
@@ -2140,6 +2311,15 @@ class RemoteControlService:
         dispatch_remote_command("clear-queue", None, role="owner")
         self._broadcast_state_to_mobiles(snapshot)
         self._notify_guests_updated()
+        sess = session or {}
+        self._emit_remote_activity(
+            actor_name=str(sess.get("nickname") or "Hôte"),
+            actor_role="owner",
+            session_id=str(sess.get("session_id") or ""),
+            category="queue",
+            action="clear_queue",
+            detail={},
+        )
         return {"ok": True, "status_code": 200, "cleared": cleared}
 
     def _resolve_guest_permissions_unlocked(self, session: Dict[str, Any]) -> Dict[str, bool]:
@@ -2212,6 +2392,18 @@ class RemoteControlService:
                 "remove_duplicate_track_id": tid,
             }
             dispatch_remote_command("play-track", pc_payload, role="owner")
+            self._emit_remote_activity(
+                actor_name=nickname,
+                actor_role="owner",
+                session_id=session_id,
+                category="queue",
+                action="play_track",
+                detail={
+                    "title": str(resolved.get("title") or ""),
+                    "artist": str(resolved.get("artist") or ""),
+                    "media_type": media_type,
+                },
+            )
             return {
                 "ok": True,
                 "status_code": 200,
@@ -2569,6 +2761,18 @@ class RemoteControlService:
                 "remove_duplicate_track_id": tid,
             }
             dispatch_remote_command("play-track", pc_payload, role=clean_role)
+            self._emit_remote_activity(
+                actor_name=nick or ("Hôte" if clean_role == "owner" else "Invité"),
+                actor_role=clean_role,
+                session_id=str(sess.get("session_id") or ""),
+                category="queue",
+                action="play_track",
+                detail={
+                    "title": str(resolved.get("title") or ""),
+                    "artist": str(resolved.get("artist") or ""),
+                    "media_type": media_type,
+                },
+            )
             return {
                 "ok": True,
                 "status_code": 200,
@@ -2580,6 +2784,74 @@ class RemoteControlService:
             }
 
         dispatch_remote_command(clean_cmd, payload, role=clean_role)
+        act_actor = str(sess.get("nickname") or ("Hôte" if clean_role == "owner" else "Invité"))
+        act_sid = str(sess.get("session_id") or "")
+        if clean_cmd == "volume":
+            try:
+                raw_v = float(payload)
+                pct = int(round(raw_v * 100.0)) if raw_v <= 1.0 else int(round(raw_v))
+                pct = max(0, min(100, pct))
+            except (TypeError, ValueError):
+                pct = 0
+            self._emit_remote_activity(
+                act_actor, clean_role, act_sid, "volume", "volume",
+                detail={"value": pct}, coalesce_key=f"vol:{act_sid}",
+            )
+        elif clean_cmd == "mute":
+            muted_val = bool(payload) if isinstance(payload, bool) else (not bool(self._state.get("muted")))
+            self._emit_remote_activity(
+                act_actor, clean_role, act_sid, "volume", "mute",
+                detail={"muted": muted_val}, coalesce_key=f"vol:{act_sid}",
+            )
+        elif clean_cmd in ("play", "pause", "toggle", "play-pause", "next", "prev"):
+            detail_pb: Dict[str, Any] = {}
+            if clean_cmd in ("toggle", "play-pause"):
+                detail_pb["playing"] = not bool(self._state.get("isPlaying"))
+            self._emit_remote_activity(
+                act_actor, clean_role, act_sid, "playback", clean_cmd, detail=detail_pb,
+            )
+        elif clean_cmd == "seek":
+            try:
+                pos = max(0.0, round(float(payload), 1))
+            except (TypeError, ValueError):
+                pos = 0.0
+            self._emit_remote_activity(
+                act_actor, clean_role, act_sid, "playback", "seek",
+                detail={"position": pos}, coalesce_key=f"seek:{act_sid}",
+            )
+        elif clean_cmd == "play-queue-index":
+            q_idx = payload.get("index", 0) if isinstance(payload, dict) else payload
+            q_title = ""
+            try:
+                idx_i = int(q_idx)
+            except (TypeError, ValueError):
+                idx_i = 0
+            with self._lock:
+                for qit in (self._state.get("queue") or []):
+                    if int(qit.get("index", -1)) == idx_i and bool(qit.get("fromUserQueue", False)) == bool(isinstance(payload, dict) and payload.get("fromUserQueue")):
+                        q_title = str(qit.get("title") or "")
+                        break
+            self._emit_remote_activity(
+                act_actor, clean_role, act_sid, "queue", "play_queue_index",
+                detail={"index": idx_i, "title": q_title},
+            )
+        elif clean_cmd in ("play-radio", "radio"):
+            rname = ""
+            if isinstance(payload, dict):
+                rname = str(payload.get("name") or payload.get("id") or "")
+            elif isinstance(payload, str):
+                rname = payload
+            self._emit_remote_activity(
+                act_actor, clean_role, act_sid, "radio", "play_radio",
+                detail={"name": rname[:120]},
+            )
+        elif clean_cmd == "stop-radio":
+            self._emit_remote_activity(act_actor, clean_role, act_sid, "radio", "stop_radio", detail={})
+        elif clean_cmd == "toggle-ambient":
+            self._emit_remote_activity(
+                act_actor, clean_role, act_sid, "ambient", "toggle_ambient",
+                detail={"active": not bool(self._state.get("ambientActive"))},
+            )
         return {"ok": True, "status_code": 200, "cmd": clean_cmd, "role": clean_role}
 
     # ------------------------------------------------------------------
@@ -3057,6 +3329,9 @@ class RemoteControlService:
                 "progress": 1,
                 "total": 1,
                 "filename": out_name,
+                "label": tit_part,
+                "is_album": False,
+                "transcoded": False,
                 "size_bytes": size_b,
                 "media_type": _guess_audio_media_type(src_path),
                 "file_path": src_path,
@@ -3065,6 +3340,7 @@ class RemoteControlService:
                 "download_url": f"/api/library/download/file/{ticket}",
                 "owner_session_id": session_id,
                 "owner_role": role,
+                "owner_actor_name": str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité")),
                 "owner_token": str(owner_token or ""),
                 "created_at": now_ts,
                 "expires_at": now_ts + DOWNLOAD_TICKET_TTL_SECONDS,
@@ -3097,12 +3373,20 @@ class RemoteControlService:
             art_part = _sanitize_download_filename(rec.get("artist") or "", fallback="", max_len=50)
             tit_part = _sanitize_download_filename(rec.get("title") or "Track", fallback="Track", max_len=70)
             out_name = f"{art_part} - {tit_part}.mp3" if art_part else f"{tit_part}.mp3"
+            dl_label = tit_part
+            is_transcoded = (clean_fmt == "mp3" and Path(rec["_resolved_path"]).suffix.lower() != ".mp3")
         else:
             art_part = _sanitize_download_filename(artist or resolved_records[0].get("artist") or "", fallback="", max_len=48)
             alb_part = _sanitize_download_filename(album or resolved_records[0].get("album") or "Album", fallback="Album", max_len=64)
             suffix = " (MP3 320k)" if clean_fmt == "mp3" else ""
             out_name = f"{art_part} - {alb_part}{suffix}.zip" if art_part else f"{alb_part}{suffix}.zip"
+            dl_label = alb_part
+            is_transcoded = (
+                clean_fmt == "mp3"
+                and any(Path(r["_resolved_path"]).suffix.lower() != ".mp3" for r in resolved_records)
+            )
 
+        actor_nm = str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité"))
         temp_dir = Path(tempfile.mkdtemp(prefix="ss_dl_"))
         job_rec = {
             "job_id": job_id,
@@ -3112,6 +3396,9 @@ class RemoteControlService:
             "progress": 0,
             "total": len(resolved_records),
             "filename": out_name,
+            "label": dl_label,
+            "is_album": clean_type == "album",
+            "transcoded": is_transcoded,
             "size_bytes": None,
             "media_type": None,
             "file_path": None,
@@ -3120,6 +3407,7 @@ class RemoteControlService:
             "download_url": None,
             "owner_session_id": session_id,
             "owner_role": role,
+            "owner_actor_name": actor_nm,
             "owner_token": str(owner_token or ""),
             "created_at": now_ts,
             "expires_at": 0.0,
@@ -3131,6 +3419,21 @@ class RemoteControlService:
         }
         with self._lock:
             self._download_jobs[job_id] = job_rec
+
+        self._emit_remote_activity(
+            actor_name=actor_nm,
+            actor_role=role,
+            session_id=session_id,
+            category="download",
+            action="download_prepare",
+            detail={
+                "label": dl_label,
+                "format": clean_fmt,
+                "is_album": clean_type == "album",
+                "track_count": len(resolved_records),
+                "transcoded": is_transcoded,
+            },
+        )
 
         worker = threading.Thread(
             target=self._run_download_job,
@@ -3191,6 +3494,7 @@ class RemoteControlService:
                 return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Tâche introuvable."}
             if role != "owner" and str(job.get("owner_session_id") or "") != session_id:
                 return {"ok": False, "status_code": 403, "error": "forbidden", "detail": "Accès refusé."}
+            cancel_label = str(job.get("label") or job.get("filename") or "")
             proc_to_stop, td_to_clean = self._cancel_job_unlocked(job)
             self._download_jobs.pop(clean_jid, None)
 
@@ -3200,6 +3504,14 @@ class RemoteControlService:
             except Exception:
                 pass
         self._cleanup_temp_dir_safe(td_to_clean)
+        self._emit_remote_activity(
+            actor_name=str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité")),
+            actor_role=role,
+            session_id=session_id,
+            category="download",
+            action="download_cancel",
+            detail={"label": cancel_label},
+        )
         return {"ok": True, "status_code": 200, "job_id": clean_jid, "status": "cancelled"}
 
     def consume_download_ticket(self, ticket: str) -> Dict[str, Any]:
@@ -3273,7 +3585,7 @@ class RemoteControlService:
             # Consommation stricte à usage unique
             job["used"] = True
             self._download_tickets.pop(clean_tok, None)
-            return {
+            out_info = {
                 "ok": True,
                 "status_code": 200,
                 "job_id": jid,
@@ -3283,6 +3595,26 @@ class RemoteControlService:
                 "media_type": str(job.get("media_type") or _guess_audio_media_type(Path(fpath))),
                 "temp_dir": job.get("temp_dir"),
             }
+            dl_act_actor = str(job.get("owner_actor_name") or live_sess.get("nickname") or ("Hôte" if live_sess.get("role") == "owner" else "Invité"))
+            dl_act_role = str(live_sess.get("role") or "guest")
+            dl_act_sid = str(live_sess.get("session_id") or "")
+            dl_act_detail = {
+                "label": str(job.get("label") or out_info["filename"]),
+                "filename": out_info["filename"],
+                "format": str(job.get("format") or "original"),
+                "is_album": bool(job.get("is_album", False)),
+                "transcoded": bool(job.get("transcoded", False)),
+            }
+
+        self._emit_remote_activity(
+            actor_name=dl_act_actor,
+            actor_role=dl_act_role,
+            session_id=dl_act_sid,
+            category="download",
+            action="download_start",
+            detail=dl_act_detail,
+        )
+        return out_info
 
     # ------------------------------------------------------------------
     # Mini-application FastAPI isolée (LAN uniquement)
@@ -3771,14 +4103,14 @@ self.addEventListener("fetch", (event) => {
             authorization: Optional[str] = Header(default=None),
             token: Optional[str] = Query(default=None),
         ):
-            _require_owner_lan_session(authorization, token)
+            sess = _require_owner_lan_session(authorization, token)
             try:
                 body = await request.json()
             except Exception:
                 raise HTTPException(status_code=400, detail="Corps JSON invalide.")
             fi = body.get("from_index") if isinstance(body, dict) else None
             ti = body.get("to_index") if isinstance(body, dict) else None
-            res = service.reorder_queue(fi, ti, role="owner")
+            res = service.reorder_queue(fi, ti, role="owner", session=sess)
             if not res.get("ok"):
                 return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
             return res
@@ -3788,8 +4120,8 @@ self.addEventListener("fetch", (event) => {
             authorization: Optional[str] = Header(default=None),
             token: Optional[str] = Query(default=None),
         ):
-            _require_owner_lan_session(authorization, token)
-            return service.clear_queue(role="owner")
+            sess = _require_owner_lan_session(authorization, token)
+            return service.clear_queue(role="owner", session=sess)
 
         @remote_app.post("/api/requests/{request_id}/resolve")
         async def remote_lan_resolve_request(
@@ -4115,6 +4447,7 @@ self.addEventListener("fetch", (event) => {
                 "instance_name": self._instance_name,
                 "instance_id": self._instance_id,
                 "download_transcode_available": self.is_download_transcode_available(),
+                "remote_activity_notifications": bool(self._activity_notifications_enabled),
                 "guest_session_ttl_seconds": int(round(self._guest_session_ttl)),
                 "last_error": self._last_error,
             }

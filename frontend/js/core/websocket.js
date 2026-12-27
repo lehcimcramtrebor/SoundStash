@@ -438,6 +438,16 @@ function handleWsEvent(data) {
         }
         return;
     }
+    if (data.type === "remote_activity") {
+        const entry = data.data || data;
+        if (window.RemoteActivityToast && typeof window.RemoteActivityToast.show === "function") {
+            window.RemoteActivityToast.show(entry);
+        }
+        if (typeof window.appendRemoteActivityLogEntry === "function") {
+            window.appendRemoteActivityLogEntry(entry);
+        }
+        return;
+    }
     if (data.type === "export_progress") {
         window.dispatchEvent(new CustomEvent("ws_export_progress", { detail: data.data }));
         return;

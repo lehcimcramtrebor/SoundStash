@@ -249,6 +249,8 @@ class AppConfig(BaseModel):
     # Mode Jukebox invité (droits bridés + quota max par invité)
     remote_guest_jukebox_only: bool = False
     remote_guest_max_queue: int = 3
+    # Notifications visuelles PC (y compris par-dessus Mode Ambiance) pour les actions télécommande LAN
+    remote_activity_notifications: bool = True
     # Auto-mise à jour en tâche de fond de yt-dlp (cooldown 24h)
     auto_update_yt_dlp: bool = True
     # Auto-vérification des mises à jour de SoundStash (GitHub releases)

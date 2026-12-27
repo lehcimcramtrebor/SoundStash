@@ -16,6 +16,7 @@ from backend.remote_control import (
     remote_control_service,
 )
 from backend.schemas import (
+    RemoteActivityNotificationsRequest,
     RemoteFirewallConfigureRequest,
     RemoteGuestKickRequest,
     RemoteGuestPermissionsRequest,
@@ -161,6 +162,25 @@ async def push_pc_playback_state(payload: Dict[str, Any]):
     """Reçoit l'instantané d'état du lecteur PC et le diffuse aux clients mobiles."""
     remote_control_service.update_state_from_pc(payload)
     return {"ok": True}
+
+
+@router.get("/api/remote/activity-log")
+async def get_remote_activity_log():
+    """Retourne le journal d'activité de la session courante en RAM (localhost PC uniquement)."""
+    return {"ok": True, "entries": remote_control_service.get_activity_log()}
+
+
+@router.post("/api/remote/activity-log/clear")
+async def clear_remote_activity_log():
+    """Vide le journal d'activité de session en RAM (localhost PC uniquement)."""
+    remote_control_service.clear_activity_log()
+    return {"ok": True}
+
+
+@router.post("/api/remote/activity-notifications")
+async def set_remote_activity_notifications(req: RemoteActivityNotificationsRequest):
+    """Active ou désactive les toasts d'activité télécommande sur le PC (localhost PC uniquement)."""
+    return remote_control_service.set_activity_notifications(req.enabled)
 
 
 @router.get("/api/remote/firewall/status")
