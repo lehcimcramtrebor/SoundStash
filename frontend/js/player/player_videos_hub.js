@@ -22,6 +22,7 @@ Object.assign(window.AudioPlayer, {
             return;
         }
 
+        const loadSeq = (this._videosCatalogSeq = (this._videosCatalogSeq || 0) + 1);
         this.isLoadingVideos = true;
         if (grid) {
             grid.innerHTML = `
@@ -37,6 +38,7 @@ Object.assign(window.AudioPlayer, {
             const res = await fetch(url);
             if (!res.ok) throw new Error("Erreur de récupération du catalogue vidéo");
             const data = await res.json();
+            if (loadSeq !== this._videosCatalogSeq) return;
             this.videosCatalog = data.videos || [];
             this.updateVideoBadges();
             this.renderVideosGrid();
@@ -80,6 +82,7 @@ Object.assign(window.AudioPlayer, {
             return;
         }
 
+        const concertSeq = (this._concertsCatalogSeq = (this._concertsCatalogSeq || 0) + 1);
         this.isLoadingVideos = true;
         if (grid) {
             grid.innerHTML = `
@@ -95,6 +98,7 @@ Object.assign(window.AudioPlayer, {
             const res = await fetch(url);
             if (!res.ok) throw new Error("Erreur de récupération du catalogue vidéo");
             const data = await res.json();
+            if (concertSeq !== this._concertsCatalogSeq) return;
             this.videosCatalog = data.videos || [];
             this.updateVideoBadges();
             this.renderConcertsGrid();

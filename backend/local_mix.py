@@ -363,12 +363,17 @@ def _stats_score(
         play_count = 0
         days_since: Optional[int] = None
     else:
-        play_count = int(entry.get("play_count") or 0)
+        try:
+            play_count = max(0, int(entry.get("play_count") or 0))
+        except (TypeError, ValueError):
+            play_count = 0
         last_played = entry.get("last_played")
-        if last_played:
-            days_since = max(0, int((now_ts - float(last_played)) / 86400.0))
-        else:
-            days_since = None
+        days_since = None
+        if last_played is not None and last_played != "":
+            try:
+                days_since = max(0, int((now_ts - float(last_played)) / 86400.0))
+            except (TypeError, ValueError):
+                days_since = None
 
     if profile_id == "rediscovery":
         if play_count == 0:
@@ -542,8 +547,14 @@ def recommend_local_mix(
     profile_cfg = MIX_PROFILES[profile_id]
     weights = profile_cfg["weights"]
 
-    target_count = max(1, min(25, int(count or 5)))
-    window = max(0, min(15, int(artist_window if artist_window is not None else 5)))
+    try:
+        target_count = max(1, min(25, int(count or 5)))
+    except (TypeError, ValueError):
+        target_count = 5
+    try:
+        window = max(0, min(15, int(artist_window if artist_window is not None else 5)))
+    except (TypeError, ValueError):
+        window = 5
     effective_now = float(now_ts if now_ts is not None else time.time())
     effective_rng = rng if rng is not None else random.Random(rng_seed)
 
@@ -571,8 +582,9 @@ def recommend_local_mix(
         if isinstance(v, dict):
             norm_stats[_norm_path(v.get("path") or k)] = v
 
-    # 2. Collecte plate de tous les candidats audio locaux valides
+    # 2. Collecte plate de tous les candidats audio locaux valides (dédoublonnés par chemin)
     disc_dirs_cache: Dict[str, List[Path]] = {}
+    seen_cand_paths: Set[str] = set()
     candidates: List[Dict[str, Any]] = []
 
     for alb in all_albums:
@@ -617,6 +629,9 @@ def recommend_local_mix(
                 continue
 
             norm_fp = _norm_path(resolved_fp)
+            if not norm_fp or norm_fp in seen_cand_paths:
+                continue
+            seen_cand_paths.add(norm_fp)
             t_title = str(_get_field(trk, "title", "") or Path(resolved_fp).stem).strip()
             t_artist = str(_get_field(trk, "artist", "") or alb_artist or "Artiste inconnu").strip()
             t_genre = str(_get_field(trk, "genre", "") or alb_genre).strip()
@@ -664,8 +679,9 @@ def recommend_local_mix(
         excluded_paths.add(seed["norm_path"])
 
     seen_signatures: Set[Tuple[str, str]] = set()
-    if seed["norm_artist"] and seed["base_title"]:
-        seen_signatures.add((seed["norm_artist"], seed["base_title"]))
+    if seed["base_title"]:
+        seed_sig_art = "" if _is_generic_artist(seed["norm_artist"]) else seed["norm_artist"]
+        seen_signatures.add((seed_sig_art, seed["base_title"]))
 
     recent_norm_artists: List[str] = []
     for raw_art in (recent_artists or []):
@@ -736,8 +752,9 @@ def recommend_local_mix(
                 c = e["cand"]
                 if c["norm_path"] in excluded_paths:
                     continue
-                sig = (c["norm_artist"], c["base_title"])
-                if c["norm_artist"] and c["base_title"] and sig in seen_signatures:
+                sig_art = "" if _is_generic_artist(c["norm_artist"]) else c["norm_artist"]
+                sig = (sig_art, c["base_title"])
+                if c["base_title"] and sig in seen_signatures:
                     continue
 
                 # Même album interdit aux paliers 0..2 sauf si autorisé explicitement
@@ -808,8 +825,9 @@ def recommend_local_mix(
 
         c = chosen_entry["cand"]
         excluded_paths.add(c["norm_path"])
-        if c["norm_artist"] and c["base_title"]:
-            seen_signatures.add((c["norm_artist"], c["base_title"]))
+        if c["base_title"]:
+            sig_art = "" if _is_generic_artist(c["norm_artist"]) else c["norm_artist"]
+            seen_signatures.add((sig_art, c["base_title"]))
         if c["norm_artist"] and not _is_generic_artist(c["norm_artist"]):
             recent_norm_artists.append(c["norm_artist"])
 

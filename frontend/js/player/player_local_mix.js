@@ -46,6 +46,7 @@
         _emptyCooldownUntil: 0,
         _exhausted: false,
         _lastStatusKey: "",
+        _prefetchTimerId: null,
         _recentHistory: [],   // Array<{ id: string, artist: string, ts: number }>
 
         init() {
@@ -563,7 +564,13 @@
             }
             const next = Boolean(enabled);
             this.state.enabled = next;
-            if (!next) this._mixGeneration++;
+            if (!next) {
+                this._mixGeneration++;
+                if (this._prefetchTimerId) {
+                    clearTimeout(this._prefetchTimerId);
+                    this._prefetchTimerId = null;
+                }
+            }
             this._emptyCooldownUntil = 0;
             this._exhausted = false;
 
@@ -653,8 +660,15 @@
                 this._exhausted = false;
             }
             this.syncUI();
+            if (this._prefetchTimerId) {
+                clearTimeout(this._prefetchTimerId);
+                this._prefetchTimerId = null;
+            }
             if (this.state.enabled) {
-                setTimeout(() => this.checkAndPrefetch(), 80);
+                this._prefetchTimerId = setTimeout(() => {
+                    this._prefetchTimerId = null;
+                    this.checkAndPrefetch();
+                }, 80);
             }
         },
 
@@ -695,6 +709,10 @@
         clearAutoTracks(opts = {}) {
             if (!opts.silent && this._guardPartyLock(() => this.clearAutoTracks(opts))) return 0;
             this._mixGeneration++;
+            if (this._prefetchTimerId) {
+                clearTimeout(this._prefetchTimerId);
+                this._prefetchTimerId = null;
+            }
             const ap = window.AudioPlayer;
             if (!ap || !Array.isArray(ap.userQueue)) return 0;
             const before = ap.userQueue.length;
@@ -915,13 +933,32 @@
 
                 this._exhausted = Boolean(data.exhausted);
                 const existingPaths = new Set((ap.userQueue || []).map((it) => normPath(it.filepath || it.path)));
+                const existingSigs = new Set();
+                const makeSig = (it) => {
+                    const t = String((it && it.title) || "").trim().toLowerCase();
+                    const a = String((it && it.artist) || "").trim().toLowerCase();
+                    return t ? `${a}::${t}` : "";
+                };
+                const curActive = typeof ap.getEffectiveCurrentTrack === "function" ? ap.getEffectiveCurrentTrack() : null;
+                if (curActive) {
+                    const cp = normPath(curActive.filepath || curActive.path);
+                    if (cp) existingPaths.add(cp);
+                    const cs = makeSig(curActive);
+                    if (cs) existingSigs.add(cs);
+                }
+                (ap.userQueue || []).forEach((it) => {
+                    const s = makeSig(it);
+                    if (s) existingSigs.add(s);
+                });
                 const appended = [];
 
                 incoming.forEach((raw) => {
                     const fp = raw.filepath || raw.path || "";
                     const np = normPath(fp);
-                    if (!np || existingPaths.has(np)) return;
+                    const sig = makeSig(raw);
+                    if (!np || existingPaths.has(np) || (sig && existingSigs.has(sig))) return;
                     existingPaths.add(np);
+                    if (sig) existingSigs.add(sig);
                     const item = Object.assign({}, raw, {
                         autoMix: true,
                         autoMixReason: raw.reason || raw.autoMixReason || null,

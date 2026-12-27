@@ -10,8 +10,54 @@ Object.assign(window.AudioPlayer, {
 
     // ── MOTEUR DE RECHERCHE GLOBALE MULTI-ONGLETS AVEC PASTILLES DE RÉSULTAT ──
     globalSearchQuery: "",
+    _unifiedSearchSeq: 0,
+
+    _normalizeSearchText(str) {
+        if (str === null || str === undefined) return "";
+        try {
+            return String(str).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+        } catch (_) {
+            return String(str).toLowerCase().trim();
+        }
+    },
+
+    highlightMatch(text, query) {
+        if (!text || !query) return escapeHtml(text || "");
+        const s = String(text);
+        const normQ = this._normalizeSearchText(query);
+        if (!normQ) return escapeHtml(s);
+
+        // Recherche insensible aux accents et 100 % sûre vis-à-vis des métacaractères Regex ([ ( * ? \)
+        const lowerS = s.toLowerCase();
+        const directIdx = lowerS.indexOf(String(query).toLowerCase().trim());
+        if (directIdx !== -1) {
+            const qLen = String(query).trim().length;
+            return escapeHtml(s.substring(0, directIdx)) +
+                `<mark class="search-highlight">${escapeHtml(s.substring(directIdx, directIdx + qLen))}</mark>` +
+                escapeHtml(s.substring(directIdx + qLen));
+        }
+
+        // Correspondance avec normalisation NFD en mappant chaque caractère normalisé vers son index source
+        let normS = "";
+        const indexMap = [];
+        for (let i = 0; i < s.length; i++) {
+            const stripped = s[i].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+            for (let j = 0; j < stripped.length; j++) {
+                normS += stripped[j];
+                indexMap.push(i);
+            }
+        }
+        const matchIdx = normS.indexOf(normQ);
+        if (matchIdx === -1) return escapeHtml(s);
+        const startOrig = indexMap[matchIdx];
+        const endOrig = indexMap[matchIdx + normQ.length - 1] + 1;
+        return escapeHtml(s.substring(0, startOrig)) +
+            `<mark class="search-highlight">${escapeHtml(s.substring(startOrig, endOrig))}</mark>` +
+            escapeHtml(s.substring(endOrig));
+    },
 
     setGlobalSearch(rawQuery, sourceInput = null) {
+        this._unifiedSearchSeq = (this._unifiedSearchSeq || 0) + 1;
         const q = (rawQuery || "").trim();
         this.globalSearchQuery = q;
 
@@ -37,6 +83,9 @@ Object.assign(window.AudioPlayer, {
     },
 
     clearGlobalSearch() {
+        clearTimeout(this._unifiedSearchDebounceTimer);
+        this._unifiedSearchDebounceTimer = null;
+        this._unifiedSearchSeq = (this._unifiedSearchSeq || 0) + 1;
         this.globalSearchQuery = "";
         this.searchFilter = "";
         this.videosSearchFilter = "";
@@ -63,7 +112,7 @@ Object.assign(window.AudioPlayer, {
     },
 
     updateSearchTabBadges(query) {
-        const q = (query || "").toLowerCase().trim();
+        const q = this._normalizeSearchText(query);
         const badges = {
             all: document.getElementById("player-all-count-badge"),
             albums: document.getElementById("player-albums-count-badge"),
@@ -95,7 +144,7 @@ Object.assign(window.AudioPlayer, {
         const catAlbums = (this.allCatalog && Array.isArray(this.allCatalog.albums)) ? this.allCatalog.albums : (this.libraryAlbums || []);
         let albumsCount = 0;
         for (const a of catAlbums) {
-            if ((a.title || "").toLowerCase().includes(q) || (a.artist || "").toLowerCase().includes(q) || (a.genre || "").toLowerCase().includes(q)) {
+            if (this._normalizeSearchText(a.title).includes(q) || this._normalizeSearchText(a.artist).includes(q) || this._normalizeSearchText(a.genre).includes(q)) {
                 albumsCount++;
             }
         }
@@ -104,7 +153,7 @@ Object.assign(window.AudioPlayer, {
         const artSet = new Set();
         for (const a of catAlbums) {
             const art = (a.artist || "").trim();
-            if (art && art.toLowerCase().includes(q)) artSet.add(art.toLowerCase());
+            if (art && this._normalizeSearchText(art).includes(q)) artSet.add(this._normalizeSearchText(art));
         }
         const artistsCount = artSet.size;
 
@@ -112,7 +161,7 @@ Object.assign(window.AudioPlayer, {
         const genSet = new Set();
         for (const a of catAlbums) {
             const gen = (a.genre || "").trim();
-            if (gen && gen.toLowerCase().includes(q)) genSet.add(gen.toLowerCase());
+            if (gen && this._normalizeSearchText(gen).includes(q)) genSet.add(this._normalizeSearchText(gen));
         }
         const genresCount = genSet.size;
 
@@ -121,7 +170,7 @@ Object.assign(window.AudioPlayer, {
         let concertsCount = 0;
         const vids = this.videosCatalog || [];
         for (const v of vids) {
-            const m = (v.title || "").toLowerCase().includes(q) || (v.artist || "").toLowerCase().includes(q) || (v.filename || "").toLowerCase().includes(q);
+            const m = this._normalizeSearchText(v.title).includes(q) || this._normalizeSearchText(v.artist).includes(q) || this._normalizeSearchText(v.filename).includes(q);
             if (m) {
                 if (v.video_type === "concert" || v.is_concert) concertsCount++;
                 else videosCount++;
@@ -132,7 +181,7 @@ Object.assign(window.AudioPlayer, {
         let playlistsCount = 0;
         const pls = (window.UserPlaylists && Array.isArray(window.UserPlaylists.playlists)) ? window.UserPlaylists.playlists : [];
         for (const p of pls) {
-            if ((p.name || "").toLowerCase().includes(q)) playlistsCount++;
+            if (this._normalizeSearchText(p.name).includes(q)) playlistsCount++;
         }
 
         // Synchroniser également les pilules de sous-filtres des radios (Favoris, Top, Pays...)
@@ -216,6 +265,8 @@ Object.assign(window.AudioPlayer, {
 
     clearUnifiedSearch(restoreView = true) {
         clearTimeout(this._unifiedSearchDebounceTimer);
+        this._unifiedSearchDebounceTimer = null;
+        this._unifiedSearchSeq = (this._unifiedSearchSeq || 0) + 1;
         this.unifiedSearchQuery = "";
         this.unifiedSearchResults = null;
         this.activeUnifiedSearchChip = "all";
@@ -240,9 +291,13 @@ Object.assign(window.AudioPlayer, {
         }
     },
 
-    performUnifiedSearch(query) {
+    performUnifiedSearch(query, expectedSeq = null) {
+        if (expectedSeq !== null && expectedSeq !== this._unifiedSearchSeq) {
+            return;
+        }
+        const reqSeq = (expectedSeq !== null) ? expectedSeq : ++this._unifiedSearchSeq;
         this.unifiedSearchQuery = query || "";
-        const q = (query || "").toLowerCase().trim();
+        const q = this._normalizeSearchText(query);
         if (!q) {
             this.unifiedSearchResults = null;
             this.renderUnifiedSearch();
@@ -270,9 +325,9 @@ Object.assign(window.AudioPlayer, {
         const seenAlbumPaths = new Set();
 
         for (const alb of catAlbums) {
-            const albTitle = (alb.title || "").toLowerCase();
-            const albArtist = (alb.artist || "").toLowerCase();
-            const albGenre = (alb.genre || "").toLowerCase();
+            const albTitle = this._normalizeSearchText(alb.title);
+            const albArtist = this._normalizeSearchText(alb.artist);
+            const albGenre = this._normalizeSearchText(alb.genre);
             const albPath = alb.path || "";
 
             const albMatch = albTitle.includes(q) || albArtist.includes(q) || albGenre.includes(q);
@@ -291,7 +346,7 @@ Object.assign(window.AudioPlayer, {
             const tracks = alb.tracks || [];
             for (let i = 0; i < tracks.length; i++) {
                 const trk = tracks[i];
-                const trkTitle = (trk.title || trk.filename || "").toLowerCase();
+                const trkTitle = this._normalizeSearchText(trk.title || trk.filename);
 
                 if (trkTitle.includes(q)) {
                     let score = 0;
@@ -319,9 +374,9 @@ Object.assign(window.AudioPlayer, {
         const allVids = this.videosCatalog || [];
         const matchedVids = [];
         for (const v of allVids) {
-            const vTitle = (v.title || "").toLowerCase();
-            const vArtist = (v.artist || "").toLowerCase();
-            const vFile = (v.filename || "").toLowerCase();
+            const vTitle = this._normalizeSearchText(v.title);
+            const vArtist = this._normalizeSearchText(v.artist);
+            const vFile = this._normalizeSearchText(v.filename);
             if (vTitle.includes(q) || vArtist.includes(q) || vFile.includes(q)) {
                 let score = 0;
                 if (vTitle === q) score += 110;
@@ -339,17 +394,16 @@ Object.assign(window.AudioPlayer, {
         for (const alb of (this.libraryAlbums || [])) {
             const artName = (alb.artist || "").trim();
             if (!artName || this.isUnknownArtist(artName)) continue;
-            const norm = artName.toLowerCase();
+            const norm = this._normalizeSearchText(artName);
             if (!artistMap.has(norm)) {
                 artistMap.set(norm, { name: artName, albumCount: 0, coverUrl: alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}` });
             }
             artistMap.get(norm).albumCount++;
         }
-        // Ajouter artistes des vidéos
         for (const v of (this.videosCatalog || [])) {
             const artName = (v.artist || "").trim();
             if (!artName || this.isUnknownArtist(artName)) continue;
-            const norm = artName.toLowerCase();
+            const norm = this._normalizeSearchText(artName);
             if (!artistMap.has(norm)) {
                 artistMap.set(norm, { name: artName, albumCount: 0, coverUrl: `/api/videos/thumbnail?path=${encodeURIComponent(v.rel_path || v.path)}` });
             }
@@ -372,7 +426,7 @@ Object.assign(window.AudioPlayer, {
         for (const alb of (this.libraryAlbums || [])) {
             const gName = (alb.genre || "").trim();
             if (!gName) continue;
-            const norm = gName.toLowerCase();
+            const norm = this._normalizeSearchText(gName);
             if (!genreMap.has(norm)) {
                 genreMap.set(norm, { name: gName, count: 0 });
             }
@@ -394,7 +448,7 @@ Object.assign(window.AudioPlayer, {
             : [];
         const matchedPlaylists = [];
         for (const pl of userPlaylists) {
-            const plName = (pl.name || "").toLowerCase();
+            const plName = this._normalizeSearchText(pl.name);
             if (plName.includes(q)) {
                 let score = (plName === q) ? 100 : (plName.startsWith(q) ? 60 : 30);
                 matchedPlaylists.push({ ...pl, score });
@@ -402,6 +456,10 @@ Object.assign(window.AudioPlayer, {
         }
         matchedPlaylists.sort((a, b) => b.score - a.score);
         results.playlists = matchedPlaylists;
+
+        if (reqSeq !== this._unifiedSearchSeq) {
+            return;
+        }
 
         // 6. Détermination du Top Match (Meilleur résultat absolu)
         let bestCandidate = null;

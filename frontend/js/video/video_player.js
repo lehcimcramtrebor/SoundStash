@@ -85,9 +85,58 @@ const VideoAudioManager = {
 window.VideoAudioManager = VideoAudioManager;
 
 let currentModalVideoItem = null;
+let _videoCloseTimerId = null;
 window.isVideoPlayingInBackground = false;
 window._savedAudioStateBeforeVideo = null;
 window._isPlayingRandomClipChain = false;
+
+function stopRadioAndAudioForVideo() {
+    if (window.globalAudio && !window.globalAudio.paused) {
+        try { window.globalAudio.pause(); } catch (_) {}
+    }
+    const radioActive = Boolean(
+        (window.AudioPlayer && window.AudioPlayer.isRadioPlaying) ||
+        (window.RadioManager && window.RadioManager.state && window.RadioManager.state.isPlaying)
+    );
+    if (radioActive) {
+        if (window.AudioPlayer) {
+            window.AudioPlayer.isRadioPlaying = false;
+            window.AudioPlayer.currentRadio = null;
+        }
+        if (typeof fetch === "function") {
+            fetch("/api/radio/stop", { method: "POST" }).catch(() => {});
+        }
+        if (window.RadioManager) {
+            if (window.RadioManager.state) window.RadioManager.state.isPlaying = false;
+            if (typeof window.RadioManager.stopStatusPolling === "function") {
+                window.RadioManager.stopStatusPolling();
+            }
+        }
+    }
+    if (window.AudioPlayer && window.AudioPlayer.audio && !window.AudioPlayer.audio.paused) {
+        if (typeof window.AudioPlayer.pause === "function") {
+            window.AudioPlayer.pause();
+        } else {
+            window.AudioPlayer.audio.pause();
+        }
+    }
+}
+
+function cleanupVideoTransientListeners(videoPlayer) {
+    if (_videoCloseTimerId) {
+        clearTimeout(_videoCloseTimerId);
+        _videoCloseTimerId = null;
+    }
+    if (!videoPlayer) return;
+    if (videoPlayer._resumeLoadedMetaHandler) {
+        videoPlayer.removeEventListener("loadedmetadata", videoPlayer._resumeLoadedMetaHandler);
+        videoPlayer._resumeLoadedMetaHandler = null;
+    }
+    if (videoPlayer._resumeTimeUpdateHandler) {
+        videoPlayer.removeEventListener("timeupdate", videoPlayer._resumeTimeUpdateHandler);
+        videoPlayer._resumeTimeUpdateHandler = null;
+    }
+}
 
 function captureAudioStateBeforeVideo(forceSnapshot = false) {
     if (window._savedAudioStateBeforeVideo?.hadAudio && !forceSnapshot) {
@@ -198,6 +247,7 @@ function setupVideoModal() {
         currentModalVideoItem = null;
         window.currentModalVideoItem = null;
         if (videoPlayer) {
+            cleanupVideoTransientListeners(videoPlayer);
             AudioFader.stop(videoPlayer);
             videoPlayer.pause();
             videoPlayer.removeAttribute("src");
@@ -556,6 +606,7 @@ function setupVideoModal() {
             window.isVideoPlayingInBackground = false;
             currentModalVideoItem = null;
             window.currentModalVideoItem = null;
+            cleanupVideoTransientListeners(videoPlayer);
             if (videoPlayer) {
                 AudioFader.stop(videoPlayer);
                 videoPlayer.pause();
@@ -586,8 +637,11 @@ function setupVideoModal() {
                 updateVideoToggleButtons();
             }
 
-            setTimeout(() => {
-                backdrop.style.display = "none";
+            _videoCloseTimerId = setTimeout(() => {
+                _videoCloseTimerId = null;
+                if (!backdrop.classList.contains("active")) {
+                    backdrop.style.display = "none";
+                }
                 if (window.AmbientVisualizer && window.AmbientVisualizer.isActive) {
                     window.AmbientVisualizer.syncState();
                 }
@@ -728,13 +782,17 @@ function setupVideoModal() {
             }
         });
         videoPlayer.addEventListener("error", () => {
-            if (spinner && backdrop.classList.contains("active")) {
-                spinner.style.display = "flex";
-                const spinnerText = document.getElementById("video-modal-spinner-text");
-                if (spinnerText) {
-                    spinnerText.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 16) : ""} Impossible de charger le flux vidéo.<br><small style="opacity: 0.8;">Vérifiez que le format du fichier est compatible ou essayez à nouveau.</small>`;
-                }
+            // Ignorer les erreurs fantômes déclenchées lors du nettoyage removeAttribute("src") + load()
+            const activeSrc = videoPlayer.getAttribute("src");
+            if (!activeSrc || (!currentModalVideoItem && !window.currentModalVideoItem)) {
+                return;
             }
+            const failedTitle = (currentModalVideoItem && currentModalVideoItem.title) || "Vidéo";
+            if (spinner) spinner.style.display = "none";
+            if (typeof showToast === "function") {
+                showToast(`Impossible de lire « ${failedTitle} » (fichier absent ou illisible).`, "warning", 4500);
+            }
+            closeVideoModal(true);
         });
         // Enchaînement automatique : playlist mixte, reprise audio ou clips aléatoires
         videoPlayer.addEventListener("ended", () => {
@@ -1033,21 +1091,9 @@ function openVideoModal(item) {
         captureAudioStateBeforeVideo();
     }
 
-    // Pause de la pré-écoute audio si active
-    if (window.globalAudio && !window.globalAudio.paused) {
-        window.globalAudio.pause();
-    }
-    if (window.AudioPlayer) {
-        if (window.AudioPlayer.isRadioPlaying) {
-            window.AudioPlayer.isRadioPlaying = false;
-            window.AudioPlayer.currentRadio = null;
-            fetch("/api/radio/stop", { method: "POST" }).catch(() => {});
-            if (window.RadioManager) window.RadioManager.stopStatusPolling();
-        }
-        if (window.AudioPlayer.audio && !window.AudioPlayer.audio.paused) {
-            window.AudioPlayer.pause();
-        }
-    }
+    // Pause de l'audio et arrêt propre de la Radio Web si active
+    cleanupVideoTransientListeners(videoPlayer);
+    stopRadioAndAudioForVideo();
 
     syncAudioPlayerWithVideo(item);
 
@@ -1160,13 +1206,9 @@ function openLocalVideoModal(item) {
         captureAudioStateBeforeVideo();
     }
 
-    // Pause audio immédiate
-    if (window.globalAudio && !window.globalAudio.paused) {
-        window.globalAudio.pause();
-    }
-    if (window.AudioPlayer && window.AudioPlayer.audio && !window.AudioPlayer.audio.paused) {
-        window.AudioPlayer.pause();
-    }
+    // Pause audio et arrêt propre de la Radio Web (zéro double lecture simultanée)
+    cleanupVideoTransientListeners(videoPlayer);
+    stopRadioAndAudioForVideo();
 
     syncAudioPlayerWithVideo(item);
 
@@ -1251,7 +1293,11 @@ function openLocalVideoModal(item) {
                 showToast(`Reprise de la lecture à ${formatTime(savedTime)}`, "info");
             }
             videoPlayer.removeEventListener("loadedmetadata", onLoadedMeta);
+            if (videoPlayer._resumeLoadedMetaHandler === onLoadedMeta) {
+                videoPlayer._resumeLoadedMetaHandler = null;
+            }
         };
+        videoPlayer._resumeLoadedMetaHandler = onLoadedMeta;
         videoPlayer.addEventListener("loadedmetadata", onLoadedMeta);
 
         if (videoPlayer._resumeTimeUpdateHandler) {
