@@ -355,8 +355,58 @@ function httpGetJson(url, timeoutMs = 2000) {
     });
 }
 
-function delay(ms) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+function delay(ms, abortPromise = null) {
+    return new Promise((resolve) => {
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        if (abortPromise && typeof abortPromise.then === 'function') {
+            abortPromise.then(finish, finish);
+        }
+    });
+}
+
+/**
+ * Écriture atomique d'un fichier de cookies/headers sur disque (.tmp + fsync + rename),
+ * avec court retry Windows et nettoyage garanti du temporaire en cas d'échec.
+ */
+function writeFileAtomicSync(filePath, content) {
+    const absPath = path.resolve(filePath);
+    fs.mkdirSync(path.dirname(absPath), { recursive: true });
+    const tmpPath = `${absPath}.${process.pid}.${Date.now()}.tmp`;
+    let fd = null;
+    try {
+        fd = fs.openSync(tmpPath, 'w', 0o600);
+        fs.writeFileSync(fd, content, 'utf8');
+        fs.fsyncSync(fd);
+        fs.closeSync(fd);
+        fd = null;
+
+        for (let attempt = 0; attempt < 5; attempt++) {
+            try {
+                fs.renameSync(tmpPath, absPath);
+                return absPath;
+            } catch (err) {
+                const retryable = err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES');
+                if (!retryable || attempt === 4) throw err;
+                const until = Date.now() + 50 * (attempt + 1);
+                while (Date.now() < until) { /* attente courte synchrone Windows */ }
+            }
+        }
+    } catch (err) {
+        if (fd !== null) {
+            try { fs.closeSync(fd); } catch (_) {}
+        }
+        try {
+            if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch (_) {}
+        throw err;
+    }
 }
 
 /**
@@ -656,16 +706,23 @@ class MinimalWebSocketClient {
     close() {
         if (this._closed) return;
         this._closed = true;
-        if (this._socket && !this._socket.destroyed) {
+        const sock = this._socket;
+        this._socket = null;
+        this.onmessage = null;
+        this.onclose = null;
+        this.onerror = null;
+        if (sock && !sock.destroyed) {
             try {
-                this._socket.write(encodeWsClientFrame(0x08, Buffer.alloc(0)));
+                sock.removeAllListeners();
             } catch (_) {}
             try {
-                this._socket.end();
-                this._socket.destroy();
+                sock.write(encodeWsClientFrame(0x08, Buffer.alloc(0)));
+            } catch (_) {}
+            try {
+                sock.end();
+                sock.destroy();
             } catch (_) {}
         }
-        this._socket = null;
     }
 }
 
@@ -797,6 +854,12 @@ class CdpClient {
         this._handleDisconnect();
         if (this._ws) {
             try {
+                if (this._isNativeWs) {
+                    this._ws.onopen = null;
+                    this._ws.onerror = null;
+                    this._ws.onclose = null;
+                    this._ws.onmessage = null;
+                }
                 this._ws.close();
             } catch (_) {}
             this._ws = null;
@@ -880,10 +943,16 @@ async function closeBrowserProcess(proc, cdp) {
 
     await new Promise((resolve) => {
         let finished = false;
+        let killDoneTimer = null;
         const done = () => {
             if (finished) return;
             finished = true;
             clearTimeout(timer);
+            if (killDoneTimer) clearTimeout(killDoneTimer);
+            try {
+                proc.removeListener('exit', done);
+                proc.removeListener('close', done);
+            } catch (_) {}
             resolve();
         };
         const timer = setTimeout(() => {
@@ -892,7 +961,7 @@ async function closeBrowserProcess(proc, cdp) {
                     proc.kill();
                 } catch (_) {}
             }
-            setTimeout(done, 400);
+            killDoneTimer = setTimeout(done, 400);
         }, 2500);
 
         proc.once('exit', done);
@@ -904,7 +973,7 @@ async function closeBrowserProcess(proc, cdp) {
  * Lance le vrai navigateur Chromium système dans le profil isolé pour la connexion YouTube Music,
  * sonde les cibles et cookies via CDP local, puis ferme proprement dès authentification.
  */
-async function openYouTubeLogin({ electron, userDataPath } = {}) {
+async function openYouTubeLogin({ electron, userDataPath, timeoutMs = 600000 } = {}) {
     if (_isAuthBusy) {
         return {
             ok: false,
@@ -946,8 +1015,11 @@ async function openYouTubeLogin({ electron, userDataPath } = {}) {
     _isAuthBusy = true;
     let proc = null;
     let cdp = null;
+    let onProcEnd = null;
 
     try {
+        const safeTimeoutMs = Math.max(15000, Math.min(1800000, Number(timeoutMs) || 600000));
+        const loginDeadline = Date.now() + safeTimeoutMs;
         const port = await allocateFreePort();
         const args = [
             `--user-data-dir=${profileDir}`,
@@ -968,13 +1040,13 @@ async function openYouTubeLogin({ electron, userDataPath } = {}) {
         _activeBrowserProc = proc;
 
         const exitPromise = new Promise((resolve) => {
-            const onEnd = () => {
+            onProcEnd = () => {
                 procExited = true;
                 resolve();
             };
-            proc.once('exit', onEnd);
-            proc.once('close', onEnd);
-            proc.once('error', onEnd);
+            proc.once('exit', onProcEnd);
+            proc.once('close', onProcEnd);
+            proc.once('error', onProcEnd);
         });
 
         const versionInfo = await waitForCdpVersion(port, 15000, () => procExited);
@@ -984,8 +1056,8 @@ async function openYouTubeLogin({ electron, userDataPath } = {}) {
 
         let lastAuthSnapshot = null;
 
-        // Boucle de sondage CDP (1,5 s) tant que le navigateur est ouvert
-        while (!procExited) {
+        // Boucle de sondage CDP (1,5 s) tant que le navigateur est ouvert et dans la limite de timeout
+        while (!procExited && Date.now() < loginDeadline) {
             try {
                 const rawCookies = await readCookiesViaCdp(cdp, port);
                 const mapped = mapCdpCookiesToElectronFormat(rawCookies);
@@ -1011,7 +1083,7 @@ async function openYouTubeLogin({ electron, userDataPath } = {}) {
 
                 if (formatted.authenticated && onYtm && !onGoogleAccounts) {
                     // Laisser 1,5 s à YouTube Music pour poser tous ses cookies complémentaires
-                    await delay(1500);
+                    await delay(1500, exitPromise);
                     let finalExtracted = formatted;
                     if (!procExited) {
                         try {
@@ -1040,10 +1112,10 @@ async function openYouTubeLogin({ electron, userDataPath } = {}) {
                 if (procExited) break;
             }
 
-            await Promise.race([delay(1500), exitPromise]);
+            await delay(1500, exitPromise);
         }
 
-        // L'utilisateur a fermé la fenêtre manuellement
+        // L'utilisateur a fermé la fenêtre manuellement ou timeout global atteint
         if (lastAuthSnapshot && lastAuthSnapshot.authenticated) {
             return {
                 ok: true,
@@ -1051,6 +1123,17 @@ async function openYouTubeLogin({ electron, userDataPath } = {}) {
                 netscapeContent: lastAuthSnapshot.netscapeContent,
                 cookieCount: lastAuthSnapshot.cookieCount,
                 cancelled: false
+            };
+        }
+
+        if (!procExited && Date.now() >= loginDeadline) {
+            return {
+                ok: false,
+                authenticated: false,
+                netscapeContent: '',
+                cookieCount: 0,
+                cancelled: false,
+                reason: 'login_timeout'
             };
         }
 
@@ -1081,6 +1164,13 @@ async function openYouTubeLogin({ electron, userDataPath } = {}) {
             reason: (err && err.message) || String(err)
         };
     } finally {
+        if (proc && onProcEnd) {
+            try {
+                proc.removeListener('exit', onProcEnd);
+                proc.removeListener('close', onProcEnd);
+                proc.removeListener('error', onProcEnd);
+            } catch (_) {}
+        }
         await closeBrowserProcess(proc, cdp);
         _activeCdpClient = null;
         _activeBrowserProc = null;
@@ -1140,9 +1230,11 @@ async function refreshYouTubeCookies({ electron, userDataPath, timeoutMs = 15000
     _isAuthBusy = true;
     let proc = null;
     let cdp = null;
+    let onRefreshProcEnd = null;
 
     try {
-        const deadline = Date.now() + timeoutMs;
+        const safeTimeoutMs = Math.max(1000, Math.min(60000, Number(timeoutMs) || 15000));
+        const deadline = Date.now() + safeTimeoutMs;
         const port = await allocateFreePort();
         const args = [
             '--headless=new',
@@ -1162,11 +1254,17 @@ async function refreshYouTubeCookies({ electron, userDataPath, timeoutMs = 15000
             stdio: 'ignore'
         });
         _activeBrowserProc = proc;
-        proc.once('exit', () => { procExited = true; });
-        proc.once('close', () => { procExited = true; });
-        proc.once('error', () => { procExited = true; });
+        const exitPromise = new Promise((resolve) => {
+            onRefreshProcEnd = () => {
+                procExited = true;
+                resolve();
+            };
+            proc.once('exit', onRefreshProcEnd);
+            proc.once('close', onRefreshProcEnd);
+            proc.once('error', onRefreshProcEnd);
+        });
 
-        const cdpWaitMs = Math.max(3000, Math.min(10000, deadline - Date.now()));
+        const cdpWaitMs = Math.max(1500, Math.min(10000, deadline - Date.now()));
         const versionInfo = await waitForCdpVersion(port, cdpWaitMs, () => procExited);
 
         cdp = new CdpClient();
@@ -1190,7 +1288,7 @@ async function refreshYouTubeCookies({ electron, userDataPath, timeoutMs = 15000
                 landedOnYtm = true;
                 break;
             }
-            await delay(300);
+            await delay(300, exitPromise);
         }
 
         if (redirectedToSignIn) {
@@ -1205,7 +1303,7 @@ async function refreshYouTubeCookies({ electron, userDataPath, timeoutMs = 15000
 
         if (landedOnYtm && !procExited) {
             const settleMs = Math.min(1800, Math.max(300, deadline - Date.now() - 800));
-            if (settleMs > 0) await delay(settleMs);
+            if (settleMs > 0) await delay(settleMs, exitPromise);
         }
 
         const rawCookies = await readCookiesViaCdp(cdp, port);
@@ -1238,6 +1336,13 @@ async function refreshYouTubeCookies({ electron, userDataPath, timeoutMs = 15000
             cookieCount: 0
         };
     } finally {
+        if (proc && onRefreshProcEnd) {
+            try {
+                proc.removeListener('exit', onRefreshProcEnd);
+                proc.removeListener('close', onRefreshProcEnd);
+                proc.removeListener('error', onRefreshProcEnd);
+            } catch (_) {}
+        }
         await closeBrowserProcess(proc, cdp);
         _activeCdpClient = null;
         _activeBrowserProc = null;
@@ -1292,6 +1397,7 @@ module.exports = {
     mapCdpCookiesToElectronFormat,
     formatNetscapeCookies,
     encodeWsClientFrame,
+    writeFileAtomicSync,
     MinimalWebSocketClient,
     CdpClient,
     openYouTubeLogin,
