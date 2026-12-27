@@ -15,6 +15,7 @@ import re
 import time
 import stat
 import shutil
+import subprocess
 import threading
 from pathlib import Path
 from typing import Optional, Callable, Dict, List, Tuple, Any
@@ -25,6 +26,33 @@ from backend.tagger import _kid3_escape
 from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS, probe_video_metadata
 
 logger = get_logger(__name__)
+
+_WINDOWS_RETRY_ERRORS = (5, 32, 33)
+
+
+def _safe_move_or_rename(src: Path, dst: Path, use_shutil: bool = True) -> bool:
+    """Déplace ou renomme un fichier avec court retry Windows (WinError 5, 32, 33)."""
+    delays = (0.05, 0.1, 0.2)
+    for attempt in range(len(delays) + 1):
+        try:
+            if use_shutil:
+                shutil.move(str(src), str(dst))
+            else:
+                os.replace(str(src), str(dst))
+            return True
+        except FileNotFoundError:
+            return False
+        except PermissionError:
+            if attempt < len(delays):
+                time.sleep(delays[attempt])
+            else:
+                raise
+        except OSError as exc:
+            if getattr(exc, "winerror", None) in _WINDOWS_RETRY_ERRORS and attempt < len(delays):
+                time.sleep(delays[attempt])
+            else:
+                raise
+    return False
 
 _video_sync_lock = threading.Lock()
 _video_stop_requested = threading.Event()
@@ -108,7 +136,7 @@ def _is_file_accessible(path: Path) -> bool:
         with open(path, "rb") as f:
             f.read(512)
         return True
-    except (IOError, PermissionError):
+    except (FileNotFoundError, IOError, PermissionError, OSError):
         return False
 
 def tag_video_file(video_path: Path, artist: str, title: str):
@@ -137,66 +165,75 @@ def heal_loose_videos(video_dir: Path) -> int:
 
     healed_count = 0
     try:
-        for entry in list(video_dir.iterdir()):
-            if _video_stop_requested.is_set():
-                logger.info("🛑 Arrêt propre VideoSync (heal_loose_videos).")
-                break
-            if entry.is_file() and entry.suffix.lower() in VIDEO_EXTENSIONS:
-                if not _is_file_accessible(entry):
-                    continue
+        entries = list(video_dir.iterdir())
+    except (FileNotFoundError, PermissionError, OSError) as e:
+        logger.warning(f"Impossible de lister la vidéothèque {video_dir}: {e}")
+        return 0
 
-                stem = entry.stem
-                artist = "Clips Divers"
-                title = stem
+    for entry in entries:
+        if _video_stop_requested.is_set():
+            logger.info("🛑 Arrêt propre VideoSync (heal_loose_videos).")
+            break
+        try:
+            if not entry.is_file() or entry.suffix.lower() not in VIDEO_EXTENSIONS:
+                continue
+            if not _is_file_accessible(entry):
+                continue
 
-                if " - " in stem:
-                    parts = stem.split(" - ", 1)
-                    artist = sanitize_folder_name(parts[0].strip())
-                    title = clean_video_title(parts[1].strip())
-                else:
-                    title = clean_video_title(stem)
+            stem = entry.stem
+            artist = "Clips Divers"
+            title = stem
 
-                meta = probe_video_metadata(entry)
-                dur_sec = meta.get("duration", 0.0)
-                has_concert_dur = dur_sec >= 600.0  # >= 10 minutes (la durée met la puce à l'oreille : concert et non simple clip)
-                has_concert_kw = bool(re.search(
-                    r"\b(concert|live|tour|festival|show|session|recital|spectacle|acoustique|unplugged|en\s+public|in\s+concert|full\s+concert|concert\s+complet)\b",
-                    stem,
-                    re.IGNORECASE
-                ))
-                is_concert = has_concert_dur or has_concert_kw
-                target_dir = video_dir / artist / "Concerts" if is_concert else video_dir / artist
-                target_dir.mkdir(parents=True, exist_ok=True)
+            if " - " in stem:
+                parts = stem.split(" - ", 1)
+                artist = sanitize_folder_name(parts[0].strip())
+                title = clean_video_title(parts[1].strip())
+            else:
+                title = clean_video_title(stem)
 
-                safe_title = sanitize_folder_name(title)
-                target_file = target_dir / f"{safe_title}{entry.suffix.lower()}"
+            meta = probe_video_metadata(entry)
+            dur_sec = meta.get("duration", 0.0)
+            has_concert_dur = dur_sec >= 600.0  # >= 10 minutes (la durée met la puce à l'oreille : concert et non simple clip)
+            has_concert_kw = bool(re.search(
+                r"\b(concert|live|tour|festival|show|session|recital|spectacle|acoustique|unplugged|en\s+public|in\s+concert|full\s+concert|concert\s+complet)\b",
+                stem,
+                re.IGNORECASE
+            ))
+            is_concert = has_concert_dur or has_concert_kw
+            target_dir = video_dir / artist / "Concerts" if is_concert else video_dir / artist
+            target_dir.mkdir(parents=True, exist_ok=True)
 
-                # Éviter d'écraser un fichier existant identique
-                if target_file.exists() and target_file != entry:
-                    target_file = target_dir / f"{safe_title}_{int(time.time())}{entry.suffix.lower()}"
+            safe_title = sanitize_folder_name(title)
+            target_file = target_dir / f"{safe_title}{entry.suffix.lower()}"
 
-                shutil.move(str(entry), str(target_file))
+            # Éviter d'écraser un fichier existant identique
+            if target_file.exists() and target_file != entry:
+                target_file = target_dir / f"{safe_title}_{int(time.time())}{entry.suffix.lower()}"
 
-                # Déplacer aussi la miniature compagnon si elle existe à la racine
-                for img_ext in [".jpg", ".png", ".webp"]:
-                    companion = entry.with_suffix(img_ext)
+            if not _safe_move_or_rename(entry, target_file, use_shutil=True):
+                continue
+
+            # Déplacer aussi la miniature compagnon si elle existe à la racine
+            for img_ext in [".jpg", ".png", ".webp"]:
+                companion = entry.with_suffix(img_ext)
+                try:
                     if companion.exists() and companion.is_file():
                         target_thumb = target_dir / f"{safe_title}{img_ext}"
-                        try:
-                            shutil.move(str(companion), str(target_thumb))
-                        except Exception:
-                            pass
+                        _safe_move_or_rename(companion, target_thumb, use_shutil=True)
+                except (FileNotFoundError, PermissionError, OSError):
+                    pass
 
-                tag_video_file(target_file, artist, title)
-                healed_count += 1
-                dispatch_video_notification(
-                    "orange",
-                    "Rangement concert" if is_concert else "Rangement clip vidéo",
-                    f"'{title}' rangé sous '{artist}{'/Concerts' if is_concert else ''}'"
-                )
-
-    except Exception as e:
-        logger.error(f"Erreur heal_loose_videos: {e}")
+            tag_video_file(target_file, artist, title)
+            healed_count += 1
+            dispatch_video_notification(
+                "orange",
+                "Rangement concert" if is_concert else "Rangement clip vidéo",
+                f"'{title}' rangé sous '{artist}{'/Concerts' if is_concert else ''}'"
+            )
+        except (FileNotFoundError, PermissionError, OSError) as e:
+            logger.debug(f"Fichier vidéo ignoré durant heal_loose_videos ({entry.name}): {e}")
+        except Exception as e:
+            logger.error(f"Erreur heal_loose_videos sur {entry.name}: {e}")
 
     return healed_count
 
@@ -207,35 +244,57 @@ def heal_misnamed_videos(video_dir: Path) -> int:
 
     renamed_count = 0
     try:
-        for artist_dir in video_dir.iterdir():
-            if _video_stop_requested.is_set():
-                logger.info("🛑 Arrêt propre VideoSync (heal_misnamed_videos).")
-                break
-            if artist_dir.is_dir() and not artist_dir.name.startswith("."):
-                dirs_to_check = [artist_dir]
-                concerts_sub = artist_dir / "Concerts"
-                if concerts_sub.exists() and concerts_sub.is_dir():
-                    dirs_to_check.append(concerts_sub)
+        artist_dirs = list(video_dir.iterdir())
+    except (FileNotFoundError, PermissionError, OSError) as e:
+        logger.warning(f"Impossible de lister {video_dir} pour heal_misnamed_videos: {e}")
+        return 0
 
-                for cur_dir in dirs_to_check:
-                    for vid in list(cur_dir.iterdir()):
-                        if _video_stop_requested.is_set():
-                            break
-                        if vid.is_file() and vid.suffix.lower() in VIDEO_EXTENSIONS:
-                            clean_name = clean_video_title(vid.stem)
-                            if clean_name and clean_name != vid.stem:
-                                safe_name = sanitize_folder_name(clean_name)
-                                target = cur_dir / f"{safe_name}{vid.suffix.lower()}"
-                                if not target.exists():
-                                    vid.rename(target)
-                                    # Renommer la miniature compagnon associée
-                                    for img_ext in [".jpg", ".png", ".webp"]:
-                                        companion = vid.with_suffix(img_ext)
+    for artist_dir in artist_dirs:
+        if _video_stop_requested.is_set():
+            logger.info("🛑 Arrêt propre VideoSync (heal_misnamed_videos).")
+            break
+        try:
+            if not artist_dir.is_dir() or artist_dir.name.startswith("."):
+                continue
+            dirs_to_check = [artist_dir]
+            concerts_sub = artist_dir / "Concerts"
+            if concerts_sub.exists() and concerts_sub.is_dir():
+                dirs_to_check.append(concerts_sub)
+        except (FileNotFoundError, PermissionError, OSError):
+            continue
+
+        for cur_dir in dirs_to_check:
+            try:
+                cur_entries = list(cur_dir.iterdir())
+            except (FileNotFoundError, PermissionError, OSError):
+                continue
+            for vid in cur_entries:
+                if _video_stop_requested.is_set():
+                    break
+                try:
+                    if not vid.is_file() or vid.suffix.lower() not in VIDEO_EXTENSIONS:
+                        continue
+                    if not _is_file_accessible(vid):
+                        continue
+                    clean_name = clean_video_title(vid.stem)
+                    if clean_name and clean_name != vid.stem:
+                        safe_name = sanitize_folder_name(clean_name)
+                        target = cur_dir / f"{safe_name}{vid.suffix.lower()}"
+                        if not target.exists():
+                            if _safe_move_or_rename(vid, target, use_shutil=False):
+                                # Renommer la miniature compagnon associée
+                                for img_ext in [".jpg", ".png", ".webp"]:
+                                    companion = vid.with_suffix(img_ext)
+                                    try:
                                         if companion.exists():
-                                            companion.replace(cur_dir / f"{safe_name}{img_ext}")
-                                    renamed_count += 1
-    except Exception as e:
-        logger.error(f"Erreur heal_misnamed_videos: {e}")
+                                            _safe_move_or_rename(companion, cur_dir / f"{safe_name}{img_ext}", use_shutil=False)
+                                    except (FileNotFoundError, PermissionError, OSError):
+                                        pass
+                                renamed_count += 1
+                except (FileNotFoundError, PermissionError, OSError) as e:
+                    logger.debug(f"Vidéo ignorée durant heal_misnamed_videos ({vid.name}): {e}")
+                except Exception as e:
+                    logger.error(f"Erreur heal_misnamed_videos sur {vid.name}: {e}")
 
     return renamed_count
 
@@ -246,27 +305,35 @@ def clean_empty_video_dirs(video_dir: Path) -> int:
 
     deleted = 0
     try:
-        for artist_dir in list(video_dir.iterdir()):
-            if artist_dir.is_dir() and not artist_dir.name.startswith("."):
-                items = [
-                    f for f in artist_dir.iterdir()
-                    if not f.name.startswith(".") and f.name.lower() not in {"desktop.ini", "thumbs.db"}
-                ]
-                if not items:
-                    for residual in artist_dir.iterdir():
-                        try:
-                            os.chmod(str(residual), stat.S_IWRITE)
-                            residual.unlink(missing_ok=True)
-                        except Exception:
-                            pass
+        artist_dirs = list(video_dir.iterdir())
+    except (FileNotFoundError, PermissionError, OSError) as e:
+        logger.debug(f"Erreur listage clean_empty_video_dirs: {e}")
+        return 0
+
+    for artist_dir in artist_dirs:
+        try:
+            if not artist_dir.is_dir() or artist_dir.name.startswith("."):
+                continue
+            all_entries = list(artist_dir.iterdir())
+            items = [
+                f for f in all_entries
+                if not f.name.startswith(".") and f.name.lower() not in {"desktop.ini", "thumbs.db"}
+            ]
+            if not items:
+                for residual in all_entries:
                     try:
-                        os.chmod(str(artist_dir), stat.S_IWRITE)
-                        artist_dir.rmdir()
-                        deleted += 1
-                    except Exception as e:
-                        logger.debug(f"Impossible de supprimer dossier vidéo vide {artist_dir.name}: {e}")
-    except Exception as e:
-        logger.error(f"Erreur clean_empty_video_dirs: {e}")
+                        os.chmod(str(residual), stat.S_IWRITE)
+                        residual.unlink(missing_ok=True)
+                    except (FileNotFoundError, PermissionError, OSError):
+                        pass
+                try:
+                    os.chmod(str(artist_dir), stat.S_IWRITE)
+                    artist_dir.rmdir()
+                    deleted += 1
+                except (FileNotFoundError, PermissionError, OSError) as e:
+                    logger.debug(f"Impossible de supprimer dossier vidéo vide {artist_dir.name}: {e}")
+        except (FileNotFoundError, PermissionError, OSError) as e:
+            logger.debug(f"Dossier vidéo ignoré durant clean_empty_video_dirs ({artist_dir.name}): {e}")
 
     return deleted
 
@@ -277,7 +344,7 @@ def clean_temporary_artifacts(video_dir: Path) -> int:
 
     cleaned = 0
     try:
-        for root, _, files in os.walk(video_dir):
+        for root, _, files in os.walk(video_dir, onerror=lambda err: None):
             if _video_stop_requested.is_set():
                 break
             for f in files:
@@ -292,17 +359,29 @@ def clean_temporary_artifacts(video_dir: Path) -> int:
                         p.unlink(missing_ok=True)
                         cleaned += 1
                         logger.info(f"Résidu temporaire purgé de la vidéothèque: {p.name}")
-                    except Exception as e:
+                    except (FileNotFoundError, PermissionError, OSError) as e:
                         logger.warning(f"Impossible de purger résidu {p.name}: {e}")
-    except Exception as e:
+    except (FileNotFoundError, PermissionError, OSError) as e:
         logger.error(f"Erreur clean_temporary_artifacts: {e}")
 
     return cleaned
 
 def synchronize_videos() -> Dict[str, Any]:
-    """Exécute un cycle complet de synchronisation de la vidéothèque."""
-    with _video_sync_lock:
-        _video_stop_requested.clear()
+    """Exécute un cycle complet de synchronisation de la vidéothèque (verrou non bloquant anti-réentrée)."""
+    if not _video_sync_lock.acquire(blocking=False):
+        logger.debug("Synchronisation vidéo déjà en cours, passe ignorée.")
+        return {
+            "success": True,
+            "status": "in_progress",
+            "interrupted": False,
+            "loose_videos_healed": 0,
+            "misnamed_renamed": 0,
+            "empty_dirs_cleaned": 0,
+            "total_actions": 0,
+        }
+
+    _video_stop_requested.clear()
+    try:
         video_dir = video_indexer.get_video_dir()
         if not video_dir.exists():
             return {"success": False, "message": "Dossier vidéo introuvable."}
@@ -313,34 +392,38 @@ def synchronize_videos() -> Dict[str, Any]:
             except Exception:
                 pass
 
-        try:
-            cleaned_artifacts = clean_temporary_artifacts(video_dir) if not _video_stop_requested.is_set() else 0
-            loose_count = heal_loose_videos(video_dir)
-            renamed_count = heal_misnamed_videos(video_dir) if not _video_stop_requested.is_set() else 0
-            empty_cleaned = clean_empty_video_dirs(video_dir) if not _video_stop_requested.is_set() else 0
+        cleaned_artifacts = clean_temporary_artifacts(video_dir) if not _video_stop_requested.is_set() else 0
+        loose_count = heal_loose_videos(video_dir)
+        renamed_count = heal_misnamed_videos(video_dir) if not _video_stop_requested.is_set() else 0
+        empty_cleaned = clean_empty_video_dirs(video_dir) if not _video_stop_requested.is_set() else 0
 
-            total_actions = loose_count + renamed_count + cleaned_artifacts
+        total_actions = loose_count + renamed_count + cleaned_artifacts
 
-            if total_actions > 0 and not _video_stop_requested.is_set():
-                video_indexer.invalidate_cache()
-                dispatch_video_notification(
-                    "green",
-                    "Vidéothèque 100% synchronisée",
-                    f"{total_actions} action(s) de rangement et normalisation effectuée(s)."
-                )
+        if total_actions > 0 and not _video_stop_requested.is_set():
+            video_indexer.invalidate_cache()
+            dispatch_video_notification(
+                "green",
+                "Vidéothèque 100% synchronisée",
+                f"{total_actions} action(s) de rangement et normalisation effectuée(s)."
+            )
 
-            return {
-                "success": True,
-                "interrupted": _video_stop_requested.is_set(),
-                "loose_videos_healed": loose_count,
-                "misnamed_renamed": renamed_count,
-                "empty_dirs_cleaned": empty_cleaned,
-                "total_actions": total_actions
-            }
-        finally:
-            _video_stop_requested.clear()
-            if _video_status_callback:
-                try:
-                    _video_status_callback(False, "video_sync", "Hub Vidéos", "Synchronisation terminée")
-                except Exception:
-                    pass
+        return {
+            "success": True,
+            "status": "success",
+            "interrupted": _video_stop_requested.is_set(),
+            "loose_videos_healed": loose_count,
+            "misnamed_renamed": renamed_count,
+            "empty_dirs_cleaned": empty_cleaned,
+            "total_actions": total_actions
+        }
+    except Exception as e:
+        logger.error(f"Erreur durant synchronize_videos: {e}", exc_info=True)
+        return {"success": False, "status": "error", "error": str(e), "total_actions": 0}
+    finally:
+        _video_stop_requested.clear()
+        _video_sync_lock.release()
+        if _video_status_callback:
+            try:
+                _video_status_callback(False, "video_sync", "Hub Vidéos", "Synchronisation terminée")
+            except Exception:
+                pass

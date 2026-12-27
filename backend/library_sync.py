@@ -17,6 +17,7 @@ import time
 import stat
 import shutil
 import threading
+import uuid
 from pathlib import Path
 from typing import Optional, Callable, Dict, List, Tuple, Any, Iterator
 
@@ -34,6 +35,90 @@ from backend.video_sync import clean_video_title, tag_video_file, dispatch_video
 
 logger = get_logger(__name__)
 
+_WINDOWS_RETRY_ERRORS = (5, 32, 33)
+
+
+def _atomic_write_json_safe(path: Path | str, data: Any, indent: Optional[int] = None) -> None:
+    """
+    Écrit un JSON de façon strictement atomique (.tmp + flush + os.fsync + os.replace)
+    avec court retry Windows (PermissionError / WinError 5, 32, 33) et nettoyage garanti du .tmp.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.parent / f".{target.name}.tmp.{os.getpid()}.{uuid.uuid4().hex[:8]}"
+    try:
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(data, f, ensure_ascii=False, indent=indent)
+            f.flush()
+            os.fsync(f.fileno())
+
+        delays = (0.05, 0.075, 0.1, 0.125, 0.15)
+        last_err: Optional[Exception] = None
+        for attempt in range(len(delays) + 1):
+            try:
+                os.replace(str(tmp_path), str(target))
+                last_err = None
+                break
+            except PermissionError as exc:
+                last_err = exc
+                if attempt < len(delays):
+                    time.sleep(delays[attempt])
+            except OSError as exc:
+                if getattr(exc, "winerror", None) in _WINDOWS_RETRY_ERRORS and attempt < len(delays):
+                    last_err = exc
+                    time.sleep(delays[attempt])
+                else:
+                    raise
+        if last_err is not None:
+            raise last_err
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except Exception:
+                pass
+
+
+def _backup_corrupt_file(path: Path) -> Optional[Path]:
+    """Sauvegarde une copie .corrupt.bak d'un fichier JSON d'état corrompu et assainit le disque."""
+    if not path.exists():
+        return None
+    bak_path = path.with_name(f"{path.name}.corrupt.bak")
+    try:
+        os.replace(str(path), str(bak_path))
+        logger.warning(f"Fichier d'état corrompu sauvegardé : {bak_path.name}")
+        return bak_path
+    except Exception:
+        try:
+            shutil.copy2(str(path), str(bak_path))
+            path.unlink(missing_ok=True)
+            return bak_path
+        except Exception:
+            return None
+
+
+def _safe_move_path(src: Path, dst: Path) -> bool:
+    """Déplace un fichier ou dossier avec court retry Windows (WinError 5, 32, 33)."""
+    delays = (0.05, 0.1, 0.2)
+    for attempt in range(len(delays) + 1):
+        try:
+            shutil.move(str(src), str(dst))
+            return True
+        except FileNotFoundError:
+            return False
+        except PermissionError:
+            if attempt < len(delays):
+                time.sleep(delays[attempt])
+            else:
+                raise
+        except OSError as exc:
+            if getattr(exc, "winerror", None) in _WINDOWS_RETRY_ERRORS and attempt < len(delays):
+                time.sleep(delays[attempt])
+            else:
+                raise
+    return False
+
+
 _sync_lock = threading.Lock()
 _sync_stop_requested = threading.Event()
 _watcher_suspend_lock = threading.Lock()
@@ -49,25 +134,43 @@ _global_temp_updated_callback: Optional[Callable[[], None]] = None
 _FINGERPRINT_FILE = CONFIG_DIR / ".sync_fingerprint.json"
 
 def _load_persisted_fingerprint() -> Optional[Tuple]:
+    if not _FINGERPRINT_FILE.exists():
+        return None
     try:
-        if _FINGERPRINT_FILE.exists():
-            with open(_FINGERPRINT_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, list):
-                    return tuple((item[0], tuple(item[1])) for item in data)
-    except Exception as e:
-        logger.debug(f"Erreur chargement empreinte persistée: {e}")
-    return None
+        raw_text = _FINGERPRINT_FILE.read_text(encoding="utf-8")
+        if not raw_text.strip():
+            raise ValueError("Empreinte vide")
+        data = json.loads(raw_text)
+        if not isinstance(data, list):
+            raise ValueError("Format empreinte invalide")
+        parsed = []
+        for item in data:
+            if not (isinstance(item, list) and len(item) == 2 and isinstance(item[1], list)):
+                raise ValueError("Entrée empreinte invalide")
+            parsed.append((item[0], tuple(item[1])))
+        return tuple(parsed)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError, TypeError) as e:
+        logger.warning(f"Empreinte sync corrompue ({e}) — sauvegarde .corrupt.bak et réinitialisation.")
+        _backup_corrupt_file(_FINGERPRINT_FILE)
+        return None
+    except OSError as e:
+        logger.debug(f"Erreur lecture empreinte persistée: {e}")
+        return None
 
 def _save_persisted_fingerprint(fp: Optional[Tuple]):
     try:
         if fp is None:
             if _FINGERPRINT_FILE.exists():
-                _FINGERPRINT_FILE.unlink()
+                for attempt in range(3):
+                    try:
+                        _FINGERPRINT_FILE.unlink(missing_ok=True)
+                        break
+                    except PermissionError:
+                        if attempt < 2:
+                            time.sleep(0.05)
         else:
-            _FINGERPRINT_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with open(_FINGERPRINT_FILE, "w", encoding="utf-8") as f:
-                json.dump([[item[0], list(item[1])] for item in fp], f)
+            payload = [[item[0], list(item[1])] for item in fp]
+            _atomic_write_json_safe(_FINGERPRINT_FILE, payload, indent=None)
     except Exception as e:
         logger.debug(f"Erreur sauvegarde empreinte persistée: {e}")
 
@@ -175,7 +278,7 @@ def _is_file_accessible(path: Path) -> bool:
         with open(path, "rb") as f:
             f.read(512)
         return True
-    except (IOError, PermissionError):
+    except (FileNotFoundError, IOError, PermissionError, OSError):
         return False
 
 def safe_clean_empty_artist_dir(artist_dir: Path) -> bool:
@@ -287,11 +390,19 @@ def heal_empty_artist_dirs(library_dir: Path) -> int:
     if not library_dir.is_dir():
         return 0
     cleaned_count = 0
-    for entry in list(library_dir.iterdir()):
-        if entry.is_dir() and not entry.name.startswith(".") and entry.name.lower() != "_imports":
-            if safe_clean_empty_artist_dir(entry):
-                cleaned_count += 1
-                logger.info(f"Dossier d'artiste orphelin/vide supprimé : '{entry.name}'")
+    try:
+        entries = list(library_dir.iterdir())
+    except (FileNotFoundError, PermissionError, OSError) as e:
+        logger.debug(f"Impossible de lister {library_dir} pour heal_empty_artist_dirs: {e}")
+        return 0
+    for entry in entries:
+        try:
+            if entry.is_dir() and not entry.name.startswith(".") and entry.name.lower() != "_imports":
+                if safe_clean_empty_artist_dir(entry):
+                    cleaned_count += 1
+                    logger.info(f"Dossier d'artiste orphelin/vide supprimé : '{entry.name}'")
+        except (FileNotFoundError, PermissionError, OSError) as e:
+            logger.debug(f"Entrée ignorée durant heal_empty_artist_dirs ({entry.name}): {e}")
     return cleaned_count
 
 def is_real_video_file(file_path: Path) -> bool:
@@ -434,24 +545,27 @@ def heal_imports_folder(
     audio_items: List[Path] = []
     other_items: List[Path] = []
 
-    for root, dirs, files in os.walk(str(imports_dir)):
+    for root, dirs, files in os.walk(str(imports_dir), onerror=lambda err: None):
         dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() != "_hors_analyse"]
         for f in files:
             p = Path(root) / f
-            if not _is_file_accessible(p):
-                continue
-            ext = p.suffix.lower()
-            if ext in VIDEO_EXTENSIONS:
-                if is_real_video_file(p):
-                    video_items.append(p)
-                else:
+            try:
+                if not _is_file_accessible(p):
+                    continue
+                ext = p.suffix.lower()
+                if ext in VIDEO_EXTENSIONS:
+                    if is_real_video_file(p):
+                        video_items.append(p)
+                    else:
+                        audio_items.append(p)
+                elif ext in AUDIO_EXTENSIONS:
                     audio_items.append(p)
-            elif ext in AUDIO_EXTENSIONS:
-                audio_items.append(p)
-            elif ext in IMAGE_EXTENSIONS or ext in {".lrc", ".cue", ".m3u", ".m3u8"}:
-                pass
-            else:
-                other_items.append(p)
+                elif ext in IMAGE_EXTENSIONS or ext in {".lrc", ".cue", ".m3u", ".m3u8"}:
+                    pass
+                else:
+                    other_items.append(p)
+            except (FileNotFoundError, PermissionError, OSError) as e:
+                logger.debug(f"Fichier import ignoré durant scan ({p.name}): {e}")
 
     # 1. Rangement immédiat des vidéos vers la Vidéothèque locale (clips ou concerts)
     for vf in video_items:
@@ -535,24 +649,29 @@ def heal_imports_folder(
             for src_file, meta in file_tuples:
                 if _sync_stop_requested.is_set():
                     break
-                track_num_str = meta.get("track_number", "")
-                m_num = re.match(r"^(\d+)", str(track_num_str).strip())
-                track_num = int(m_num.group(1)) if m_num else None
+                try:
+                    if not src_file.exists():
+                        continue
+                    track_num_str = meta.get("track_number", "")
+                    m_num = re.match(r"^(\d+)", str(track_num_str).strip())
+                    track_num = int(m_num.group(1)) if m_num else None
 
-                raw_title = meta.get("title", "").strip() or src_file.stem
-                clean_title = clean_track_title(raw_title)
+                    raw_title = meta.get("title", "").strip() or src_file.stem
+                    clean_title = clean_track_title(raw_title)
 
-                ext = src_file.suffix.lower()
-                dest_filename = _format_canonical_track_filename(track_num, clean_title, ext)
+                    ext = src_file.suffix.lower()
+                    dest_filename = _format_canonical_track_filename(track_num, clean_title, ext)
 
-                dest_file_path = target_album_dir / dest_filename
-                if dest_file_path.exists() and dest_file_path.resolve() != src_file.resolve():
-                    dest_filename = f"{src_file.stem}_1{ext}"
                     dest_file_path = target_album_dir / dest_filename
+                    if dest_file_path.exists() and dest_file_path.resolve() != src_file.resolve():
+                        dest_filename = f"{src_file.stem}_1{ext}"
+                        dest_file_path = target_album_dir / dest_filename
 
-                if src_file.resolve() != dest_file_path.resolve():
-                    shutil.move(str(src_file), str(dest_file_path))
-                    moved_in_group += 1
+                    if src_file.resolve() != dest_file_path.resolve():
+                        if _safe_move_path(src_file, dest_file_path):
+                            moved_in_group += 1
+                except (FileNotFoundError, PermissionError, OSError) as move_err:
+                    logger.debug(f"Piste import ignorée durant déplacement ({src_file.name}): {move_err}")
 
             for src_file, _ in file_tuples:
                 src_parent = src_file.parent
@@ -638,18 +757,35 @@ def heal_loose_tracks(
     loose_files: List[Path] = []
 
     # 1. Pistes situées directement à la racine de la collection
-    for item in library_dir.iterdir():
-        if item.is_file() and item.suffix.lower() in AUDIO_EXTENSIONS:
-            if _is_file_accessible(item):
-                loose_files.append(item)
+    try:
+        root_entries = list(library_dir.iterdir())
+    except (FileNotFoundError, PermissionError, OSError) as e:
+        logger.debug(f"Impossible de lister {library_dir} dans heal_loose_tracks: {e}")
+        return 0
+
+    for item in root_entries:
+        try:
+            if item.is_file() and item.suffix.lower() in AUDIO_EXTENSIONS:
+                if _is_file_accessible(item):
+                    loose_files.append(item)
+        except (FileNotFoundError, PermissionError, OSError):
+            continue
 
     # 2. Pistes situées directement dans un dossier d'artiste de niveau 1 (sans dossier album)
-    for artist_dir in library_dir.iterdir():
-        if artist_dir.is_dir() and not artist_dir.name.startswith("."):
-            for item in artist_dir.iterdir():
+    for artist_dir in root_entries:
+        try:
+            if not artist_dir.is_dir() or artist_dir.name.startswith(".") or artist_dir.name.lower() == "_imports":
+                continue
+            sub_entries = list(artist_dir.iterdir())
+        except (FileNotFoundError, PermissionError, OSError):
+            continue
+        for item in sub_entries:
+            try:
                 if item.is_file() and item.suffix.lower() in AUDIO_EXTENSIONS:
                     if _is_file_accessible(item):
                         loose_files.append(item)
+            except (FileNotFoundError, PermissionError, OSError):
+                continue
 
     if not loose_files:
         return 0
@@ -700,26 +836,31 @@ def heal_loose_tracks(
                 if _sync_stop_requested.is_set():
                     logger.info("heal_loose_tracks : arrêt propre entre deux pistes.")
                     break
-                track_num_str = meta.get("track_number", "")
-                m_num = re.match(r"^(\d+)", str(track_num_str).strip())
-                track_num = int(m_num.group(1)) if m_num else None
+                try:
+                    if not src_file.exists():
+                        continue
+                    track_num_str = meta.get("track_number", "")
+                    m_num = re.match(r"^(\d+)", str(track_num_str).strip())
+                    track_num = int(m_num.group(1)) if m_num else None
 
-                raw_title = meta.get("title", "").strip() or src_file.stem
-                clean_title = clean_track_title(raw_title)
+                    raw_title = meta.get("title", "").strip() or src_file.stem
+                    clean_title = clean_track_title(raw_title)
 
-                ext = src_file.suffix.lower()
-                dest_filename = _format_canonical_track_filename(track_num, clean_title, ext)
+                    ext = src_file.suffix.lower()
+                    dest_filename = _format_canonical_track_filename(track_num, clean_title, ext)
 
-                dest_file_path = target_album_dir / dest_filename
-                
-                # Éviter d'écraser un fichier existant si collision
-                if dest_file_path.exists() and dest_file_path.resolve() != src_file.resolve():
-                    dest_filename = f"{src_file.stem}_1{ext}"
                     dest_file_path = target_album_dir / dest_filename
+                    
+                    # Éviter d'écraser un fichier existant si collision
+                    if dest_file_path.exists() and dest_file_path.resolve() != src_file.resolve():
+                        dest_filename = f"{src_file.stem}_1{ext}"
+                        dest_file_path = target_album_dir / dest_filename
 
-                if src_file.resolve() != dest_file_path.resolve():
-                    shutil.move(str(src_file), str(dest_file_path))
-                    moved_count += 1
+                    if src_file.resolve() != dest_file_path.resolve():
+                        if _safe_move_path(src_file, dest_file_path):
+                            moved_count += 1
+                except (FileNotFoundError, PermissionError, OSError) as move_err:
+                    logger.debug(f"Piste orpheline ignorée durant déplacement ({src_file.name}): {move_err}")
 
             # Chercher si une image de pochette était présente aux côtés des fichiers orphelins
             for src_file, _ in file_tuples:
@@ -765,40 +906,56 @@ def heal_misplaced_albums(
     known_map = {str(Path(a.path).resolve()).lower(): a for a in library_indexer.albums}
 
     # Parcourir les dossiers de niveau 1 (dossiers artistes supposés)
-    for artist_dir in list(library_dir.iterdir()):
+    try:
+        artist_dirs = list(library_dir.iterdir())
+    except (FileNotFoundError, PermissionError, OSError) as e:
+        logger.debug(f"Impossible de lister {library_dir} dans heal_misplaced_albums: {e}")
+        return 0
+
+    for artist_dir in artist_dirs:
         if _sync_stop_requested.is_set():
             logger.info("heal_misplaced_albums : arrêt propre demandé.")
             break
-        if not artist_dir.is_dir() or artist_dir.name.startswith(".") or artist_dir.name.lower() == "_imports":
+        try:
+            if not artist_dir.is_dir() or artist_dir.name.startswith(".") or artist_dir.name.lower() == "_imports":
+                continue
+            parent_artist_name = artist_dir.name.strip()
+            album_dirs = list(artist_dir.iterdir())
+        except (FileNotFoundError, PermissionError, OSError):
             continue
 
-        parent_artist_name = artist_dir.name.strip()
-
         # Parcourir les sous-dossiers de cet artiste (dossiers albums)
-        for album_dir in list(artist_dir.iterdir()):
+        for album_dir in album_dirs:
             if _sync_stop_requested.is_set():
                 break
-            if not album_dir.is_dir() or album_dir.name.startswith("."):
-                continue
-
-            # Fast-path instantané (< 0.01ms) via l'indexothèque en mémoire :
-            # Si l'album est déjà indexé et que son artiste correspond au dossier parent,
-            # on évite complètement d'ouvrir et lire les tags audio sur le disque Google Drive.
-            alb_key = str(album_dir.resolve()).lower()
-            indexed = known_map.get(alb_key)
-            if indexed and indexed.artist:
-                norm_parent = normalize_text(parent_artist_name)
-                norm_indexed = normalize_text(clean_artist_name(indexed.artist))
-                if norm_parent.replace(" ", "") == norm_indexed.replace(" ", ""):
+            try:
+                if not album_dir.is_dir() or album_dir.name.startswith("."):
                     continue
 
-            # Trouver des fichiers audio
-            audio_files = [f for f in album_dir.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
-            if not audio_files:
-                # Vérifier sous-dossiers CD 1, CD 2...
-                for sub in album_dir.iterdir():
-                    if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
-                        audio_files.extend([f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS])
+                # Fast-path instantané (< 0.01ms) via l'indexothèque en mémoire :
+                # Si l'album est déjà indexé et que son artiste correspond au dossier parent,
+                # on évite complètement d'ouvrir et lire les tags audio sur le disque Google Drive.
+                alb_key = str(album_dir.resolve()).lower()
+                indexed = known_map.get(alb_key)
+                if indexed and indexed.artist:
+                    norm_parent = normalize_text(parent_artist_name)
+                    norm_indexed = normalize_text(clean_artist_name(indexed.artist))
+                    if norm_parent.replace(" ", "") == norm_indexed.replace(" ", ""):
+                        continue
+
+                # Trouver des fichiers audio
+                album_entries = list(album_dir.iterdir())
+                audio_files = [f for f in album_entries if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+                if not audio_files:
+                    # Vérifier sous-dossiers CD 1, CD 2...
+                    for sub in album_entries:
+                        try:
+                            if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
+                                audio_files.extend([f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS])
+                        except (FileNotFoundError, PermissionError, OSError):
+                            continue
+            except (FileNotFoundError, PermissionError, OSError):
+                continue
 
             if not audio_files:
                 continue
@@ -903,32 +1060,49 @@ def heal_misnamed_albums(
     # Dictionnaire mémoire instantané des albums déjà indexés pour éviter tout I/O disque
     known_map = {str(Path(a.path).resolve()).lower(): a for a in library_indexer.albums}
 
-    for artist_dir in library_dir.iterdir():
+    try:
+        artist_dirs = list(library_dir.iterdir())
+    except (FileNotFoundError, PermissionError, OSError) as e:
+        logger.debug(f"Impossible de lister {library_dir} dans heal_misnamed_albums: {e}")
+        return 0
+
+    for artist_dir in artist_dirs:
         if _sync_stop_requested.is_set():
             logger.info("heal_misnamed_albums : arrêt propre demandé.")
             break
-        if not artist_dir.is_dir() or artist_dir.name.startswith(".") or artist_dir.name.lower() == "_imports":
+        try:
+            if not artist_dir.is_dir() or artist_dir.name.startswith(".") or artist_dir.name.lower() == "_imports":
+                continue
+            album_dirs = list(artist_dir.iterdir())
+        except (FileNotFoundError, PermissionError, OSError):
             continue
 
-        for album_dir in artist_dir.iterdir():
+        for album_dir in album_dirs:
             if _sync_stop_requested.is_set():
                 break
-            if not album_dir.is_dir() or album_dir.name.startswith("."):
-                continue
-
-            # Fast-path instantané (< 0.01ms) via l'indexothèque en mémoire :
-            alb_key = str(album_dir.resolve()).lower()
-            indexed = known_map.get(alb_key)
-            if indexed and indexed.album:
-                safe_alb = sanitize_name(indexed.album)
-                if safe_alb and album_dir.name == safe_alb:
+            try:
+                if not album_dir.is_dir() or album_dir.name.startswith("."):
                     continue
 
-            audio_files = [f for f in album_dir.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
-            if not audio_files:
-                for sub in album_dir.iterdir():
-                    if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
-                        audio_files.extend([f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS])
+                # Fast-path instantané (< 0.01ms) via l'indexothèque en mémoire :
+                alb_key = str(album_dir.resolve()).lower()
+                indexed = known_map.get(alb_key)
+                if indexed and indexed.album:
+                    safe_alb = sanitize_name(indexed.album)
+                    if safe_alb and album_dir.name == safe_alb:
+                        continue
+
+                album_entries = list(album_dir.iterdir())
+                audio_files = [f for f in album_entries if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+                if not audio_files:
+                    for sub in album_entries:
+                        try:
+                            if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
+                                audio_files.extend([f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS])
+                        except (FileNotFoundError, PermissionError, OSError):
+                            continue
+            except (FileNotFoundError, PermissionError, OSError):
+                continue
 
             if not audio_files:
                 continue
@@ -1070,15 +1244,15 @@ def heal_misplaced_videos(
 
     actions_count = 0
     # Scanne tous les fichiers de la bibliothèque musicale
-    for root, dirs, files in os.walk(str(library_dir)):
+    for root, dirs, files in os.walk(str(library_dir), onerror=lambda err: None):
         if _sync_stop_requested.is_set():
             break
         dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in {"_hors_analyse", "_imports", "previews", "cache", ".cache"}]
         for f in files:
             p = Path(root) / f
-            ext = p.suffix.lower()
-            if ext in VIDEO_EXTENSIONS and is_real_video_file(p):
-                try:
+            try:
+                ext = p.suffix.lower()
+                if ext in VIDEO_EXTENSIONS and is_real_video_file(p):
                     rel = p.relative_to(library_dir)
                     artist_hint = None
                     if len(rel.parts) >= 2 and rel.parts[0].lower() not in {"singles & rips", "temp", "_imports"}:
@@ -1099,8 +1273,10 @@ def heal_misplaced_videos(
                                 parent.rmdir()
                         except Exception:
                             pass
-                except Exception as err:
-                    logger.debug(f"Erreur rapatriement vidéo {p.name}: {err}")
+            except (FileNotFoundError, PermissionError, OSError) as err:
+                logger.debug(f"Fichier ignoré durant heal_misplaced_videos ({p.name}): {err}")
+            except Exception as err:
+                logger.debug(f"Erreur rapatriement vidéo {p.name}: {err}")
 
     if actions_count > 0:
         video_indexer.invalidate_cache()
@@ -1271,12 +1447,26 @@ class LibraryWatcher(threading.Thread):
     def __init__(self, check_interval: float = 2.0):
         super().__init__(name="LibraryWatcherThread", daemon=True)
         self.check_interval = check_interval
-        self._running = True
+        self._stop_event = threading.Event()
+        self._poll_lock = threading.Lock()
         self._last_signature: Optional[Tuple] = None
         self._last_temp_signature: Optional[Tuple] = None
 
-    def stop(self):
-        self._running = False
+    @property
+    def _running(self) -> bool:
+        return not self._stop_event.is_set()
+
+    @_running.setter
+    def _running(self, value: bool) -> None:
+        if value:
+            self._stop_event.clear()
+        else:
+            self._stop_event.set()
+
+    def stop(self, wait: bool = False, timeout: float = 2.0):
+        self._stop_event.set()
+        if wait and self.is_alive() and threading.current_thread() is not self:
+            self.join(timeout=timeout)
 
     def compute_signature(self, target_dir: Path) -> Optional[Tuple]:
         """
@@ -1315,25 +1505,28 @@ class LibraryWatcher(threading.Thread):
                                                             entries.append((entry.name, f"{sub.name}/{item.name}", 1, 0, 0))
                                                             with os.scandir(item.path) as disc_it:
                                                                 for d_item in disc_it:
-                                                                    if not d_item.name.startswith(".") and d_item.is_file():
-                                                                        if Path(d_item.name).suffix.lower() in AUDIO_EXTENSIONS:
-                                                                            dst = d_item.stat()
-                                                                            entries.append((entry.name, f"{sub.name}/{item.name}/{d_item.name}", 0, round(dst.st_mtime), dst.st_size))
-                                                    except Exception:
+                                                                    try:
+                                                                        if not d_item.name.startswith(".") and d_item.is_file():
+                                                                            if Path(d_item.name).suffix.lower() in AUDIO_EXTENSIONS:
+                                                                                dst = d_item.stat()
+                                                                                entries.append((entry.name, f"{sub.name}/{item.name}/{d_item.name}", 0, round(dst.st_mtime), dst.st_size))
+                                                                    except (FileNotFoundError, PermissionError, OSError):
+                                                                        pass
+                                                    except (FileNotFoundError, PermissionError, OSError):
                                                         pass
                                         elif sub.is_file():
                                             if Path(sub.name).suffix.lower() in AUDIO_EXTENSIONS:
                                                 sub_st = sub.stat()
                                                 entries.append((entry.name, sub.name, 0, round(sub_st.st_mtime), sub_st.st_size))
-                                    except Exception:
+                                    except (FileNotFoundError, PermissionError, OSError):
                                         pass
                         elif entry.is_file():
                             if Path(entry.name).suffix.lower() in AUDIO_EXTENSIONS:
                                 st = entry.stat()
                                 entries.append((entry.name, "", 0, round(st.st_mtime), st.st_size))
-                    except Exception:
+                    except (FileNotFoundError, PermissionError, OSError):
                         pass
-        except Exception:
+        except (FileNotFoundError, PermissionError, OSError):
             return None
         entries.sort()
         return tuple(entries)
@@ -1359,83 +1552,91 @@ class LibraryWatcher(threading.Thread):
         Retourne (lib_changed, temp_changed).
         Un changement uniquement dans temp_downloads déclenche _global_temp_updated_callback
         sans jamais déclencher _global_library_updated_callback.
-        Si suspend_library_watcher() est actif, le cycle est immédiatement court-circuité.
+        Si suspend_library_watcher() est actif ou qu'un poll est déjà en cours, le cycle est immédiatement court-circuité.
         """
         if is_library_watcher_suspended():
             return False, False
+        if not self._poll_lock.acquire(blocking=False):
+            return False, False
 
-        lib_changed = False
-        temp_changed = False
-
-        # 1. Surveillance de la Collection musicale
-        lib_dir = config.library_dir
-        if lib_dir and os.path.isdir(lib_dir):
-            target_path = Path(lib_dir)
-            sig = self.compute_signature(target_path)
-
+        try:
             if is_library_watcher_suspended():
                 return False, False
 
-            if self._last_signature is None:
-                self._last_signature = sig
-                # Réconciliation proactive au démarrage : vérifier si des fichiers ont été ajoutés/supprimés hors ligne.
-                prev_cnt = len(library_indexer.albums)
-                scan_res = library_indexer.scan(force=False, custom_dir=str(target_path))
-                new_cnt = scan_res.get("albums_count", len(library_indexer.albums))
-                if new_cnt != prev_cnt:
-                    logger.info(f"Réconciliation hors-ligne au démarrage : {prev_cnt} -> {new_cnt} album(s).")
-                    if _global_library_updated_callback:
-                        try:
-                            _global_library_updated_callback()
-                        except Exception:
-                            pass
-                # Exécuter aussi une vérification d'auto-organisation silencieuse si nécessaire
-                synchronize_collection(target_path, is_automatic=True)
-                self._last_signature = self.compute_signature(target_path)
-            elif sig is not None and sig != self._last_signature:
-                if settle_delay:
-                    is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
-                    if not is_deletion:
-                        time.sleep(1.2)
-                    else:
-                        time.sleep(0.1)
+            lib_changed = False
+            temp_changed = False
+
+            # 1. Surveillance de la Collection musicale
+            lib_dir = config.library_dir
+            if lib_dir and os.path.isdir(lib_dir):
+                target_path = Path(lib_dir)
+                sig = self.compute_signature(target_path)
+
                 if is_library_watcher_suspended():
                     return False, False
-                lib_changed = True
-                is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
-                logger.info(f"Changement détecté dans la collection musicale (suppression={is_deletion})...")
 
-                res = synchronize_collection(target_path, is_automatic=True)
-                if res.get("status") != "in_progress":
+                if self._last_signature is None:
+                    self._last_signature = sig
+                    # Réconciliation proactive au démarrage : vérifier si des fichiers ont été ajoutés/supprimés hors ligne.
+                    prev_cnt = len(library_indexer.albums)
+                    scan_res = library_indexer.scan(force=False, custom_dir=str(target_path))
+                    new_cnt = scan_res.get("albums_count", len(library_indexer.albums))
+                    if new_cnt != prev_cnt:
+                        logger.info(f"Réconciliation hors-ligne au démarrage : {prev_cnt} -> {new_cnt} album(s).")
+                        if _global_library_updated_callback:
+                            try:
+                                _global_library_updated_callback()
+                            except Exception:
+                                pass
+                    # Exécuter aussi une vérification d'auto-organisation silencieuse si nécessaire
+                    synchronize_collection(target_path, is_automatic=True)
                     self._last_signature = self.compute_signature(target_path)
+                elif sig is not None and sig != self._last_signature:
+                    if settle_delay:
+                        is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
+                        delay_s = 0.1 if is_deletion else 1.2
+                        if self._stop_event.wait(timeout=delay_s):
+                            return False, False
+                    if is_library_watcher_suspended():
+                        return False, False
+                    lib_changed = True
+                    is_deletion = bool(self._last_signature is not None and len(sig) < len(self._last_signature))
+                    logger.info(f"Changement détecté dans la collection musicale (suppression={is_deletion})...")
 
-        # 2. Surveillance du Dossier Temporaire / Sas de Téléchargement de l'Atelier
-        temp_dir = getattr(config, "temp_download_dir", None) or getattr(config, "temp_dir", None)
-        if temp_dir and os.path.isdir(temp_dir):
-            target_temp = Path(temp_dir)
-            temp_sig = self.compute_signature(target_temp)
-            if self._last_temp_signature is None:
-                self._last_temp_signature = temp_sig
-            elif temp_sig != self._last_temp_signature:
-                temp_changed = True
-                logger.info("Changement externe détecté dans le dossier temporaire (temp_downloads)...")
-                self._last_temp_signature = temp_sig
-                cb = _global_temp_updated_callback if _global_temp_updated_callback is not None else _global_library_updated_callback
-                if cb:
-                    try:
-                        cb()
-                    except Exception:
-                        pass
+                    res = synchronize_collection(target_path, is_automatic=True)
+                    if res.get("status") != "in_progress":
+                        self._last_signature = self.compute_signature(target_path)
 
-        return lib_changed, temp_changed
+            # 2. Surveillance du Dossier Temporaire / Sas de Téléchargement de l'Atelier
+            temp_dir = getattr(config, "temp_download_dir", None) or getattr(config, "temp_dir", None)
+            if temp_dir and os.path.isdir(temp_dir):
+                target_temp = Path(temp_dir)
+                temp_sig = self.compute_signature(target_temp)
+                if self._last_temp_signature is None:
+                    self._last_temp_signature = temp_sig
+                elif temp_sig != self._last_temp_signature:
+                    temp_changed = True
+                    logger.info("Changement externe détecté dans le dossier temporaire (temp_downloads)...")
+                    self._last_temp_signature = temp_sig
+                    cb = _global_temp_updated_callback if _global_temp_updated_callback is not None else _global_library_updated_callback
+                    if cb:
+                        try:
+                            cb()
+                        except Exception:
+                            pass
+
+            return lib_changed, temp_changed
+        finally:
+            self._poll_lock.release()
 
     def run(self):
         logger.info(f"Démarrage du moniteur d'arrière-plan de collection (intervalle: {self.check_interval}s).")
-        # Attendre 2 secondes au démarrage initial pour laisser le serveur et l'indexation s'initialiser
-        time.sleep(2.0)
+        # Attendre 2 secondes au démarrage initial (interrompable immédiatement par stop())
+        if self._stop_event.wait(timeout=2.0):
+            return
 
         stable_cycles = 0
-        while self._running:
+        while not self._stop_event.is_set():
             had_change = False
             try:
                 lib_changed, temp_changed = self.poll_once(settle_delay=True)
@@ -1458,12 +1659,9 @@ class LibraryWatcher(threading.Thread):
             else:
                 current_interval = self.check_interval
 
-            # Veille non bloquante par tranches de 0.5s pour réactivité à l'arrêt
-            sleep_slices = max(1, int(current_interval / 0.5))
-            for _ in range(sleep_slices):
-                if not self._running:
-                    break
-                time.sleep(0.5)
+            # Veille interrompable instantanément par stop()
+            if self._stop_event.wait(timeout=current_interval):
+                break
 
 # Instance singleton du moniteur
 library_watcher = LibraryWatcher()
