@@ -261,6 +261,8 @@ class AppConfig(BaseModel):
     max_audio_quality_when_signed: bool = True
     # Langue de l'interface ("auto", "fr", "en")
     language: str = "auto"
+    # Guide de découverte interactif au démarrage v8.0 (débrayable par l'utilisateur)
+    show_startup_guide: bool = True
     # Codes pays configurables pour les Radios Web (ordre d'affichage des pilules)
     radio_country_codes: List[str] = ["FR", "BE", "CH", "CA", "GB", "US"]
     # Préférences du Mode « Mix local » (auto-queue intelligente 100 % hors-ligne)

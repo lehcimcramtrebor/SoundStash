@@ -86,6 +86,7 @@ async def get_configuration():
         "remote_enabled": getattr(config, "remote_enabled", False),
         "remote_port": getattr(config, "remote_port", 8766),
         "language": getattr(config, "language", "auto"),
+        "show_startup_guide": getattr(config, "show_startup_guide", True),
         "radio_country_codes": getattr(config, "radio_country_codes", ["FR", "BE", "CH", "CA", "GB", "US"]),
         "local_mix_default_profile": getattr(config, "local_mix_default_profile", "balanced"),
         "local_mix_prefetch_threshold": getattr(config, "local_mix_prefetch_threshold", 3),
@@ -168,6 +169,8 @@ async def update_configuration(req: UpdateConfigRequest):
             pass
     if req.language is not None and req.language.strip().lower() in ("auto", "fr", "en"):
         config.language = req.language.strip().lower()
+    if req.show_startup_guide is not None:
+        config.show_startup_guide = bool(req.show_startup_guide)
     if req.radio_country_codes is not None:
         config.radio_country_codes = [c.strip().upper() for c in req.radio_country_codes if c and c.strip()]
     if req.local_mix_default_profile is not None and req.local_mix_default_profile.strip().lower() in ("faithful", "balanced", "rediscovery"):

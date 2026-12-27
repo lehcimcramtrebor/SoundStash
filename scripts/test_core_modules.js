@@ -544,6 +544,86 @@ app.whenReady().then(async () => {
                 pass: desktopSettingsOk && compactSettingsOk,
                 details: (desktopSettingsOk && compactSettingsOk) ? '' : JSON.stringify({ s1024, s1440, s2560, s760 })
             });
+
+            // Mesures géométriques multi-résolutions du Manuel v8.0 (#user-guide-modal) et du Guide de découverte (#startup-guide-modal)
+            const measureDocsModalsAtViewport = async (w, h) => {
+                await setViewportForTest(w, h);
+                return await win.webContents.executeJavaScript(`(async () => {
+                    window.openUserGuideModal();
+                    await new Promise(r => setTimeout(r, 50));
+                    const ug = document.getElementById('user-guide-modal');
+                    const ugNav = document.getElementById('user-guide-sidebar');
+                    const ugBody = document.getElementById('user-guide-content');
+                    const ugFooter = ug ? ug.querySelector('.user-guide-footer') : null;
+                    const ugBtns = ugNav ? Array.from(ugNav.querySelectorAll('.guide-nav-item')) : [];
+                    const ugR = ug ? ug.getBoundingClientRect() : null;
+                    const ugNavR = ugNav ? ugNav.getBoundingClientRect() : null;
+                    const ugBodyR = ugBody ? ugBody.getBoundingClientRect() : null;
+                    const ugFooterR = ugFooter ? ugFooter.getBoundingClientRect() : null;
+                    const ugOverflow = (document.documentElement.scrollWidth > window.innerWidth + 1) ||
+                        (ugBody ? ugBody.scrollWidth > ugBody.clientWidth + 2 : false);
+                    const ugTrunc = ugBtns.filter(b => {
+                        const sp = b.querySelector('span:not(.ui-icon)');
+                        return (b.scrollWidth > b.clientWidth + 1) || (sp && sp.scrollWidth > sp.clientWidth + 1);
+                    }).length;
+                    window.closeUserGuideModal();
+                    await new Promise(r => setTimeout(r, 40));
+
+                    window.openStartupGuideModal(0);
+                    await new Promise(r => setTimeout(r, 50));
+                    const sg = document.getElementById('startup-guide-modal');
+                    const sgBody = document.getElementById('startup-guide-body');
+                    const sgFooter = sg ? sg.querySelector('.startup-guide-footer') : null;
+                    let sgOverflow = false;
+                    for (let i = 0; i < 6; i++) {
+                        window.goToStartupGuideSlide(i);
+                        if (document.documentElement.scrollWidth > window.innerWidth + 1) sgOverflow = true;
+                        if (sgBody && sgBody.scrollWidth > sgBody.clientWidth + 2) sgOverflow = true;
+                    }
+                    const sgR = sg ? sg.getBoundingClientRect() : null;
+                    const sgFooterR = sgFooter ? sgFooter.getBoundingClientRect() : null;
+                    window.closeStartupGuideModal();
+
+                    return {
+                        innerW: window.innerWidth,
+                        innerH: window.innerHeight,
+                        ugOverflow,
+                        ugTrunc,
+                        ugRect: ugR ? { left: Math.round(ugR.left), right: Math.round(ugR.right), width: Math.round(ugR.width) } : null,
+                        ugNavRect: ugNavR ? { right: Math.round(ugNavR.right), bottom: Math.round(ugNavR.bottom) } : null,
+                        ugBodyRect: ugBodyR ? { left: Math.round(ugBodyR.left), top: Math.round(ugBodyR.top) } : null,
+                        ugFooterBottom: ugFooterR ? Math.round(ugFooterR.bottom) : 0,
+                        sgOverflow,
+                        sgRect: sgR ? { left: Math.round(sgR.left), right: Math.round(sgR.right), width: Math.round(sgR.width) } : null,
+                        sgFooterBottom: sgFooterR ? Math.round(sgFooterR.bottom) : 0
+                    };
+                })()`);
+            };
+
+            const d1024 = await measureDocsModalsAtViewport(1024, 768);
+            const d1440 = await measureDocsModalsAtViewport(1440, 900);
+            const d2560 = await measureDocsModalsAtViewport(2560, 1080);
+            const d760 = await measureDocsModalsAtViewport(760, 768);
+
+            const docsDesktopOk = [d1024, d1440, d2560].every(d =>
+                d.ugRect && d.ugRect.width <= 1100 &&
+                Math.abs(d.ugRect.left - (d.innerW - d.ugRect.right)) <= 30 &&
+                d.ugNavRect && d.ugBodyRect && d.ugBodyRect.left >= d.ugNavRect.right - 2 &&
+                d.ugTrunc === 0 && !d.ugOverflow && d.ugFooterBottom <= d.innerH &&
+                d.sgRect && d.sgRect.width <= 900 &&
+                Math.abs(d.sgRect.left - (d.innerW - d.sgRect.right)) <= 30 &&
+                !d.sgOverflow && d.sgFooterBottom <= d.innerH
+            );
+            const docsCompactOk = Boolean(
+                d760.ugNavRect && d760.ugBodyRect &&
+                d760.ugBodyRect.top >= d760.ugNavRect.bottom - 2 &&
+                !d760.ugOverflow && !d760.sgOverflow
+            );
+            testResults.push({
+                name: 'Manuel v8.0 & Guide de découverte Responsive (760, 1024, 1440, 2560) — Centrés, 0 troncature sommaire, 0 overflow & empilé <=820px',
+                pass: docsDesktopOk && docsCompactOk,
+                details: (docsDesktopOk && docsCompactOk) ? '' : JSON.stringify({ d1024, d1440, d2560, d760 })
+            });
         } finally {
             await restoreViewportAfterTest();
         }

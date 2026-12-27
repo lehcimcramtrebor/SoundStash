@@ -1947,6 +1947,9 @@ async function loadConfiguration() {
         }
         refreshYtDlpStatus();
         refreshCookiesStatus();
+        if (typeof window.onStartupConfigLoadedForGuides === "function") {
+            window.onStartupConfigLoadedForGuides(data);
+        }
     } catch (err) {
         console.error("Erreur chargement configuration:", err);
     }

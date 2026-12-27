@@ -262,6 +262,41 @@ class TestPersistenceAndSyncHardening(unittest.TestCase):
         self.assertFalse(watcher.is_alive(), "Le thread LibraryWatcher doit s'arrêter proprement")
         self.assertLess(elapsed, 1.0, "L'arrêt du watcher doit être quasi-instantané")
 
+    def test_09_show_startup_guide_default_persistence_and_api_roundtrip(self):
+        import asyncio
+        from backend import config as cfg_mod
+        from backend.routers import system_router
+        from backend.schemas import UpdateConfigRequest
+
+        fresh_default = cfg_mod.AppConfig()
+        self.assertTrue(fresh_default.show_startup_guide, "show_startup_guide doit valoir True par défaut")
+
+        isolated_cfg_file = self.root / "isolated_config.json"
+        orig_cfg_file = cfg_mod.CONFIG_FILE
+        orig_show_val = getattr(cfg_mod.config, "show_startup_guide", True)
+        try:
+            cfg_mod.CONFIG_FILE = isolated_cfg_file
+            cfg_mod.config.show_startup_guide = True
+            cfg_mod.save_config(cfg_mod.config)
+
+            initial_get = asyncio.run(system_router.get_configuration())
+            self.assertIs(initial_get.get("show_startup_guide"), True)
+
+            upd_res = asyncio.run(
+                system_router.update_configuration(UpdateConfigRequest(show_startup_guide=False))
+            )
+            self.assertTrue(upd_res.get("success"))
+            self.assertIs(upd_res["config"]["show_startup_guide"], False)
+
+            reloaded = cfg_mod.load_config()
+            self.assertIs(reloaded.show_startup_guide, False)
+
+            after_get = asyncio.run(system_router.get_configuration())
+            self.assertIs(after_get.get("show_startup_guide"), False)
+        finally:
+            cfg_mod.CONFIG_FILE = orig_cfg_file
+            cfg_mod.config.show_startup_guide = orig_show_val
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

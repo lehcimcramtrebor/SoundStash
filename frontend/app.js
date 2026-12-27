@@ -54,6 +54,7 @@ document.addEventListener("DOMContentLoaded", () => {
     setupUserPlaylists();
     setupUserGuideModal();
     setupWelcomeWizard();
+    if (typeof setupStartupGuideModal === "function") setupStartupGuideModal();
     setupSleepTimerModal();
     if (window.PartyLock) window.PartyLock.init();
     if (window.CollectionEditMode) window.CollectionEditMode.init();

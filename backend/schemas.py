@@ -154,6 +154,7 @@ class UpdateConfigRequest(BaseModel):
     remote_guest_jukebox_only: Optional[bool] = None
     remote_guest_max_queue: Optional[int] = None
     language: Optional[str] = None
+    show_startup_guide: Optional[bool] = None
     radio_country_codes: Optional[List[str]] = None
     local_mix_default_profile: Optional[str] = None
     local_mix_prefetch_threshold: Optional[int] = None

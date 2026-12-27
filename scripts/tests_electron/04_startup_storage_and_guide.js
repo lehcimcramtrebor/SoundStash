@@ -286,27 +286,24 @@
             }
         }
 
-        // 31. Vérification Manuel Utilisateur & Assistant d'accueil (9 sections alignées FR/EN, 0 #00f0ff, SVG hydratés)
+        // 31. Vérification Manuel Utilisateur v8.0 & Assistant d'accueil (6 sections alignées FR/EN, 0 #00f0ff, SVG hydratés)
         const guideModal = document.getElementById("user-guide-modal-backdrop");
         const wizardModal = document.getElementById("welcome-wizard-backdrop");
         const guideContent = document.getElementById("user-guide-content");
         const guideNavBtns = Array.from(document.querySelectorAll("#user-guide-modal-backdrop .guide-nav-item[data-guide-target]"));
 
         const expectedGuideIds = [
-            "guide-sec-principles",
-            "guide-sec-sync",
-            "guide-sec-downloads",
+            "guide-sec-collection",
+            "guide-sec-audio",
             "guide-sec-workshop",
-            "guide-sec-playlists",
-            "guide-sec-radios",
-            "guide-sec-ambient",
-            "guide-sec-partylock",
-            "guide-sec-shortcuts"
+            "guide-sec-usb",
+            "guide-sec-remote",
+            "guide-sec-maintenance"
         ];
         const actualNavTargets = guideNavBtns.map((b) => b.getAttribute("data-guide-target"));
         assert(
-            "Manuel Utilisateur : barre latérale alignée sur les 9 sections attendues",
-            actualNavTargets.length === 9 && expectedGuideIds.every((id, idx) => actualNavTargets[idx] === id),
+            "Manuel Utilisateur v8.0 : barre latérale alignée sur les 6 sections attendues",
+            actualNavTargets.length === 6 && expectedGuideIds.every((id, idx) => actualNavTargets[idx] === id),
             `targets=${JSON.stringify(actualNavTargets)}`
         );
 
@@ -335,9 +332,9 @@
                 const backFrHydrated = backFrIcons.length > 0 && backFrIcons.every((el) => Boolean(el.querySelector("svg")));
 
                 assert(
-                    "Manuel Utilisateur : ancres guide-sec-* et icônes SVG 100 % synchronisées en FR et en EN",
+                    "Manuel Utilisateur v8.0 : ancres guide-sec-* et icônes SVG 100 % synchronisées en FR et en EN",
                     frAllTargetsExist && enAllTargetsExist && frIconsHydrated && enIconsHydrated && backFrHydrated
-                        && enFirstNavText.includes("Principles"),
+                        && enFirstNavText.includes("Collection"),
                     `frTargets=${frAllTargetsExist}, enTargets=${enAllTargetsExist}, frSvg=${frIconsHydrated}, enSvg=${enIconsHydrated}, backFrSvg=${backFrHydrated}, enNav0=${enFirstNavText}`
                 );
 

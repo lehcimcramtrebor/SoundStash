@@ -1,4 +1,4 @@
-    <!-- MODALE ASSISTANT D'ACCUEIL & DÉMARRAGE RAPIDE -->
+    <!-- MODALE ASSISTANT D'ACCUEIL & DÉMARRAGE RAPIDE (PREMIÈRE CONFIGURATION DES DOSSIERS) -->
     <div id="welcome-wizard-backdrop" class="modal-backdrop welcome-wizard-backdrop" style="display: none;">
         <div class="modal-dialog welcome-wizard-dialog">
             <div class="welcome-wizard-header">
@@ -103,7 +103,7 @@
                                 <span class="ui-icon" data-ui-icon="book" data-ui-icon-size="16"></span>
                                 <span>Besoin de documentation détaillée ?</span>
                             </h4>
-                            <p class="welcome-wizard-manual-desc">Le manuel grand écran (90%) détaille chaque module, les raccourcis clavier et la synchronisation portable.</p>
+                            <p class="welcome-wizard-manual-desc">Le manuel complet détaille chaque module v8.0, l'Export USB v2, la Télécommande Jukebox et les raccourcis clavier.</p>
                         </div>
                         <button type="button" id="btn-wizard-open-manual" class="btn btn-secondary btn-sm btn-wizard-accent">
                             <span class="ui-icon" data-ui-icon="book" data-ui-icon-size="14"></span>
@@ -125,262 +125,684 @@
         </div>
     </div>
 
-    <!-- MODALE DU GRAND GUIDE & MANUEL D'UTILISATION (90vw x 88vh) -->
+    <!-- MODALE DU MANUEL UTILISATEUR SOUNDSTASH v8.0 (BARRE LATÉRALE FIXE & RESPONSIVE) -->
     <div id="user-guide-modal-backdrop" class="modal-backdrop" style="display: none;">
-        <div class="modal-dialog user-guide-dialog">
+        <div id="user-guide-modal" class="modal-dialog modal-content user-guide-dialog" role="dialog" aria-modal="true" aria-labelledby="user-guide-modal-title">
             <div class="user-guide-header">
                 <div class="user-guide-title-box">
                     <div class="user-guide-icon-badge">
-                        <span class="ui-icon" data-ui-icon="book" data-ui-icon-size="20"></span>
+                        <span class="ui-icon" data-ui-icon="book" data-ui-icon-size="20" aria-hidden="true"></span>
                     </div>
                     <div>
-                        <h2 class="user-guide-title">Manuel d'Utilisation &amp; Architecture SoundStash</h2>
-                        <p class="user-guide-subtitle">Guide complet des fonctionnalités : Lecteur haute fidélité, Stockage portable .soundstash, Session YouTube intégrée et Atelier</p>
+                        <h2 id="user-guide-modal-title" class="user-guide-title" data-i18n="manual.modal.title">Manuel Utilisateur SoundStash v8.0</h2>
+                        <p class="user-guide-subtitle" data-i18n="manual.modal.subtitle">Collection musicale, audio haute fidélité, Atelier, Export USB v2, Télécommande Jukebox et maintenance</p>
                     </div>
                 </div>
-                <button type="button" class="modal-close-icon-btn" id="close-user-guide-btn" title="Fermer le manuel (Échap)">&times;</button>
+                <button type="button" class="modal-close-icon-btn" id="close-user-guide-btn" data-i18n-title="manual.modal.closeTitle" title="Fermer le manuel (Échap)">&times;</button>
             </div>
             <div class="user-guide-body">
-                <nav class="user-guide-sidebar">
-                    <button type="button" class="guide-nav-item active" data-guide-target="guide-sec-principles">
-                        <span class="ui-icon" data-ui-icon="layers" data-ui-icon-size="16"></span>
-                        <span>Principes &amp; Interface</span>
+                <nav class="user-guide-sidebar" id="user-guide-sidebar" aria-label="Sommaire du manuel">
+                    <button type="button" class="guide-nav-item active" data-guide-target="guide-sec-collection">
+                        <span class="ui-icon" data-ui-icon="collection" data-ui-icon-size="16" aria-hidden="true"></span>
+                        <span data-i18n="manual.nav.collection">Collection &amp; Playlists</span>
                     </button>
-                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-sync">
-                        <span class="ui-icon" data-ui-icon="save" data-ui-icon-size="16"></span>
-                        <span>Stockage Portable &amp; Sync</span>
-                    </button>
-                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-downloads">
-                        <span class="ui-icon" data-ui-icon="import" data-ui-icon-size="16"></span>
-                        <span>Session YouTube &amp; Téléchargements</span>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-audio">
+                        <span class="ui-icon" data-ui-icon="volume" data-ui-icon-size="16" aria-hidden="true"></span>
+                        <span data-i18n="manual.nav.audio">Audio &amp; Ambiance</span>
                     </button>
                     <button type="button" class="guide-nav-item" data-guide-target="guide-sec-workshop">
-                        <span class="ui-icon" data-ui-icon="workshop" data-ui-icon-size="16"></span>
-                        <span>Atelier, Tags &amp; Export</span>
+                        <span class="ui-icon" data-ui-icon="workshop" data-ui-icon-size="16" aria-hidden="true"></span>
+                        <span data-i18n="manual.nav.workshop">Atelier SoundStash</span>
                     </button>
-                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-playlists">
-                        <span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="16"></span>
-                        <span>Playlists &amp; Mix Local</span>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-usb">
+                        <span class="ui-icon" data-ui-icon="usb" data-ui-icon-size="16" aria-hidden="true"></span>
+                        <span data-i18n="manual.nav.usb">Export USB &amp; Autoradio</span>
                     </button>
-                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-radios">
-                        <span class="ui-icon" data-ui-icon="radios" data-ui-icon-size="16"></span>
-                        <span>Radios Web &amp; Direct</span>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-remote">
+                        <span class="ui-icon" data-ui-icon="smartphone" data-ui-icon-size="16" aria-hidden="true"></span>
+                        <span data-i18n="manual.nav.remote">Télécommande &amp; Jukebox</span>
                     </button>
-                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-ambient">
-                        <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="16"></span>
-                        <span>Mode Ambiance &amp; Sortie Audio</span>
-                    </button>
-                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-partylock">
-                        <span class="ui-icon" data-ui-icon="partyLock" data-ui-icon-size="16"></span>
-                        <span>Mode Soirée &amp; Mises à jour</span>
-                    </button>
-                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-shortcuts">
-                        <span class="ui-icon" data-ui-icon="keyboard" data-ui-icon-size="16"></span>
-                        <span>Navigation &amp; Raccourcis</span>
+                    <button type="button" class="guide-nav-item" data-guide-target="guide-sec-maintenance">
+                        <span class="ui-icon" data-ui-icon="shield" data-ui-icon-size="16" aria-hidden="true"></span>
+                        <span data-i18n="manual.nav.maintenance">Paramètres &amp; Maintenance</span>
                     </button>
                 </nav>
                 <main class="user-guide-content" id="user-guide-content">
-                    <!-- SECTION 1 : PRINCIPES & INTERFACE -->
-                    <section class="guide-section" id="guide-sec-principles">
-                        <h2><span class="ui-icon" data-ui-icon="layers" data-ui-icon-size="22"></span><span>1. Principes &amp; Interface</span></h2>
-                        <p><strong>SoundStash</strong> est une station musicale et vidéo 100 % autonome fonctionnant en local sur Windows, structurée autour de deux espaces complémentaires et d'une esthétique unifiée Sombre / Clair.</p>
+                    <!-- SECTION 1 : PRISE EN MAIN & COLLECTION MUSICALE -->
+                    <section class="guide-section" id="guide-sec-collection">
+                        <h2><span class="ui-icon" data-ui-icon="collection" data-ui-icon-size="22"></span><span>1. Prise en main &amp; Collection Musicale</span></h2>
+                        <p><strong>SoundStash v8.0</strong> est votre station musicale et vidéo 100 % autonome sous Windows : vos fichiers restent chez vous, indexés instantanément et organisés sans effort.</p>
 
                         <div class="guide-grid-2">
                             <div class="guide-card guide-card-accent">
-                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="nowPlaying" data-ui-icon-size="17"></span><span>Sanctuaire Lecteur</span></div>
-                                <p>Espace d'écoute dédié sans risque de fausse manipulation : navigation par <strong>Albums</strong>, <strong>Tout</strong>, <strong>Artistes</strong>, <strong>Genres</strong>, <strong>Clips</strong>, <strong>Concerts</strong>, <strong>Playlists</strong> et <strong>Radios</strong>, avec recherche unifiée instantanée.</p>
+                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="17"></span><span>Dossier Maître &amp; Surveillance Tag-First</span></div>
+                                <p>Les tags internes de vos morceaux gouvernent votre arborescence (<code>Artiste / Album / NN Titre</code>). La surveillance continue range automatiquement les ajouts, normalise les pochettes en plein carré 1:1 et garde les clips 16:9 séparés dans leur dossier dédié.</p>
                             </div>
                             <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="workshop" data-ui-icon-size="17"></span><span>Tiroir Atelier (Shift + W)</span></div>
-                                <p>Tiroir escamotable organisé en 4 onglets : <strong>Rechercher</strong> (avec pré-écoute sans fermer l'Atelier), <strong>Télécharger</strong>, <strong>Sas &amp; Éditeur</strong> (ruban visuel, tags Kid3-CLI et intégration en 1 clic dans Ma Collection) et <strong>Export USB / Externe</strong>.</p>
+                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="17"></span><span>Playlists Portables Synchronisées</span></div>
+                                <p>Dès que votre Dossier Maître est configuré, vos playlists (<code>.soundstash/playlists/</code>), statistiques d'écoute et radios favorites sont enregistrées directement dans votre bibliothèque avec des chemins relatifs (<code>@library/...</code> et <code>@video/...</code>).</p>
                             </div>
                         </div>
-
-                        <ul>
-                            <li><strong>Thèmes Sombre &amp; Clair :</strong> bascule instantanée via l'icône soleil/lune de l'en-tête ou <code>Shift + D</code>, avec contrastes calibrés sur l'ensemble des vues et modales.</li>
-                            <li><strong>Mode Édition Collection :</strong> activez l'interrupteur d'édition dans le lecteur pour renommer un artiste/genre, retagger un album, réordonner des pistes ou envoyer un élément vers la <strong>Corbeille Windows réversible</strong> (aucune suppression définitive).</li>
-                            <li><strong>Séparation Audio &amp; Vidéo :</strong> les albums studio, les singles (<code>Singles &amp; Rips</code>), les concerts (<code>Artiste/Concerts</code>) et les clips 16:9 restent strictement compartimentés.</li>
-                        </ul>
-                    </section>
-
-                    <!-- SECTION 2 : STOCKAGE PORTABLE & SURVEILLANCE CONTINUE -->
-                    <section class="guide-section" id="guide-sec-sync">
-                        <h2><span class="ui-icon" data-ui-icon="save" data-ui-icon-size="22"></span><span>2. Stockage Portable .soundstash/ &amp; Surveillance Continue</span></h2>
-                        <p>Dans SoundStash, les métadonnées internes des fichiers (<strong>Vérité Tag-First</strong>) gouvernent l'arborescence disque, et vos données personnelles suivent directement votre bibliothèque.</p>
 
                         <div class="guide-callout guide-callout-info">
-                            <strong>Dossier Portable <code>&lt;library_dir&gt;/.soundstash/</code> :</strong> dès qu'un dossier maître de collection est configuré, vos <strong>playlists</strong>, <strong>statistiques d'écoute</strong> et <strong>radios perso/favoris</strong> y sont sauvegardées automatiquement. Les données liées à la machine (<code>config.json</code>, <code>cookies.txt</code>, caches) restent en local sur chaque PC.
+                            <strong>Portabilité totale :</strong> déplacez votre disque musical sur un second PC ou synchronisez-le via Google Drive / OneDrive — vos playlists hybrides (audio + clips), vos Smart Playlists auto-actualisées et votre historique vous suivent immédiatement, même si la lettre de lecteur change.
                         </div>
 
-                        <div class="guide-grid-2">
-                            <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="globe" data-ui-icon-size="17"></span><span>Portabilité Multi-PC &amp; Cloud</span></div>
-                                <p>Les pistes et pochettes sont enregistrées avec des chemins relatifs (<code>@library/...</code> et <code>@video/...</code>) et des écritures atomiques compatibles Google Drive / OneDrive / disque externe, même si la lettre de lecteur change entre deux PC.</p>
-                            </div>
-                            <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="sync" data-ui-icon-size="17"></span><span>Migration Sûre &amp; Surveillance</span></div>
-                                <p>Migration initiale 100 % non destructive (copie sans supprimer les anciens fichiers locaux et sans écraser un <code>.soundstash/</code> existant). En parallèle, <code>LibraryWatcher</code> range les fichiers en vrac, réaligne les dossiers déplacés et ignore <code>.soundstash/</code>.</p>
-                            </div>
-                        </div>
+                        <ul>
+                            <li><strong>Recherche rapide &amp; filtres :</strong> parcourez votre collection par <strong>Albums</strong>, <strong>Tout</strong>, <strong>Artistes</strong>, <strong>Genres</strong>, <strong>Clips</strong>, <strong>Concerts</strong>, <strong>Playlists</strong> ou <strong>Radios</strong>, et tapez quelques lettres dans la barre supérieure pour filtrer instantanément titres, albums et vidéos.</li>
+                            <li><strong>Navigation naturelle :</strong> utilisez le bouton <em>Précédent</em> de votre souris ou <code>Backspace</code> pour remonter d'un album vers votre filtre précédent, et <code>Shift + D</code> pour basculer entre thème Sombre et thème Clair.</li>
+                            <li><strong>Mode Édition sécurisé :</strong> activez le Mode Édition pour renommer un artiste, harmoniser un genre ou réordonner un album ; toute suppression passe exclusivement par la <strong>Corbeille Windows réversible</strong>.</li>
+                        </ul>
                     </section>
 
-                    <!-- SECTION 3 : SESSION YOUTUBE, RECHERCHE & TÉLÉCHARGEMENTS -->
-                    <section class="guide-section" id="guide-sec-downloads">
-                        <h2><span class="ui-icon" data-ui-icon="import" data-ui-icon-size="22"></span><span>3. Session YouTube, Recherche &amp; Téléchargements Studio</span></h2>
-                        <p>Connectez votre compte YouTube sans extension tierce pour débloquer les flux audio haute fidélité (AAC 256 kbps) et éviter les blocages anti-bot.</p>
+                    <!-- SECTION 2 : LECTURE, AUDIO & MODE AMBIANCE -->
+                    <section class="guide-section" id="guide-sec-audio">
+                        <h2><span class="ui-icon" data-ui-icon="volume" data-ui-icon-size="22"></span><span>2. Lecture, Audio &amp; Mode Ambiance</span></h2>
+                        <p>Le moteur audio v8.0 assure une écoute fluide, homogène et immersive, aussi bien sur vos albums studio que sur vos lives, radios et clips vidéo.</p>
 
                         <div class="guide-grid-2">
                             <div class="guide-card guide-card-accent">
-                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="key" data-ui-icon-size="17"></span><span>Connexion Intégrée &amp; Auto-Refresh</span></div>
-                                <p>Dans <strong>Paramètres → Système</strong>, cliquez sur <em>Se connecter à YouTube</em> : SoundStash ouvre votre navigateur installé (Chrome, Edge ou Brave) dans un profil isolé sécurisé et synchronise la session automatiquement. Les cookies expirés sont renouvelés en arrière-plan au démarrage, en 1 clic, ou automatiquement pendant un téléchargement <code>yt-dlp</code>.</p>
+                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="activity" data-ui-icon-size="17"></span><span>Fondu doux, Gapless &amp; ReplayGain / LUFS</span></div>
+                                <p>Profitez d'un <strong>fondu doux</strong> (0,5 s) lors de vos changements manuels, d'une lecture <strong>Gapless sans blanc</strong> entre deux pistes consécutives d'un concert ou d'un opéra rock, et d'une <strong>normalisation LUFS</strong> qui harmonise le volume d'un album à l'autre sans écrêtage.</p>
                             </div>
                             <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="target" data-ui-icon-size="17"></span><span>Recherche &amp; Reconstitution OST/BO</span></div>
-                                <p>Filtres par type/genre, mode <strong>Artiste strict</strong>, masquage des albums déjà possédés avec auto-pagination, enrichissement MusicBrainz / Apple Music et module de <strong>Reconstitution d'album</strong> détectant les trous de pistes et les bandes originales (OST / Score).</p>
+                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="rip" data-ui-icon-size="17"></span><span>Mix Local Hors-Ligne, Paroles &amp; Radios</span></div>
+                                <p>Lancez le <strong>Mix local</strong> (<code>L</code>, profils <em>Fidèle</em>, <em>Équilibré</em> ou <em>Redécouverte</em>) pour enchaîner automatiquement votre collection 100 % hors ligne, affichez les <strong>paroles synchronisées</strong> (<code>.lrc</code> ou tags intégrés) cliquables à la seconde près, ou rembobinez vos <strong>Radios Web</strong> jusqu'à 30 minutes.</p>
                             </div>
                         </div>
-
-                        <ul>
-                            <li><strong>Méthode manuelle conservée :</strong> l'accordéon <em>Méthode manuelle / avancée</em> permet toujours d'importer, tester ou supprimer un fichier <code>cookies.txt</code>.</li>
-                            <li><strong>Hub Vidéo &amp; Extraction Audio :</strong> téléchargement de clips MP4 jusqu'en 4K et extraction de la piste audio d'un clip ou concert vers la collection en 1 clic.</li>
-                        </ul>
-                    </section>
-
-                    <!-- SECTION 4 : ATELIER, SAS & ÉDITEUR ET EXPORT USB / EXTERNE -->
-                    <section class="guide-section" id="guide-sec-workshop">
-                        <h2><span class="ui-icon" data-ui-icon="workshop" data-ui-icon-size="22"></span><span>4. Atelier, Sas &amp; Éditeur et Export USB / Externe</span></h2>
-                        <p>Vérifiez vos albums dans le ruban visuel du sas temporaire et intégrez-les en 1 clic dans votre collection, ou préparez un export nomade vers clé USB et baladeur.</p>
 
                         <div class="guide-grid-2">
                             <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="edit" data-ui-icon-size="17"></span><span>Sas &amp; Éditeur (Intégration 1 clic)</span></div>
-                                <p>L'onglet <strong>Sas &amp; Éditeur</strong> réunit les albums en attente dans un ruban horizontal (statut <em>Prêt</em> ou <em>Piste manquante</em>), un sélecteur compact de type, une barre repliable <strong>Outils avancés</strong> (MusicBrainz, années officielles, colonnes expertes), l'édition par lot, l'intégration en 1 clic vers <strong>Ma Collection</strong> et l'<strong>Égaliseur DSP 10 bandes</strong> (<code>E</code>).</p>
+                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="17"></span><span>Mode Ambiance &amp; Hub Vidéos (VideoSync)</span></div>
+                                <p>Basculez en <strong>Mode Ambiance</strong> plein écran (<code>T</code>) parmi 5 univers visuels réactifs (<code>Shift + T</code>) avec anti-veille automatique pendant la lecture. Côté vidéo, <strong>VideoSync</strong> relie vos clips 16:9 à vos pistes et offre un Mode Cinéma avec halo lumineux.</p>
                             </div>
                             <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="export" data-ui-icon-size="17"></span><span>Export USB / Externe &amp; Baladeur</span></div>
-                                <p>L'onglet <strong>Export USB / Externe</strong> (indépendant de l'intégration collection) copie ou transcode (FFmpeg multi-cœurs : MP3, FLAC, AAC/M4A, OPUS) vos <strong>Albums</strong>, <strong>Playlists hybrides</strong> et <strong>Vidéos</strong> vers une clé USB, un autoradio ou un baladeur, avec dédoublonnage, arborescence au choix et fichier <code>.m3u8</code>.</p>
+                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="miniPlayer" data-ui-icon-size="17"></span><span>Mini-Lecteur, Sortie Audio &amp; Égaliseur</span></div>
+                                <p>Passez en <strong>Mini-lecteur flottant</strong> compact (toujours au premier plan), pilotez la lecture depuis l'aperçu de la barre des tâches Windows, ajustez l'<strong>Égaliseur 10 bandes</strong> (<code>E</code>) ou changez de sortie audio (casque, DAC USB, HDMI) à chaud.</p>
                             </div>
                         </div>
-                    </section>
-
-                    <!-- SECTION 5 : PLAYLISTS HYBRIDES, SMART PLAYLISTS & MIX LOCAL -->
-                    <section class="guide-section" id="guide-sec-playlists">
-                        <h2><span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="22"></span><span>5. Playlists Hybrides, Smart Playlists &amp; Mix Local</span></h2>
-                        <p>Combinez librement sélections manuelles, listes dynamiques et recommandation musicale 100 % hors-ligne.</p>
-
-                        <div class="guide-grid-2">
-                            <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="star" data-ui-icon-size="17"></span><span>Playlists Mixtes &amp; Intelligentes</span></div>
-                                <p>Mélangez pistes audio et clips vidéo 16:9 avec enchaînement fluide, pochettes vectorielles thématiques, bouton <strong>Exporter</strong> direct dans chaque fiche playlist et <strong>Smart Playlists</strong> auto-actualisées (Top écoutes, Genres, Décennies, Pépites non jouées).</p>
-                            </div>
-                            <div class="guide-card guide-card-accent">
-                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="rip" data-ui-icon-size="17"></span><span>Mode Mix Local (Hors-Ligne)</span></div>
-                                <p>Lancez un flux continu intelligent depuis l'icône Mix de n'importe quel titre ou depuis le tiroir de file d'attente (<code>L</code>). Trois profils disponibles — <strong>Fidèle</strong>, <strong>Équilibré</strong> et <strong>Redécouverte</strong> — analysent genres proches, époque, durée et historique d'écoute sans aucun appel réseau, tout en laissant la priorité à vos ajouts manuels.</p>
-                            </div>
-                        </div>
-                    </section>
-
-                    <!-- SECTION 6 : RADIOS WEB -->
-                    <section class="guide-section" id="guide-sec-radios">
-                        <h2><span class="ui-icon" data-ui-icon="radios" data-ui-icon-size="22"></span><span>6. Radios Web &amp; Contrôle du Direct</span></h2>
-                        <p>Écoutez des milliers de stations mondiales avec mise en mémoire tampon instantanée et reconnaissance des titres diffusés.</p>
-
-                        <ul>
-                            <li><strong>Annuaire &amp; Bouquets par Pays :</strong> filtrez par pilules de pays configurables, genres ou recherche instantanée avec regroupement automatique des déclinaisons régionales et thématiques.</li>
-                            <li><strong>Favoris &amp; Stations Personnalisées :</strong> épinglez vos radios favorites ou ajoutez vos propres flux HTTP / M3U / PLS (sauvegardés dans <code>.soundstash/radios.json</code>).</li>
-                            <li><strong>Contrôle du Direct (Timeshifting 30 min) :</strong> mettez le direct en pause, revenez en arrière par sauts de 15 secondes ou naviguez librement dans le tampon mémoire circulaire de 30 minutes, avec affichage ICY du titre en cours.</li>
-                        </ul>
-                    </section>
-
-                    <!-- SECTION 7 : MODE AMBIANCE & SORTIE AUDIO -->
-                    <section class="guide-section" id="guide-sec-ambient">
-                        <h2><span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="22"></span><span>7. Mode Ambiance &amp; Sortie Audio</span></h2>
-                        <p>Transformez l'écran en scène visuelle réactive (raccourci <code>T</code>) et dirigez le flux sonore vers le périphérique Windows de votre choix.</p>
-
-                        <div class="guide-grid-2">
-                            <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="image" data-ui-icon-size="17"></span><span>5 Univers Visuels, Mode Cinéma &amp; Anti-Veille</span></div>
-                                <p>Alternez avec <code>Shift + T</code> entre <strong>Synthwave 80s</strong>, <strong>Cyber Subwoofer</strong>, <strong>Night City Filaire</strong>, <strong>Vectoriel 1983</strong> et <strong>Puits Tetris Rétro</strong> (accents dynamiques assortis). Comprend cadenas du dock, horloge discrète, aperçu <em>À suivre</em>, Mode Cinéma vidéo avec halo Ambilight et blocage de la veille d'écran uniquement pendant la lecture.</p>
-                            </div>
-                            <div class="guide-card">
-                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="17"></span><span>Sélecteur de Sortie Audio Windows</span></div>
-                                <p>Basculez le son à chaud entre casque, DAC USB, enceintes Hi-Fi ou téléviseur HDMI directement depuis la barre de lecture ou le dock du Mode Ambiance, sans interrompre le morceau en cours.</p>
-                            </div>
-                        </div>
-                    </section>
-
-                    <!-- SECTION 8 : MODE SOIRÉE & MISES À JOUR -->
-                    <section class="guide-section" id="guide-sec-partylock">
-                        <h2><span class="ui-icon" data-ui-icon="partyLock" data-ui-icon-size="22"></span><span>8. Mode Soirée (PIN) &amp; Mises à jour</span></h2>
-                        <p>Protégez votre bibliothèque lors de vos soirées et maintenez l'application ainsi que son moteur d'extraction toujours à jour.</p>
-
-                        <div class="guide-callout guide-callout-warning">
-                            <strong>Verrouillage Mode Soirée (<code>P</code>) :</strong> un code PIN à 4 chiffres bloque l'accès à l'Atelier, aux Paramètres, au Mode Édition, à la modification des playlists/sessions YouTube, aux réglages du Mix local et à la fermeture de l'application, tout en laissant la lecture et l'ajout à la file d'attente ouverts à vos invités.
-                        </div>
-
-                        <ul>
-                            <li><strong>Mise à jour intégrée SoundStash :</strong> notification discrète dès qu'une nouvelle version GitHub Release est disponible, avec téléchargement et lancement automatique de l'installeur en 1 clic depuis l'en-tête ou <strong>Paramètres → Maintenance</strong>.</li>
-                            <li><strong>Moteur <code>yt-dlp</code> auto-maintenu :</strong> vérification périodique en arrière-plan (ou bouton de mise à jour manuelle dans <strong>Paramètres → Système</strong>) pour rester compatible avec les dernières évolutions de YouTube.</li>
-                        </ul>
-                    </section>
-
-                    <!-- SECTION 9 : NAVIGATION SOURIS & RACCOURCIS CLAVIER -->
-                    <section class="guide-section" id="guide-sec-shortcuts">
-                        <h2><span class="ui-icon" data-ui-icon="keyboard" data-ui-icon-size="22"></span><span>9. Navigation Souris &amp; Raccourcis Clavier</span></h2>
-                        <p>La pile de navigation mémorise chacune de vos vues : utilisez le <strong>bouton Précédent de la souris (X1)</strong> ou <code>Backspace</code> pour remonter naturellement d'un album vers votre filtre Artiste/Genre d'origine ou refermer un tiroir.</p>
 
                         <table class="guide-shortcuts-table">
                             <tr>
                                 <th>Raccourci</th>
-                                <th>Action</th>
+                                <th>Action immédiate</th>
                             </tr>
                             <tr>
                                 <td><span class="guide-pill">Espace</span></td>
-                                <td>Lecture / Pause universelle (Audio, Vidéo ou Radio)</td>
+                                <td>Lecture / Pause universelle (Audio, Vidéo ou Radio Web)</td>
                             </tr>
                             <tr>
                                 <td><span class="guide-pill">← / →</span> &bull; <span class="guide-pill">Shift + ← / →</span></td>
-                                <td>Navigation rapide ±5 secondes &bull; Piste précédente / suivante</td>
+                                <td>Avancer ou reculer de 5 s &bull; Piste précédente / suivante</td>
                             </tr>
                             <tr>
-                                <td><span class="guide-pill">↑ / ↓</span> &bull; <span class="guide-pill">M</span> &bull; <span class="guide-pill">Molette</span></td>
-                                <td>Volume ±5 % &bull; Muet (Mute) &bull; Réglage direct au survol du curseur de volume</td>
+                                <td><span class="guide-pill">↑ / ↓</span> &bull; <span class="guide-pill">M</span></td>
+                                <td>Volume ±5 % (ou molette sur le curseur) &bull; Couper / rétablir le son</td>
                             </tr>
                             <tr>
-                                <td><span class="guide-pill">Souris Précédent</span> <span class="guide-pill">Backspace</span></td>
-                                <td>Retour contextuel vers la vue ou le filtre précédent</td>
-                            </tr>
-                            <tr>
-                                <td><span class="guide-pill">N</span> &bull; <span class="guide-pill">L</span> &bull; <span class="guide-pill">E</span></td>
-                                <td>Vue En cours / Vidéo (<code>N</code>) &bull; File d'attente &amp; Mix local (<code>L</code>) &bull; Égaliseur 10 bandes (<code>E</code>)</td>
-                            </tr>
-                            <tr>
-                                <td><span class="guide-pill">Shift + W</span></td>
-                                <td>Ouvrir / Replier le tiroir de l'Atelier</td>
-                            </tr>
-                            <tr>
-                                <td><span class="guide-pill">Shift + D</span></td>
-                                <td>Basculer instantanément entre le Mode Sombre et le Mode Clair</td>
-                            </tr>
-                            <tr>
-                                <td><span class="guide-pill">T</span> &bull; <span class="guide-pill">Shift + T</span></td>
-                                <td>Activer / Quitter le Mode Ambiance &bull; Changer d'univers visuel (5 thèmes)</td>
-                            </tr>
-                            <tr>
-                                <td><span class="guide-pill">P</span></td>
-                                <td>Activer / Déverrouiller le Mode Soirée (code PIN)</td>
+                                <td><span class="guide-pill">T</span> &bull; <span class="guide-pill">Shift + T</span> &bull; <span class="guide-pill">F11</span></td>
+                                <td>Mode Ambiance &bull; Changer d'univers visuel &bull; Plein écran Windows</td>
                             </tr>
                             <tr>
                                 <td><span class="guide-pill">Q</span></td>
-                                <td>Afficher / Masquer le QR Code grand écran de la Télécommande mobile LAN (y compris en Mode Ambiance)</td>
+                                <td>Afficher / Masquer le grand QR Code de la Télécommande Wi-Fi (même en Mode Ambiance)</td>
                             </tr>
                             <tr>
-                                <td><span class="guide-pill">F11</span> &bull; <span class="guide-pill">F12</span> &bull; <span class="guide-pill">Échap</span></td>
-                                <td>Plein écran &bull; Minimiser dans la barre des tâches / Systray &bull; Fermer modale ou tiroir actif</td>
+                                <td><span class="guide-pill">N</span> &bull; <span class="guide-pill">L</span> &bull; <span class="guide-pill">E</span> &bull; <span class="guide-pill">P</span></td>
+                                <td>Vue En cours (<code>N</code>) &bull; File &amp; Mix local (<code>L</code>) &bull; Égaliseur (<code>E</code>) &bull; Mode Soirée PIN (<code>P</code>)</td>
+                            </tr>
+                            <tr>
+                                <td><span class="guide-pill">Shift + W</span> &bull; <span class="guide-pill">Shift + D</span></td>
+                                <td>Ouvrir / Fermer l'Atelier &bull; Basculer Thème Sombre / Thème Clair</td>
                             </tr>
                         </table>
                     </section>
+
+                    <!-- SECTION 3 : ATELIER SOUNDSTASH -->
+                    <section class="guide-section" id="guide-sec-workshop">
+                        <h2><span class="ui-icon" data-ui-icon="workshop" data-ui-icon-size="22"></span><span>3. Atelier SoundStash</span></h2>
+                        <p>Accessible à tout moment via le bouton <strong>Atelier</strong> ou <code>Shift + W</code> sans interrompre votre écoute, le panneau flottant de l'Atelier regroupe toute la préparation de nouveaux albums et vidéos.</p>
+
+                        <div class="guide-grid-2">
+                            <div class="guide-card">
+                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="search" data-ui-icon-size="17"></span><span>Recherche en ligne &amp; Reconstitution</span></div>
+                                <p>Cherchez des albums, singles, concerts ou clips avec pré-écoute instantanée, filtre <strong>Artiste strict</strong>, masquage automatique des disques déjà présents dans votre collection et assistant de <strong>Reconstitution d'album / OST</strong> lorsqu'une liste présente des pistes manquantes.</p>
+                            </div>
+                            <div class="guide-card guide-card-accent">
+                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="import" data-ui-icon-size="17"></span><span>Téléchargement &amp; Session YouTube</span></div>
+                                <p>Connectez votre session YouTube en un clic (profil navigateur isolé sécurisé) pour éviter les blocages anti-bot et activer automatiquement la <strong>qualité maximale (256 kbps)</strong>. Les cookies se renouvellent tout seuls et des <strong>pauses anti rate-limit</strong> protègent vos téléchargements par lots.</p>
+                            </div>
+                        </div>
+
+                        <ul>
+                            <li><strong>Import local &amp; Sas temporaire :</strong> déposez un dossier local ou récupérez vos téléchargements dans l'onglet <strong>Sas &amp; Éditeur</strong> avant qu'ils ne touchent votre bibliothèque principale.</li>
+                            <li><strong>Éditeur de tags &amp; pochettes :</strong> corrigez titres, artistes, numéros de pistes, années et genres en lot, récupérez les métadonnées MusicBrainz / pochettes HD carrées, puis cliquez sur <strong>Intégrer à Ma Collection</strong> en un seul geste.</li>
+                            <li><strong>Accordéon avancé :</strong> pour les usages experts, l'import ou la vérification manuelle d'un fichier <code>cookies.txt</code> reste disponible dans <em>Paramètres → Téléchargements &amp; YouTube</em>.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 4 : EXPORT USB V2 & BALADEUR / AUTORADIO -->
+                    <section class="guide-section" id="guide-sec-usb">
+                        <h2><span class="ui-icon" data-ui-icon="usb" data-ui-icon-size="22"></span><span>4. Export USB v2 &amp; Baladeur / Autoradio</span></h2>
+                        <p>Préparez et tenez à jour vos clés USB d'autoradio, cartes SD et baladeurs audiophiles en quelques clics depuis l'onglet <strong>Export USB / Externe</strong> de l'Atelier.</p>
+
+                        <div class="guide-grid-2">
+                            <div class="guide-card guide-card-accent">
+                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="sync" data-ui-icon-size="17"></span><span>Profils USB &amp; Synchro Incrémentale</span></div>
+                                <p>Enregistrez autant de <strong>Profils USB nommés</strong> que de supports (« Clé Voiture », « Baladeur FLAC »). L'outil <strong>Analyser (Diff)</strong> affiche à l'avance les ajouts, modifications et titres déjà à jour pour ne copier que le nécessaire, avec purge optionnelle sécurisée par manifeste.</p>
+                            </div>
+                            <div class="guide-card">
+                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="17"></span><span>Choix du mode par Playlist</span></div>
+                                <p>Pour <strong>chaque playlist</strong> cochée, choisissez librement son rangement sur la clé : <strong>Artiste / Album</strong> (<code>Artiste/Album/NN - Titre</code> en respectant le vrai numéro de piste d'origine, sans doublon) ou <strong>Dossier Playlist</strong> (<code>Playlists/&lt;Nom&gt;/01 - ...</code> dans l'ordre exact de la liste).</p>
+                            </div>
+                        </div>
+
+                        <ul>
+                            <li><strong>Compatibilité Autoradio &amp; Haute Fidélité :</strong> conservez les fichiers en <strong>qualité originale</strong> (copie directe ultra-rapide) ou transcodez à la volée sur tous les cœurs du processeur en <strong>MP3 320 kbps (ID3v2.3 / noms sûrs FAT32)</strong>, FLAC, AAC/M4A ou Opus.</li>
+                            <li><strong>Pochettes &amp; Listes <code>.m3u8</code> :</strong> embarquez les pochettes compatibles écrans embarqués, générez automatiquement les fichiers playlists <code>.m3u8</code> et ouvrez directement le dossier cible dans l'Explorateur Windows en fin d'export.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 5 : TÉLÉCOMMANDE LAN & MODE JUKEBOX -->
+                    <section class="guide-section" id="guide-sec-remote">
+                        <h2><span class="ui-icon" data-ui-icon="smartphone" data-ui-icon-size="22"></span><span>5. Télécommande LAN &amp; Mode Jukebox</span></h2>
+                        <p>Pilotez SoundStash depuis votre canapé ou transformez votre salon en Jukebox convivial sur votre réseau Wi-Fi local, <strong>100 % hors cloud</strong> et désactivé par défaut tant que vous ne l'activez pas.</p>
+
+                        <div class="guide-grid-2">
+                            <div class="guide-card guide-card-accent">
+                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="globe" data-ui-icon-size="17"></span><span>QR Code Rapide (<code>Q</code>), PWA &amp; Multi-PC</span></div>
+                                <p>Activez la télécommande dans <em>Paramètres → Télécommande LAN</em> (avec diagnostic et bouton d'ouverture du Pare-feu Windows intégré). Appuyez sur <code>Q</code> pour afficher le QR Code géant à l'écran, donnez un <strong>nom distinct à chaque PC</strong> du foyer et installez la télécommande en <strong>PWA plein écran</strong> sur iOS ou Android.</p>
+                            </div>
+                            <div class="guide-card">
+                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="key" data-ui-icon-size="17"></span><span>PIN Invité vs PIN Propriétaire</span></div>
+                                <p>Vos invités se connectent avec le <strong>PIN temporaire</strong> à 6 chiffres et choisissent un pseudo (session en mémoire expirant automatiquement sous 12 h). Votre <strong>PIN Propriétaire permanent</strong> vous connecte avec votre pseudo personnalisé, survit aux redémarrages, contourne le Mode Soirée et ouvre le panneau Admin mobile.</p>
+                            </div>
+                        </div>
+
+                        <ul>
+                            <li><strong>7 permissions granulaires à la volée :</strong> depuis le PC ou votre smartphone Propriétaire, autorisez ou bloquez individuellement pour chaque invité : <em>Volume</em>, <em>Lecture/Pause</em>, <em>Saut &amp; Navigation</em>, <em>Radios Web</em>, <em>Mode Ambiance</em>, <em>File d'attente</em> et <em>Téléchargement</em> (récupération d'un titre ou d'un album <code>.zip</code> en Original ou MP3 320 kbps compatible Safari iOS).</li>
+                            <li><strong>File Jukebox équitable :</strong> les ajouts invités entrent en ordre FIFO avec la mention <em>« Demandé par [Pseudo] »</em> ; une demande <em>« Jouer maintenant »</em> affiche une bannière d'approbation instantanée sur votre PC et votre mobile Propriétaire.</li>
+                            <li><strong>Notifications PC &amp; Journal RAM :</strong> des notifications discrètes s'affichent en temps réel sur le PC (y compris par-dessus le Mode Ambiance) pour indiquer qui fait quoi, complétées par un journal d'activité gardé uniquement en mémoire vive et effacé à la fermeture.</li>
+                        </ul>
+                    </section>
+
+                    <!-- SECTION 6 : PARAMÈTRES, SÉCURITÉ & MAINTENANCE -->
+                    <section class="guide-section" id="guide-sec-maintenance">
+                        <h2><span class="ui-icon" data-ui-icon="shield" data-ui-icon-size="22"></span><span>6. Paramètres, Sécurité &amp; Maintenance</span></h2>
+                        <p>Tous vos réglages et outils d'entretien sont rassemblés dans une fenêtre claire à <strong>6 rubriques</strong> pour garder votre collection saine et vos préférences à l'abri.</p>
+
+                        <div class="guide-grid-2">
+                            <div class="guide-card">
+                                <div class="guide-card-title"><span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="17"></span><span>6 Rubriques &amp; Mode Soirée (<code>P</code>)</span></div>
+                                <p>Retrouvez en un coup d'œil <em>Bibliothèques &amp; Fichiers</em>, <em>Audio &amp; Lecture</em>, <em>Téléchargements &amp; YouTube</em>, <em>Télécommande LAN</em>, <em>Apparence &amp; Sécurité</em> (langue FR/EN, réduction près de l'horloge) et <em>Diagnostic &amp; Maintenance</em>. En soirée, verrouillez l'interface par code PIN (<code>P</code>) pour empêcher toute fausse manipulation.</p>
+                            </div>
+                            <div class="guide-card guide-card-accent">
+                                <div class="guide-card-title guide-card-title-accent"><span class="ui-icon" data-ui-icon="wrench" data-ui-icon-size="17"></span><span>Docteur de Bibliothèque &amp; Backup <code>.zip</code></span></div>
+                                <p>Le <strong>Docteur de bibliothèque</strong> détecte les doublons exacts ou probables, les pistes à faible bitrate et les fichiers audio tronqués/corrompus <strong>sans jamais rien supprimer automatiquement</strong>. La <strong>Sauvegarde &amp; Restauration <code>.zip</code></strong> exporte ou rétablit en un clic toute votre configuration (réglages, playlists, stats, radios, égaliseur et profils USB).</p>
+                            </div>
+                        </div>
+
+                        <div class="guide-callout guide-callout-warning">
+                            <strong>Mises à jour &amp; Guides à la demande :</strong> depuis <em>Paramètres → Diagnostic &amp; Maintenance</em>, vérifiez en un clic les mises à jour de SoundStash et du moteur <code>yt-dlp</code>, consultez les journaux techniques, ou relancez à tout moment le <strong>Guide de découverte</strong> et l'<strong>Assistant de dossiers</strong>.
+                        </div>
+                    </section>
                 </main>
+            </div>
+            <div class="user-guide-footer">
+                <button type="button" id="btn-manual-open-startup-guide" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 8px;">
+                    <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14" aria-hidden="true"></span>
+                    <span data-i18n="startupGuide.reopenBtn">Revoir le guide de découverte</span>
+                </button>
+                <button type="button" id="btn-user-guide-close-footer" class="btn btn-primary" data-i18n="manual.modal.closeBtn">Fermer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODALE DE DÉCOUVERTE AU DÉMARRAGE SOUNDSTASH v8.0 (CARROUSEL GRAPHIQUE 6 CARTES SVG) -->
+    <div id="startup-guide-backdrop" class="modal-backdrop startup-guide-backdrop" style="display: none;">
+        <div id="startup-guide-modal" class="modal-dialog modal-content startup-guide-dialog" role="dialog" aria-modal="true" aria-labelledby="startup-guide-title">
+            <!-- En-tête fixe -->
+            <div class="startup-guide-header">
+                <div class="startup-guide-brand">
+                    <div class="startup-guide-brand-icon">
+                        <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="18" aria-hidden="true"></span>
+                    </div>
+                    <div>
+                        <h2 id="startup-guide-title" class="startup-guide-title" data-i18n="startupGuide.headerTitle">Découvrir SoundStash v8.0</h2>
+                        <p class="startup-guide-subtitle" data-i18n="startupGuide.headerSubtitle">Le tour du propriétaire en 6 escales rapides</p>
+                    </div>
+                </div>
+                <div class="startup-guide-header-right">
+                    <span id="startup-guide-counter" class="startup-guide-counter" aria-live="polite">1 / 6</span>
+                    <button type="button" class="modal-close-icon-btn" id="close-startup-guide-btn" data-i18n-title="startupGuide.closeTitle" title="Fermer (Échap)">&times;</button>
+                </div>
+            </div>
+
+            <!-- Scène Carrousel 6 Cartes -->
+            <div class="startup-guide-body" id="startup-guide-body">
+                <div class="startup-guide-slides" id="startup-guide-slides">
+                    <!-- CARTE 1 : COLLECTION, PLAYLISTS & VIDÉOS -->
+                    <article class="startup-guide-slide active" data-slide-index="0" aria-hidden="false">
+                        <div class="startup-guide-artwork-wrap startup-theme-crimson">
+                            <svg class="startup-guide-svg" viewBox="0 0 680 200" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
+                                <defs>
+                                    <linearGradient id="sg1-bg" x1="0" y1="0" x2="680" y2="200" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#1e1326"/>
+                                        <stop offset="55%" stop-color="#15192b"/>
+                                        <stop offset="100%" stop-color="#1a1222"/>
+                                    </linearGradient>
+                                    <linearGradient id="sg1-sleeve" x1="120" y1="36" x2="250" y2="164" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#ff2a4b"/>
+                                        <stop offset="100%" stop-color="#9333ea"/>
+                                    </linearGradient>
+                                    <linearGradient id="sg1-wave" x1="330" y1="100" x2="590" y2="100" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#ff2a4b"/>
+                                        <stop offset="50%" stop-color="#f59e0b"/>
+                                        <stop offset="100%" stop-color="#38bdf8"/>
+                                    </linearGradient>
+                                </defs>
+                                <rect width="680" height="200" rx="14" fill="url(#sg1-bg)"/>
+                                <circle cx="195" cy="100" r="84" fill="#ff2a4b" fill-opacity="0.10" class="sg-anim-pulse"/>
+                                <circle cx="485" cy="96" r="76" fill="#38bdf8" fill-opacity="0.08" class="sg-anim-pulse"/>
+                                <!-- Disque vinyle qui dépasse de la pochette -->
+                                <g class="sg-anim-float">
+                                    <circle cx="242" cy="100" r="58" fill="#0b0e17" stroke="#334155" stroke-width="2"/>
+                                    <circle cx="242" cy="100" r="45" stroke="#1e293b" stroke-width="1.5" stroke-dasharray="6 4"/>
+                                    <circle cx="242" cy="100" r="32" stroke="#1e293b" stroke-width="1.5"/>
+                                    <circle cx="242" cy="100" r="18" fill="#ff2a4b"/>
+                                    <circle cx="242" cy="100" r="5" fill="#0b0e17"/>
+                                    <!-- Pochette arrière inclinée -->
+                                    <rect x="98" y="46" width="112" height="112" rx="12" transform="rotate(-7 98 46)" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+                                    <!-- Pochette principale 1:1 -->
+                                    <rect x="114" y="42" width="116" height="116" rx="12" fill="url(#sg1-sleeve)" stroke="#fda4af" stroke-opacity="0.45" stroke-width="1.5"/>
+                                    <path d="M132 132 L156 98 L178 118 L198 86 L216 132 Z" fill="#ffffff" fill-opacity="0.22"/>
+                                    <circle cx="150" cy="72" r="10" fill="#fde68a" fill-opacity="0.85"/>
+                                </g>
+                                <!-- Onde lumineuse reliant pochette et dossiers rangés -->
+                                <path d="M298 102 C322 74, 344 130, 368 100 C386 78, 402 118, 422 98" stroke="url(#sg1-wave)" stroke-width="3" stroke-linecap="round" class="sg-anim-wave"/>
+                                <!-- Carte Dossier Maître + .soundstash + Hub Vidéos -->
+                                <g class="sg-anim-float-delayed">
+                                    <rect x="424" y="34" width="196" height="76" rx="11" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+                                    <path d="M440 54 a3 3 0 0 1 3-3 h18 l5 5 h26 a3 3 0 0 1 3 3 v22 a3 3 0 0 1-3 3 h-49 a3 3 0 0 1-3-3 z" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="1.8"/>
+                                    <rect x="508" y="52" width="94" height="8" rx="4" fill="#e2e8f0" fill-opacity="0.85"/>
+                                    <rect x="508" y="66" width="72" height="6" rx="3" fill="#94a3b8" fill-opacity="0.6"/>
+                                    <rect x="508" y="80" width="84" height="16" rx="8" fill="#10b981" fill-opacity="0.18" stroke="#10b981" stroke-width="1"/>
+                                    <circle cx="518" cy="88" r="3" fill="#10b981"/>
+                                    <rect x="526" y="85" width="64" height="6" rx="3" fill="#6ee7b7"/>
+                                    <!-- Carte Hub Vidéos 16:9 -->
+                                    <rect x="444" y="120" width="176" height="48" rx="10" fill="#111827" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"/>
+                                    <rect x="456" y="130" width="44" height="28" rx="5" fill="#0ea5e9" fill-opacity="0.2" stroke="#38bdf8" stroke-width="1.5"/>
+                                    <polygon points="474,138 486,144 474,150" fill="#38bdf8"/>
+                                    <rect x="512" y="135" width="88" height="7" rx="3.5" fill="#e2e8f0" fill-opacity="0.8"/>
+                                    <rect x="512" y="148" width="60" height="6" rx="3" fill="#38bdf8" fill-opacity="0.65"/>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="startup-guide-copy">
+                            <span class="startup-guide-badge badge-crimson" data-i18n="startupGuide.card1.badge">Collection &amp; Vidéos</span>
+                            <h3 class="startup-guide-card-title" data-i18n="startupGuide.card1.title">Votre musique, toujours impeccable</h3>
+                            <p class="startup-guide-card-desc" data-i18n="startupGuide.card1.desc">Votre Dossier Maître se range tout seul grâce aux tags de vos morceaux, vos playlists voyagent directement au cœur de votre bibliothèque, et vos clips 16:9 profitent de leur propre Hub Vidéos.</p>
+                            <div class="startup-guide-tip">
+                                <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14" aria-hidden="true"></span>
+                                <strong data-i18n="startupGuide.tipLabel">Astuce :</strong>
+                                <span data-i18n="startupGuide.card1.tip">Vos playlists vivent dans .soundstash/ : branchez votre disque sur un autre PC, tout vous suit automatiquement.</span>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- CARTE 2 : ATELIER RECHERCHE, TÉLÉCHARGEMENT & TAGS -->
+                    <article class="startup-guide-slide" data-slide-index="1" aria-hidden="true">
+                        <div class="startup-guide-artwork-wrap startup-theme-amber">
+                            <svg class="startup-guide-svg" viewBox="0 0 680 200" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
+                                <defs>
+                                    <linearGradient id="sg2-bg" x1="0" y1="0" x2="680" y2="200" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#1d1829"/>
+                                        <stop offset="50%" stop-color="#141b2d"/>
+                                        <stop offset="100%" stop-color="#23191c"/>
+                                    </linearGradient>
+                                    <linearGradient id="sg2-cov" x1="276" y1="36" x2="404" y2="164" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#f59e0b"/>
+                                        <stop offset="100%" stop-color="#ff2a4b"/>
+                                    </linearGradient>
+                                </defs>
+                                <rect width="680" height="200" rx="14" fill="url(#sg2-bg)"/>
+                                <circle cx="340" cy="100" r="84" fill="#f59e0b" fill-opacity="0.09" class="sg-anim-pulse"/>
+                                <!-- Nuage / Flux de recherche et téléchargement à gauche -->
+                                <g class="sg-anim-float">
+                                    <rect x="74" y="48" width="152" height="104" rx="14" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+                                    <circle cx="150" cy="86" r="22" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-width="1.8"/>
+                                    <path d="M150 74 V94 M142 87 L150 95 L158 87" stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <rect x="98" y="122" width="104" height="8" rx="4" fill="#1e293b"/>
+                                    <rect x="98" y="122" width="76" height="8" rx="4" fill="#f59e0b"/>
+                                    <rect x="110" y="136" width="80" height="5" rx="2.5" fill="#64748b"/>
+                                </g>
+                                <!-- Lignes de flux vers le Sas -->
+                                <path d="M234 100 H268" stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="5 5" stroke-linecap="round" class="sg-anim-wave"/>
+                                <path d="M412 100 H446" stroke="#10b981" stroke-width="2.5" stroke-dasharray="5 5" stroke-linecap="round" class="sg-anim-wave"/>
+                                <!-- Carte Pochette 1:1 au centre -->
+                                <g class="sg-anim-float-delayed">
+                                    <rect x="276" y="36" width="128" height="128" rx="14" fill="url(#sg2-cov)" stroke="#fde68a" stroke-opacity="0.5" stroke-width="1.8"/>
+                                    <!-- Égaliseur stylisé sur la pochette -->
+                                    <rect x="304" y="96" width="10" height="38" rx="5" fill="#ffffff" fill-opacity="0.88"/>
+                                    <rect x="322" y="72" width="10" height="62" rx="5" fill="#ffffff"/>
+                                    <rect x="340" y="84" width="10" height="50" rx="5" fill="#ffffff" fill-opacity="0.9"/>
+                                    <rect x="358" y="64" width="10" height="70" rx="5" fill="#ffffff"/>
+                                    <rect x="376" y="102" width="10" height="32" rx="5" fill="#ffffff" fill-opacity="0.8"/>
+                                </g>
+                                <!-- Étiquette de Tag + Validation 1 clic à droite -->
+                                <g class="sg-anim-float">
+                                    <path d="M456 54 H556 L592 90 L556 126 H456 A10 10 0 0 1 446 116 V64 A10 10 0 0 1 456 54 Z" fill="#111827" stroke="#a855f7" stroke-width="1.8"/>
+                                    <circle cx="566" cy="90" r="6" fill="#a855f7"/>
+                                    <rect x="464" y="72" width="76" height="8" rx="4" fill="#e9d5ff"/>
+                                    <rect x="464" y="88" width="58" height="6" rx="3" fill="#a855f7" fill-opacity="0.8"/>
+                                    <rect x="464" y="102" width="68" height="6" rx="3" fill="#64748b"/>
+                                    <!-- Pastille prêt -->
+                                    <rect x="468" y="136" width="128" height="26" rx="13" fill="#10b981" fill-opacity="0.2" stroke="#10b981" stroke-width="1.4"/>
+                                    <path d="M483 149 L488 154 L498 144" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <rect x="507" y="146" width="74" height="6" rx="3" fill="#6ee7b7"/>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="startup-guide-copy">
+                            <span class="startup-guide-badge badge-amber" data-i18n="startupGuide.card2.badge">Atelier Tout-en-Un</span>
+                            <h3 class="startup-guide-card-title" data-i18n="startupGuide.card2.title">L'Atelier : cherchez, téléchargez, peaufinez</h3>
+                            <p class="startup-guide-card-desc" data-i18n="startupGuide.card2.desc">Trouvez un album ou un live, récupérez-le en haute qualité avec votre session YouTube intégrée, puis ajustez pochettes carrées et tags dans le sas avant de l'intégrer en un clic.</p>
+                            <div class="startup-guide-tip">
+                                <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14" aria-hidden="true"></span>
+                                <strong data-i18n="startupGuide.tipLabel">Astuce :</strong>
+                                <span data-i18n="startupGuide.card2.tip">Ouvrez ou refermez le panneau flottant de l'Atelier à tout moment avec Shift + W, sans couper votre écoute.</span>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- CARTE 3 : TÉLÉCOMMANDE LAN & MODE JUKEBOX -->
+                    <article class="startup-guide-slide" data-slide-index="2" aria-hidden="true">
+                        <div class="startup-guide-artwork-wrap startup-theme-sky">
+                            <svg class="startup-guide-svg" viewBox="0 0 680 200" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
+                                <defs>
+                                    <linearGradient id="sg3-bg" x1="0" y1="0" x2="680" y2="200" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#101c2e"/>
+                                        <stop offset="55%" stop-color="#16182c"/>
+                                        <stop offset="100%" stop-color="#1f1329"/>
+                                    </linearGradient>
+                                </defs>
+                                <rect width="680" height="200" rx="14" fill="url(#sg3-bg)"/>
+                                <circle cx="340" cy="100" r="88" fill="#38bdf8" fill-opacity="0.09" class="sg-anim-pulse"/>
+                                <!-- Carte QR Code stylisé à gauche -->
+                                <g class="sg-anim-float">
+                                    <rect x="92" y="42" width="116" height="116" rx="14" fill="#111827" stroke="#38bdf8" stroke-opacity="0.5" stroke-width="1.6"/>
+                                    <rect x="110" y="60" width="24" height="24" rx="4" stroke="#38bdf8" stroke-width="3"/>
+                                    <rect x="117" y="67" width="10" height="10" rx="2" fill="#38bdf8"/>
+                                    <rect x="166" y="60" width="24" height="24" rx="4" stroke="#38bdf8" stroke-width="3"/>
+                                    <rect x="173" y="67" width="10" height="10" rx="2" fill="#38bdf8"/>
+                                    <rect x="110" y="116" width="24" height="24" rx="4" stroke="#38bdf8" stroke-width="3"/>
+                                    <rect x="117" y="123" width="10" height="10" rx="2" fill="#38bdf8"/>
+                                    <rect x="144" y="64" width="10" height="10" rx="2" fill="#e2e8f0"/>
+                                    <rect x="144" y="84" width="12" height="12" rx="2" fill="#ff2a4b"/>
+                                    <rect x="166" y="96" width="10" height="24" rx="2" fill="#e2e8f0"/>
+                                    <rect x="144" y="108" width="14" height="10" rx="2" fill="#38bdf8"/>
+                                    <rect x="146" y="128" width="42" height="10" rx="2" fill="#e2e8f0"/>
+                                </g>
+                                <!-- Ondes Wi-Fi centrales -->
+                                <g class="sg-anim-pulse">
+                                    <path d="M236 82 A32 32 0 0 1 236 118" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+                                    <path d="M248 70 A48 48 0 0 1 248 130" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="2.4" stroke-linecap="round"/>
+                                    <path d="M260 58 A64 64 0 0 1 260 142" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2.4" stroke-linecap="round"/>
+                                </g>
+                                <!-- Smartphone Jukebox au centre-droit -->
+                                <g class="sg-anim-float-delayed">
+                                    <rect x="294" y="22" width="112" height="156" rx="18" fill="#0b0f1a" stroke="#64748b" stroke-width="2"/>
+                                    <rect x="332" y="30" width="36" height="4" rx="2" fill="#334155"/>
+                                    <rect x="308" y="44" width="84" height="54" rx="9" fill="#ff2a4b" fill-opacity="0.22" stroke="#ff2a4b" stroke-width="1.4"/>
+                                    <circle cx="350" cy="71" r="14" fill="#ff2a4b"/>
+                                    <polygon points="347,65 357,71 347,77" fill="#ffffff"/>
+                                    <rect x="308" y="108" width="84" height="18" rx="6" fill="#1e293b"/>
+                                    <circle cx="318" cy="117" r="4" fill="#38bdf8"/>
+                                    <rect x="327" y="114" width="56" height="6" rx="3" fill="#cbd5e1"/>
+                                    <rect x="308" y="132" width="84" height="18" rx="6" fill="#1e293b"/>
+                                    <circle cx="318" cy="141" r="4" fill="#f59e0b"/>
+                                    <rect x="327" y="138" width="48" height="6" rx="3" fill="#cbd5e1"/>
+                                </g>
+                                <!-- Notes & bulles invités à droite -->
+                                <g class="sg-anim-float">
+                                    <rect x="436" y="48" width="154" height="36" rx="18" fill="#111827" stroke="#ff2a4b" stroke-opacity="0.55" stroke-width="1.4"/>
+                                    <circle cx="456" cy="66" r="8" fill="#ff2a4b"/>
+                                    <rect x="472" y="60" width="98" height="6" rx="3" fill="#f8fafc"/>
+                                    <rect x="472" y="70" width="64" height="5" rx="2.5" fill="#fda4af"/>
+
+                                    <rect x="454" y="98" width="146" height="36" rx="18" fill="#111827" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.4"/>
+                                    <circle cx="474" cy="116" r="8" fill="#38bdf8"/>
+                                    <rect x="490" y="110" width="90" height="6" rx="3" fill="#f8fafc"/>
+                                    <rect x="490" y="120" width="56" height="5" rx="2.5" fill="#7dd3fc"/>
+                                    <!-- Note de musique vectorielle -->
+                                    <path d="M562 164 V142 L582 137 V159" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <circle cx="558" cy="164" r="4.5" fill="#f59e0b"/>
+                                    <circle cx="578" cy="159" r="4.5" fill="#f59e0b"/>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="startup-guide-copy">
+                            <span class="startup-guide-badge badge-sky" data-i18n="startupGuide.card3.badge">Wi-Fi &amp; Jukebox</span>
+                            <h3 class="startup-guide-card-title" data-i18n="startupGuide.card3.title">Votre salon en Mode Jukebox</h3>
+                            <p class="startup-guide-card-desc" data-i18n="startupGuide.card3.desc">Pilotez la musique depuis votre smartphone sur le Wi-Fi local et laissez vos invités ajouter leurs titres sous contrôle, avec 7 permissions réglables à la volée et suivi en direct sur l'écran.</p>
+                            <div class="startup-guide-tip">
+                                <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14" aria-hidden="true"></span>
+                                <strong data-i18n="startupGuide.tipLabel">Astuce :</strong>
+                                <span data-i18n="startupGuide.card3.tip">Appuyez sur Q (même en Mode Ambiance) pour afficher le QR Code grand format à scanner depuis le canapé.</span>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- CARTE 4 : EXPORT USB V2 & AUTORADIO -->
+                    <article class="startup-guide-slide" data-slide-index="3" aria-hidden="true">
+                        <div class="startup-guide-artwork-wrap startup-theme-violet">
+                            <svg class="startup-guide-svg" viewBox="0 0 680 200" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
+                                <defs>
+                                    <linearGradient id="sg4-bg" x1="0" y1="0" x2="680" y2="200" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#19152c"/>
+                                        <stop offset="50%" stop-color="#121b2c"/>
+                                        <stop offset="100%" stop-color="#1f1426"/>
+                                    </linearGradient>
+                                    <linearGradient id="sg4-usb" x1="76" y1="74" x2="236" y2="126" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#ff2a4b"/>
+                                        <stop offset="100%" stop-color="#a855f7"/>
+                                    </linearGradient>
+                                </defs>
+                                <rect width="680" height="200" rx="14" fill="url(#sg4-bg)"/>
+                                <!-- Courbe route nocturne stylisée en arrière-plan -->
+                                <path d="M52 174 Q250 132 450 166 T640 144" stroke="#334155" stroke-width="16" stroke-linecap="round" opacity="0.45"/>
+                                <path d="M52 174 Q250 132 450 166 T640 144" stroke="#f59e0b" stroke-width="2" stroke-dasharray="10 10" stroke-linecap="round" opacity="0.75"/>
+                                <!-- Clé USB stylisée à gauche -->
+                                <g class="sg-anim-float">
+                                    <rect x="76" y="78" width="40" height="44" rx="5" fill="#94a3b8" stroke="#cbd5e1" stroke-width="1.5"/>
+                                    <rect x="86" y="88" width="10" height="8" rx="1.5" fill="#1e293b"/>
+                                    <rect x="86" y="104" width="10" height="8" rx="1.5" fill="#1e293b"/>
+                                    <rect x="114" y="68" width="132" height="64" rx="14" fill="url(#sg4-usb)" stroke="#f3e8ff" stroke-opacity="0.4" stroke-width="1.6"/>
+                                    <circle cx="222" cy="100" r="6" fill="#fde68a" class="sg-anim-pulse"/>
+                                    <rect x="136" y="92" width="64" height="6" rx="3" fill="#ffffff" fill-opacity="0.88"/>
+                                    <rect x="136" y="104" width="44" height="5" rx="2.5" fill="#ffffff" fill-opacity="0.55"/>
+                                </g>
+                                <!-- Bifurcation vers les 2 modes d'arborescence -->
+                                <path d="M254 100 C292 100, 298 62, 336 62" stroke="#a855f7" stroke-width="2.5" stroke-linecap="round" class="sg-anim-wave"/>
+                                <path d="M254 100 C292 100, 298 134, 336 134" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" class="sg-anim-wave"/>
+                                <!-- Arborescence 1 : Artiste / Album -->
+                                <g class="sg-anim-float-delayed">
+                                    <rect x="342" y="32" width="256" height="58" rx="11" fill="#111827" stroke="#a855f7" stroke-opacity="0.6" stroke-width="1.5"/>
+                                    <circle cx="364" cy="61" r="11" fill="#a855f7" fill-opacity="0.2" stroke="#a855f7" stroke-width="1.5"/>
+                                    <circle cx="364" cy="61" r="3.5" fill="#e9d5ff"/>
+                                    <rect x="386" y="47" width="132" height="8" rx="4" fill="#f3e8ff"/>
+                                    <rect x="386" y="62" width="186" height="6" rx="3" fill="#a855f7" fill-opacity="0.75"/>
+                                    <!-- Arborescence 2 : Playlists / Nom -->
+                                    <rect x="342" y="104" width="256" height="58" rx="11" fill="#111827" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.5"/>
+                                    <rect x="353" y="122" width="22" height="22" rx="6" fill="#38bdf8" fill-opacity="0.2" stroke="#38bdf8" stroke-width="1.5"/>
+                                    <path d="M359 130 H369 M359 136 H366" stroke="#bae6fd" stroke-width="2" stroke-linecap="round"/>
+                                    <rect x="386" y="119" width="146" height="8" rx="4" fill="#e0f2fe"/>
+                                    <rect x="386" y="134" width="174" height="6" rx="3" fill="#38bdf8" fill-opacity="0.75"/>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="startup-guide-copy">
+                            <span class="startup-guide-badge badge-violet" data-i18n="startupGuide.card4.badge">Export USB v2</span>
+                            <h3 class="startup-guide-card-title" data-i18n="startupGuide.card4.title">La clé USB prête pour la route</h3>
+                            <p class="startup-guide-card-desc" data-i18n="startupGuide.card4.desc">Synchronisez vos albums et playlists pour la voiture ou le baladeur : seuls les changements sont copiés, et chaque playlist vous laisse choisir entre Artiste/Album ou Dossier Playlist.</p>
+                            <div class="startup-guide-tip">
+                                <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14" aria-hidden="true"></span>
+                                <strong data-i18n="startupGuide.tipLabel">Astuce :</strong>
+                                <span data-i18n="startupGuide.card4.tip">Créez un Profil USB pour votre clé autoradio : la prochaine mise à jour ne prendra que quelques secondes.</span>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- CARTE 5 : SON AUX PETITS OIGNONS & MODE AMBIANCE -->
+                    <article class="startup-guide-slide" data-slide-index="4" aria-hidden="true">
+                        <div class="startup-guide-artwork-wrap startup-theme-crimson">
+                            <svg class="startup-guide-svg" viewBox="0 0 680 200" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
+                                <defs>
+                                    <linearGradient id="sg5-bg" x1="0" y1="0" x2="680" y2="200" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#1c1124"/>
+                                        <stop offset="50%" stop-color="#13182b"/>
+                                        <stop offset="100%" stop-color="#221320"/>
+                                    </linearGradient>
+                                    <linearGradient id="sg5-sun" x1="340" y1="48" x2="340" y2="122" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#fde047"/>
+                                        <stop offset="55%" stop-color="#f97316"/>
+                                        <stop offset="100%" stop-color="#ff2a4b"/>
+                                    </linearGradient>
+                                    <linearGradient id="sg5-curve" x1="90" y1="164" x2="590" y2="164" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#38bdf8"/>
+                                        <stop offset="50%" stop-color="#ff2a4b"/>
+                                        <stop offset="100%" stop-color="#f59e0b"/>
+                                    </linearGradient>
+                                </defs>
+                                <rect width="680" height="200" rx="14" fill="url(#sg5-bg)"/>
+                                <ellipse cx="340" cy="94" rx="190" ry="68" fill="#ff2a4b" fill-opacity="0.11" class="sg-anim-pulse"/>
+                                <!-- Écran panoramique 21:9 Mode Ambiance -->
+                                <g class="sg-anim-float">
+                                    <rect x="136" y="26" width="408" height="114" rx="14" fill="#090d16" stroke="#ff2a4b" stroke-opacity="0.6" stroke-width="2"/>
+                                    <!-- Soleil Synthwave + horizon -->
+                                    <circle cx="340" cy="88" r="34" fill="url(#sg5-sun)"/>
+                                    <rect x="298" y="88" width="84" height="4" fill="#090d16"/>
+                                    <rect x="298" y="98" width="84" height="5" fill="#090d16"/>
+                                    <rect x="298" y="109" width="84" height="6" fill="#090d16"/>
+                                    <line x1="152" y1="116" x2="528" y2="116" stroke="#a855f7" stroke-opacity="0.7" stroke-width="1.6"/>
+                                    <!-- Grille perspective subtile -->
+                                    <line x1="340" y1="116" x2="210" y2="136" stroke="#a855f7" stroke-opacity="0.35" stroke-width="1.2"/>
+                                    <line x1="340" y1="116" x2="280" y2="136" stroke="#a855f7" stroke-opacity="0.35" stroke-width="1.2"/>
+                                    <line x1="340" y1="116" x2="400" y2="136" stroke="#a855f7" stroke-opacity="0.35" stroke-width="1.2"/>
+                                    <line x1="340" y1="116" x2="470" y2="136" stroke="#a855f7" stroke-opacity="0.35" stroke-width="1.2"/>
+                                    <!-- Mini spectre symétrique -->
+                                    <rect x="176" y="92" width="6" height="22" rx="3" fill="#38bdf8"/>
+                                    <rect x="188" y="80" width="6" height="34" rx="3" fill="#38bdf8"/>
+                                    <rect x="200" y="96" width="6" height="18" rx="3" fill="#38bdf8"/>
+                                    <rect x="474" y="96" width="6" height="18" rx="3" fill="#f59e0b"/>
+                                    <rect x="486" y="80" width="6" height="34" rx="3" fill="#f59e0b"/>
+                                    <rect x="498" y="92" width="6" height="22" rx="3" fill="#f59e0b"/>
+                                </g>
+                                <!-- Courbe audio lissée LUFS & Gapless en dessous -->
+                                <line x1="94" y1="168" x2="586" y2="168" stroke="#334155" stroke-dasharray="4 4" stroke-width="1.2"/>
+                                <path d="M94 168 C154 146, 198 188, 258 166 C318 144, 362 188, 422 166 C482 146, 528 184, 586 166" stroke="url(#sg5-curve)" stroke-width="3.2" stroke-linecap="round" class="sg-anim-wave"/>
+                            </svg>
+                        </div>
+                        <div class="startup-guide-copy">
+                            <span class="startup-guide-badge badge-crimson" data-i18n="startupGuide.card5.badge">Audio &amp; Immersion</span>
+                            <h3 class="startup-guide-card-title" data-i18n="startupGuide.card5.title">Un son aux petits oignons &amp; Mode Ambiance</h3>
+                            <p class="startup-guide-card-desc" data-i18n="startupGuide.card5.desc">Volume harmonisé entre vos disques (LUFS), enchaînements Gapless sans blanc sur vos concerts, Mix local automatique hors ligne et plein écran visuel réactif.</p>
+                            <div class="startup-guide-tip">
+                                <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14" aria-hidden="true"></span>
+                                <strong data-i18n="startupGuide.tipLabel">Astuce :</strong>
+                                <span data-i18n="startupGuide.card5.tip">Appuyez sur T pour passer en Mode Ambiance plein écran, et sur Shift + T pour changer d'univers visuel.</span>
+                            </div>
+                        </div>
+                    </article>
+
+                    <!-- CARTE 6 : DOCTEUR DE BIBLIOTHÈQUE, BACKUP .ZIP & MODE SOIRÉE -->
+                    <article class="startup-guide-slide" data-slide-index="5" aria-hidden="true">
+                        <div class="startup-guide-artwork-wrap startup-theme-emerald">
+                            <svg class="startup-guide-svg" viewBox="0 0 680 200" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">
+                                <defs>
+                                    <linearGradient id="sg6-bg" x1="0" y1="0" x2="680" y2="200" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#0f2224"/>
+                                        <stop offset="50%" stop-color="#131a2b"/>
+                                        <stop offset="100%" stop-color="#1d1528"/>
+                                    </linearGradient>
+                                    <linearGradient id="sg6-shield" x1="286" y1="28" x2="394" y2="168" gradientUnits="userSpaceOnUse">
+                                        <stop offset="0%" stop-color="#10b981"/>
+                                        <stop offset="100%" stop-color="#0ea5e9"/>
+                                    </linearGradient>
+                                </defs>
+                                <rect width="680" height="200" rx="14" fill="url(#sg6-bg)"/>
+                                <circle cx="340" cy="100" r="84" fill="#10b981" fill-opacity="0.10" class="sg-anim-pulse"/>
+                                <!-- Archive .zip à gauche -->
+                                <g class="sg-anim-float">
+                                    <rect x="92" y="54" width="136" height="96" rx="13" fill="#111827" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.6"/>
+                                    <rect x="148" y="54" width="24" height="52" fill="#1e293b"/>
+                                    <rect x="154" y="60" width="12" height="6" rx="1.5" fill="#38bdf8"/>
+                                    <rect x="154" y="72" width="12" height="6" rx="1.5" fill="#38bdf8"/>
+                                    <rect x="154" y="84" width="12" height="6" rx="1.5" fill="#38bdf8"/>
+                                    <rect x="132" y="114" width="56" height="20" rx="6" fill="#38bdf8" fill-opacity="0.2" stroke="#38bdf8" stroke-width="1.3"/>
+                                    <rect x="145" y="121" width="30" height="6" rx="3" fill="#bae6fd"/>
+                                </g>
+                                <!-- Bouclier + Pulsation Docteur au centre -->
+                                <g class="sg-anim-float-delayed">
+                                    <path d="M340 28 L404 52 V102 C404 139 376 164 340 176 C304 164 276 139 276 102 V52 L340 28 Z" fill="#0f172a" stroke="url(#sg6-shield)" stroke-width="3"/>
+                                    <polyline points="298,104 320,104 330,80 344,126 356,94 366,104 382,104" stroke="#34d399" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" class="sg-anim-wave"/>
+                                </g>
+                                <!-- Cadenas Mode Soirée à droite -->
+                                <g class="sg-anim-float">
+                                    <rect x="452" y="54" width="136" height="96" rx="13" fill="#111827" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.6"/>
+                                    <path d="M504 92 V78 A16 16 0 0 1 536 78 V92" stroke="#fbbf24" stroke-width="3" stroke-linecap="round"/>
+                                    <rect x="494" y="92" width="52" height="40" rx="8" fill="#f59e0b" fill-opacity="0.22" stroke="#fbbf24" stroke-width="1.8"/>
+                                    <circle cx="508" cy="112" r="3" fill="#fef08a"/>
+                                    <circle cx="516" cy="112" r="3" fill="#fef08a"/>
+                                    <circle cx="524" cy="112" r="3" fill="#fef08a"/>
+                                    <circle cx="532" cy="112" r="3" fill="#fef08a"/>
+                                </g>
+                            </svg>
+                        </div>
+                        <div class="startup-guide-copy">
+                            <span class="startup-guide-badge badge-emerald" data-i18n="startupGuide.card6.badge">Sérénité &amp; Sauvegarde</span>
+                            <h3 class="startup-guide-card-title" data-i18n="startupGuide.card6.title">Votre collection entre de bonnes mains</h3>
+                            <p class="startup-guide-card-desc" data-i18n="startupGuide.card6.desc">Le Docteur de bibliothèque traque doublons et fichiers abîmés sans jamais rien supprimer tout seul, la sauvegarde .zip protège votre profil en un clic, et le Mode Soirée verrouille l'interface.</p>
+                            <div class="startup-guide-tip">
+                                <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14" aria-hidden="true"></span>
+                                <strong data-i18n="startupGuide.tipLabel">Astuce :</strong>
+                                <span data-i18n="startupGuide.card6.tip">Activez le cadenas Mode Soirée (touche P) quand vous recevez : la musique continue, vos réglages restent protégés.</span>
+                            </div>
+                        </div>
+                    </article>
+                </div>
+
+                <!-- Indicateurs cliquables 1/6 … 6/6 -->
+                <div class="startup-guide-steps" id="startup-guide-steps" role="tablist" aria-label="Étapes du guide de découverte">
+                    <button type="button" class="startup-guide-step-btn active" data-step-index="0" role="tab" aria-selected="true" aria-label="1 / 6">1</button>
+                    <button type="button" class="startup-guide-step-btn" data-step-index="1" role="tab" aria-selected="false" aria-label="2 / 6">2</button>
+                    <button type="button" class="startup-guide-step-btn" data-step-index="2" role="tab" aria-selected="false" aria-label="3 / 6">3</button>
+                    <button type="button" class="startup-guide-step-btn" data-step-index="3" role="tab" aria-selected="false" aria-label="4 / 6">4</button>
+                    <button type="button" class="startup-guide-step-btn" data-step-index="4" role="tab" aria-selected="false" aria-label="5 / 6">5</button>
+                    <button type="button" class="startup-guide-step-btn" data-step-index="5" role="tab" aria-selected="false" aria-label="6 / 6">6</button>
+                </div>
+            </div>
+
+            <!-- Pied de page fixe -->
+            <div class="startup-guide-footer">
+                <div class="startup-guide-footer-left">
+                    <label class="startup-guide-checkbox-label" for="startup-guide-open-checkbox">
+                        <input type="checkbox" id="startup-guide-open-checkbox" checked>
+                        <span data-i18n="startupGuide.openOnStartup">Ouvrir au démarrage</span>
+                    </label>
+                    <button type="button" id="startup-guide-open-manual-btn" class="startup-guide-manual-link">
+                        <span class="ui-icon" data-ui-icon="book" data-ui-icon-size="14" aria-hidden="true"></span>
+                        <span data-i18n="startupGuide.fullManualLink">Manuel complet</span>
+                    </button>
+                </div>
+                <div class="startup-guide-footer-right">
+                    <button type="button" id="startup-guide-prev-btn" class="btn btn-secondary" disabled>
+                        <span data-i18n="startupGuide.prevBtn">Précédent</span>
+                    </button>
+                    <button type="button" id="startup-guide-next-btn" class="btn btn-primary">
+                        <span id="startup-guide-next-label" data-i18n="startupGuide.nextBtn">Suivant</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>
