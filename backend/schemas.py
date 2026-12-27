@@ -191,6 +191,23 @@ class RemoteOwnerPinRequest(BaseModel):
 class RemoteJukeboxSettingsRequest(BaseModel):
     guest_jukebox_only: Optional[bool] = None
     guest_max_queue: Optional[int] = None
+    apply_to_existing: bool = False
+
+
+class RemoteInstanceNameRequest(BaseModel):
+    instance_name: str
+
+
+class RemoteGuestPermissionsRequest(BaseModel):
+    volume: Optional[bool] = None
+    playback: Optional[bool] = None
+    skip_seek: Optional[bool] = None
+    radios: Optional[bool] = None
+    ambient: Optional[bool] = None
+    queue: Optional[bool] = None
+
+    class Config:
+        extra = "forbid"
 
 
 class RemoteRequestResolveRequest(BaseModel):

@@ -3214,6 +3214,15 @@ function renderRemoteLanStatusUI(status) {
     const urlEl = document.getElementById("remote-lan-url");
     const pinEl = document.getElementById("remote-lan-pin");
     const countEl = document.getElementById("remote-connected-count");
+    const instInput = document.getElementById("cfg-remote-instance-name");
+    const instBadge = document.getElementById("remote-instance-id-badge");
+
+    if (instInput && status.instance_name && document.activeElement !== instInput) {
+        instInput.value = String(status.instance_name);
+    }
+    if (instBadge && status.instance_id) {
+        instBadge.textContent = `#${status.instance_id}`;
+    }
 
     const isActive = Boolean(status.enabled && status.running);
     if (enabledEl) enabledEl.checked = Boolean(status.enabled);
@@ -3246,6 +3255,23 @@ function renderRemoteLanStatusUI(status) {
     renderRemoteJukeboxUI(status);
 }
 
+const REMOTE_GUEST_PERM_META = [
+    { key: "volume", i18nKey: "remote.perms.volume", fallback: "Volume" },
+    { key: "playback", i18nKey: "remote.perms.playback", fallback: "Lect./Pause" },
+    { key: "skip_seek", i18nKey: "remote.perms.skipSeek", fallback: "Suiv./Préc." },
+    { key: "radios", i18nKey: "remote.perms.radios", fallback: "Radios" },
+    { key: "ambient", i18nKey: "remote.perms.ambient", fallback: "Ambiance" },
+    { key: "queue", i18nKey: "remote.perms.queue", fallback: "File" }
+];
+
+function _formatGuestTtlRemaining(remainingSec) {
+    const sec = Math.max(0, parseInt(remainingSec || 0, 10) || 0);
+    const hrs = Math.floor(sec / 3600);
+    const mins = Math.floor((sec % 3600) / 60);
+    if (hrs > 0) return `${hrs}h ${String(mins).padStart(2, "0")}m`;
+    return `${Math.max(1, mins)}m`;
+}
+
 function renderRemoteJukeboxUI(status) {
     if (!status || typeof status !== "object") return;
     const onlyEl = document.getElementById("cfg-remote-jukebox-only");
@@ -3276,24 +3302,42 @@ function renderRemoteJukeboxUI(status) {
     const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
     const kickLabel = _fwTr("remote.jukebox.kickBtn", "Expulser");
     const queuedTpl = _fwTr("remote.jukebox.guestQueuedCount", "{n} en file");
+    const ttlTpl = _fwTr("remote.jukebox.guestTtlLeft", "Expire dans {t}");
 
     guests.forEach((g) => {
         if (!g || !g.session_id) return;
         const row = document.createElement("div");
-        row.className = "remote-guest-row";
+        row.className = "remote-guest-row remote-guest-card";
         const qCount = Math.max(0, parseInt(g.queued_count || 0, 10) || 0);
+        const remSec = typeof g.remaining_sec === "number"
+            ? g.remaining_sec
+            : (g.expires_at ? Math.max(0, Math.floor(Number(g.expires_at) - Date.now() / 1000)) : 0);
+        const ttlBadge = remSec > 0
+            ? `<span class="remote-guest-ttl">${esc(ttlTpl.replace("{t}", _formatGuestTtlRemaining(remSec)))}</span>`
+            : "";
         const userIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("user", 14) : "";
         const xIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("x", 13) : "";
+        const perms = (g.permissions && typeof g.permissions === "object") ? g.permissions : {};
+        const permChips = REMOTE_GUEST_PERM_META.map((pm) => {
+            const on = Boolean(perms[pm.key] !== false);
+            const lbl = _fwTr(pm.i18nKey, pm.fallback);
+            return `<button type="button" class="remote-perm-chip${on ? " is-on" : ""}" data-session-id="${esc(g.session_id)}" data-perm-key="${pm.key}" data-perm-val="${on ? "1" : "0"}" aria-pressed="${on ? "true" : "false"}">${esc(lbl)}</button>`;
+        }).join("");
+
         row.innerHTML = `
-            <div class="remote-guest-meta">
-                ${userIco}
-                <span class="remote-guest-name">${esc(g.nickname || "Invité")}</span>
-                <span class="remote-guest-queued">${esc(queuedTpl.replace("{n}", String(qCount)))}</span>
+            <div class="remote-guest-top">
+                <div class="remote-guest-meta">
+                    ${userIco}
+                    <span class="remote-guest-name">${esc(g.nickname || "Invité")}</span>
+                    <span class="remote-guest-queued">${esc(queuedTpl.replace("{n}", String(qCount)))}</span>
+                    ${ttlBadge}
+                </div>
+                <button type="button" class="btn-secondary btn-remote-kick-guest" data-session-id="${esc(g.session_id)}" data-nickname="${esc(g.nickname || "")}" style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 7px; font-size: 0.76rem; cursor: pointer;">
+                    ${xIco}
+                    <span>${esc(kickLabel)}</span>
+                </button>
             </div>
-            <button type="button" class="btn-secondary btn-remote-kick-guest" data-session-id="${esc(g.session_id)}" data-nickname="${esc(g.nickname || "")}" style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 7px; font-size: 0.76rem; cursor: pointer;">
-                ${xIco}
-                <span>${esc(kickLabel)}</span>
-            </button>
+            <div class="remote-guest-perms-grid">${permChips}</div>
         `;
         listEl.appendChild(row);
     });
@@ -3420,9 +3464,61 @@ function setupLanRemoteControls() {
 
     const jbOnlyEl = document.getElementById("cfg-remote-jukebox-only");
     const jbMaxEl = document.getElementById("cfg-remote-max-queue");
+    const jbApplyAllBtn = document.getElementById("btn-remote-jukebox-apply-all");
     const guestsListEl = document.getElementById("remote-guests-list");
+    const instInputEl = document.getElementById("cfg-remote-instance-name");
+    const instSaveBtn = document.getElementById("btn-remote-instance-save");
+    const instFbEl = document.getElementById("remote-instance-feedback");
 
-    async function _saveJukeboxSettings() {
+    if (instSaveBtn && instInputEl && !instSaveBtn._soundstashBound) {
+        instSaveBtn._soundstashBound = true;
+        instSaveBtn.addEventListener("click", async () => {
+            const rawName = String(instInputEl.value || "").trim();
+            if (rawName.length < 2 || rawName.length > 32) {
+                if (instFbEl) {
+                    instFbEl.style.display = "block";
+                    instFbEl.style.color = "#f59e0b";
+                    instFbEl.textContent = _fwTr("remote.instance.invalidName", "Le nom doit contenir entre 2 et 32 caractères.");
+                }
+                return;
+            }
+            instSaveBtn.disabled = true;
+            try {
+                const res = await fetch("/api/remote/instance-name", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ instance_name: rawName })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    if (instFbEl) {
+                        instFbEl.style.display = "block";
+                        instFbEl.style.color = "#ef4444";
+                        instFbEl.textContent = data.detail || _fwTr("remote.instance.saveError", "Impossible d'enregistrer le nom.");
+                    }
+                    return;
+                }
+                renderRemoteLanStatusUI(data);
+                const okMsg = _fwTr("remote.instance.savedToast", "Nom de machine mis à jour.");
+                if (instFbEl) {
+                    instFbEl.style.display = "block";
+                    instFbEl.style.color = "#10b981";
+                    instFbEl.textContent = okMsg;
+                }
+                if (typeof showToast === "function") showToast(okMsg, "success");
+            } catch (e) {
+                if (instFbEl) {
+                    instFbEl.style.display = "block";
+                    instFbEl.style.color = "#ef4444";
+                    instFbEl.textContent = _fwTr("remote.instance.saveError", "Impossible d'enregistrer le nom.");
+                }
+            } finally {
+                instSaveBtn.disabled = false;
+            }
+        });
+    }
+
+    async function _saveJukeboxSettings(applyToExisting = false) {
         const onlyVal = jbOnlyEl ? Boolean(jbOnlyEl.checked) : false;
         const maxVal = Math.max(1, Math.min(10, parseInt(jbMaxEl ? jbMaxEl.value : "3", 10) || 3));
         if (jbMaxEl) jbMaxEl.value = String(maxVal);
@@ -3430,26 +3526,61 @@ function setupLanRemoteControls() {
             const res = await fetch("/api/remote/jukebox-settings", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ guest_jukebox_only: onlyVal, guest_max_queue: maxVal })
+                body: JSON.stringify({
+                    guest_jukebox_only: onlyVal,
+                    guest_max_queue: maxVal,
+                    apply_to_existing: Boolean(applyToExisting)
+                })
             });
             if (res.ok) {
                 const st = await res.json();
                 renderRemoteJukeboxUI(st);
+                if (applyToExisting && typeof showToast === "function") {
+                    showToast(_fwTr("remote.jukebox.appliedAllToast", "Profil appliqué à tous les invités connectés."), "success");
+                }
             }
         } catch (e) {}
     }
 
     if (jbOnlyEl && !jbOnlyEl._soundstashBound) {
         jbOnlyEl._soundstashBound = true;
-        jbOnlyEl.addEventListener("change", _saveJukeboxSettings);
+        jbOnlyEl.addEventListener("change", () => _saveJukeboxSettings(false));
     }
     if (jbMaxEl && !jbMaxEl._soundstashBound) {
         jbMaxEl._soundstashBound = true;
-        jbMaxEl.addEventListener("change", _saveJukeboxSettings);
+        jbMaxEl.addEventListener("change", () => _saveJukeboxSettings(false));
+    }
+    if (jbApplyAllBtn && !jbApplyAllBtn._soundstashBound) {
+        jbApplyAllBtn._soundstashBound = true;
+        jbApplyAllBtn.addEventListener("click", () => _saveJukeboxSettings(true));
     }
     if (guestsListEl && !guestsListEl._soundstashBound) {
         guestsListEl._soundstashBound = true;
         guestsListEl.addEventListener("click", async (ev) => {
+            const permBtn = ev.target && ev.target.closest ? ev.target.closest(".remote-perm-chip") : null;
+            if (permBtn) {
+                const sid = permBtn.getAttribute("data-session-id");
+                const pKey = permBtn.getAttribute("data-perm-key");
+                const nextVal = permBtn.getAttribute("data-perm-val") !== "1";
+                if (!sid || !pKey) return;
+                permBtn.disabled = true;
+                try {
+                    const res = await fetch(`/api/remote/guests/${encodeURIComponent(sid)}/permissions`, {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ [pKey]: nextVal })
+                    });
+                    if (res.ok) {
+                        permBtn.setAttribute("data-perm-val", nextVal ? "1" : "0");
+                        permBtn.setAttribute("aria-pressed", nextVal ? "true" : "false");
+                        permBtn.classList.toggle("is-on", nextVal);
+                    }
+                } catch (e) {
+                } finally {
+                    permBtn.disabled = false;
+                }
+                return;
+            }
             const btn = ev.target && ev.target.closest ? ev.target.closest(".btn-remote-kick-guest") : null;
             if (!btn) return;
             const sid = btn.getAttribute("data-session-id");

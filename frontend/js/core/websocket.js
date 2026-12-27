@@ -432,6 +432,12 @@ function handleWsEvent(data) {
         }
         return;
     }
+    if (data.type === "remote_instance_changed") {
+        if (typeof window.refreshRemoteLanStatus === "function") {
+            window.refreshRemoteLanStatus();
+        }
+        return;
+    }
     if (data.type === "export_progress") {
         window.dispatchEvent(new CustomEvent("ws_export_progress", { detail: data.data }));
         return;

@@ -4047,6 +4047,23 @@
     "remote.request.wantsToPlay": "{name} wants to play now",
     "remote.request.acceptBtn": "Accept",
     "remote.request.queueBtn": "Add to queue",
-    "remote.request.declineBtn": "Decline"
+    "remote.request.declineBtn": "Decline",
+    "remote.instance.title": "This machine's name (Multi-PC)",
+    "remote.instance.hint": "Displayed on the mobile PIN screen, QR overlay, and home screen shortcut icon to tell multiple PCs apart on the same Wi-Fi.",
+    "remote.instance.placeholder": "e.g. Living Room, Office, Party...",
+    "remote.instance.saveBtn": "Save",
+    "remote.instance.savedToast": "Machine name updated.",
+    "remote.instance.invalidName": "Name must be between 2 and 32 characters.",
+    "remote.instance.saveError": "Could not save machine name.",
+    "remote.jukebox.applyAllBtn": "Apply to all",
+    "remote.jukebox.appliedAllToast": "Profile applied to all connected guests.",
+    "remote.jukebox.sessionTtlHint": "Guest sessions are stored in memory only: they expire automatically when SoundStash restarts and after 12 hours max.",
+    "remote.jukebox.guestTtlLeft": "Expires in {t}",
+    "remote.perms.volume": "Volume",
+    "remote.perms.playback": "Play/Pause",
+    "remote.perms.skipSeek": "Skip/Seek",
+    "remote.perms.radios": "Radios",
+    "remote.perms.ambient": "Ambient",
+    "remote.perms.queue": "Queue"
   }
 }

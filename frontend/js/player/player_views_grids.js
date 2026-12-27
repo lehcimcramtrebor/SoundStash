@@ -679,9 +679,18 @@ Object.assign(window.AudioPlayer, {
         }
 
         // 1. Chercher dans le cache mémoire AudioPlayer ou synthétiser depuis allCatalog
+        const normAlbPath = typeof this._normTrackPath === "function" ? this._normTrackPath(albumPath) : String(albumPath || "");
         let info = (!forceRefresh && this.albumInfoCache) ? this.albumInfoCache.get(albumPath) : null;
+        if (!info && !forceRefresh && this.albumInfoCache && normAlbPath) {
+            for (const [k, v] of this.albumInfoCache.entries()) {
+                if ((typeof this._normTrackPath === "function" ? this._normTrackPath(k) : k) === normAlbPath) {
+                    info = v;
+                    break;
+                }
+            }
+        }
         if (!info && !forceRefresh && this.allCatalog && Array.isArray(this.allCatalog.albums)) {
-            const foundAlb = this.allCatalog.albums.find(a => a.path === albumPath);
+            const foundAlb = this.allCatalog.albums.find(a => a && (a.path === albumPath || (normAlbPath && typeof this._normTrackPath === "function" && this._normTrackPath(a.path) === normAlbPath)));
             if (foundAlb && Array.isArray(foundAlb.tracks) && foundAlb.tracks.length > 0) {
                 info = {
                     album_name: foundAlb.title,
@@ -748,7 +757,9 @@ Object.assign(window.AudioPlayer, {
             return;
         }
 
-        const albMatch = this.libraryAlbums ? this.libraryAlbums.find(a => a.path === albumPath) : null;
+        const albMatch = this.libraryAlbums
+            ? this.libraryAlbums.find(a => a && (a.path === albumPath || (normAlbPath && typeof this._normTrackPath === "function" && this._normTrackPath(a.path) === normAlbPath)))
+            : null;
         if (albMatch && info) {
             if (albMatch.year && (!info.year || info.year !== albMatch.year)) info.year = albMatch.year;
             if (albMatch.genre && (!info.genre || info.genre !== albMatch.genre)) info.genre = albMatch.genre;
@@ -1085,6 +1096,7 @@ Object.assign(window.AudioPlayer, {
     closeAlbumDetail(restoreScroll = true) {
         if (!this.isAlbumDetailOpen) return;
         this.isAlbumDetailOpen = false;
+        this._followingNowPlayingDetail = false;
         this.detailAlbumPath = null;
         this.detailAlbumTitle = null;
         this.detailAlbumArtist = null;

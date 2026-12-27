@@ -52,12 +52,76 @@ ERROR_CANCELLED = 1223
 SEE_MASK_NOCLOSEPROCESS = 0x00000040
 WAIT_OBJECT_0 = 0x00000000
 WAIT_TIMEOUT = 0x00000102
-SESSION_TTL_SECONDS = 12 * 3600  # 12 heures
+GUEST_SESSION_TTL_SECONDS = 12 * 3600  # 12 heures max pour les invités (RAM uniquement)
+SESSION_TTL_SECONDS = GUEST_SESSION_TTL_SECONDS
 MAX_PIN_FAILURES = 5
 LOCKOUT_SECONDS = 60.0
 OWNER_PIN_RE = re.compile(r"^[A-Za-z0-9]{4,16}$")
 OWNER_PBKDF2_ITERATIONS = 120_000
 MAX_OWNER_TOKENS = 20
+
+INSTANCE_NAME_MIN_LEN = 2
+INSTANCE_NAME_MAX_LEN = 32
+INSTANCE_ID_RE = re.compile(r"^[0-9A-F]{4,8}$")
+
+GUEST_PERMISSION_KEYS = ("volume", "playback", "skip_seek", "radios", "ambient", "queue")
+GUEST_PERMISSION_KEY_SET = frozenset(GUEST_PERMISSION_KEYS)
+
+COMMAND_PERMISSION_MAP: Dict[str, str] = {
+    "volume": "volume",
+    "mute": "volume",
+    "play": "playback",
+    "pause": "playback",
+    "toggle": "playback",
+    "play-pause": "playback",
+    "next": "skip_seek",
+    "prev": "skip_seek",
+    "seek": "skip_seek",
+    "play-queue-index": "skip_seek",
+    "play-track": "skip_seek",
+    "play-radio": "radios",
+    "stop-radio": "radios",
+    "radio": "radios",
+    "toggle-ambient": "ambient",
+    "queue-track": "queue",
+    "request-play-now": "queue",
+}
+
+
+def sanitize_instance_name(raw: Any) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Valide et nettoie un nom d'instance LAN (2..32 caractères, sans balises HTML ni caractères de contrôle).
+    Retourne `(nom_propre, None)` ou `(None, 'instance_name_invalid')`.
+    """
+    if raw is None or not isinstance(raw, str):
+        return None, "instance_name_invalid"
+    cleaned = re.sub(r"\s+", " ", raw.strip())
+    if len(cleaned) < INSTANCE_NAME_MIN_LEN or len(cleaned) > INSTANCE_NAME_MAX_LEN:
+        return None, "instance_name_invalid"
+    has_alnum = False
+    for ch in cleaned:
+        if ord(ch) < 32 or ord(ch) == 127 or ch in '<>"`':
+            return None, "instance_name_invalid"
+        if ch.isalnum():
+            has_alnum = True
+    if not has_alnum:
+        return None, "instance_name_invalid"
+    return cleaned, None
+
+
+def _default_instance_name() -> str:
+    try:
+        host = socket.gethostname() or ""
+    except Exception:
+        host = ""
+    host = re.sub(r'[<>"`\x00-\x1f\x7f]+', " ", host)
+    host = re.sub(r"\s+", " ", host.strip())[:24].strip()
+    valid, _ = sanitize_instance_name(host)
+    return valid or "SoundStash"
+
+
+def _generate_instance_id() -> str:
+    return secrets.token_hex(3).upper()
 
 _PWA_ICON_CACHE: Dict[int, bytes] = {}
 _PWA_ICON_LOCK = threading.Lock()
@@ -261,6 +325,7 @@ class RemoteControlService:
         video_provider: Any = None,
         play_now_timeout: float = PLAY_NOW_TIMEOUT_SECONDS,
         decline_cooldown: float = PLAY_NOW_DECLINE_COOLDOWN_SECONDS,
+        guest_session_ttl: float = GUEST_SESSION_TTL_SECONDS,
     ):
         self._lock = threading.RLock()
         self._port = int(port) if (1024 <= int(port) <= 65535) else DEFAULT_REMOTE_PORT
@@ -275,15 +340,18 @@ class RemoteControlService:
         self._video_id_map: Dict[str, Dict[str, Any]] = {}
         self._play_now_timeout = max(0.05, float(play_now_timeout))
         self._decline_cooldown = max(0.0, float(decline_cooldown))
+        self._guest_session_ttl = max(0.05, float(guest_session_ttl))
 
-        # Accès Propriétaire permanent (PBKDF2-HMAC-SHA256 salé + tokens SHA-256 persistés)
+        # Identification multi-PC & Accès Propriétaire permanent (PBKDF2-HMAC-SHA256 salé + tokens SHA-256)
+        self._instance_id: str = ""
+        self._instance_name: str = ""
         self._owner_pin_hash: str = ""
         self._owner_token_hashes: List[Dict[str, Any]] = []
         self._guest_jukebox_only: bool = False
         self._guest_max_queue: int = DEFAULT_GUEST_MAX_QUEUE
         self._load_owner_auth_state()
 
-        # Sessions invités en RAM : token -> {"session_id", "nickname", "connected_at", "created_at", "ip", "role": "guest"}
+        # Sessions invités en RAM : token -> {"session_id", "nickname", "connected_at", "created_at", "expires_at", "permissions", "ip", "role": "guest"}
         self._sessions: Dict[str, Dict[str, Any]] = {}
         # Anti-brute-force par IP : ip -> {"failures": int, "locked_until": float}
         self._rate_limits: Dict[str, Dict[str, Any]] = {}
@@ -316,6 +384,8 @@ class RemoteControlService:
             "guestMaxQueue": int(self._guest_max_queue),
             "currentTrackId": None,
             "currentRequestedBy": None,
+            "instance_name": self._instance_name,
+            "instance_id": self._instance_id,
         }
         self._current_cover_path: Optional[Path] = None
         self._last_cover_lookup_key: Optional[tuple] = None
@@ -363,7 +433,21 @@ class RemoteControlService:
             return DEFAULT_GUEST_MAX_QUEUE
         return max(GUEST_MAX_QUEUE_MIN, min(GUEST_MAX_QUEUE_MAX, n))
 
+    def _default_guest_permissions(self, jukebox_only: Optional[bool] = None) -> Dict[str, bool]:
+        jb = self._guest_jukebox_only if jukebox_only is None else bool(jukebox_only)
+        if jb:
+            return {
+                "volume": False,
+                "playback": False,
+                "skip_seek": False,
+                "radios": False,
+                "ambient": False,
+                "queue": True,
+            }
+        return {k: True for k in GUEST_PERMISSION_KEYS}
+
     def _load_owner_auth_state(self) -> None:
+        needs_persist = False
         if self._owner_store_path is not None:
             if self._owner_store_path.is_file():
                 try:
@@ -375,8 +459,22 @@ class RemoteControlService:
                             self._guest_jukebox_only = bool(data.get("remote_guest_jukebox_only", False))
                         if "remote_guest_max_queue" in data:
                             self._guest_max_queue = self._clamp_max_queue(data.get("remote_guest_max_queue"))
+                        raw_iid = str(data.get("remote_instance_id") or "").strip().upper()
+                        if INSTANCE_ID_RE.match(raw_iid):
+                            self._instance_id = raw_iid
+                        raw_iname, _ = sanitize_instance_name(data.get("remote_instance_name"))
+                        if raw_iname:
+                            self._instance_name = raw_iname
                 except Exception as exc:
                     logger.warning(f"[LanRemote] Impossible de charger le magasin propriétaire : {exc}")
+            if not self._instance_id:
+                self._instance_id = _generate_instance_id()
+                needs_persist = True
+            if not self._instance_name:
+                self._instance_name = _default_instance_name()
+                needs_persist = True
+            if needs_persist:
+                self._save_owner_auth_state()
             return
 
         self._owner_pin_hash = str(getattr(config, "remote_owner_pin_hash", "") or "").strip()
@@ -386,12 +484,31 @@ class RemoteControlService:
         self._guest_jukebox_only = bool(getattr(config, "remote_guest_jukebox_only", False))
         self._guest_max_queue = self._clamp_max_queue(getattr(config, "remote_guest_max_queue", DEFAULT_GUEST_MAX_QUEUE))
 
+        raw_iid = str(getattr(config, "remote_instance_id", "") or "").strip().upper()
+        if INSTANCE_ID_RE.match(raw_iid):
+            self._instance_id = raw_iid
+        else:
+            self._instance_id = _generate_instance_id()
+            needs_persist = True
+
+        raw_iname, _ = sanitize_instance_name(getattr(config, "remote_instance_name", ""))
+        if raw_iname:
+            self._instance_name = raw_iname
+        else:
+            self._instance_name = _default_instance_name()
+            needs_persist = True
+
+        if needs_persist:
+            self._save_owner_auth_state()
+
     def _save_owner_auth_state(self) -> None:
         with self._lock:
             pin_hash = self._owner_pin_hash
             tok_list = [dict(x) for x in self._owner_token_hashes[-MAX_OWNER_TOKENS:]]
             jb_only = bool(self._guest_jukebox_only)
             max_q = int(self._guest_max_queue)
+            inst_id = self._instance_id
+            inst_name = self._instance_name
 
         if self._owner_store_path is not None:
             atomic_write_json(
@@ -401,6 +518,8 @@ class RemoteControlService:
                     "remote_owner_token_hashes": tok_list,
                     "remote_guest_jukebox_only": jb_only,
                     "remote_guest_max_queue": max_q,
+                    "remote_instance_id": inst_id,
+                    "remote_instance_name": inst_name,
                 },
                 indent=2,
             )
@@ -410,14 +529,43 @@ class RemoteControlService:
         config.remote_owner_token_hashes = tok_list
         config.remote_guest_jukebox_only = jb_only
         config.remote_guest_max_queue = max_q
+        config.remote_instance_id = inst_id
+        config.remote_instance_name = inst_name
         save_config(config)
+
+    def get_instance_info(self) -> Dict[str, str]:
+        with self._lock:
+            return {
+                "instance_name": self._instance_name,
+                "instance_id": self._instance_id,
+            }
+
+    def set_instance_name(self, raw_name: str) -> Dict[str, Any]:
+        """Valide, persiste et diffuse le nouveau nom d'instance multi-PC (localhost uniquement)."""
+        clean, err = sanitize_instance_name(raw_name)
+        if err or not clean:
+            raise ValueError("Nom d'instance invalide (2 à 32 caractères, sans balises HTML).")
+        with self._lock:
+            self._instance_name = clean
+            self._state["instance_name"] = clean
+            snapshot = dict(self._state)
+            inst_id = self._instance_id
+        self._save_owner_auth_state()
+        self._broadcast_state_to_mobiles(snapshot)
+        dispatch_remote_event("remote_instance_changed", {
+            "instance_name": clean,
+            "instance_id": inst_id,
+        })
+        return self.get_status()
 
     def update_jukebox_settings(
         self,
         guest_jukebox_only: Optional[bool] = None,
         guest_max_queue: Optional[int] = None,
+        apply_to_existing: bool = False,
     ) -> Dict[str, Any]:
         """Met à jour et persiste le mode Jukebox invité + quota max, puis diffuse à tous les écrans."""
+        updated_guests: List[Tuple[str, Dict[str, bool]]] = []
         with self._lock:
             if guest_jukebox_only is not None:
                 self._guest_jukebox_only = bool(guest_jukebox_only)
@@ -425,17 +573,103 @@ class RemoteControlService:
                 self._guest_max_queue = self._clamp_max_queue(guest_max_queue)
             self._state["jukeboxOnly"] = bool(self._guest_jukebox_only)
             self._state["guestMaxQueue"] = int(self._guest_max_queue)
+
+            if apply_to_existing:
+                now_ts = time.time()
+                preset = self._default_guest_permissions(self._guest_jukebox_only)
+                for meta in self._sessions.values():
+                    if now_ts < float(meta.get("expires_at", 0.0)):
+                        meta["permissions"] = dict(preset)
+                        updated_guests.append((str(meta.get("session_id") or ""), dict(preset)))
+
             snapshot = dict(self._state)
             jb_only = bool(self._guest_jukebox_only)
             max_q = int(self._guest_max_queue)
 
         self._save_owner_auth_state()
         self._broadcast_state_to_mobiles(snapshot)
+        for sid, perms in updated_guests:
+            if sid:
+                self._send_ws_filtered(
+                    {"type": "permissions_updated", "session_id": sid, "permissions": perms},
+                    target_session_id=sid,
+                )
         dispatch_remote_event("remote_jukebox_settings_changed", {
             "remote_guest_jukebox_only": jb_only,
             "remote_guest_max_queue": max_q,
         })
+        if updated_guests:
+            self._notify_guests_updated()
         return self.get_status()
+
+    def update_guest_permissions(
+        self,
+        session_id: str,
+        permissions_patch: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Modifie à la volée les 6 permissions granulaires d'un invité actif et pousse le changement en WS."""
+        clean_sid = str(session_id or "").strip()
+        if not clean_sid:
+            return {"ok": False, "status_code": 400, "error": "invalid_session_id", "detail": "Identifiant de session manquant."}
+        if not isinstance(permissions_patch, dict) or not permissions_patch:
+            return {"ok": False, "status_code": 400, "error": "empty_permissions", "detail": "Aucune permission fournie."}
+
+        sanitized_patch: Dict[str, bool] = {}
+        for k, v in permissions_patch.items():
+            if k not in GUEST_PERMISSION_KEY_SET:
+                return {
+                    "ok": False,
+                    "status_code": 400,
+                    "error": "invalid_permission_key",
+                    "detail": f"Clé de permission inconnue : {k}",
+                }
+            if not isinstance(v, bool):
+                return {
+                    "ok": False,
+                    "status_code": 400,
+                    "error": "invalid_permission_value",
+                    "detail": f"Valeur booléenne attendue pour '{k}'.",
+                }
+            sanitized_patch[k] = v
+
+        expired_sids: List[str] = []
+        target_nick = ""
+        updated_perms: Dict[str, bool] = {}
+        with self._lock:
+            expired_sids = self._prune_expired_guests_unlocked()
+            target_meta: Optional[Dict[str, Any]] = None
+            for meta in self._sessions.values():
+                if str(meta.get("session_id") or "") == clean_sid:
+                    target_meta = meta
+                    break
+            if target_meta is None:
+                found = False
+            else:
+                found = True
+                cur_perms = dict(target_meta.get("permissions") or self._default_guest_permissions())
+                cur_perms.update(sanitized_patch)
+                target_meta["permissions"] = cur_perms
+                updated_perms = dict(cur_perms)
+                target_nick = str(target_meta.get("nickname") or "")
+
+        for esid in expired_sids:
+            self._close_ws_by_session_id(esid, code=4401, reason="expired")
+
+        if not found:
+            return {"ok": False, "status_code": 404, "error": "guest_not_found", "detail": "Invité introuvable ou session expirée."}
+
+        self._send_ws_filtered(
+            {"type": "permissions_updated", "session_id": clean_sid, "permissions": updated_perms},
+            target_session_id=clean_sid,
+        )
+        self._notify_guests_updated()
+        return {
+            "ok": True,
+            "status_code": 200,
+            "session_id": clean_sid,
+            "nickname": target_nick,
+            "permissions": updated_perms,
+        }
 
     # ------------------------------------------------------------------
     # Authentification PIN double rôle (owner / guest) & gestion des jetons
@@ -536,8 +770,12 @@ class RemoteControlService:
                     "role": "owner",
                     "persistent": True,
                     "expires_in": None,
+                    "expires_at": None,
+                    "permissions": {k: True for k in GUEST_PERMISSION_KEYS},
                     "nickname": owner_nick,
                     "session_id": session_id,
+                    "instance_name": self._instance_name,
+                    "instance_id": self._instance_id,
                 }
 
             # 2. Vérification PIN Invité temporaire (6 chiffres) — pseudo obligatoire
@@ -561,12 +799,16 @@ class RemoteControlService:
                 token = secrets.token_urlsafe(32)
                 session_id = secrets.token_hex(8)
                 now_ts = time.time()
+                expires_at = now_ts + self._guest_session_ttl
                 connected_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts))
+                guest_perms = self._default_guest_permissions()
                 self._sessions[token] = {
                     "session_id": session_id,
                     "nickname": clean_nick,
                     "connected_at": connected_iso,
                     "created_at": now_ts,
+                    "expires_at": expires_at,
+                    "permissions": dict(guest_perms),
                     "ip": ip,
                     "role": "guest",
                 }
@@ -575,9 +817,13 @@ class RemoteControlService:
                     "token": token,
                     "role": "guest",
                     "persistent": False,
-                    "expires_in": SESSION_TTL_SECONDS,
+                    "expires_in": int(round(self._guest_session_ttl)),
+                    "expires_at": expires_at,
+                    "permissions": dict(guest_perms),
                     "nickname": clean_nick,
                     "session_id": session_id,
+                    "instance_name": self._instance_name,
+                    "instance_id": self._instance_id,
                 }
                 self._notify_guests_updated()
                 return res_guest_ok
@@ -605,8 +851,24 @@ class RemoteControlService:
                 "remaining_attempts": max(0, MAX_PIN_FAILURES - bucket["failures"]),
             }
 
+    def _prune_expired_guests_unlocked(self, now_ts: Optional[float] = None) -> List[str]:
+        """Supprime les sessions invitées expirées (> TTL 12h) et retourne leurs session_id."""
+        now = time.time() if now_ts is None else float(now_ts)
+        expired_tokens: List[str] = []
+        expired_sids: List[str] = []
+        for tok, meta in self._sessions.items():
+            exp = float(meta.get("expires_at") or (float(meta.get("created_at", 0.0)) + self._guest_session_ttl))
+            if now >= exp:
+                expired_tokens.append(tok)
+                sid = str(meta.get("session_id") or "")
+                if sid:
+                    expired_sids.append(sid)
+        for tok in expired_tokens:
+            self._sessions.pop(tok, None)
+        return expired_sids
+
     def get_token_session(self, token: Optional[str]) -> Optional[Dict[str, Any]]:
-        """Retourne les métadonnées complètes de session (role, persistent, nickname, session_id) ou None."""
+        """Retourne les métadonnées complètes de session (role, persistent, nickname, session_id, permissions, expires_at) ou None."""
         if not token or not isinstance(token, str):
             return None
         clean = token.strip()
@@ -615,8 +877,10 @@ class RemoteControlService:
 
         now = time.time()
         cand_hash = _hash_owner_token(clean)
+        expired_sid: Optional[str] = None
+        result: Optional[Dict[str, Any]] = None
         with self._lock:
-            # 1. Jetons propriétaires persistants (survivent aux redémarrages)
+            # 1. Jetons propriétaires persistants (survivent aux redémarrages, jamais expirés par le TTL invité)
             for entry in self._owner_token_hashes:
                 if hmac.compare_digest(cand_hash, str(entry.get("hash") or "")):
                     entry["last_used"] = now
@@ -626,22 +890,38 @@ class RemoteControlService:
                         "persistent": True,
                         "nickname": str(entry.get("nickname") or default_host),
                         "session_id": str(entry.get("session_id") or cand_hash[:16]),
+                        "permissions": {k: True for k in GUEST_PERMISSION_KEYS},
+                        "expires_at": None,
+                        "remaining_sec": None,
+                        "instance_name": self._instance_name,
+                        "instance_id": self._instance_id,
                     }
 
-            # 2. Jetons invités en mémoire
+            # 2. Jetons invités en mémoire (expiration stricte à 12h max)
             meta = self._sessions.get(clean)
             if not meta:
                 return None
-            if now - float(meta.get("created_at", 0.0)) > SESSION_TTL_SECONDS:
+            exp = float(meta.get("expires_at") or (float(meta.get("created_at", 0.0)) + self._guest_session_ttl))
+            if now >= exp:
                 self._sessions.pop(clean, None)
-                return None
-            return {
-                "role": "guest",
-                "persistent": False,
-                "nickname": str(meta.get("nickname") or ""),
-                "session_id": str(meta.get("session_id") or ""),
-                "connected_at": str(meta.get("connected_at") or ""),
-            }
+                expired_sid = str(meta.get("session_id") or "") or None
+            else:
+                perms = dict(meta.get("permissions") or self._default_guest_permissions())
+                result = {
+                    "role": "guest",
+                    "persistent": False,
+                    "nickname": str(meta.get("nickname") or ""),
+                    "session_id": str(meta.get("session_id") or ""),
+                    "connected_at": str(meta.get("connected_at") or ""),
+                    "permissions": perms,
+                    "expires_at": exp,
+                    "remaining_sec": max(0, int(exp - now)),
+                    "instance_name": self._instance_name,
+                    "instance_id": self._instance_id,
+                }
+        if expired_sid:
+            self._close_ws_by_session_id(expired_sid, code=4401, reason="expired")
+        return result
 
     def get_token_role(self, token: Optional[str]) -> Optional[str]:
         """Retourne 'owner', 'guest', ou None si le jeton est invalide/expiré."""
@@ -753,8 +1033,9 @@ class RemoteControlService:
             pass
 
     def _build_guests_snapshot_unlocked(self) -> List[Dict[str, Any]]:
-        """Construit la liste nominative des invités actifs avec compteur de titres en file."""
+        """Construit la liste nominative des invités actifs avec permissions, TTL restant et compteur de file."""
         now_ts = time.time()
+        self._prune_expired_guests_unlocked(now_ts)
         queued_counts: Dict[str, int] = {}
         for item in self._jukebox_queue:
             sid = str(item.get("requested_by_session_id") or "")
@@ -762,20 +1043,19 @@ class RemoteControlService:
                 queued_counts[sid] = queued_counts.get(sid, 0) + 1
 
         guests_list: List[Dict[str, Any]] = []
-        expired_tokens: List[str] = []
-        for tok, meta in self._sessions.items():
-            if now_ts - float(meta.get("created_at", 0.0)) > SESSION_TTL_SECONDS:
-                expired_tokens.append(tok)
-                continue
+        for meta in self._sessions.values():
             sid = str(meta.get("session_id") or "")
+            exp = float(meta.get("expires_at") or (float(meta.get("created_at", 0.0)) + self._guest_session_ttl))
+            perms = dict(meta.get("permissions") or self._default_guest_permissions())
             guests_list.append({
                 "session_id": sid,
                 "nickname": str(meta.get("nickname") or ""),
                 "connected_at": str(meta.get("connected_at") or ""),
+                "expires_at": exp,
+                "remaining_sec": max(0, int(exp - now_ts)),
                 "queued_count": queued_counts.get(sid, 0),
+                "permissions": perms,
             })
-        for tok in expired_tokens:
-            self._sessions.pop(tok, None)
         return guests_list
 
     def _get_pending_requests_unlocked(self) -> List[Dict[str, Any]]:
@@ -997,6 +1277,8 @@ class RemoteControlService:
                 "guestMaxQueue": int(self._guest_max_queue),
                 "currentTrackId": cur_track_id,
                 "currentRequestedBy": cur_req_by,
+                "instance_name": self._instance_name,
+                "instance_id": self._instance_id,
             }
             snapshot = dict(self._state)
 
@@ -1754,6 +2036,17 @@ class RemoteControlService:
         self._notify_guests_updated()
         return {"ok": True, "status_code": 200, "cleared": cleared}
 
+    def _resolve_guest_permissions_unlocked(self, session: Dict[str, Any]) -> Dict[str, bool]:
+        """Retourne les permissions temps réel d'une session invité depuis self._sessions (ou fallback)."""
+        sid = str(session.get("session_id") or "")
+        if sid:
+            for meta in self._sessions.values():
+                if str(meta.get("session_id") or "") == sid:
+                    return dict(meta.get("permissions") or self._default_guest_permissions())
+        if isinstance(session.get("permissions"), dict):
+            return {k: bool(session["permissions"].get(k, False)) for k in GUEST_PERMISSION_KEYS}
+        return self._default_guest_permissions()
+
     def create_play_now_request(self, track_id: Any, session: Dict[str, Any]) -> Dict[str, Any]:
         """
         Owner : joue immédiatement la piste.
@@ -1772,6 +2065,16 @@ class RemoteControlService:
                     "error": "party_locked",
                     "detail": "Mode Soirée actif sur le PC : commandes verrouillées.",
                 }
+            if role != "owner":
+                perms = self._resolve_guest_permissions_unlocked(session)
+                if not perms.get("queue", False):
+                    return {
+                        "ok": False,
+                        "status_code": 403,
+                        "error": "permission_denied",
+                        "permission": "queue",
+                        "detail": "Permission 'queue' désactivée par l'hôte.",
+                    }
 
         resolved = self._resolve_media_by_id(track_id)
         if not resolved:
@@ -2092,7 +2395,7 @@ class RemoteControlService:
 
         with self._lock:
             party_locked = bool(self._state.get("partyLocked"))
-            jukebox_only = bool(self._guest_jukebox_only)
+            guest_perms = self._resolve_guest_permissions_unlocked(sess) if clean_role != "owner" else None
 
         if party_locked and clean_role != "owner":
             return {
@@ -2103,13 +2406,16 @@ class RemoteControlService:
                 "detail": "Mode Soirée actif sur le PC : commandes verrouillées.",
             }
 
-        if jukebox_only and clean_role != "owner" and clean_cmd in GUEST_JUKEBOX_RESTRICTED_COMMANDS:
-            return {
-                "ok": False,
-                "status_code": 403,
-                "error": "jukebox_mode_restricted",
-                "detail": "Mode Jukebox actif : seuls l'exploration et l'ajout à la file sont autorisés pour les invités.",
-            }
+        if clean_role != "owner":
+            req_perm = COMMAND_PERMISSION_MAP.get(clean_cmd)
+            if req_perm and not (guest_perms or {}).get(req_perm, False):
+                return {
+                    "ok": False,
+                    "status_code": 403,
+                    "error": "permission_denied",
+                    "permission": req_perm,
+                    "detail": f"Permission '{req_perm}' désactivée par l'hôte.",
+                }
 
         if clean_cmd == "request-play-now":
             raw_tid = payload.get("track_id", payload.get("id")) if isinstance(payload, dict) else payload
@@ -2187,14 +2493,23 @@ class RemoteControlService:
                 headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
             )
 
+        @remote_app.get("/api/info")
+        async def serve_instance_info():
+            """Endpoint public léger d'identification multi-PC (aucune donnée sensible ni chemin disque)."""
+            return service.get_instance_info()
+
         @remote_app.get("/manifest.webmanifest")
         async def serve_pwa_manifest():
+            info = service.get_instance_info()
+            inst_name = info["instance_name"]
+            short_name = inst_name[:14].strip() or "SoundStash"
             manifest = {
                 "id": "/",
-                "name": "SoundStash Remote",
-                "short_name": "SoundStash",
+                "name": f"SoundStash — {inst_name}",
+                "short_name": short_name,
                 "start_url": "/",
                 "scope": "/",
+                "display_override": ["fullscreen", "standalone"],
                 "display": "standalone",
                 "orientation": "portrait",
                 "background_color": "#0f1118",
@@ -2209,7 +2524,7 @@ class RemoteControlService:
             return Response(
                 content=json.dumps(manifest, ensure_ascii=False),
                 media_type="application/manifest+json",
-                headers={"Cache-Control": "public, max-age=3600"},
+                headers={"Cache-Control": "no-cache"},
             )
 
         @remote_app.get("/sw.js")
@@ -2326,8 +2641,12 @@ self.addEventListener("fetch", (event) => {
                 "role": res["role"],
                 "persistent": bool(res.get("persistent", False)),
                 "expires_in": res["expires_in"],
+                "expires_at": res.get("expires_at"),
+                "permissions": res.get("permissions"),
                 "nickname": res.get("nickname", ""),
                 "session_id": res.get("session_id", ""),
+                "instance_name": res.get("instance_name", ""),
+                "instance_id": res.get("instance_id", ""),
             }
 
         @remote_app.get("/api/me")
@@ -2346,6 +2665,11 @@ self.addEventListener("fetch", (event) => {
                 "persistent": bool(sess["persistent"]),
                 "nickname": sess["nickname"],
                 "session_id": sess["session_id"],
+                "permissions": sess.get("permissions"),
+                "expires_at": sess.get("expires_at"),
+                "remaining_sec": sess.get("remaining_sec"),
+                "instance_name": sess.get("instance_name", ""),
+                "instance_id": sess.get("instance_id", ""),
             }
 
         # --------------------------------------------------------------
@@ -2630,6 +2954,29 @@ self.addEventListener("fetch", (event) => {
                 return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
             return res
 
+        @remote_app.patch("/api/guests/{session_id}/permissions")
+        async def remote_lan_patch_guest_permissions(
+            session_id: str,
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Objet JSON attendu.")
+            if "permissions" in body and len(body) == 1 and isinstance(body["permissions"], dict):
+                patch_dict = body["permissions"]
+            else:
+                patch_dict = body
+            res = service.update_guest_permissions(session_id, patch_dict)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
         @remote_app.post("/api/jukebox/settings")
         async def remote_lan_jukebox_settings(
             request: Request,
@@ -2643,7 +2990,12 @@ self.addEventListener("fetch", (event) => {
                 raise HTTPException(status_code=400, detail="Corps JSON invalide.")
             jb_only = body.get("guest_jukebox_only") if isinstance(body, dict) and "guest_jukebox_only" in body else None
             max_q = body.get("guest_max_queue") if isinstance(body, dict) and "guest_max_queue" in body else None
-            service.update_jukebox_settings(guest_jukebox_only=jb_only, guest_max_queue=max_q)
+            apply_existing = bool(body.get("apply_to_existing", False)) if isinstance(body, dict) else False
+            service.update_jukebox_settings(
+                guest_jukebox_only=jb_only,
+                guest_max_queue=max_q,
+                apply_to_existing=apply_existing,
+            )
             return service.get_guests_overview()
 
         @remote_app.post("/api/remote/command")
@@ -2688,6 +3040,11 @@ self.addEventListener("fetch", (event) => {
                     "role": sess["role"],
                     "session_id": sess["session_id"],
                     "nickname": sess["nickname"],
+                    "permissions": sess.get("permissions"),
+                    "expires_at": sess.get("expires_at"),
+                    "remaining_sec": sess.get("remaining_sec"),
+                    "instance_name": sess.get("instance_name", ""),
+                    "instance_id": sess.get("instance_id", ""),
                 }
                 if sess["role"] == "owner":
                     init_msg["guests_overview"] = service.get_guests_overview()
@@ -2872,6 +3229,9 @@ self.addEventListener("fetch", (event) => {
                 "remote_guest_max_queue": int(self._guest_max_queue),
                 "owner_pin_configured": bool(self._owner_pin_hash),
                 "owner_tokens_count": len(self._owner_token_hashes),
+                "instance_name": self._instance_name,
+                "instance_id": self._instance_id,
+                "guest_session_ttl_seconds": int(round(self._guest_session_ttl)),
                 "last_error": self._last_error,
             }
 

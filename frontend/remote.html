@@ -89,6 +89,31 @@
             justify-content: center;
         }
         .pin-title { font-size: 1.25rem; font-weight: 700; text-align: center; }
+        .pin-instance-pill {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 4px 12px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid var(--border);
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: var(--text);
+            max-width: 100%;
+        }
+        .pin-instance-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .pin-instance-id {
+            font-family: ui-monospace, SFMono-Regular, monospace;
+            font-size: 0.72rem;
+            color: var(--muted);
+            flex-shrink: 0;
+        }
         .pin-sub { font-size: 0.86rem; color: var(--muted); text-align: center; line-height: 1.4; }
         .pin-input {
             width: 100%;
@@ -156,53 +181,91 @@
             text-align: center;
         }
 
-        /* Header & Bandeau PartyLock */
-        .remote-header {
-            position: sticky;
+        /* Micro-barre flottante plein écran (auto-masquée au scroll) */
+        .remote-microbar {
+            position: fixed;
             top: 0;
-            z-index: 30;
+            left: 0;
+            right: 0;
+            z-index: 35;
+            min-height: 38px;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: calc(10px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 10px calc(16px + env(safe-area-inset-left, 0px));
-            border-bottom: 1px solid var(--border);
-            background: var(--card);
+            gap: 8px;
+            padding: calc(4px + env(safe-area-inset-top, 0px)) calc(10px + env(safe-area-inset-right, 0px)) 4px calc(12px + env(safe-area-inset-left, 0px));
+            background: rgba(15, 17, 24, 0.72);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+            transition: transform 0.22s ease;
         }
-        .remote-header-brand {
+        .remote-microbar.is-hidden {
+            transform: translateY(-100%);
+            pointer-events: none;
+        }
+        .microbar-left {
+            min-width: 0;
+            flex: 1;
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 6px;
+            overflow: hidden;
+            font-size: 0.78rem;
+        }
+        .microbar-instance {
             font-weight: 700;
-            font-size: 0.98rem;
+            color: var(--text);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 52%;
+        }
+        .microbar-sep {
+            color: var(--muted);
+            opacity: 0.6;
+            flex-shrink: 0;
         }
         .conn-dot {
-            width: 8px;
-            height: 8px;
+            width: 7px;
+            height: 7px;
             border-radius: 50%;
             background: var(--muted);
+            flex-shrink: 0;
         }
         .conn-dot.online { background: var(--ok); }
-        .header-logout {
-            min-width: 44px;
-            min-height: 44px;
-            border: none;
-            border-radius: 10px;
+        .microbar-btn {
+            min-width: 32px;
+            min-height: 32px;
+            padding: 0 7px;
+            border: 1px solid transparent;
+            border-radius: 9px;
             background: transparent;
             color: var(--muted);
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            gap: 4px;
+            font-size: 0.74rem;
+            font-weight: 700;
             cursor: pointer;
+        }
+        .microbar-btn:active { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+        .fullscreen-btn { display: inline-flex; }
+        .fullscreen-btn.hidden { display: none; }
+        .top-banners-stack {
+            margin-top: calc(38px + env(safe-area-inset-top, 0px));
+            flex-shrink: 0;
         }
         .party-banner {
             display: none;
             align-items: center;
             gap: 10px;
-            padding: 10px 16px;
+            padding: 9px 14px;
             background: var(--warn-bg);
             border-bottom: 1px solid rgba(245, 158, 11, 0.35);
             color: #fcd34d;
-            font-size: 0.84rem;
+            font-size: 0.82rem;
             font-weight: 600;
         }
         .party-banner.visible { display: flex; }
@@ -212,7 +275,7 @@
             display: none;
             flex: 1;
             overflow-y: auto;
-            padding: 18px calc(18px + env(safe-area-inset-right, 0px)) calc(96px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px));
+            padding: 12px calc(16px + env(safe-area-inset-right, 0px)) calc(96px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
         }
         .tab-pane.active { display: flex; flex-direction: column; }
 
@@ -482,14 +545,14 @@
         .owner-guests-btn {
             display: none;
             align-items: center;
-            gap: 5px;
-            min-height: 36px;
-            padding: 0 10px;
-            border-radius: 10px;
+            gap: 4px;
+            min-height: 30px;
+            padding: 0 8px;
+            border-radius: 9px;
             border: 1px solid var(--border);
-            background: var(--card-alt);
+            background: rgba(255, 255, 255, 0.06);
             color: var(--text);
-            font-size: 0.78rem;
+            font-size: 0.74rem;
             font-weight: 700;
             cursor: pointer;
         }
@@ -497,14 +560,14 @@
         .pwa-install-btn {
             display: none;
             align-items: center;
-            gap: 5px;
-            min-height: 36px;
-            padding: 0 10px;
-            border-radius: 10px;
+            gap: 4px;
+            min-height: 30px;
+            padding: 0 8px;
+            border-radius: 9px;
             border: 1px solid rgba(255, 42, 75, 0.45);
             background: var(--accent-soft);
             color: #ffffff;
-            font-size: 0.76rem;
+            font-size: 0.72rem;
             font-weight: 700;
             cursor: pointer;
         }
@@ -736,28 +799,89 @@
             justify-content: space-between;
             gap: 8px;
         }
+        .owner-drawer-title-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+        }
         .owner-drawer-title { font-size: 1rem; font-weight: 700; }
+        .owner-drawer-instance {
+            font-size: 0.74rem;
+            color: var(--muted);
+            font-family: ui-monospace, SFMono-Regular, monospace;
+        }
+        .owner-toggle-box {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--card-alt);
+            border: 1px solid var(--border);
+        }
         .owner-toggle-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 12px;
-            padding: 10px 12px;
-            border-radius: 12px;
-            background: var(--card-alt);
-            border: 1px solid var(--border);
             font-size: 0.85rem;
             font-weight: 600;
         }
+        .owner-apply-all-btn {
+            align-self: flex-start;
+            min-height: 32px;
+            padding: 0 11px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
         .owner-guest-item {
             display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
+            flex-direction: column;
+            gap: 9px;
             padding: 10px 12px;
             border-radius: 12px;
             background: var(--bg);
             border: 1px solid var(--border);
+        }
+        .owner-guest-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .owner-perm-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+        }
+        .owner-perm-btn {
+            min-height: 34px;
+            padding: 0 6px;
+            border-radius: 9px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--muted);
+            font-size: 0.73rem;
+            font-weight: 700;
+            cursor: pointer;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .owner-perm-btn.is-on {
+            border-color: rgba(34, 197, 94, 0.55);
+            background: rgba(34, 197, 94, 0.16);
+            color: #4ade80;
         }
         .owner-kick-btn {
             min-height: 34px;
@@ -772,6 +896,7 @@
             display: inline-flex;
             align-items: center;
             gap: 5px;
+            flex-shrink: 0;
         }
 
         /* Onglet Bibliothèque */
@@ -1000,7 +1125,11 @@
                     <path d="M2 8.82a15 15 0 0 1 20 0"/>
                 </svg>
             </div>
-            <h1 class="pin-title">SoundStash Remote</h1>
+            <h1 class="pin-title">SoundStash</h1>
+            <div id="pin-instance-pill" class="pin-instance-pill" style="display: none;">
+                <span id="pin-instance-name" class="pin-instance-name">SoundStash</span>
+                <span id="pin-instance-id" class="pin-instance-id">#000000</span>
+            </div>
             <p id="pin-subtitle" class="pin-sub">Saisissez le code PIN temporaire (6 chiffres) ou votre PIN propriétaire permanent.</p>
             <div class="nick-field-wrap">
                 <label class="nick-label" for="nickname-input">
@@ -1017,30 +1146,35 @@
 
     <!-- ÉCRAN TÉLÉCOMMANDE -->
     <div id="screen-remote" class="screen">
-        <header class="remote-header">
-            <div class="remote-header-brand">
+        <header id="remote-microbar" class="remote-microbar">
+            <div class="microbar-left">
                 <span id="conn-dot" class="conn-dot" aria-hidden="true"></span>
-                <span>SoundStash Remote</span>
+                <span id="microbar-instance" class="microbar-instance">SoundStash</span>
+                <span class="microbar-sep" aria-hidden="true">·</span>
                 <span id="owner-badge" class="owner-badge">
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                    <span id="owner-badge-text">Accès permanent</span>
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span id="owner-badge-text">Hôte</span>
                 </span>
                 <span id="guest-badge" class="guest-badge">
-                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                     <span id="guest-badge-text"></span>
                 </span>
             </div>
             <div class="header-actions">
                 <button id="btn-pwa-install" class="pwa-install-btn" type="button" aria-label="Installer">
-                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     <span id="pwa-install-label">Installer</span>
                 </button>
                 <button id="btn-owner-guests" class="owner-guests-btn" type="button" aria-label="Invités">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                     <span id="owner-guests-btn-count">0</span>
                 </button>
-                <button id="btn-logout" class="header-logout" type="button" title="Déconnexion" aria-label="Déconnexion">
-                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <button id="btn-fullscreen" class="microbar-btn fullscreen-btn" type="button" title="Plein écran" aria-label="Plein écran">
+                    <svg id="icon-fs-enter" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                    <svg id="icon-fs-exit" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                </button>
+                <button id="btn-logout" class="microbar-btn" type="button" title="Déconnexion" aria-label="Déconnexion">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
                         <polyline points="16 17 21 12 16 7"/>
                         <line x1="21" y1="12" x2="9" y2="12"/>
@@ -1049,6 +1183,7 @@
             </div>
         </header>
 
+        <div class="top-banners-stack">
         <div id="party-banner" class="party-banner" role="status">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="5" y="11" width="14" height="10" rx="2"/>
@@ -1078,6 +1213,7 @@
                 <button type="button" id="owner-req-queue" class="owner-req-btn">En file</button>
                 <button type="button" id="owner-req-decline" class="owner-req-btn">Refuser</button>
             </div>
+        </div>
         </div>
 
         <!-- ONGLET LECTEUR (avec section À suivre intégrée) -->
@@ -1198,15 +1334,24 @@
         <div id="owner-guests-drawer" class="owner-drawer-backdrop" role="dialog" aria-modal="true">
             <div class="owner-drawer">
                 <div class="owner-drawer-hdr">
-                    <span id="owner-drawer-title" class="owner-drawer-title">Invités &amp; Mode Jukebox</span>
-                    <button type="button" id="owner-drawer-close" class="header-logout" aria-label="Fermer">
+                    <div class="owner-drawer-title-wrap">
+                        <span id="owner-drawer-title" class="owner-drawer-title">Invités &amp; Permissions</span>
+                        <span id="owner-drawer-instance" class="owner-drawer-instance"></span>
+                    </div>
+                    <button type="button" id="owner-drawer-close" class="microbar-btn" aria-label="Fermer">
                         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     </button>
                 </div>
-                <label class="owner-toggle-row">
-                    <span id="owner-toggle-jukebox-label">Mode Jukebox invité (droits bridés)</span>
-                    <input type="checkbox" id="owner-toggle-jukebox" style="width: 20px; height: 20px; accent-color: var(--accent);">
-                </label>
+                <div class="owner-toggle-box">
+                    <label class="owner-toggle-row">
+                        <span id="owner-toggle-jukebox-label">Mode Jukebox par défaut (nouveaux invités)</span>
+                        <input type="checkbox" id="owner-toggle-jukebox" style="width: 20px; height: 20px; accent-color: var(--accent);">
+                    </label>
+                    <button type="button" id="owner-apply-all-btn" class="owner-apply-all-btn">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                        <span id="owner-apply-all-label">Appliquer à tous les invités</span>
+                    </button>
+                </div>
                 <div id="owner-guests-list" class="list-wrap"></div>
             </div>
         </div>
@@ -1237,6 +1382,17 @@
             let clientRole = "guest";
             let clientNickname = "";
             let clientSessionId = "";
+            let instanceName = "SoundStash";
+            let instanceId = "";
+            const PERM_KEYS = ["volume", "playback", "skip_seek", "radios", "ambient", "queue"];
+            let clientPermissions = {
+                volume: true,
+                playback: true,
+                skip_seek: true,
+                radios: true,
+                ambient: true,
+                queue: true
+            };
             let ws = null;
             let reconnectDelay = 1000;
             let reconnectTimer = null;
@@ -1252,6 +1408,16 @@
 
             const screenPin = document.getElementById("screen-pin");
             const screenRemote = document.getElementById("screen-remote");
+            const microbarEl = document.getElementById("remote-microbar");
+            const microbarInstanceEl = document.getElementById("microbar-instance");
+            const pinInstancePill = document.getElementById("pin-instance-pill");
+            const pinInstanceNameEl = document.getElementById("pin-instance-name");
+            const pinInstanceIdEl = document.getElementById("pin-instance-id");
+            const ownerDrawerInstanceEl = document.getElementById("owner-drawer-instance");
+            const ownerApplyAllBtn = document.getElementById("owner-apply-all-btn");
+            const btnFullscreen = document.getElementById("btn-fullscreen");
+            const iconFsEnter = document.getElementById("icon-fs-enter");
+            const iconFsExit = document.getElementById("icon-fs-exit");
             const nicknameInput = document.getElementById("nickname-input");
             const pinInput = document.getElementById("pin-input");
             const pinSubmit = document.getElementById("pin-submit");
@@ -1338,13 +1504,97 @@
                 return m + ":" + (s < 10 ? "0" : "") + s;
             }
 
+            function applyInstanceInfo(name, id) {
+                if (typeof name === "string" && name.trim()) {
+                    instanceName = name.trim();
+                }
+                if (typeof id === "string" && id.trim()) {
+                    instanceId = id.trim();
+                }
+                if (instanceName) {
+                    document.title = instanceName + " — SoundStash";
+                    if (microbarInstanceEl) microbarInstanceEl.textContent = instanceName;
+                }
+                if (pinInstancePill && (instanceName || instanceId)) {
+                    pinInstancePill.style.display = "inline-flex";
+                    if (pinInstanceNameEl) pinInstanceNameEl.textContent = instanceName || "SoundStash";
+                    if (pinInstanceIdEl) pinInstanceIdEl.textContent = instanceId ? ("#" + instanceId) : "";
+                }
+                if (ownerDrawerInstanceEl) {
+                    ownerDrawerInstanceEl.textContent = instanceId
+                        ? (instanceName + " · #" + instanceId)
+                        : instanceName;
+                }
+            }
+
+            async function fetchInstanceInfo() {
+                try {
+                    const res = await fetch("/api/info");
+                    if (res.ok) {
+                        const info = await res.json();
+                        if (info) applyInstanceInfo(info.instance_name, info.instance_id);
+                    }
+                } catch (e) {}
+            }
+
+            function setClientPermissions(permsObj) {
+                if (!permsObj || typeof permsObj !== "object") return;
+                PERM_KEYS.forEach(function (k) {
+                    if (typeof permsObj[k] === "boolean") {
+                        clientPermissions[k] = permsObj[k];
+                    }
+                });
+            }
+
+            function hasPerm(permKey) {
+                if (clientRole === "owner") return true;
+                if (currentState && currentState.partyLocked) return false;
+                return Boolean(clientPermissions[permKey]);
+            }
+
+            function formatTtlShort(remSec) {
+                const s = Math.max(0, parseInt(remSec || 0, 10) || 0);
+                const h = Math.floor(s / 3600);
+                const m = Math.floor((s % 3600) / 60);
+                if (h > 0) return h + "h " + (m < 10 ? "0" : "") + m + "m";
+                return Math.max(1, m) + "m";
+            }
+
+            function getPermLabel(permKey, isEn) {
+                const mapFr = {
+                    volume: "Volume",
+                    playback: "Lect./Pause",
+                    skip_seek: "Suiv./Préc.",
+                    radios: "Radios",
+                    ambient: "Ambiance",
+                    queue: "File"
+                };
+                const mapEn = {
+                    volume: "Volume",
+                    playback: "Play/Pause",
+                    skip_seek: "Skip/Seek",
+                    radios: "Radios",
+                    ambient: "Ambient",
+                    queue: "Queue"
+                };
+                return (isEn ? mapEn : mapFr)[permKey] || permKey;
+            }
+
+            function applyLibraryQueuePermission() {
+                const canQ = hasPerm("queue");
+                if (!libListEl) return;
+                libListEl.querySelectorAll(".lib-action-btn[data-perm='queue']").forEach(function (btn) {
+                    btn.disabled = !canQ;
+                });
+            }
+
             function updateRoleUI() {
                 const isOwner = clientRole === "owner";
                 if (ownerBadge) {
                     ownerBadge.classList.toggle("visible", isOwner);
                 }
                 if (ownerBadgeText) {
-                    ownerBadgeText.textContent = isEnLang() ? "Permanent access" : "Accès permanent";
+                    ownerBadgeText.textContent = isEnLang() ? "Host" : "Hôte";
                 }
                 if (btnOwnerGuests) {
                     btnOwnerGuests.classList.toggle("visible", isOwner);
@@ -1359,6 +1609,7 @@
                         guestBadgeText.textContent = clientNickname;
                     }
                 }
+                applyInstanceInfo(instanceName, instanceId);
             }
 
             function renderOwnerRequestBanner() {
@@ -1426,8 +1677,11 @@
                 }
                 if (!ownerGuestsList) return;
                 const isEn = isEnLang();
-                document.getElementById("owner-drawer-title").textContent = isEn ? "Guests & Jukebox Mode" : "Invités & Mode Jukebox";
-                document.getElementById("owner-toggle-jukebox-label").textContent = isEn ? "Guest Jukebox mode (restricted controls)" : "Mode Jukebox invité (droits bridés)";
+                document.getElementById("owner-drawer-title").textContent = isEn ? "Guests & Permissions" : "Invités & Permissions";
+                document.getElementById("owner-toggle-jukebox-label").textContent = isEn ? "Default Jukebox mode (new guests)" : "Mode Jukebox par défaut (nouveaux invités)";
+                const applyLbl = document.getElementById("owner-apply-all-label");
+                if (applyLbl) applyLbl.textContent = isEn ? "Apply to all guests" : "Appliquer à tous les invités";
+                applyInstanceInfo(instanceName, instanceId);
                 ownerGuestsList.innerHTML = "";
                 if (!ownerGuestsData.length) {
                     const emp = document.createElement("div");
@@ -1440,6 +1694,10 @@
                 ownerGuestsData.forEach(function (g) {
                     const row = document.createElement("div");
                     row.className = "owner-guest-item";
+
+                    const top = document.createElement("div");
+                    top.className = "owner-guest-top";
+
                     const main = document.createElement("div");
                     main.className = "list-item-main";
                     const name = document.createElement("div");
@@ -1447,10 +1705,14 @@
                     name.textContent = g.nickname || "Invité";
                     const sub = document.createElement("div");
                     sub.className = "list-item-sub";
-                    sub.textContent = (g.queued_count || 0) + (isEn ? " in queue" : " en file");
+                    const remSec = typeof g.remaining_sec === "number"
+                        ? g.remaining_sec
+                        : (g.expires_at ? Math.max(0, Math.floor(Number(g.expires_at) - Date.now() / 1000)) : 0);
+                    const ttlPart = remSec > 0 ? (" · " + formatTtlShort(remSec)) : "";
+                    sub.textContent = (g.queued_count || 0) + (isEn ? " in queue" : " en file") + ttlPart;
                     main.appendChild(name);
                     main.appendChild(sub);
-                    row.appendChild(main);
+                    top.appendChild(main);
 
                     const kickBtn = document.createElement("button");
                     kickBtn.type = "button";
@@ -1470,7 +1732,46 @@
                             }
                         } catch (e) {}
                     });
-                    row.appendChild(kickBtn);
+                    top.appendChild(kickBtn);
+                    row.appendChild(top);
+
+                    // Grille des 6 permissions granulaires modifiables à la volée
+                    const permGrid = document.createElement("div");
+                    permGrid.className = "owner-perm-grid";
+                    const gPerms = (g.permissions && typeof g.permissions === "object") ? g.permissions : {};
+                    PERM_KEYS.forEach(function (pKey) {
+                        const isOn = Boolean(gPerms[pKey] !== false);
+                        const pBtn = document.createElement("button");
+                        pBtn.type = "button";
+                        pBtn.className = "owner-perm-btn" + (isOn ? " is-on" : "");
+                        pBtn.setAttribute("data-perm-key", pKey);
+                        pBtn.setAttribute("aria-pressed", isOn ? "true" : "false");
+                        pBtn.textContent = getPermLabel(pKey, isEn);
+                        pBtn.addEventListener("click", async function () {
+                            const nextVal = !pBtn.classList.contains("is-on");
+                            pBtn.disabled = true;
+                            try {
+                                const bodyObj = {};
+                                bodyObj[pKey] = nextVal;
+                                const res = await fetch("/api/guests/" + encodeURIComponent(g.session_id) + "/permissions", {
+                                    method: "PATCH",
+                                    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                                    body: JSON.stringify(bodyObj)
+                                });
+                                if (res.ok) {
+                                    pBtn.classList.toggle("is-on", nextVal);
+                                    pBtn.setAttribute("aria-pressed", nextVal ? "true" : "false");
+                                    if (!g.permissions) g.permissions = {};
+                                    g.permissions[pKey] = nextVal;
+                                }
+                            } catch (e) {
+                            } finally {
+                                pBtn.disabled = false;
+                            }
+                        });
+                        permGrid.appendChild(pBtn);
+                    });
+                    row.appendChild(permGrid);
                     ownerGuestsList.appendChild(row);
                 });
             }
@@ -1530,7 +1831,14 @@
                         if (info && typeof info.session_id === "string") {
                             clientSessionId = info.session_id;
                         }
+                        if (info && info.permissions) {
+                            setClientPermissions(info.permissions);
+                        }
+                        if (info && (info.instance_name || info.instance_id)) {
+                            applyInstanceInfo(info.instance_name, info.instance_id);
+                        }
                         updateRoleUI();
+                        if (currentState) renderState(currentState);
                         if (clientRole === "owner") fetchOwnerGuests();
                         return true;
                     }
@@ -1579,6 +1887,8 @@
                     clientRole = data.role === "owner" ? "owner" : "guest";
                     clientNickname = String(data.nickname || nickVal || "");
                     clientSessionId = String(data.session_id || "");
+                    if (data.permissions) setClientPermissions(data.permissions);
+                    if (data.instance_name || data.instance_id) applyInstanceInfo(data.instance_name, data.instance_id);
                     if (nickVal) {
                         try { localStorage.setItem(NICK_STORAGE_KEY, nickVal); } catch (e) {}
                     }
@@ -1658,7 +1968,15 @@
                             clientRole = msg.role === "owner" ? "owner" : "guest";
                             if (msg.session_id) clientSessionId = String(msg.session_id);
                             if (msg.nickname) clientNickname = String(msg.nickname);
+                            if (msg.permissions) setClientPermissions(msg.permissions);
+                            if (msg.instance_name || msg.instance_id) applyInstanceInfo(msg.instance_name, msg.instance_id);
                             updateRoleUI();
+                        }
+                        if (msg && msg.type === "permissions_updated" && msg.permissions) {
+                            setClientPermissions(msg.permissions);
+                            if (currentState) renderState(currentState);
+                            applyLibraryQueuePermission();
+                            showMobileToast(isEnLang() ? "Your permissions were updated by the host." : "Vos permissions ont été mises à jour par l'hôte.");
                         }
                         if (msg && msg.guests_overview && clientRole === "owner") {
                             renderOwnerGuestsDrawer(msg.guests_overview);
@@ -1770,23 +2088,30 @@
                 if (libLoadMoreBtn) libLoadMoreBtn.textContent = isEn ? "Load more" : "Charger plus";
                 document.getElementById("rm-ambient-label").textContent = isEn ? "Ambient Mode" : "Mode Ambiance";
                 const isOwner = clientRole === "owner";
+                if (st.instance_name || st.instance_id) {
+                    applyInstanceInfo(st.instance_name, st.instance_id);
+                }
                 updateRoleUI();
                 const partyActive = Boolean(st.partyLocked);
                 const locked = partyActive && !isOwner;
-                const jukeboxRestricted = Boolean(st.jukeboxOnly) && !isOwner;
-                const controlsDisabled = locked || jukeboxRestricted;
+                const canVolume = !locked && hasPerm("volume");
+                const canPlayback = !locked && hasPerm("playback");
+                const canSkipSeek = !locked && hasPerm("skip_seek");
+                const canRadios = !locked && hasPerm("radios");
+                const canAmbient = !locked && hasPerm("ambient");
+                const anyRestricted = !isOwner && (!canVolume || !canPlayback || !canSkipSeek || !canRadios || !canAmbient || !hasPerm("queue"));
 
                 document.getElementById("party-banner-text").textContent = (partyActive && isOwner)
                     ? (isEn ? "Party Lock active for guests (owner access enabled)." : "Mode Soirée actif pour les invités (accès propriétaire actif).")
                     : (isEn ? "Party Lock active on PC: remote controls are temporarily locked." : "Mode Soirée actif sur le PC : contrôles temporairement verrouillés.");
                 btnStopRadio.textContent = isEn ? "Stop Web Radio" : "Arrêter la Radio Web";
                 if (jukeboxBanner) {
-                    jukeboxBanner.classList.toggle("visible", jukeboxRestricted && !partyActive);
+                    jukeboxBanner.classList.toggle("visible", anyRestricted && !partyActive);
                     const jbTxt = document.getElementById("jukebox-banner-text");
                     if (jbTxt) {
                         jbTxt.textContent = isEn
-                            ? "Jukebox mode active: browse the library and add tracks to the queue."
-                            : "Mode Jukebox : explorez la bibliothèque et ajoutez vos titres à la file.";
+                            ? "Custom guest permissions active (managed by host)."
+                            : "Permissions invité personnalisées (gérées par l'hôte).";
                     }
                 }
                 if (ownerToggleJukebox && isOwner && typeof st.jukeboxOnly === "boolean") {
@@ -1795,15 +2120,16 @@
 
                 partyBanner.classList.toggle("visible", partyActive);
                 partyBanner.classList.toggle("owner-info", partyActive && isOwner);
-                document.getElementById("rm-btn-prev").disabled = controlsDisabled;
-                document.getElementById("rm-btn-play").disabled = controlsDisabled;
-                document.getElementById("rm-btn-next").disabled = controlsDisabled;
-                document.getElementById("rm-btn-mute").disabled = controlsDisabled;
-                volEl.disabled = controlsDisabled;
-                seekEl.disabled = controlsDisabled || Boolean(st.isRadio);
-                btnAmbient.disabled = controlsDisabled;
+                document.getElementById("rm-btn-prev").disabled = !canSkipSeek;
+                document.getElementById("rm-btn-play").disabled = !canPlayback;
+                document.getElementById("rm-btn-next").disabled = !canSkipSeek;
+                document.getElementById("rm-btn-mute").disabled = !canVolume;
+                volEl.disabled = !canVolume;
+                seekEl.disabled = !canSkipSeek || Boolean(st.isRadio);
+                btnAmbient.disabled = !canAmbient;
                 const radioTabBtn = document.querySelector('.nav-tab[data-tab="radios"]');
-                if (radioTabBtn) radioTabBtn.classList.toggle("disabled", controlsDisabled);
+                if (radioTabBtn) radioTabBtn.classList.toggle("disabled", !canRadios);
+                applyLibraryQueuePermission();
 
                 titleEl.textContent = st.title || "SoundStash";
                 artistEl.textContent = st.artist || (isEn ? "Ready to play" : "Aucune lecture en cours");
@@ -1865,12 +2191,12 @@
                 if (isDraggingQueue) {
                     pendingQueueState = st;
                 } else {
-                    renderQueueSection(st, isEn, isOwner, locked, controlsDisabled);
+                    renderQueueSection(st, isEn, isOwner, locked, !canSkipSeek);
                 }
 
                 // Radios Web
                 btnStopRadio.style.display = st.isRadio ? "block" : "none";
-                btnStopRadio.disabled = controlsDisabled;
+                btnStopRadio.disabled = !canRadios;
                 const radios = Array.isArray(st.radios) ? st.radios : [];
                 radiosListEl.innerHTML = "";
                 if (!radios.length) {
@@ -1883,7 +2209,7 @@
                         const b = document.createElement("button");
                         b.type = "button";
                         b.className = "list-item" + (rad.isActive ? " active" : "");
-                        b.disabled = locked;
+                        b.disabled = !canRadios;
                         const main = document.createElement("div");
                         main.className = "list-item-main";
                         const t = document.createElement("div");
@@ -1952,13 +2278,17 @@
                     return isEn ? ("Please wait " + sec + "s before requesting again.") : ("Patientez " + sec + " s avant une nouvelle demande.");
                 }
                 if (err === "party_locked") return isEn ? "Party Lock active on PC." : "Mode Soirée actif sur le PC.";
+                if (err === "permission_denied") {
+                    const pName = getPermLabel(data && data.permission ? data.permission : "", isEn);
+                    return isEn ? ("Permission disabled by host (" + pName + ").") : ("Permission désactivée par l'hôte (" + pName + ").");
+                }
                 if (err === "jukebox_mode_restricted") return isEn ? "Restricted in Jukebox mode." : "Action réservée en Mode Jukebox.";
                 return (data && data.detail) || (isEn ? "Action unavailable." : "Action impossible.");
             }
 
             function renderLibTrackRow(trk) {
                 const isEn = isEnLang();
-                const locked = Boolean(currentState && currentState.partyLocked && clientRole !== "owner");
+                const canQueueNow = hasPerm("queue");
                 const row = document.createElement("div");
                 row.className = "lib-row";
                 row.appendChild(makeCoverThumb(trk.id));
@@ -1988,7 +2318,8 @@
                 const btnQueue = document.createElement("button");
                 btnQueue.type = "button";
                 btnQueue.className = "lib-action-btn";
-                btnQueue.disabled = locked;
+                btnQueue.setAttribute("data-perm", "queue");
+                btnQueue.disabled = !canQueueNow;
                 btnQueue.title = isEn ? "Add to queue" : "Ajouter à la file";
                 btnQueue.setAttribute("aria-label", btnQueue.title);
                 btnQueue.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
@@ -2010,7 +2341,7 @@
                     } catch (e) {
                         showMobileToast(isEn ? "Network error." : "Erreur réseau.");
                     } finally {
-                        btnQueue.disabled = locked;
+                        btnQueue.disabled = !hasPerm("queue");
                     }
                 });
                 actions.appendChild(btnQueue);
@@ -2037,7 +2368,8 @@
                     const btnReq = document.createElement("button");
                     btnReq.type = "button";
                     btnReq.className = "lib-action-btn";
-                    btnReq.disabled = locked;
+                    btnReq.setAttribute("data-perm", "queue");
+                    btnReq.disabled = !canQueueNow;
                     btnReq.title = isEn ? "Request play now" : "Demander maintenant";
                     btnReq.setAttribute("aria-label", btnReq.title);
                     btnReq.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
@@ -2059,7 +2391,7 @@
                         } catch (e) {
                             showMobileToast(isEn ? "Network error." : "Erreur réseau.");
                         } finally {
-                            btnReq.disabled = locked;
+                            btnReq.disabled = !hasPerm("queue");
                         }
                     });
                     actions.appendChild(btnReq);
@@ -2587,9 +2919,82 @@
                 }
             });
 
+            if (ownerApplyAllBtn) {
+                ownerApplyAllBtn.addEventListener("click", async function () {
+                    if (clientRole !== "owner") return;
+                    ownerApplyAllBtn.disabled = true;
+                    try {
+                        const res = await fetch("/api/jukebox/settings", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                            body: JSON.stringify({
+                                guest_jukebox_only: Boolean(ownerToggleJukebox && ownerToggleJukebox.checked),
+                                apply_to_existing: true
+                            })
+                        });
+                        if (res.ok) {
+                            const ov = await res.json();
+                            renderOwnerGuestsDrawer(ov);
+                            showMobileToast(isEnLang() ? "Profile applied to all guests." : "Profil appliqué à tous les invités.");
+                        }
+                    } catch (e) {
+                    } finally {
+                        ownerApplyAllBtn.disabled = false;
+                    }
+                });
+            }
+
+            // Bouton Plein écran natif (masqué si API non supportée ou PWA déjà fullscreen)
+            function updateFullscreenBtnUI() {
+                if (!btnFullscreen) return;
+                const docEl = document.documentElement;
+                const canFs = Boolean(
+                    document.fullscreenEnabled &&
+                    docEl && typeof docEl.requestFullscreen === "function"
+                );
+                const isPwaFs = Boolean(window.matchMedia && window.matchMedia("(display-mode: fullscreen)").matches);
+                if (!canFs || isPwaFs) {
+                    btnFullscreen.classList.add("hidden");
+                    return;
+                }
+                btnFullscreen.classList.remove("hidden");
+                const isActive = Boolean(document.fullscreenElement);
+                if (iconFsEnter) iconFsEnter.style.display = isActive ? "none" : "block";
+                if (iconFsExit) iconFsExit.style.display = isActive ? "block" : "none";
+            }
+            if (btnFullscreen) {
+                updateFullscreenBtnUI();
+                document.addEventListener("fullscreenchange", updateFullscreenBtnUI);
+                btnFullscreen.addEventListener("click", async function () {
+                    try {
+                        if (document.fullscreenElement) {
+                            await document.exitFullscreen();
+                        } else if (document.documentElement.requestFullscreen) {
+                            await document.documentElement.requestFullscreen();
+                        }
+                    } catch (e) {}
+                });
+            }
+
+            // Auto-masquage doux de la micro-barre flottante au scroll (> 32px vers le bas)
+            document.querySelectorAll(".tab-pane").forEach(function (pane) {
+                let lastScrollY = 0;
+                pane.addEventListener("scroll", function () {
+                    if (!microbarEl) return;
+                    const y = pane.scrollTop || 0;
+                    if (y > 32 && y > lastScrollY + 6) {
+                        microbarEl.classList.add("is-hidden");
+                    } else if (y < lastScrollY - 6 || y <= 16) {
+                        microbarEl.classList.remove("is-hidden");
+                    }
+                    lastScrollY = y;
+                }, { passive: true });
+            });
+
             document.querySelectorAll(".nav-tab").forEach(function (tabBtn) {
                 tabBtn.addEventListener("click", function () {
                     const target = tabBtn.getAttribute("data-tab");
+                    if (microbarEl) microbarEl.classList.remove("is-hidden");
                     document.querySelectorAll(".nav-tab").forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
                     document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === "pane-" + target); });
                     if (target === "library" && !libState.loadedOnce) {
@@ -2597,6 +3002,9 @@
                     }
                 });
             });
+
+            // Charger l'identification multi-PC (/api/info) dès l'ouverture
+            fetchInstanceInfo();
 
             coverImg.addEventListener("error", function () {
                 coverImg.classList.remove("visible");

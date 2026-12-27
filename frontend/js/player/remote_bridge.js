@@ -837,7 +837,22 @@
             const svgBox = document.getElementById("remote-qr-overlay-svg");
             const pinEl = document.getElementById("remote-qr-overlay-pin");
             const urlEl = document.getElementById("remote-qr-overlay-url");
+            const instPill = document.getElementById("remote-qr-overlay-instance");
+            const instNameEl = document.getElementById("remote-qr-overlay-instance-name");
+            const instIdEl = document.getElementById("remote-qr-overlay-instance-id");
             const isOn = Boolean(data && data.enabled && data.running);
+
+            if (instPill) {
+                const iName = String((data && data.instance_name) || "").trim();
+                const iId = String((data && data.instance_id) || "").trim();
+                if (iName || iId) {
+                    instPill.style.display = "inline-flex";
+                    if (instNameEl) instNameEl.textContent = iName || "SoundStash";
+                    if (instIdEl) instIdEl.textContent = iId ? `#${iId}` : "";
+                } else {
+                    instPill.style.display = "none";
+                }
+            }
 
             if (activeBody) activeBody.style.display = isOn ? "flex" : "none";
             if (inactiveBody) inactiveBody.style.display = isOn ? "none" : "flex";

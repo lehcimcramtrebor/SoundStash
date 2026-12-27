@@ -404,8 +404,11 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 code_man, body_man, _ = _http_req(f"{base}/manifest.webmanifest")
                 self.assertEqual(code_man, 200)
                 man = json.loads(body_man)
-                self.assertEqual(man["short_name"], "SoundStash")
+                inst_name = svc_restarted.get_instance_info()["instance_name"]
+                self.assertEqual(man["name"], f"SoundStash — {inst_name}")
+                self.assertEqual(man["short_name"], inst_name[:14].strip() or "SoundStash")
                 self.assertEqual(man["display"], "standalone")
+                self.assertEqual(man["display_override"], ["fullscreen", "standalone"])
                 self.assertTrue(any(ic["src"] == "/icon-192.png" for ic in man["icons"]))
 
                 for icon_path, sig in (("/icon-192.png", b"\x89PNG"), ("/icon-512.png", b"\x89PNG"), ("/apple-touch-icon.png", b"\x89PNG")):
@@ -683,13 +686,23 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 g1_hdr = {"Authorization": f"Bearer {g1_res['token']}"}
                 g2_hdr = {"Authorization": f"Bearer {g2_res['token']}"}
 
-                # 8A. En Mode Jukebox invité : transport/volume/radio/ambient -> 403 pour guest, 200 pour owner
+                # 8A. En Mode Jukebox invité : transport/volume/radio/ambient -> 403 permission_denied pour guest, 200 pour owner
                 dispatched = []
                 with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
-                    for blocked_cmd in ("play-pause", "next", "prev", "volume", "play-radio", "toggle-ambient"):
+                    expected_perm_map = {
+                        "play-pause": "playback",
+                        "next": "skip_seek",
+                        "prev": "skip_seek",
+                        "volume": "volume",
+                        "play-radio": "radios",
+                        "toggle-ambient": "ambient",
+                    }
+                    for blocked_cmd, exp_perm in expected_perm_map.items():
                         c_g, b_g, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": blocked_cmd, "payload": 0.5}, headers=g1_hdr)
                         self.assertEqual(c_g, 403, f"Attendu 403 en mode Jukebox pour {blocked_cmd}")
-                        self.assertEqual(json.loads(b_g)["error"], "jukebox_mode_restricted")
+                        err_body = json.loads(b_g)
+                        self.assertEqual(err_body["error"], "permission_denied")
+                        self.assertEqual(err_body["permission"], exp_perm)
 
                     c_o, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "volume", "payload": 0.6}, headers=o_hdr)
                     self.assertEqual(c_o, 200)
@@ -1099,6 +1112,212 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertTrue(dispatched[0][1]["is_video"])
                     self.assertEqual(dispatched[1][0], "play-track")
                     self.assertEqual(dispatched[1][1]["media_type"], "video")
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 14. Multi-PC : remote_instance_id persistant, renommage, /api/info public, manifeste dynamique & 404 LAN
+    # ------------------------------------------------------------------
+    def test_14_multi_pc_instance_id_and_dynamic_manifest(self):
+        with tempfile.TemporaryDirectory(prefix="ss_multi_pc_") as tmp:
+            store_path = Path(tmp) / "owner.json"
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=store_path)
+            info1 = svc.get_instance_info()
+            self.assertRegex(info1["instance_id"], r"^[0-9A-F]{6}$")
+            self.assertGreaterEqual(len(info1["instance_name"]), 2)
+
+            # Renommage propre + rejet HTML/trop court
+            with self.assertRaises(ValueError):
+                svc.set_instance_name("A")
+            with self.assertRaises(ValueError):
+                svc.set_instance_name("<script>alert(1)</script>")
+
+            st_renamed = svc.set_instance_name("Salon Hi-Fi Principal")
+            self.assertEqual(st_renamed["instance_name"], "Salon Hi-Fi Principal")
+            self.assertEqual(st_renamed["instance_id"], info1["instance_id"])
+
+            # Persistance au redémarrage
+            svc2 = rc_mod.RemoteControlService(port=port, owner_store_path=store_path)
+            self.assertEqual(svc2.get_instance_info()["instance_id"], info1["instance_id"])
+            self.assertEqual(svc2.get_instance_info()["instance_name"], "Salon Hi-Fi Principal")
+
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc2.start(port=port)["running"])
+                # GET /api/info public (sans auth) + 0 chemin disque
+                c_inf, b_inf, _ = _http_req(f"{base}/api/info")
+                self.assertEqual(c_inf, 200)
+                j_inf = json.loads(b_inf)
+                self.assertEqual(j_inf["instance_name"], "Salon Hi-Fi Principal")
+                self.assertEqual(j_inf["instance_id"], info1["instance_id"])
+                self.assertNotIn(":\\", b_inf)
+
+                # Manifeste dynamique : name, short_name <= 14 car., display_override, Cache-Control: no-cache
+                with urllib.request.urlopen(f"{base}/manifest.webmanifest", timeout=3.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn("no-cache", resp.headers.get("Cache-Control", ""))
+                    man = json.loads(resp.read().decode("utf-8"))
+                    self.assertEqual(man["name"], "SoundStash — Salon Hi-Fi Principal")
+                    self.assertLessEqual(len(man["short_name"]), 14)
+                    self.assertEqual(man["short_name"], "Salon Hi-Fi Pr")
+                    self.assertEqual(man["display_override"], ["fullscreen", "standalone"])
+                    self.assertEqual(man["display"], "standalone")
+
+                # Sécurité : /api/remote/instance-name strictement absent (404) sur le serveur LAN
+                c_404, _, _ = _http_req(f"{base}/api/remote/instance-name", method="POST", payload={"instance_name": "Hack"})
+                self.assertEqual(c_404, 404)
+            finally:
+                svc2.stop(timeout=3.0)
+
+    # ------------------------------------------------------------------
+    # 15. Expiration stricte 12h (RAM uniquement) des invités sans toucher owner
+    # ------------------------------------------------------------------
+    def test_15_guest_ttl_expiration_preserves_owner(self):
+        import time as _time
+
+        with tempfile.TemporaryDirectory(prefix="ss_ttl_") as tmp:
+            store_path = Path(tmp) / "owner.json"
+            port = _find_free_port()
+            # TTL court de 0.25s pour tester l'expiration automatique sans attendre 12h
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=store_path,
+                guest_session_ttl=0.25,
+            )
+            svc.set_owner_pin("889900")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_res = svc.check_pin_and_issue_token("889900", "10.0.9.1", nickname="Hôte")
+                g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.9.2", nickname="Camille")
+                o_hdr = {"Authorization": f"Bearer {o_res['token']}"}
+                g_hdr = {"Authorization": f"Bearer {g_res['token']}"}
+
+                # Avant expiration : guest et owner -> 200, expires_at présent pour guest et None pour owner
+                c_g1, b_g1, _ = _http_req(f"{base}/api/me", headers=g_hdr)
+                self.assertEqual(c_g1, 200)
+                j_g1 = json.loads(b_g1)
+                self.assertIsNotNone(j_g1["expires_at"])
+                self.assertIn("permissions", j_g1)
+
+                c_o1, b_o1, _ = _http_req(f"{base}/api/me", headers=o_hdr)
+                self.assertEqual(c_o1, 200)
+                self.assertIsNone(json.loads(b_o1)["expires_at"])
+
+                # Attendre l'expiration du TTL invité -> guest 401, owner toujours 200
+                _time.sleep(0.32)
+                c_g2, _, _ = _http_req(f"{base}/api/me", headers=g_hdr)
+                self.assertEqual(c_g2, 401)
+                c_o2, _, _ = _http_req(f"{base}/api/me", headers=o_hdr)
+                self.assertEqual(c_o2, 200)
+            finally:
+                svc.stop(timeout=3.0)
+
+    # ------------------------------------------------------------------
+    # 16. Permissions granulaires par invité à la volée (PATCH owner-only, isolation inter-invités, validation)
+    # ------------------------------------------------------------------
+    def test_16_granular_per_guest_permissions(self):
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_perms_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "p.db")
+            db.upsert_tracks_batch([
+                {"path": str(tmp_path / "01.flac"), "title": "Track 1", "artist": "Art", "album": "Alb", "duration": 180.0, "track_number": 1},
+            ])
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
+            svc.set_owner_pin("112233")
+            # Démarrer en Mode Jukebox par défaut -> seuls 'queue' activé pour les nouveaux invités
+            svc.update_jukebox_settings(guest_jukebox_only=True, guest_max_queue=3)
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("112233", "10.0.8.1", nickname="DJ")["token"]
+                g1 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.8.2", nickname="Emma")
+                g2 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.8.3", nickname="Léo")
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g1_hdr = {"Authorization": f"Bearer {g1['token']}"}
+                g2_hdr = {"Authorization": f"Bearer {g2['token']}"}
+
+                # 16A. Un invité ne peut pas modifier les permissions -> 403
+                c_g_patch, _, _ = _http_req(
+                    f"{base}/api/guests/{g1['session_id']}/permissions",
+                    method="PATCH",
+                    payload={"volume": True},
+                    headers=g1_hdr,
+                )
+                self.assertEqual(c_g_patch, 403)
+
+                # 16B. Clé inconnue rejetée (400)
+                c_bad, b_bad, _ = _http_req(
+                    f"{base}/api/guests/{g1['session_id']}/permissions",
+                    method="PATCH",
+                    payload={"super_admin": True},
+                    headers=o_hdr,
+                )
+                self.assertEqual(c_bad, 400)
+                self.assertEqual(json.loads(b_bad)["error"], "invalid_permission_key")
+
+                # 16C. Owner active UNIQUEMENT 'volume' pour Emma (laisse skip_seek désactivé et Léo inchangé)
+                c_ok, b_ok, _ = _http_req(
+                    f"{base}/api/guests/{g1['session_id']}/permissions",
+                    method="PATCH",
+                    payload={"volume": True},
+                    headers=o_hdr,
+                )
+                self.assertEqual(c_ok, 200)
+                self.assertTrue(json.loads(b_ok)["permissions"]["volume"])
+                self.assertFalse(json.loads(b_ok)["permissions"]["skip_seek"])
+
+                dispatched = []
+                with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, role))):
+                    # Emma peut changer le volume (200) mais PAS passer au suivant (403 permission_denied skip_seek)
+                    c_v1, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "volume", "payload": 0.7}, headers=g1_hdr)
+                    self.assertEqual(c_v1, 200)
+                    c_n1, b_n1, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "next"}, headers=g1_hdr)
+                    self.assertEqual(c_n1, 403)
+                    self.assertEqual(json.loads(b_n1)["error"], "permission_denied")
+                    self.assertEqual(json.loads(b_n1)["permission"], "skip_seek")
+
+                    # Léo reste bloqué sur volume (403 permission_denied volume) — zéro fuite entre invités
+                    c_v2, b_v2, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "volume", "payload": 0.4}, headers=g2_hdr)
+                    self.assertEqual(c_v2, 403)
+                    self.assertEqual(json.loads(b_v2)["permission"], "volume")
+
+                    # Retirer 'queue' à Emma bloque aussi queue-track et play-now (403)
+                    c_noq, _, _ = _http_req(
+                        f"{base}/api/guests/{g1['session_id']}/permissions",
+                        method="PATCH",
+                        payload={"queue": False},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_noq, 200)
+                    c_qt, b_qt, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 1}}, headers=g1_hdr)
+                    self.assertEqual(c_qt, 403)
+                    self.assertEqual(json.loads(b_qt)["permission"], "queue")
+                    c_pn, b_pn, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 1}, headers=g1_hdr)
+                    self.assertEqual(c_pn, 403)
+                    self.assertEqual(json.loads(b_pn)["permission"], "queue")
+
+                    # PartyLock reste prioritaire (HTTP 423) même sur une permission autorisée (volume=True)
+                    svc.update_state_from_pc({"title": "Track 1", "partyLocked": True})
+                    c_pl, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "volume", "payload": 0.5}, headers=g1_hdr)
+                    self.assertEqual(c_pl, 423)
+                    svc.update_state_from_pc({"title": "Track 1", "partyLocked": False})
+
+                    # apply_to_existing=True en désactivant Mode Jukebox réactive toutes les permissions de tous les invités
+                    c_all, _, _ = _http_req(
+                        f"{base}/api/jukebox/settings",
+                        method="POST",
+                        payload={"guest_jukebox_only": False, "apply_to_existing": True},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_all, 200)
+                    c_v2_after, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "volume", "payload": 0.65}, headers=g2_hdr)
+                    self.assertEqual(c_v2_after, 200)
             finally:
                 svc.stop(timeout=3.0)
                 db.close_all_connections()

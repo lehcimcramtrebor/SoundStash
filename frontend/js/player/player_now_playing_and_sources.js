@@ -198,13 +198,59 @@ Object.assign(window.AudioPlayer, {
     },
 
     refreshNowPlayingIfVisible(forceRender = false) {
+        const effTrack = (!this.isRadioPlaying && typeof this.getEffectiveCurrentTrack === "function")
+            ? this.getEffectiveCurrentTrack()
+            : this.currentTrack;
+        const effAlbPath = (!this.isRadioPlaying && effTrack && typeof this.resolveTrackAlbumPath === "function")
+            ? this.resolveTrackAlbumPath(effTrack)
+            : "";
+        const effAlbNorm = effAlbPath ? this._normTrackPath(effAlbPath) : "";
+
+        // 1. Si la vue active est le détail d'album ouvert via « En cours » (ou correspondant à l'album précédemment joué)
+        const detailView = document.getElementById("player-album-detail-view");
+        const isDetailVisible = Boolean(
+            this.currentView === "albums" &&
+            this.isAlbumDetailOpen &&
+            (!detailView || detailView.style.display !== "none")
+        );
+        if (isDetailVisible) {
+            const detailNorm = this._normTrackPath(this.detailAlbumPath);
+            const isFollowing = Boolean(
+                this._followingNowPlayingDetail ||
+                (this._lastPlayedAlbumNorm && detailNorm && detailNorm === this._lastPlayedAlbumNorm)
+            );
+            if (isFollowing) {
+                if ((this.isRadioPlaying && this.currentRadio) || (!effAlbPath && effTrack)) {
+                    this._lastPlayedAlbumNorm = "";
+                    this._followingNowPlayingDetail = false;
+                    this.setView("now-playing");
+                    if (typeof this.renderPlayerTab === "function") this.renderPlayerTab();
+                    if (typeof this.updatePlayStateUI === "function") this.updatePlayStateUI();
+                    return true;
+                }
+                if (effAlbPath && effAlbNorm && effAlbNorm !== detailNorm && typeof this.openAlbumDetail === "function") {
+                    this._lastPlayedAlbumNorm = effAlbNorm;
+                    this._followingNowPlayingDetail = true;
+                    this.openAlbumDetail(effAlbPath);
+                    if (typeof this.updatePlayStateUI === "function") this.updatePlayStateUI();
+                    return true;
+                }
+                if (effAlbNorm) this._lastPlayedAlbumNorm = effAlbNorm;
+                if (typeof this.updatePlayStateUI === "function") this.updatePlayStateUI();
+                return true;
+            }
+        }
+
+        if (effAlbNorm) this._lastPlayedAlbumNorm = effAlbNorm;
+
+        // 2. Si le panneau Grand Écran « En cours » (#player-view-now-playing) est actif/visible
         const pane = document.getElementById("player-view-now-playing");
-        const isVisible = Boolean(
+        const isPaneVisible = Boolean(
             forceRender ||
             this.currentView === "now-playing" ||
-            (pane && pane.style.display && pane.style.display !== "none")
+            (pane && pane.style.display && pane.style.display !== "none" && !pane.classList.contains("hidden"))
         );
-        if (!isVisible) return false;
+        if (!isPaneVisible) return false;
         if (typeof this.renderPlayerTab === "function") {
             this.renderPlayerTab();
         }

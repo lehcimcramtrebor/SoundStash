@@ -492,6 +492,23 @@
     "remote.request.wantsToPlay": "{name} souhaite jouer maintenant",
     "remote.request.acceptBtn": "Accepter",
     "remote.request.queueBtn": "Mettre en file",
-    "remote.request.declineBtn": "Refuser"
+    "remote.request.declineBtn": "Refuser",
+    "remote.instance.title": "Nom de cette machine (Multi-PC)",
+    "remote.instance.hint": "Affiché sur l'écran de connexion, le QR code et l'icône d'écran d'accueil mobile pour distinguer plusieurs PC sur le même Wi-Fi.",
+    "remote.instance.placeholder": "Ex. Salon, Bureau, Soirée...",
+    "remote.instance.saveBtn": "Enregistrer",
+    "remote.instance.savedToast": "Nom de machine mis à jour.",
+    "remote.instance.invalidName": "Le nom doit contenir entre 2 et 32 caractères.",
+    "remote.instance.saveError": "Impossible d'enregistrer le nom.",
+    "remote.jukebox.applyAllBtn": "Appliquer à tous",
+    "remote.jukebox.appliedAllToast": "Profil appliqué à tous les invités connectés.",
+    "remote.jukebox.sessionTtlHint": "Les sessions invités sont stockées en mémoire uniquement : elles expirent automatiquement au redémarrage de SoundStash et après 12 heures maximum.",
+    "remote.jukebox.guestTtlLeft": "Expire dans {t}",
+    "remote.perms.volume": "Volume",
+    "remote.perms.playback": "Lect./Pause",
+    "remote.perms.skipSeek": "Suiv./Préc.",
+    "remote.perms.radios": "Radios",
+    "remote.perms.ambient": "Ambiance",
+    "remote.perms.queue": "File"
   }
 }

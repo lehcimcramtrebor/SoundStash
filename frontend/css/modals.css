@@ -1192,16 +1192,83 @@
 .queue-jukebox-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    padding: 2px 7px;
+    gap: 5px;
+    max-width: 100%;
+    padding: 2px 8px;
     border-radius: 999px;
     font-size: 0.7rem;
     font-weight: 600;
     background: rgba(255, 42, 75, 0.14);
     border: 1px solid rgba(255, 42, 75, 0.34);
     color: var(--accent, #ff2a4b);
-    white-space: nowrap;
+    overflow: hidden;
+}
+
+.queue-jukebox-badge svg {
     flex-shrink: 0;
+}
+
+.queue-jukebox-badge-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Correctif cascade : les cartes du tiroir File d'attente PC doivent rester strictement alignées à gauche sur 4 lignes */
+#player-queue-drawer .queue-track-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+#player-queue-drawer .queue-track-item > .queue-item-thumb {
+    flex-shrink: 0;
+}
+
+#player-queue-drawer .queue-track-item > .queue-item-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    gap: 3px;
+    overflow: hidden;
+}
+
+#player-queue-drawer .queue-track-item .queue-item-title-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 0;
+}
+
+#player-queue-drawer .queue-track-item .queue-item-title,
+#player-queue-drawer .queue-track-item .queue-item-artist,
+#player-queue-drawer .queue-track-item .queue-item-origin {
+    width: 100%;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#player-queue-drawer .queue-track-item .queue-item-jukebox-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    min-width: 0;
+    margin-top: 1px;
+}
+
+#player-queue-drawer .queue-track-item > .queue-item-actions {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
 /* Bannière temps réel demande invité "Jouer maintenant" (PC) */
@@ -2701,6 +2768,92 @@ body.party-lock-active #playlist-hero-cover {
     border-color: var(--badge-neutral-border);
     color: var(--badge-neutral-text);
 }
+
+/* ==========================================================================
+   MULTI-PC INSTANCE BADGE & PERMISSIONS GRANULAIRES INVITÉS (v8.0)
+   ========================================================================== */
+.remote-qr-instance-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+.remote-qr-instance-id,
+.remote-instance-id-badge {
+    font-family: var(--font-mono, 'JetBrains Mono', monospace);
+    font-size: 0.74rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(148, 163, 184, 0.16);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    color: var(--text-secondary, #cbd5e1);
+    letter-spacing: 0.04em;
+}
+
+.remote-guest-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch !important;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.22));
+    background: var(--bg-primary, rgba(255, 255, 255, 0.02));
+}
+
+.remote-guest-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.remote-guest-ttl {
+    font-size: 0.72rem;
+    color: var(--text-muted, var(--text-secondary));
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.12);
+}
+
+.remote-guest-perms-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.remote-perm-chip {
+    appearance: none;
+    border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.3));
+    background: transparent;
+    color: var(--text-secondary, #94a3b8);
+    font-size: 0.73rem;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.remote-perm-chip.is-on {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.45);
+    color: #10b981;
+}
+
+.remote-perm-chip:hover {
+    border-color: var(--accent, #ff2a4b);
+}
+
 
 
 

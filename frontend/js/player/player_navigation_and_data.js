@@ -249,6 +249,7 @@ Object.assign(window.AudioPlayer, {
         }
 
         if (prevV === "albums" && view !== "albums" && view !== "now-playing" && this.isAlbumDetailOpen) {
+            this._followingNowPlayingDetail = false;
             this.closeAlbumDetail(false);
         }
         if (prevV === "albums" && view !== "albums" && view !== "now-playing") {
@@ -680,6 +681,22 @@ Object.assign(window.AudioPlayer, {
 
         const scrollLater = (delay = 150) => setTimeout(() => this.scrollToActiveTrack(true), delay);
 
+        // Piste de file locale (Jukebox / télécommande / Mix local) issue d'un autre album : ouvrir directement son album
+        if (this.currentTrackIsFromQueue && this.currentQueueTrack) {
+            const effAlbPath = this.getEffectiveActiveAlbumPath();
+            if (effAlbPath && !String(effAlbPath).startsWith("online:") && !String(effAlbPath).startsWith("playlist:") && !String(effAlbPath).startsWith("system:")) {
+                const alreadyOpen = this.currentView === "albums" && this.isAlbumDetailOpen && this._normTrackPath(this.detailAlbumPath) === this._normTrackPath(effAlbPath);
+                this._followingNowPlayingDetail = true;
+                this._lastPlayedAlbumNorm = this._normTrackPath(effAlbPath);
+                if (!alreadyOpen) {
+                    if (this.currentView !== "albums") this.setView("albums");
+                    this.openAlbumDetail(effAlbPath);
+                }
+                scrollLater(alreadyOpen ? 0 : 150);
+                return;
+            }
+        }
+
         // Contenu Grand Écran (Album en ligne, Atelier, hors collection, etc.) : affichage dédié dans now-playing
         if (o.type === "now-playing" || o.type === "online" || ctxAlbum.is_online || ctxAlbum.is_collection === false || String(o.path || "").startsWith("online:") || String(this.activeAlbumPath || "").startsWith("online:")) {
             if (this.currentView !== "now-playing") {
@@ -688,20 +705,6 @@ Object.assign(window.AudioPlayer, {
             this.renderPlayerTab();
             scrollLater(100);
             return;
-        }
-
-        // En Mix local ou piste de file issue d'un autre album : ouvrir directement l'album de la piste active
-        if (this.currentTrackIsFromQueue && this.currentQueueTrack && (this.currentQueueTrack.autoMix || this._localMixSingleSeed)) {
-            const effAlbPath = this.getEffectiveActiveAlbumPath();
-            if (effAlbPath && !String(effAlbPath).startsWith("online:") && !String(effAlbPath).startsWith("playlist:") && !String(effAlbPath).startsWith("system:")) {
-                const alreadyOpen = this.currentView === "albums" && this.isAlbumDetailOpen && this._normTrackPath(this.detailAlbumPath) === this._normTrackPath(effAlbPath);
-                if (!alreadyOpen) {
-                    if (this.currentView !== "albums") this.setView("albums");
-                    this.openAlbumDetail(effAlbPath);
-                }
-                scrollLater(alreadyOpen ? 0 : 150);
-                return;
-            }
         }
 
         switch (o.type) {
@@ -750,6 +753,8 @@ Object.assign(window.AudioPlayer, {
                 }
                 if (albPath) {
                     const alreadyOpen = this.currentView === "albums" && this.isAlbumDetailOpen && this.detailAlbumPath === albPath;
+                    this._followingNowPlayingDetail = true;
+                    this._lastPlayedAlbumNorm = this._normTrackPath(albPath);
                     if (!alreadyOpen) {
                         if (this.currentView !== "albums") this.setView("albums");
                         this.openAlbumDetail(albPath);

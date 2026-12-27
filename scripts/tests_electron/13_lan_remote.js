@@ -786,4 +786,266 @@
                 liveNpRefreshOk && pcReorderRemoveClearOk && mobileUxHtmlOk,
                 JSON.stringify({ liveNpRefreshOk, pcReorderRemoveClearOk, mobileUxHtmlOk })
             );
+
+            // ------------------------------------------------------------------
+            // 43.13 Multi-PC, Vrai clic « En cours » live refresh, Géométrie File PC, Micro-barre mobile & Permissions granulaires
+            // ------------------------------------------------------------------
+            const ap13 = window.AudioPlayer;
+            const rb13 = window.RemoteBridge;
+
+            // A. Test RÉEL du clic « En cours » (#player-subtab-now-playing) -> changement d'album SANS recliquer
+            let realNowPlayingLiveOk = false;
+            const orig13 = {
+                currentView: ap13.currentView,
+                isAlbumDetailOpen: ap13.isAlbumDetailOpen,
+                detailAlbumPath: ap13.detailAlbumPath,
+                following: ap13._followingNowPlayingDetail,
+                lastAlbNorm: ap13._lastPlayedAlbumNorm,
+                allCatalog: ap13.allCatalog,
+                albumInfoCache: ap13.albumInfoCache,
+                currentAlbum: ap13.currentAlbum,
+                currentTrack: ap13.currentTrack,
+                currentQueueTrack: ap13.currentQueueTrack,
+                currentTrackIsFromQueue: ap13.currentTrackIsFromQueue,
+                currentIndex: ap13.currentIndex,
+                playlist: ap13.playlist,
+                activePlaylist: ap13.activePlaylist,
+                playbackContext: ap13.playbackContext,
+                playbackOrigin: ap13.playbackOrigin,
+                userQueue: Array.isArray(ap13.userQueue) ? ap13.userQueue.slice() : [],
+                isRadioPlaying: ap13.isRadioPlaying,
+                nowPlayingDisplayAlbum: ap13.nowPlayingDisplayAlbum,
+                nowPlayingDisplayTracks: ap13.nowPlayingDisplayTracks,
+                party: window.isPartyLockActive
+            };
+            const origPlay13 = ap13.audio ? ap13.audio.play : null;
+            const origLoad13 = ap13.audio ? ap13.audio.load : null;
+            const origSync13 = ap13.syncNowPlayingAlbumForTrack;
+            try {
+                if (ap13.audio) {
+                    ap13.audio.play = () => Promise.resolve();
+                    ap13.audio.load = () => {};
+                }
+                const albAPath = "D:\\MockLib\\ArtistAlpha\\AlbumAlpha";
+                const albBPath = "D:\\MockLib\\ArtistBeta\\AlbumBeta";
+                const trkA = {
+                    title: "Track Alpha One",
+                    artist: "Artist Alpha",
+                    album: "Album Alpha",
+                    album_path: albAPath,
+                    filepath: `${albAPath}\\01 Track Alpha One.flac`,
+                    duration: 185,
+                    track_number: 1
+                };
+                const trkB = {
+                    title: "Track Beta Two",
+                    artist: "Artist Beta",
+                    album: "Album Beta",
+                    album_path: albBPath,
+                    filepath: `${albBPath}\\01 Track Beta Two.flac`,
+                    duration: 210,
+                    track_number: 1
+                };
+                const fakeAlbA = { path: albAPath, title: "Album Alpha", artist: "Artist Alpha", year: "2024", is_collection: true, tracks: [trkA] };
+                const fakeAlbB = { path: albBPath, title: "Album Beta", artist: "Artist Beta", year: "2025", is_collection: true, tracks: [trkB] };
+                ap13.allCatalog = { albums: [fakeAlbA, fakeAlbB], artists: [], genres: [], tracks: [trkA, trkB] };
+                ap13.albumInfoCache = new Map();
+                ap13.isRadioPlaying = false;
+                ap13.currentAlbum = fakeAlbA;
+                ap13.playlist = [trkA];
+                ap13.activePlaylist = [trkA];
+                ap13.currentIndex = 0;
+                ap13.currentTrack = trkA;
+                ap13.currentTrackIsFromQueue = false;
+                ap13.currentQueueTrack = null;
+                const origActiveAlbPath13 = ap13.activeAlbumPath;
+                ap13.activeAlbumPath = albAPath;
+                ap13.playbackOrigin = { type: "album", view: "albums", path: albAPath };
+                ap13.playbackContext = { album: fakeAlbA, playlist: [trkA], currentIndex: 0 };
+                window.isPartyLockActive = false;
+
+                // Simuler le VRAI clic utilisateur sur le bouton « En cours »
+                const npSubtabBtn = document.querySelector('.player-subtab-btn[data-pview="now-playing"]');
+                if (npSubtabBtn) npSubtabBtn.click();
+                await new Promise((r) => setTimeout(r, 80));
+
+                const detailBlock = document.getElementById("player-album-detail-block");
+                const detailView = document.getElementById("player-album-detail-view");
+                const openedAlphaOk = Boolean(
+                    npSubtabBtn &&
+                    ap13.isAlbumDetailOpen &&
+                    ap13.detailAlbumPath === albAPath &&
+                    detailView && detailView.style.display !== "none" &&
+                    detailBlock && detailBlock.textContent.includes("Album Alpha")
+                );
+
+                // Déclencher un changement vers Album Beta depuis la télécommande SANS recliquer sur « En cours »
+                rb13.handleCommand("play-track", {
+                    track_id: 702,
+                    path: trkB.filepath,
+                    title: trkB.title,
+                    artist: trkB.artist,
+                    album: trkB.album,
+                    duration: trkB.duration
+                }, "owner");
+                await new Promise((r) => setTimeout(r, 100));
+
+                const switchedBetaOk = Boolean(
+                    ap13.isAlbumDetailOpen &&
+                    ap13.detailAlbumPath === albBPath &&
+                    detailView && detailView.style.display !== "none" &&
+                    detailBlock &&
+                    detailBlock.textContent.includes("Album Beta") &&
+                    detailBlock.textContent.includes("Track Beta Two")
+                );
+                realNowPlayingLiveOk = Boolean(openedAlphaOk && switchedBetaOk);
+                ap13.activeAlbumPath = origActiveAlbPath13;
+                const npDiag = {
+                    openedAlphaOk,
+                    switchedBetaOk,
+                    curView: ap13.currentView,
+                    isOpen: ap13.isAlbumDetailOpen,
+                    detPath: ap13.detailAlbumPath,
+                    following: ap13._followingNowPlayingDetail,
+                    detDisp: detailView ? detailView.style.display : null
+                };
+
+                // B. Test géométrie réelle des cartes File d'attente PC (#player-queue-drawer)
+                let queueCardLayoutOk = false;
+                const drawer = document.getElementById("player-queue-drawer");
+                const wasOpen = Boolean(ap13.isQueueDrawerOpen);
+                ap13.userQueue = [{
+                    title: "Super Long Track Title That Must Truncate Cleanly With Ellipsis Without Ever Clipping Left Or Right",
+                    artist: "Very Long Artist Name Featuring Guest Performers",
+                    album: "Special Deluxe Remastered Edition Album Name",
+                    filepath: trkB.filepath,
+                    request_id: "req_geom_1",
+                    requested_by: "JeanChristopheDuNord",
+                    requested_by_session_id: "sess_geom_1",
+                    isJukeboxRequest: true
+                }];
+                if (typeof ap13.openQueueDrawer === "function") {
+                    ap13.openQueueDrawer();
+                } else if (drawer) {
+                    ap13.isQueueDrawerOpen = true;
+                    drawer.style.display = "flex";
+                    drawer.classList.add("open");
+                    if (typeof ap13.renderQueueDrawer === "function") ap13.renderQueueDrawer();
+                }
+                await new Promise((r) => setTimeout(r, 60));
+
+                const cardEl = drawer ? drawer.querySelector(".queue-track-item") : null;
+                const infoEl = cardEl ? cardEl.querySelector(".queue-item-info") : null;
+                const titleElQ = cardEl ? cardEl.querySelector(".queue-item-title") : null;
+                const badgeElQ = cardEl ? cardEl.querySelector(".queue-jukebox-badge") : null;
+                const actionsElQ = cardEl ? cardEl.querySelector(".queue-item-actions") : null;
+
+                if (cardEl && infoEl && titleElQ && badgeElQ && actionsElQ) {
+                    const infoStyle = window.getComputedStyle(infoEl);
+                    const infoRect = infoEl.getBoundingClientRect();
+                    const titleRect = titleElQ.getBoundingClientRect();
+                    const badgeRect = badgeElQ.getBoundingClientRect();
+                    const actionsRect = actionsElQ.getBoundingClientRect();
+                    queueCardLayoutOk = Boolean(
+                        infoStyle.textAlign === "left" &&
+                        infoRect.width > 60 &&
+                        titleRect.height > 8 &&
+                        badgeRect.height > 8 &&
+                        badgeRect.top >= (titleRect.bottom - 1) &&
+                        titleRect.left >= (infoRect.left - 1) &&
+                        badgeRect.left >= (infoRect.left - 1) &&
+                        badgeRect.right <= (actionsRect.left + 2)
+                    );
+                }
+                if (!wasOpen && typeof ap13.closeQueueDrawer === "function") {
+                    ap13.closeQueueDrawer();
+                }
+
+                // C. Multi-PC Paramètres, Overlay QR, Micro-barre mobile, Plein écran & Permissions granulaires
+                const pcMultiPcDomOk = Boolean(
+                    document.getElementById("cfg-remote-instance-name") &&
+                    document.getElementById("btn-remote-instance-save") &&
+                    document.getElementById("remote-instance-id-badge") &&
+                    document.getElementById("btn-remote-jukebox-apply-all") &&
+                    document.getElementById("remote-guests-ttl-hint") &&
+                    document.getElementById("remote-qr-overlay-instance") &&
+                    document.getElementById("remote-qr-overlay-instance-name") &&
+                    document.getElementById("remote-qr-overlay-instance-id")
+                );
+
+                // Rendu PC des 6 permissions granulaires + TTL sur un invité simulé
+                let pcGuestPermsRenderOk = false;
+                if (typeof window.renderRemoteJukeboxUI === "function") {
+                    window.renderRemoteJukeboxUI({
+                        remote_guest_jukebox_only: false,
+                        remote_guest_max_queue: 3,
+                        guests: [{
+                            session_id: "sess_test_13",
+                            nickname: "Clara",
+                            queued_count: 1,
+                            remaining_sec: 41000,
+                            permissions: { volume: true, playback: false, skip_seek: true, radios: false, ambient: true, queue: true }
+                        }]
+                    });
+                    const chips = document.querySelectorAll('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"]');
+                    const ttlEl = document.querySelector("#remote-guests-list .remote-guest-ttl");
+                    pcGuestPermsRenderOk = Boolean(chips.length === 6 && ttlEl && ttlEl.textContent.includes("11h"));
+                    window.renderRemoteJukeboxUI({ remote_guest_jukebox_only: false, remote_guest_max_queue: 3, guests: [] });
+                }
+
+                const mobileFullscreenPermsOk = Boolean(
+                    remoteHtmlText.includes('id="remote-microbar"') &&
+                    remoteHtmlText.includes('class="remote-microbar"') &&
+                    !remoteHtmlText.includes('class="remote-header"') &&
+                    remoteHtmlText.includes('id="btn-fullscreen"') &&
+                    remoteHtmlText.includes("requestFullscreen") &&
+                    remoteHtmlText.includes('id="pin-instance-pill"') &&
+                    remoteHtmlText.includes("/api/info") &&
+                    remoteHtmlText.includes('id="owner-apply-all-btn"') &&
+                    remoteHtmlText.includes("permissions_updated") &&
+                    remoteHtmlText.includes("/permissions") &&
+                    !emojiRe.test(remoteHtmlText)
+                );
+
+                assert(
+                    "Télécommande LAN — Live « En cours » réel, géométrie file PC, Multi-PC, micro-barre plein écran & permissions granulaires",
+                    realNowPlayingLiveOk && queueCardLayoutOk && pcMultiPcDomOk && pcGuestPermsRenderOk && mobileFullscreenPermsOk,
+                    JSON.stringify({ realNowPlayingLiveOk, npDiag, queueCardLayoutOk, pcMultiPcDomOk, pcGuestPermsRenderOk, mobileFullscreenPermsOk })
+                );
+            } finally {
+                if (ap13.audio) {
+                    if (origPlay13) ap13.audio.play = origPlay13;
+                    if (origLoad13) ap13.audio.load = origLoad13;
+                }
+                ap13.syncNowPlayingAlbumForTrack = origSync13;
+                ap13.allCatalog = orig13.allCatalog;
+                ap13.albumInfoCache = orig13.albumInfoCache;
+                ap13.currentAlbum = orig13.currentAlbum;
+                ap13.currentTrack = orig13.currentTrack;
+                ap13.currentQueueTrack = orig13.currentQueueTrack;
+                ap13.currentTrackIsFromQueue = orig13.currentTrackIsFromQueue;
+                ap13.currentIndex = orig13.currentIndex;
+                ap13.playlist = orig13.playlist;
+                ap13.activePlaylist = orig13.activePlaylist;
+                ap13.playbackContext = orig13.playbackContext;
+                ap13.playbackOrigin = orig13.playbackOrigin;
+                ap13.userQueue = orig13.userQueue;
+                ap13.isRadioPlaying = orig13.isRadioPlaying;
+                ap13.nowPlayingDisplayAlbum = orig13.nowPlayingDisplayAlbum;
+                ap13.nowPlayingDisplayTracks = orig13.nowPlayingDisplayTracks;
+                ap13.isAlbumDetailOpen = orig13.isAlbumDetailOpen;
+                ap13.detailAlbumPath = orig13.detailAlbumPath;
+                ap13._followingNowPlayingDetail = orig13.following;
+                ap13._lastPlayedAlbumNorm = orig13.lastAlbNorm;
+                ap13.currentView = orig13.currentView;
+                window.isPartyLockActive = orig13.party;
+                if (typeof ap13.closeAlbumDetail === "function" && !orig13.isAlbumDetailOpen) {
+                    ap13.isAlbumDetailOpen = true;
+                    ap13.closeAlbumDetail(false);
+                }
+                if (typeof ap13.setView === "function" && orig13.currentView) {
+                    ap13.setView(orig13.currentView);
+                }
+                if (typeof ap13.updateQueueBadges === "function") ap13.updateQueueBadges();
+            }
         }

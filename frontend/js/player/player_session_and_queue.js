@@ -966,11 +966,11 @@ Object.assign(window.AudioPlayer, {
                             <div class="queue-item-info">
                                 <div class="queue-item-title-row">
                                     <div class="queue-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-                                    ${reqBadgeText ? `<span class="queue-jukebox-badge" title="${escapeHtml(reqBadgeText)}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("smartphone", 11) : ""}<span>${escapeHtml(reqBadgeText)}</span></span>` : ""}
                                     ${isAuto ? `<span class="queue-automix-badge" title="${escapeHtml(reasonText || autoBadgeLabel)}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sparkles", 11) : ""} ${escapeHtml(autoBadgeLabel)}</span>` : ""}
                                 </div>
-                                <div class="queue-item-artist">${escapeHtml(item.artist)}</div>
-                                <div class="queue-item-origin">↳ ${escapeHtml(item.album || "Album")}</div>
+                                <div class="queue-item-artist" title="${escapeHtml(item.artist || "")}">${escapeHtml(item.artist)}</div>
+                                <div class="queue-item-origin" title="${escapeHtml(item.album || "Album")}">↳ ${escapeHtml(item.album || "Album")}</div>
+                                ${reqBadgeText ? `<div class="queue-item-jukebox-row"><span class="queue-jukebox-badge" title="${escapeHtml(reqBadgeText)}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("smartphone", 11) : ""}<span class="queue-jukebox-badge-text">${escapeHtml(reqBadgeText)}</span></span></div>` : ""}
                                 ${isAuto && reasonText ? `<div class="queue-item-mix-reason" title="${escapeHtml(reasonText)}">${escapeHtml(reasonText)}</div>` : ""}
                             </div>
                             <div class="queue-item-actions">

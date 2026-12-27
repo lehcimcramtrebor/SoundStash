@@ -76,6 +76,7 @@ _SECRET_KEY_SUBSTRINGS = (
     "apikey",
     "credential",
     "session_id",
+    "remote_instance_id",
 )
 
 _ALLOWED_ROOT_JSON_FILES = {

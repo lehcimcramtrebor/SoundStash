@@ -240,6 +240,9 @@ class AppConfig(BaseModel):
     # Télécommande Mobile LAN opt-in v8.0 (strictement désactivée par défaut)
     remote_enabled: bool = False
     remote_port: int = 8766
+    # Identification multi-PC sur le réseau local (ID court persistant + nom personnalisable)
+    remote_instance_id: str = ""
+    remote_instance_name: str = ""
     # Accès Propriétaire permanent Télécommande LAN (PBKDF2-HMAC-SHA256 salé + tokens SHA-256, jamais en clair)
     remote_owner_pin_hash: str = ""
     remote_owner_token_hashes: List[Dict[str, Any]] = []

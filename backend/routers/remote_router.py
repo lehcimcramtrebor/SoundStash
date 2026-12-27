@@ -18,6 +18,8 @@ from backend.remote_control import (
 from backend.schemas import (
     RemoteFirewallConfigureRequest,
     RemoteGuestKickRequest,
+    RemoteGuestPermissionsRequest,
+    RemoteInstanceNameRequest,
     RemoteJukeboxSettingsRequest,
     RemoteOwnerPinRequest,
     RemoteQueueRemoveRequest,
@@ -90,13 +92,36 @@ async def revoke_remote_owner_sessions():
     return status
 
 
+@router.post("/api/remote/instance-name")
+async def update_remote_instance_name(req: RemoteInstanceNameRequest):
+    """Renomme cette instance SoundStash pour le LAN / PWA (localhost uniquement)."""
+    try:
+        return remote_control_service.set_instance_name(req.instance_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/api/remote/jukebox-settings")
 async def update_remote_jukebox_settings(req: RemoteJukeboxSettingsRequest):
     """Met à jour les réglages Jukebox invités (droits bridés & quota max par invité, localhost uniquement)."""
     return remote_control_service.update_jukebox_settings(
         guest_jukebox_only=req.guest_jukebox_only,
         guest_max_queue=req.guest_max_queue,
+        apply_to_existing=bool(req.apply_to_existing),
     )
+
+
+@router.patch("/api/remote/guests/{session_id}/permissions")
+async def patch_remote_guest_permissions(session_id: str, req: RemoteGuestPermissionsRequest):
+    """Modifie à la volée les permissions granulaires d'un invité précis (localhost uniquement)."""
+    patch_dict = {k: v for k, v in req.dict(exclude_unset=True).items() if v is not None}
+    res = remote_control_service.update_guest_permissions(session_id=session_id, permissions_patch=patch_dict)
+    if not res.get("ok"):
+        raise HTTPException(
+            status_code=int(res.get("status_code", 400)),
+            detail=res.get("detail") or res.get("error") or "Erreur",
+        )
+    return res
 
 
 @router.post("/api/remote/requests/{request_id}/resolve")
