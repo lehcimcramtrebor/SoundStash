@@ -1115,3 +1115,135 @@ body.light-mode .export-radio-label {
 [data-theme="light"] .export-pl-mode-btn:hover {
     background: rgba(15, 23, 42, 0.06);
 }
+
+/* ==========================================================================
+   v8.0 : REFONTE RESPONSIVE 2 COLONNES EXPORT USB (1024px → Ultrawide 21:9)
+   ========================================================================== */
+
+#tab-export {
+    width: 100%;
+    max-width: var(--atelier-max-wide, 1400px);
+    margin-inline: auto;
+    padding-inline: var(--atelier-gutter, clamp(12px, 2vw, 24px));
+    box-sizing: border-box;
+}
+
+.usb-export-shell {
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+/* Grille principale adaptative : 1 colonne (<1200px), 2 colonnes asymétriques (>=1200px) */
+.usb-export-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+    width: 100%;
+}
+
+.usb-export-col-left,
+.usb-export-col-right {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+}
+
+@media (min-width: 1200px) {
+    .usb-export-layout {
+        grid-template-columns: minmax(0, 1.35fr) minmax(380px, 1fr);
+        gap: 20px;
+        align-items: start;
+    }
+
+    .usb-export-col-right {
+        position: sticky;
+        top: 16px;
+    }
+
+    .usb-export-col-left .export-cart-items-list {
+        max-height: 440px;
+    }
+}
+
+/* Barre Profils USB : select borné + boutons alignés en flex-wrap */
+.usb-profiles-controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.usb-profile-select {
+    flex: 1 1 200px;
+    min-width: 180px;
+    max-width: 380px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border, rgba(148, 163, 184, 0.28));
+    background: var(--bg-primary, transparent);
+    color: var(--text-main, inherit);
+}
+
+/* Container Query sur les 3 cartes de profil d'exportation (colonne droite ou pleine largeur) */
+.export-profiles-section {
+    container-type: inline-size;
+    container-name: export-profiles;
+}
+
+@container export-profiles (max-width: 600px) {
+    .export-profiles-grid {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+    .export-profile-card {
+        padding: 11px 13px;
+        gap: 4px;
+    }
+    .export-profile-desc {
+        font-size: 0.76rem;
+    }
+}
+
+/* Options rapides & Destination : jamais de débordement dans la colonne droite ou à 1024px */
+.usb-export-col-right .export-quick-toggle-pill {
+    min-width: 200px;
+}
+
+.usb-export-col-right .export-dest-input-wrap {
+    flex-wrap: wrap;
+}
+
+.usb-export-col-right .export-dest-input-wrap .export-input {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.usb-export-col-right .export-launch-btn {
+    width: 100%;
+    max-width: 520px;
+    margin-inline: auto;
+}
+
+/* Panier : lignes playlists + sélecteur Artiste/Album | Dossier Playlist fluides sous 1024px */
+.export-cart-item-row {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.export-scope-segmented {
+    min-width: 0;
+    max-width: 100%;
+}
+
+@media (max-width: 1100px) {
+    .usb-export-shell {
+        padding: 18px;
+    }
+    .export-section-card {
+        padding: 14px 15px;
+    }
+}

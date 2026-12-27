@@ -269,6 +269,8 @@
 
             <!-- ONGLET 1: TÉLÉCHARGEMENT -->
             <section id="tab-download" class="tab-pane">
+                <div class="download-workshop-layout" id="download-workshop-layout">
+                <div class="download-col-primary">
                 <div class="card form-card">
                     <div class="card-header-flex">
                         <h2 class="card-title" style="margin-bottom: 0;">Nouveau Téléchargement</h2>
@@ -369,8 +371,11 @@
                     </div>
                 </div>
 
+                </div><!-- /.download-col-primary -->
+
+                <div class="download-col-secondary">
                 <!-- File d'Attente (Batch) -->
-                <div class="card queue-card" id="queue-container" style="display: none; margin-top: 16px;">
+                <div class="card queue-card" id="queue-container" style="display: none;">
                     <div class="card-header-flex">
                         <div>
                             <h3 class="card-title" style="margin-bottom: 2px;">
@@ -386,7 +391,7 @@
                 </div>
 
                 <!-- Module d'Import Local & Dépôt -->
-                <div class="card" id="local-import-card" style="margin-top: 20px;">
+                <div class="card" id="local-import-card">
                     <div class="card-header-flex">
                         <div>
                             <h3 class="card-title" style="margin-bottom: 2px; display: inline-flex; align-items: center; gap: 8px;">
@@ -412,4 +417,6 @@
                         <div class="drop-zone-sub">Glissez vos fichiers ou dossiers musicaux • Copie immédiate dans <code>_imports</code> &amp; réorganisation automatique</div>
                     </div>
                 </div>
+                </div><!-- /.download-col-secondary -->
+                </div><!-- /.download-workshop-layout -->
             </section>

@@ -271,6 +271,7 @@ app.whenReady().then(async () => {
             width: 1280,
             height: 800,
             show: false,
+            enableLargerThanScreen: true,
             webPreferences: {
                 preload: path.join(projectRoot, 'preload.js'),
                 nodeIntegration: false,
@@ -303,6 +304,143 @@ app.whenReady().then(async () => {
             .map(f => fs.readFileSync(path.join(testsDir, f), 'utf-8'))
             .join('');
         const testResults = await win.webContents.executeJavaScript(clientScript);
+
+        // Tests géométriques réels multi-résolutions de l'Atelier (1024×768, 1440×900, 2560×1080)
+        const setViewportForTest = async (w, h) => {
+            win.setContentSize(w, h);
+            win.webContents.enableDeviceEmulation({
+                screenPosition: 'desktop',
+                screenSize: { width: w, height: h },
+                viewPosition: { x: 0, y: 0 },
+                deviceScaleFactor: 1,
+                viewSize: { width: w, height: h },
+                scale: 1
+            });
+            await new Promise(r => setTimeout(r, 120));
+        };
+
+        const restoreViewportAfterTest = async () => {
+            try { win.webContents.disableDeviceEmulation(); } catch (_) {}
+            win.setContentSize(1280, 800);
+            await win.webContents.executeJavaScript(`
+                if (typeof window.closeWorkshopDrawer === 'function') window.closeWorkshopDrawer();
+            `).catch(() => {});
+            await new Promise(r => setTimeout(r, 80));
+        };
+
+        const measureAtelierAtViewport = async (w, h) => {
+            await setViewportForTest(w, h);
+            return await win.webContents.executeJavaScript(`(async () => {
+                if (typeof window.openWorkshopDrawer === 'function') window.openWorkshopDrawer('tab-export');
+                await new Promise(r => setTimeout(r, 80));
+
+                const tabs = ['tab-export', 'tab-search', 'tab-download', 'tab-editor'];
+                const tabOverflow = {};
+                const tabBounds = {};
+                for (const tid of tabs) {
+                    if (typeof window.switchWorkflowTab === 'function') window.switchWorkflowTab(tid);
+                    await new Promise(r => setTimeout(r, 40));
+                    const pane = document.getElementById(tid);
+                    const drawerBody = document.getElementById('workshop-drawer-body');
+                    const docOverflow = document.documentElement.scrollWidth <= (window.innerWidth + 1);
+                    const bodyOverflow = drawerBody ? (drawerBody.scrollWidth <= drawerBody.clientWidth + 2) : true;
+                    tabOverflow[tid] = {
+                        docOverflow,
+                        bodyOverflow,
+                        docScrollW: document.documentElement.scrollWidth,
+                        innerW: window.innerWidth,
+                        bodyScrollW: drawerBody ? drawerBody.scrollWidth : 0,
+                        bodyClientW: drawerBody ? drawerBody.clientWidth : 0
+                    };
+                    if (pane) {
+                        const r = pane.getBoundingClientRect();
+                        tabBounds[tid] = { width: Math.round(r.width), left: Math.round(r.left), right: Math.round(r.right) };
+                    }
+                }
+
+                // Revenir sur Export USB pour les mesures détaillées 2 colonnes / 1 colonne / CTA
+                if (typeof window.switchWorkflowTab === 'function') window.switchWorkflowTab('tab-export');
+                await new Promise(r => setTimeout(r, 60));
+
+                const shell = document.querySelector('#tab-export .usb-export-shell');
+                const leftCol = document.getElementById('usb-export-col-left');
+                const rightCol = document.getElementById('usb-export-col-right');
+                const launchBtn = document.getElementById('export-launch-btn');
+                const headerInner = document.querySelector('.workshop-drawer-header-inner');
+
+                const shellR = shell ? shell.getBoundingClientRect() : null;
+                const leftR = leftCol ? leftCol.getBoundingClientRect() : null;
+                const rightR = rightCol ? rightCol.getBoundingClientRect() : null;
+                const btnR = launchBtn ? launchBtn.getBoundingClientRect() : null;
+                const hdrR = headerInner ? headerInner.getBoundingClientRect() : null;
+
+                return {
+                    innerWidth: window.innerWidth,
+                    innerHeight: window.innerHeight,
+                    tabOverflow,
+                    tabBounds,
+                    shellRect: shellR ? { left: Math.round(shellR.left), right: Math.round(shellR.right), width: Math.round(shellR.width) } : null,
+                    leftRect: leftR ? { left: Math.round(leftR.left), right: Math.round(leftR.right), top: Math.round(leftR.top), bottom: Math.round(leftR.bottom), width: Math.round(leftR.width) } : null,
+                    rightRect: rightR ? { left: Math.round(rightR.left), right: Math.round(rightR.right), top: Math.round(rightR.top), bottom: Math.round(rightR.bottom), width: Math.round(rightR.width) } : null,
+                    btnWidth: btnR ? Math.round(btnR.width) : 0,
+                    headerInnerWidth: hdrR ? Math.round(hdrR.width) : 0
+                };
+            })()`);
+        };
+
+        try {
+            const m1024 = await measureAtelierAtViewport(1024, 768);
+            const m1440 = await measureAtelierAtViewport(1440, 900);
+            const m2560 = await measureAtelierAtViewport(2560, 1080);
+
+            const noOverflowAll = [m1024, m1440, m2560].every(m =>
+                Object.values(m.tabOverflow).every(v => v.docOverflow && v.bodyOverflow)
+            );
+            testResults.push({
+                name: 'Atelier Responsive — Aucun débordement horizontal sur 1024×768, 1440×900 et 2560×1080 (4 onglets)',
+                pass: noOverflowAll,
+                details: noOverflowAll ? '' : JSON.stringify({ m1024: m1024.tabOverflow, m1440: m1440.tabOverflow, m2560: m2560.tabOverflow })
+            });
+
+            const leftMargin2560 = m2560.shellRect ? m2560.shellRect.left : -1;
+            const rightMargin2560 = m2560.shellRect ? (m2560.innerWidth - m2560.shellRect.right) : -1;
+            const centered2560 = Boolean(
+                m2560.shellRect &&
+                m2560.shellRect.width <= 1460 &&
+                Math.abs(leftMargin2560 - rightMargin2560) <= 30 &&
+                m2560.headerInnerWidth <= 1460
+            );
+            const twoCols2560 = Boolean(
+                m2560.leftRect && m2560.rightRect &&
+                m2560.rightRect.left >= m2560.leftRect.right - 2 &&
+                m2560.btnWidth > 0 && m2560.btnWidth <= 650
+            );
+            const twoCols1440 = Boolean(
+                m1440.leftRect && m1440.rightRect &&
+                m1440.rightRect.left >= m1440.leftRect.right - 2
+            );
+            testResults.push({
+                name: 'Atelier Responsive (2560×1080 & 1440×900) — Export USB centré (<=1460px), 2 colonnes côte à côte & CTA borné (<=650px)',
+                pass: centered2560 && twoCols2560 && twoCols1440,
+                details: (centered2560 && twoCols2560 && twoCols1440) ? '' : JSON.stringify({
+                    centered2560, twoCols2560, twoCols1440,
+                    leftMargin2560, rightMargin2560,
+                    shell2560: m2560.shellRect, left2560: m2560.leftRect, right2560: m2560.rightRect, btnWidth2560: m2560.btnWidth, hdr2560: m2560.headerInnerWidth
+                })
+            });
+
+            const stacked1024 = Boolean(
+                m1024.leftRect && m1024.rightRect &&
+                m1024.rightRect.top >= m1024.leftRect.bottom - 2
+            );
+            testResults.push({
+                name: 'Atelier Responsive (1024×768) — Export USB empilé proprement en 1 colonne sans chevauchement',
+                pass: stacked1024,
+                details: stacked1024 ? '' : JSON.stringify({ left1024: m1024.leftRect, right1024: m1024.rightRect })
+            });
+        } finally {
+            await restoreViewportAfterTest();
+        }
 
         console.log('\n=== RÉSULTATS DES TESTS DU SOCLE CORE JS ===');
         let failedCount = 0;

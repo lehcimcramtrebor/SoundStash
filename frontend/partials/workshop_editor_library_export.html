@@ -565,7 +565,7 @@
 
             <!-- ONGLET 4 : EXPORT USB / EXTERNE & BALADEUR -->
             <section id="tab-export" class="tab-pane">
-                <div class="card export-card">
+                <div class="card export-card usb-export-shell">
                     <!-- En-tête + Sélecteur de portée propre (Panier vs Collection entière) -->
                     <div class="export-header">
                         <div class="export-title-group">
@@ -600,6 +600,10 @@
                         </div>
                     </div>
 
+                    <!-- Grille principale adaptative : 1 col (<1200px) / 2 col (>=1200px) -->
+                    <div class="usb-export-layout" id="usb-export-layout">
+                        <!-- Colonne gauche : Sélection & Profils USB -->
+                        <div class="usb-export-col-left" id="usb-export-col-left">
                     <!-- Barre Profils USB nommés & Sync Incrémentale avec Diff (v8.0) -->
                     <div class="export-section-card" id="usb-profiles-section-card">
                         <div class="export-section-title" style="flex-wrap: wrap; gap: 10px;">
@@ -610,8 +614,8 @@
                             <span id="usb-profile-last-sync" class="text-muted" style="font-size: 0.78rem;"></span>
                         </div>
 
-                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;">
-                            <select id="usb-profile-select" class="settings-select" style="flex: 1; min-width: 210px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border, rgba(148,163,184,0.28)); background: var(--bg-primary, transparent); color: var(--text-main, inherit);">
+                        <div class="usb-profiles-controls-row">
+                            <select id="usb-profile-select" class="settings-select usb-profile-select">
                                 <option value="">— Choisir ou créer un profil USB —</option>
                             </select>
                             <button type="button" id="usb-profile-save-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
@@ -690,12 +694,15 @@
                             <span style="font-size: 0.80rem; opacity: 0.78;" data-i18n="usbExport.cartEmptyHint">Cliquez sur « Ajouter du contenu... » pour choisir une playlist ou des albums, ou basculez sur « Toute ma collection ».</span>
                         </div>
                     </div>
+                        </div><!-- /.usb-export-col-left -->
 
+                        <!-- Colonne droite (sticky >= 1200px) : Configuration & Lancement -->
+                        <div class="usb-export-col-right" id="usb-export-col-right">
                     <!-- Formulaire de paramétrage (masqué pendant l'exportation en cours) -->
                     <div id="export-settings-form-panel" style="display: flex; flex-direction: column; gap: 16px;">
 
                         <!-- 1. Choix du profil en 1 clic -->
-                        <div class="export-section-card">
+                        <div class="export-section-card export-profiles-section">
                             <div class="export-section-title">
                                 <span style="display: inline-flex; align-items: center; gap: 8px;">
                                     <span class="ui-icon" data-ui-icon="car" data-ui-icon-size="16" style="color: var(--accent);"></span>
@@ -946,5 +953,7 @@
                             </button>
                         </div>
                     </div>
+                        </div><!-- /.usb-export-col-right -->
+                    </div><!-- /.usb-export-layout -->
                 </div>
             </section>
