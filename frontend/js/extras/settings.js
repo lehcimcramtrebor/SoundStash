@@ -1654,6 +1654,9 @@ async function loadConfiguration() {
             const det = document.getElementById("remote-lan-details");
             if (det) det.style.display = "none";
         }
+        if (typeof refreshRemoteFirewallStatus === "function") {
+            refreshRemoteFirewallStatus().catch(() => {});
+        }
         if (window.LocalMixManager && typeof window.LocalMixManager.syncFromConfig === "function") {
             window.LocalMixManager.syncFromConfig(data);
         }
@@ -3267,6 +3270,7 @@ function setupLanRemoteControls() {
                 });
                 const data = await res.json();
                 renderRemoteLanStatusUI(data);
+                refreshRemoteFirewallStatus().catch(() => {});
                 if (data.last_error && wantOn && typeof showToast === "function") {
                     showToast(data.last_error, "warning");
                 }
@@ -3309,6 +3313,239 @@ function setupLanRemoteControls() {
             } catch (e) {}
         });
     }
+
+    if (portEl && !portEl._soundstashFwBound) {
+        portEl._soundstashFwBound = true;
+        portEl.addEventListener("change", () => {
+            refreshRemoteFirewallStatus().catch(() => {});
+        });
+    }
+
+    const fwRefreshBtn = document.getElementById("btn-remote-fw-refresh");
+    const fwAllowBtn = document.getElementById("btn-remote-fw-allow");
+    const fwRemoveBtn = document.getElementById("btn-remote-fw-remove");
+    const fwCopyBtn = document.getElementById("btn-remote-fw-copy-exe");
+
+    if (fwRefreshBtn && !fwRefreshBtn._soundstashBound) {
+        fwRefreshBtn._soundstashBound = true;
+        fwRefreshBtn.addEventListener("click", () => {
+            refreshRemoteFirewallStatus().catch(() => {});
+        });
+    }
+    if (fwAllowBtn && !fwAllowBtn._soundstashBound) {
+        fwAllowBtn._soundstashBound = true;
+        fwAllowBtn.addEventListener("click", () => {
+            configureRemoteFirewall("allow").catch(() => {});
+        });
+    }
+    if (fwRemoveBtn && !fwRemoveBtn._soundstashBound) {
+        fwRemoveBtn._soundstashBound = true;
+        fwRemoveBtn.addEventListener("click", () => {
+            configureRemoteFirewall("remove").catch(() => {});
+        });
+    }
+    if (fwCopyBtn && !fwCopyBtn._soundstashBound) {
+        fwCopyBtn._soundstashBound = true;
+        fwCopyBtn.addEventListener("click", async () => {
+            const exeEl = document.getElementById("remote-fw-python-exe");
+            const txt = exeEl ? (exeEl.getAttribute("title") || exeEl.textContent || "").trim() : "";
+            if (!txt || txt === "—") return;
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    await navigator.clipboard.writeText(txt);
+                } else {
+                    const ta = document.createElement("textarea");
+                    ta.value = txt;
+                    ta.style.position = "fixed";
+                    ta.style.opacity = "0";
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand("copy");
+                    ta.remove();
+                }
+                const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+                if (typeof showToast === "function") {
+                    showToast(tk ? tk("remote.firewall.copiedToast") : "Chemin de l'exécutable copié.", "success");
+                }
+            } catch (e) {}
+        });
+    }
+}
+
+function _fwTr(key, fallback, vars) {
+    let out = fallback || key;
+    if (window.I18n && typeof window.I18n.tk === "function") {
+        const res = window.I18n.tk(key);
+        if (res && res !== key) out = res;
+    }
+    if (vars && typeof vars === "object") {
+        Object.keys(vars).forEach((k) => {
+            out = out.replace(new RegExp(`\\{${k}\\}`, "g"), String(vars[k]));
+        });
+    }
+    return out;
+}
+
+function renderRemoteFirewallUI(diag) {
+    const box = document.getElementById("remote-firewall-box");
+    if (!box || !diag || typeof diag !== "object") return;
+
+    const profEl = document.getElementById("remote-fw-profile-badge");
+    const ruleEl = document.getElementById("remote-fw-rule-badge");
+    const warnEl = document.getElementById("remote-fw-public-warning");
+    const exeEl = document.getElementById("remote-fw-python-exe");
+    const allowBtn = document.getElementById("btn-remote-fw-allow");
+    const allowLbl = document.getElementById("label-remote-fw-allow");
+    const removeBtn = document.getElementById("btn-remote-fw-remove");
+
+    if (exeEl && diag.python_exe) {
+        exeEl.textContent = diag.python_exe;
+        exeEl.setAttribute("title", diag.python_exe);
+    }
+
+    if (diag.supported === false) {
+        if (profEl) {
+            profEl.textContent = _fwTr("remote.firewall.unsupported", "Windows uniquement");
+            profEl.style.color = "var(--text-secondary)";
+        }
+        if (ruleEl) {
+            ruleEl.textContent = "—";
+            ruleEl.style.color = "var(--text-secondary)";
+        }
+        if (warnEl) warnEl.style.display = "none";
+        if (allowBtn) allowBtn.style.display = "none";
+        if (removeBtn) removeBtn.style.display = "none";
+        return;
+    }
+
+    const prof = String(diag.network_profile || "Unknown");
+    if (profEl) {
+        if (prof === "Private") {
+            profEl.textContent = _fwTr("remote.firewall.profilePrivate", "Réseau privé");
+            profEl.style.color = "#10b981";
+        } else if (prof === "Public") {
+            profEl.textContent = _fwTr("remote.firewall.profilePublic", "Réseau public");
+            profEl.style.color = "#f59e0b";
+        } else if (prof === "Domain") {
+            profEl.textContent = _fwTr("remote.firewall.profileDomain", "Réseau domaine");
+            profEl.style.color = "#10b981";
+        } else {
+            profEl.textContent = _fwTr("remote.firewall.profileUnknown", "Inconnu");
+            profEl.style.color = "var(--text-secondary)";
+        }
+    }
+    if (warnEl) {
+        warnEl.style.display = prof === "Public" ? "block" : "none";
+    }
+
+    if (ruleEl) {
+        if (diag.rule_matches_port) {
+            ruleEl.textContent = _fwTr("remote.firewall.ruleAllowed", "Autorisé sur le port {port}", { port: diag.port });
+            ruleEl.style.color = "#10b981";
+        } else if (diag.rule_exists) {
+            ruleEl.textContent = _fwTr("remote.firewall.ruleMismatch", "Port différent ({port})", { port: diag.rule_port || "?" });
+            ruleEl.style.color = "#f59e0b";
+        } else {
+            ruleEl.textContent = _fwTr("remote.firewall.ruleMissing", "Non configurée");
+            ruleEl.style.color = "var(--text-secondary)";
+        }
+    }
+
+    if (allowBtn) allowBtn.style.display = "inline-flex";
+    if (allowLbl) {
+        allowLbl.textContent = (diag.rule_exists && !diag.rule_matches_port)
+            ? _fwTr("remote.firewall.updateBtn", "Mettre à jour la règle")
+            : _fwTr("remote.firewall.allowBtn", "Autoriser dans le Pare-feu Windows");
+    }
+    if (removeBtn) {
+        removeBtn.style.display = diag.rule_exists ? "inline-flex" : "none";
+    }
+}
+
+async function refreshRemoteFirewallStatus() {
+    const portEl = document.getElementById("cfg-remote-port");
+    const portVal = parseInt(portEl ? portEl.value : "8766", 10) || 8766;
+    const refreshBtn = document.getElementById("btn-remote-fw-refresh");
+    if (refreshBtn) refreshBtn.disabled = true;
+    try {
+        const res = await fetch(`/api/remote/firewall/status?port=${encodeURIComponent(String(portVal))}`);
+        if (!res.ok) return null;
+        const data = await res.json();
+        renderRemoteFirewallUI(data);
+        return data;
+    } catch (e) {
+        return null;
+    } finally {
+        if (refreshBtn) refreshBtn.disabled = false;
+    }
+}
+
+async function configureRemoteFirewall(action) {
+    const portEl = document.getElementById("cfg-remote-port");
+    const portVal = parseInt(portEl ? portEl.value : "8766", 10) || 8766;
+    const allowBtn = document.getElementById("btn-remote-fw-allow");
+    const removeBtn = document.getElementById("btn-remote-fw-remove");
+    const refreshBtn = document.getElementById("btn-remote-fw-refresh");
+    const fbEl = document.getElementById("remote-fw-feedback");
+
+    if (allowBtn) allowBtn.disabled = true;
+    if (removeBtn) removeBtn.disabled = true;
+    if (refreshBtn) refreshBtn.disabled = true;
+    if (fbEl) {
+        fbEl.style.display = "block";
+        fbEl.style.color = "var(--text-secondary)";
+        fbEl.textContent = _fwTr("remote.firewall.uacPending", "En attente de confirmation administrateur Windows (UAC)...");
+    }
+
+    try {
+        const res = await fetch("/api/remote/firewall/configure", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action, port: portVal })
+        });
+        const data = await res.json();
+        if (data && data.diagnostic) {
+            renderRemoteFirewallUI(data.diagnostic);
+        }
+        if (data && data.cancelled) {
+            const msg = _fwTr("remote.firewall.uacCancelled", "Élévation administrateur annulée. Aucune modification apportée.");
+            if (fbEl) {
+                fbEl.style.color = "#f59e0b";
+                fbEl.textContent = msg;
+            }
+            if (typeof showToast === "function") showToast(msg, "info");
+        } else if (res.ok && data && data.ok) {
+            const msg = action === "remove"
+                ? _fwTr("remote.firewall.removeSuccess", "Règle Pare-feu Windows supprimée.")
+                : _fwTr("remote.firewall.allowSuccess", "Port {port} autorisé dans le Pare-feu Windows (Réseau privé).", { port: portVal });
+            if (fbEl) {
+                fbEl.style.color = "#10b981";
+                fbEl.textContent = msg;
+            }
+            if (typeof showToast === "function") showToast(msg, "success");
+        } else {
+            const msg = (data && (data.error || data.detail)) || _fwTr("remote.firewall.configError", "Impossible de configurer le Pare-feu Windows.");
+            if (fbEl) {
+                fbEl.style.color = "#ef4444";
+                fbEl.textContent = msg;
+            }
+            if (typeof showToast === "function") showToast(msg, "error");
+        }
+        return data;
+    } catch (e) {
+        const msg = _fwTr("remote.firewall.configError", "Impossible de configurer le Pare-feu Windows.");
+        if (fbEl) {
+            fbEl.style.color = "#ef4444";
+            fbEl.textContent = msg;
+        }
+        return null;
+    } finally {
+        if (allowBtn) allowBtn.disabled = false;
+        if (removeBtn) removeBtn.disabled = false;
+        if (refreshBtn) refreshBtn.disabled = false;
+    }
 }
 
 window.refreshRemoteLanStatus = refreshRemoteLanStatus;
+window.refreshRemoteFirewallStatus = refreshRemoteFirewallStatus;
+window.renderRemoteFirewallUI = renderRemoteFirewallUI;

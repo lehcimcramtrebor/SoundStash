@@ -604,6 +604,57 @@
                                         Note : lors de la première activation, autorisez l'accès sur le réseau privé si le Pare-feu Windows vous le demande.
                                     </p>
                                 </div>
+
+                                <!-- Diagnostic réseau & Pare-feu Windows (v8.0) -->
+                                <div id="remote-firewall-box" style="margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-subtle, rgba(148,163,184,0.24)); background: var(--bg-secondary, rgba(148,163,184,0.05));">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
+                                        <div style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 0.85rem; color: var(--text-primary);">
+                                            <span class="ui-icon" data-ui-icon="shield" data-ui-icon-size="15" aria-hidden="true"></span>
+                                            <span data-i18n="remote.firewall.title">Diagnostic réseau &amp; Pare-feu Windows</span>
+                                        </div>
+                                        <button type="button" id="btn-remote-fw-refresh" class="btn-secondary" style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 7px; font-size: 0.78rem; cursor: pointer;">
+                                            <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="13" aria-hidden="true"></span>
+                                            <span data-i18n="remote.firewall.refreshBtn">Actualiser</span>
+                                        </button>
+                                    </div>
+
+                                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin-bottom: 10px; font-size: 0.81rem;">
+                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border-subtle, rgba(148,163,184,0.2)); background: var(--bg-primary, transparent);">
+                                            <span style="color: var(--text-secondary);" data-i18n="remote.firewall.profileLabel">Profil réseau :</span>
+                                            <strong id="remote-fw-profile-badge" style="color: var(--text-primary);">—</strong>
+                                        </div>
+                                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 7px; border: 1px solid var(--border-subtle, rgba(148,163,184,0.2)); background: var(--bg-primary, transparent);">
+                                            <span style="color: var(--text-secondary);" data-i18n="remote.firewall.ruleLabel">Règle Pare-feu :</span>
+                                            <strong id="remote-fw-rule-badge" style="color: var(--text-primary);">—</strong>
+                                        </div>
+                                    </div>
+
+                                    <div id="remote-fw-public-warning" style="display: none; margin-bottom: 10px; padding: 7px 10px; border-radius: 7px; border: 1px solid rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.12); color: var(--text-primary); font-size: 0.79rem; line-height: 1.4;">
+                                        <span class="ui-icon" data-ui-icon="warning" data-ui-icon-size="14" style="vertical-align: -2px; margin-right: 5px; color: #f59e0b;" aria-hidden="true"></span>
+                                        <span data-i18n="remote.firewall.publicWarning">Votre réseau Windows est défini en mode Public : passez-le en Réseau privé dans les paramètres Windows pour autoriser la télécommande sur le Wi-Fi.</span>
+                                    </div>
+
+                                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 5px 9px; border-radius: 7px; border: 1px solid var(--border-subtle, rgba(148,163,184,0.2)); background: var(--bg-primary, transparent); min-width: 0;">
+                                        <span style="font-size: 0.76rem; color: var(--text-secondary); flex-shrink: 0;" data-i18n="remote.firewall.pythonExeLabel">Exécutable :</span>
+                                        <code id="remote-fw-python-exe" style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, monospace); font-size: 0.75rem; color: var(--text-primary);" title="">—</code>
+                                        <button type="button" id="btn-remote-fw-copy-exe" class="btn-secondary" style="display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; cursor: pointer; flex-shrink: 0;">
+                                            <span class="ui-icon" data-ui-icon="layers" data-ui-icon-size="12" aria-hidden="true"></span>
+                                            <span data-i18n="remote.firewall.copyBtn">Copier</span>
+                                        </button>
+                                    </div>
+
+                                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                                        <button type="button" id="btn-remote-fw-allow" class="btn-secondary" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; cursor: pointer;">
+                                            <span class="ui-icon" data-ui-icon="shield" data-ui-icon-size="14" aria-hidden="true"></span>
+                                            <span id="label-remote-fw-allow" data-i18n="remote.firewall.allowBtn">Autoriser dans le Pare-feu Windows</span>
+                                        </button>
+                                        <button type="button" id="btn-remote-fw-remove" class="btn-secondary" style="display: none; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; cursor: pointer;">
+                                            <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14" aria-hidden="true"></span>
+                                            <span data-i18n="remote.firewall.removeBtn">Retirer la règle</span>
+                                        </button>
+                                    </div>
+                                    <div id="remote-fw-feedback" style="display: none; margin-top: 8px; font-size: 0.78rem; color: var(--text-secondary);"></div>
+                                </div>
                             </div>
                         </div>
 

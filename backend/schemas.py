@@ -176,6 +176,11 @@ class RemoteToggleRequest(BaseModel):
     enabled: bool
     port: Optional[int] = None
 
+
+class RemoteFirewallConfigureRequest(BaseModel):
+    action: str  # "allow" | "remove"
+    port: Optional[int] = None
+
 class MatchSearchItem(BaseModel):
     title: str
     artist: Optional[str] = ""

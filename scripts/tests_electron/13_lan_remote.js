@@ -174,4 +174,89 @@
                 window.isPartyLockActive = origParty2;
                 window.fetch = origFetch2;
             }
+
+            // 43.7 Diagnostic réseau & Pare-feu Windows dans Paramètres (DOM, rendu dynamique, 0 emoji, parité FR/EN)
+            const fwBox = document.getElementById("remote-firewall-box");
+            const fwProf = document.getElementById("remote-fw-profile-badge");
+            const fwRule = document.getElementById("remote-fw-rule-badge");
+            const fwWarn = document.getElementById("remote-fw-public-warning");
+            const fwExe = document.getElementById("remote-fw-python-exe");
+            const fwCopy = document.getElementById("btn-remote-fw-copy-exe");
+            const fwAllow = document.getElementById("btn-remote-fw-allow");
+            const fwAllowLbl = document.getElementById("label-remote-fw-allow");
+            const fwRemove = document.getElementById("btn-remote-fw-remove");
+            const fwRefresh = document.getElementById("btn-remote-fw-refresh");
+
+            let fwRenderOk = false;
+            if (typeof window.renderRemoteFirewallUI === "function" && fwBox) {
+                window.renderRemoteFirewallUI({
+                    supported: true,
+                    port: 8766,
+                    network_profile: "Public",
+                    rule_exists: true,
+                    rule_enabled: true,
+                    rule_matches_port: false,
+                    rule_port: "9000",
+                    python_exe: "C:\\SoundStash\\python_runtime\\python.exe"
+                });
+                const warnShown = fwWarn && fwWarn.style.display !== "none";
+                const removeShown = fwRemove && fwRemove.style.display !== "none";
+                const exeShown = fwExe && fwExe.textContent.includes("python.exe");
+
+                window.renderRemoteFirewallUI({
+                    supported: true,
+                    port: 8766,
+                    network_profile: "Private",
+                    rule_exists: false,
+                    rule_enabled: false,
+                    rule_matches_port: false,
+                    rule_port: null,
+                    python_exe: "C:\\SoundStash\\python_runtime\\python.exe"
+                });
+                const warnHidden = fwWarn && fwWarn.style.display === "none";
+                const removeHidden = fwRemove && fwRemove.style.display === "none";
+                fwRenderOk = Boolean(warnShown && removeShown && exeShown && warnHidden && removeHidden);
+            }
+
+            const fwKeys = [
+                "remote.firewall.title",
+                "remote.firewall.refreshBtn",
+                "remote.firewall.profileLabel",
+                "remote.firewall.ruleLabel",
+                "remote.firewall.profilePrivate",
+                "remote.firewall.profilePublic",
+                "remote.firewall.profileDomain",
+                "remote.firewall.profileUnknown",
+                "remote.firewall.publicWarning",
+                "remote.firewall.ruleAllowed",
+                "remote.firewall.ruleMismatch",
+                "remote.firewall.ruleMissing",
+                "remote.firewall.pythonExeLabel",
+                "remote.firewall.copyBtn",
+                "remote.firewall.copiedToast",
+                "remote.firewall.allowBtn",
+                "remote.firewall.updateBtn",
+                "remote.firewall.removeBtn",
+                "remote.firewall.unsupported",
+                "remote.firewall.uacPending",
+                "remote.firewall.uacCancelled",
+                "remote.firewall.allowSuccess",
+                "remote.firewall.removeSuccess",
+                "remote.firewall.configError"
+            ];
+            const fwMissingFr = fwKeys.filter(k => typeof frDict[k] !== "string" || !frDict[k].trim());
+            const fwMissingEn = fwKeys.filter(k => typeof enDict[k] !== "string" || !enDict[k].trim());
+            const fwHasEmoji = fwKeys.some(k => emojiRe.test(String(frDict[k] || "")) || emojiRe.test(String(enDict[k] || "")))
+                || emojiRe.test(fwBox ? fwBox.textContent : "");
+
+            assert(
+                "Télécommande LAN — Diagnostic Pare-feu Windows (DOM SVG, rendu dynamique, 24 clés FR/EN & 0 emoji)",
+                Boolean(fwBox && fwProf && fwRule && fwExe && fwCopy && fwAllow && fwAllowLbl && fwRemove && fwRefresh) &&
+                    Boolean(fwBox.querySelector("svg")) &&
+                    fwRenderOk &&
+                    fwMissingFr.length === 0 &&
+                    fwMissingEn.length === 0 &&
+                    !fwHasEmoji,
+                JSON.stringify({ fwRenderOk, fwMissingFr, fwMissingEn, fwHasEmoji })
+            );
         }

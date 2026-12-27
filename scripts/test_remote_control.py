@@ -145,6 +145,8 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 "/api/config",
                 "/api/system/graceful-shutdown",
                 "/api/library/migrate",
+                "/api/remote/firewall/status",
+                "/api/remote/firewall/configure",
             ):
                 code_404, _, _ = _http_req(f"{base}{forbidden_route}")
                 self.assertEqual(
@@ -212,6 +214,126 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
         # Vérifier que le port est intégralement libéré après stop()
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             probe.bind(("127.0.0.1", port))
+
+    def test_04_firewall_validation_diagnostic_uac_and_lan_isolation(self):
+        """Tests 100 % isolés du diagnostic pare-feu Windows et de la config UAC (zéro UAC réel)."""
+        # 4A. Validation stricte port & action (anti-injection)
+        for bad_port in (80, 0, -1, 70000, True, "8766; calc.exe", "abc", None):
+            with self.assertRaises(ValueError):
+                rc_mod.get_firewall_diagnostic(bad_port)
+            with self.assertRaises(ValueError):
+                rc_mod.configure_windows_firewall("allow", bad_port)
+
+        for bad_action in ("", "delete", "allow && calc.exe", "remove; whoami", None, 123):
+            with self.assertRaises(ValueError):
+                rc_mod.configure_windows_firewall(bad_action, 8766)
+
+        # 4B. Repli gracieux hors Windows
+        with mock.patch.object(rc_mod.sys, "platform", "linux"):
+            diag_linux = rc_mod.get_firewall_diagnostic(8766)
+            self.assertFalse(diag_linux["supported"])
+            self.assertEqual(diag_linux["port"], 8766)
+            cfg_linux = rc_mod.configure_windows_firewall("allow", 8766)
+            self.assertFalse(cfg_linux["ok"])
+            self.assertFalse(cfg_linux["supported"])
+
+        # 4C. Parsing diagnostic Windows (Private + match, Public + port différent, absente)
+        def _fake_ps(payload: dict):
+            m = mock.MagicMock()
+            m.returncode = 0
+            m.stdout = json.dumps(payload)
+            m.stderr = ""
+            return m
+
+        with mock.patch.object(rc_mod.sys, "platform", "win32"):
+            with mock.patch.object(
+                rc_mod.subprocess,
+                "run",
+                return_value=_fake_ps({"profile": "Private", "rule_exists": True, "rule_enabled": True, "rule_port": "8766"}),
+            ):
+                d1 = rc_mod.get_firewall_diagnostic(8766)
+                self.assertTrue(d1["supported"])
+                self.assertEqual(d1["network_profile"], "Private")
+                self.assertTrue(d1["rule_exists"])
+                self.assertTrue(d1["rule_matches_port"])
+                self.assertEqual(d1["rule_port"], "8766")
+                self.assertTrue(bool(d1["python_exe"]))
+
+            with mock.patch.object(
+                rc_mod.subprocess,
+                "run",
+                return_value=_fake_ps({"profile": "Public", "rule_exists": True, "rule_enabled": True, "rule_port": "9000"}),
+            ):
+                d2 = rc_mod.get_firewall_diagnostic(8766)
+                self.assertEqual(d2["network_profile"], "Public")
+                self.assertTrue(d2["rule_exists"])
+                self.assertFalse(d2["rule_matches_port"])
+                self.assertEqual(d2["rule_port"], "9000")
+
+            with mock.patch.object(
+                rc_mod.subprocess,
+                "run",
+                return_value=_fake_ps({"profile": "Private", "rule_exists": False, "rule_enabled": False, "rule_port": None}),
+            ):
+                d3 = rc_mod.get_firewall_diagnostic(8766)
+                self.assertFalse(d3["rule_exists"])
+                self.assertFalse(d3["rule_matches_port"])
+
+            # 4D. Annulation UAC (ERROR_CANCELLED = 1223) mockée sans jamais déclencher UAC
+            fake_shell32 = mock.MagicMock()
+            fake_shell32.ShellExecuteExW.return_value = 0
+            fake_kernel32 = mock.MagicMock()
+
+            def _fake_windll(name, **kwargs):
+                return fake_shell32 if name == "shell32" else fake_kernel32
+
+            with (
+                mock.patch.object(rc_mod.ctypes, "WinDLL", side_effect=_fake_windll, create=True),
+                mock.patch.object(rc_mod.ctypes, "get_last_error", return_value=rc_mod.ERROR_CANCELLED, create=True),
+                mock.patch.object(
+                    rc_mod.subprocess,
+                    "run",
+                    return_value=_fake_ps({"profile": "Private", "rule_exists": False, "rule_enabled": False, "rule_port": None}),
+                ),
+            ):
+                res_cancel = rc_mod.configure_windows_firewall("allow", 8766)
+                self.assertFalse(res_cancel["ok"])
+                self.assertTrue(res_cancel["cancelled"])
+                self.assertIsNone(res_cancel["error"])
+
+            # 4E. Exécution élevée réussie (allow & remove) + vérification de la commande exacte
+            captured_cmds = []
+
+            def _fake_elevated(ps_cmd, timeout_sec=30.0):
+                captured_cmds.append(ps_cmd)
+                return {"ok": True, "cancelled": False, "exit_code": 0, "error": None}
+
+            with (
+                mock.patch.object(rc_mod, "_execute_elevated_powershell", side_effect=_fake_elevated),
+                mock.patch.object(
+                    rc_mod.subprocess,
+                    "run",
+                    return_value=_fake_ps({"profile": "Private", "rule_exists": True, "rule_enabled": True, "rule_port": "8766"}),
+                ),
+            ):
+                res_allow = rc_mod.configure_windows_firewall("allow", 8766)
+                self.assertTrue(res_allow["ok"])
+                self.assertFalse(res_allow["cancelled"])
+                self.assertTrue(res_allow["diagnostic"]["rule_matches_port"])
+                self.assertIn("localport=8766", captured_cmds[0])
+                self.assertIn("profile=private", captured_cmds[0])
+                self.assertIn("SoundStash Remote", captured_cmds[0])
+
+                res_rem = rc_mod.configure_windows_firewall("remove", 8766)
+                self.assertTrue(res_rem["ok"])
+                self.assertIn("delete rule", captured_cmds[1])
+                self.assertNotIn("add rule", captured_cmds[1])
+
+        # 4F. Vérification directe que l'app LAN isolée n'expose AUCUNE route pare-feu
+        lan_app = rc_mod.create_remote_lan_app(rc_mod.RemoteControlService(port=8766))
+        lan_paths = {getattr(r, "path", "") for r in lan_app.routes}
+        self.assertNotIn("/api/remote/firewall/status", lan_paths)
+        self.assertNotIn("/api/remote/firewall/configure", lan_paths)
 
 
 if __name__ == "__main__":

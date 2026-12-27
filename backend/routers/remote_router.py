@@ -3,13 +3,19 @@ Routeur localhost-only pour la gestion de la Télécommande Mobile LAN SoundStas
 Monté sur le backend principal (127.0.0.1 uniquement) pour les Paramètres PC et remote_bridge.js.
 """
 
-from typing import Any, Dict
+import asyncio
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from backend.config import config, save_config
-from backend.remote_control import DEFAULT_REMOTE_PORT, remote_control_service
-from backend.schemas import RemoteToggleRequest
+from backend.remote_control import (
+    DEFAULT_REMOTE_PORT,
+    configure_windows_firewall,
+    get_firewall_diagnostic,
+    remote_control_service,
+)
+from backend.schemas import RemoteFirewallConfigureRequest, RemoteToggleRequest
 
 router = APIRouter()
 
@@ -57,3 +63,23 @@ async def push_pc_playback_state(payload: Dict[str, Any]):
     """Reçoit l'instantané d'état du lecteur PC et le diffuse aux clients mobiles."""
     remote_control_service.update_state_from_pc(payload)
     return {"ok": True}
+
+
+@router.get("/api/remote/firewall/status")
+async def get_remote_firewall_status(port: Optional[int] = Query(default=None)):
+    """Diagnostic réseau & Pare-feu Windows (localhost uniquement, sans droits admin)."""
+    target_port = port if port is not None else getattr(config, "remote_port", DEFAULT_REMOTE_PORT)
+    try:
+        return await asyncio.to_thread(get_firewall_diagnostic, int(target_port))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/api/remote/firewall/configure")
+async def configure_remote_firewall(req: RemoteFirewallConfigureRequest):
+    """Autorise ou retire la règle entrante Pare-feu Windows via UAC officiel (localhost uniquement)."""
+    target_port = req.port if req.port is not None else getattr(config, "remote_port", DEFAULT_REMOTE_PORT)
+    try:
+        return await asyncio.to_thread(configure_windows_firewall, req.action, int(target_port))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

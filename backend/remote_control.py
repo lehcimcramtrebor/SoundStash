@@ -15,13 +15,18 @@ Architecture de sécurité :
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import json
 import mimetypes
+import os
 import secrets
 import socket
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
@@ -37,6 +42,12 @@ from backend.ws_manager import dispatch_remote_clients_changed, dispatch_remote_
 logger = get_logger(__name__)
 
 DEFAULT_REMOTE_PORT = 8766
+FIREWALL_RULE_NAME = "SoundStash Remote"
+ALLOWED_FIREWALL_ACTIONS = frozenset({"allow", "remove"})
+ERROR_CANCELLED = 1223
+SEE_MASK_NOCLOSEPROCESS = 0x00000040
+WAIT_OBJECT_0 = 0x00000000
+WAIT_TIMEOUT = 0x00000102
 SESSION_TTL_SECONDS = 12 * 3600  # 12 heures
 MAX_PIN_FAILURES = 5
 LOCKOUT_SECONDS = 60.0
@@ -689,3 +700,273 @@ class RemoteControlService:
 remote_control_service = RemoteControlService(
     port=getattr(config, "remote_port", DEFAULT_REMOTE_PORT)
 )
+
+
+def create_remote_lan_app(service: Optional[RemoteControlService] = None) -> FastAPI:
+    """Retourne l'application FastAPI LAN isolée (sans aucune route localhost/pare-feu)."""
+    return (service or remote_control_service)._build_remote_app()
+
+
+# ------------------------------------------------------------------
+# Diagnostic réseau & Pare-feu Windows (localhost-only, UAC officiel)
+# ------------------------------------------------------------------
+
+
+def _validate_firewall_port(port: Any) -> int:
+    if isinstance(port, bool):
+        raise ValueError("Port invalide (entier requis entre 1024 et 65535).")
+    if isinstance(port, str):
+        clean = port.strip()
+        if not clean.isdigit():
+            raise ValueError("Port invalide (entier requis entre 1024 et 65535).")
+        p_int = int(clean)
+    elif isinstance(port, int):
+        p_int = port
+    else:
+        raise ValueError("Port invalide (entier requis entre 1024 et 65535).")
+    if not (1024 <= p_int <= 65535):
+        raise ValueError("Port hors bornes (attendu entre 1024 et 65535).")
+    return p_int
+
+
+def _validate_firewall_action(action: Any) -> str:
+    if not isinstance(action, str):
+        raise ValueError("Action pare-feu invalide (attendu : 'allow' ou 'remove').")
+    clean = action.strip().lower()
+    if clean not in ALLOWED_FIREWALL_ACTIONS:
+        raise ValueError("Action pare-feu invalide (attendu : 'allow' ou 'remove').")
+    return clean
+
+
+def _parse_firewall_rule_port_matches(rule_port_raw: Any, expected_port: int) -> Tuple[Optional[str], bool]:
+    if rule_port_raw is None:
+        return None, False
+    raw_str = str(rule_port_raw).strip()
+    if not raw_str:
+        return None, False
+    tokens = [tok.strip() for tok in raw_str.replace(";", ",").split(",") if tok.strip()]
+    expected_str = str(expected_port)
+    matches = expected_str in tokens
+    return raw_str, matches
+
+
+def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
+    """
+    Interroge sans droits administrateur le profil réseau actif Windows et l'état
+    de la règle entrante `SoundStash Remote` pour le port configuré.
+    Repli gracieux `{ supported: False }` hors Windows.
+    """
+    port_int = _validate_firewall_port(port)
+    python_exe = os.path.abspath(sys.executable)
+
+    base: Dict[str, Any] = {
+        "supported": sys.platform == "win32",
+        "port": port_int,
+        "network_profile": "Unknown",
+        "rule_name": FIREWALL_RULE_NAME,
+        "rule_exists": False,
+        "rule_enabled": False,
+        "rule_matches_port": False,
+        "rule_port": None,
+        "python_exe": python_exe,
+        "error": None,
+    }
+    if sys.platform != "win32":
+        return base
+
+    ps_script = (
+        "$ErrorActionPreference='SilentlyContinue';"
+        "$cats=@(Get-NetConnectionProfile | Select-Object -ExpandProperty NetworkCategory);"
+        "$prof='Unknown';"
+        "if($cats -contains 'Private'){$prof='Private'}"
+        "elseif($cats -contains 'DomainAuthenticated'){$prof='Domain'}"
+        "elseif($cats -contains 'Public'){$prof='Public'};"
+        "$rule=Get-NetFirewallRule -DisplayName 'SoundStash Remote' -Direction Inbound | Select-Object -First 1;"
+        "$exists=$false;$enabled=$false;$rport=$null;"
+        "if($rule){"
+        "$exists=$true;"
+        "$enabled=([string]$rule.Enabled -eq 'True');"
+        "$pf=$rule | Get-NetFirewallPortFilter;"
+        "if($pf){$rport=($pf.LocalPort -join ',')}"
+        "};"
+        "[PSCustomObject]@{profile=$prof;rule_exists=$exists;rule_enabled=$enabled;rule_port=$rport} | ConvertTo-Json -Compress"
+    )
+
+    kwargs: Dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": 5.0,
+    }
+    if hasattr(subprocess, "CREATE_NO_WINDOW"):
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+    try:
+        proc = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            **kwargs,
+        )
+    except subprocess.TimeoutExpired:
+        base["error"] = "Délai dépassé lors du diagnostic réseau Windows."
+        return base
+    except OSError as exc:
+        base["error"] = f"Impossible d'exécuter le diagnostic réseau : {exc}"
+        return base
+
+    stdout_txt = (proc.stdout or "").strip()
+    if not stdout_txt:
+        if proc.returncode != 0:
+            err_line = ((proc.stderr or "").strip().splitlines() or [""])[0][:180]
+            base["error"] = err_line or f"Diagnostic réseau interrompu (code {proc.returncode})."
+        return base
+
+    try:
+        parsed = json.loads(stdout_txt)
+    except Exception as exc:
+        base["error"] = f"Sortie diagnostic réseau invalide : {exc}"
+        return base
+
+    if isinstance(parsed, dict):
+        raw_prof = str(parsed.get("profile") or "Unknown").strip()
+        if raw_prof in ("Private", "Public", "Domain", "Unknown"):
+            base["network_profile"] = raw_prof
+        elif raw_prof.lower().startswith("domain"):
+            base["network_profile"] = "Domain"
+
+        rule_exists = bool(parsed.get("rule_exists"))
+        rule_enabled = bool(parsed.get("rule_enabled"))
+        rule_port_str, port_ok = _parse_firewall_rule_port_matches(parsed.get("rule_port"), port_int)
+        base["rule_exists"] = rule_exists
+        base["rule_enabled"] = rule_enabled
+        base["rule_port"] = rule_port_str
+        base["rule_matches_port"] = bool(rule_exists and rule_enabled and port_ok)
+
+    return base
+
+
+class _SHELLEXECUTEINFOW(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint32),
+        ("fMask", ctypes.c_uint32),
+        ("hwnd", ctypes.c_void_p),
+        ("lpVerb", ctypes.c_wchar_p),
+        ("lpFile", ctypes.c_wchar_p),
+        ("lpParameters", ctypes.c_wchar_p),
+        ("lpDirectory", ctypes.c_wchar_p),
+        ("nShow", ctypes.c_int),
+        ("hInstApp", ctypes.c_void_p),
+        ("lpIDList", ctypes.c_void_p),
+        ("lpClass", ctypes.c_wchar_p),
+        ("hkeyClass", ctypes.c_void_p),
+        ("dwHotKey", ctypes.c_uint32),
+        ("hIconOrMonitor", ctypes.c_void_p),
+        ("hProcess", ctypes.c_void_p),
+    ]
+
+
+def _execute_elevated_powershell(ps_command: str, timeout_sec: float = 30.0) -> Dict[str, Any]:
+    """
+    Déclenche une élévation UAC officielle via ShellExecuteExW (`runas`, fenêtre masquée)
+    et attend la fin du processus élevé.
+    """
+    if sys.platform != "win32":
+        return {"ok": False, "cancelled": False, "exit_code": None, "error": "Windows uniquement."}
+
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_SHELLEXECUTEINFOW)]
+    shell32.ShellExecuteExW.restype = ctypes.c_int
+
+    params = f'-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "{ps_command}"'
+    sei = _SHELLEXECUTEINFOW()
+    sei.cbSize = ctypes.sizeof(_SHELLEXECUTEINFOW)
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS
+    sei.hwnd = None
+    sei.lpVerb = "runas"
+    sei.lpFile = "powershell.exe"
+    sei.lpParameters = params
+    sei.lpDirectory = None
+    sei.nShow = 0  # SW_HIDE
+
+    ok_launch = bool(shell32.ShellExecuteExW(ctypes.byref(sei)))
+    if not ok_launch:
+        win_err = ctypes.get_last_error()
+        if win_err == ERROR_CANCELLED:
+            return {"ok": False, "cancelled": True, "exit_code": None, "error": None}
+        return {
+            "ok": False,
+            "cancelled": False,
+            "exit_code": None,
+            "error": f"Échec de l'élévation UAC (code Windows {win_err}).",
+        }
+
+    h_proc = sei.hProcess
+    if not h_proc:
+        return {"ok": True, "cancelled": False, "exit_code": 0, "error": None}
+
+    try:
+        wait_ms = max(1000, int(timeout_sec * 1000))
+        wait_res = kernel32.WaitForSingleObject(ctypes.c_void_p(h_proc), ctypes.c_uint32(wait_ms))
+        if wait_res == WAIT_TIMEOUT:
+            return {
+                "ok": False,
+                "cancelled": False,
+                "exit_code": None,
+                "error": "Délai dépassé lors de la configuration du Pare-feu Windows.",
+            }
+        exit_code = ctypes.c_uint32(0)
+        kernel32.GetExitCodeProcess(ctypes.c_void_p(h_proc), ctypes.byref(exit_code))
+        code_val = int(exit_code.value)
+        return {
+            "ok": code_val == 0,
+            "cancelled": False,
+            "exit_code": code_val,
+            "error": None if code_val == 0 else f"La commande pare-feu a échoué (code {code_val}).",
+        }
+    finally:
+        try:
+            kernel32.CloseHandle(ctypes.c_void_p(h_proc))
+        except Exception:
+            pass
+
+
+def configure_windows_firewall(action: str, port: int) -> Dict[str, Any]:
+    """
+    Autorise (`allow`) ou retire (`remove`) la règle entrante `SoundStash Remote`
+    dans le Pare-feu Windows via élévation UAC officielle.
+    """
+    clean_action = _validate_firewall_action(action)
+    port_int = _validate_firewall_port(port)
+
+    if sys.platform != "win32":
+        return {
+            "ok": False,
+            "supported": False,
+            "cancelled": False,
+            "error": "Configuration pare-feu disponible uniquement sur Windows.",
+            "diagnostic": get_firewall_diagnostic(port_int),
+        }
+
+    # Commande strictement statique (port entier validé 1024..65535, nom de règle constant)
+    if clean_action == "allow":
+        ps_cmd = (
+            f"netsh advfirewall firewall delete rule name='{FIREWALL_RULE_NAME}' >$null 2>&1; "
+            f"netsh advfirewall firewall add rule name='{FIREWALL_RULE_NAME}' "
+            f"dir=in action=allow protocol=TCP localport={port_int} profile=private"
+        )
+    else:
+        ps_cmd = f"netsh advfirewall firewall delete rule name='{FIREWALL_RULE_NAME}'"
+
+    exec_res = _execute_elevated_powershell(ps_cmd, timeout_sec=30.0)
+    diag = get_firewall_diagnostic(port_int)
+
+    return {
+        "ok": bool(exec_res.get("ok")),
+        "supported": True,
+        "cancelled": bool(exec_res.get("cancelled")),
+        "error": exec_res.get("error"),
+        "diagnostic": diag,
+    }
