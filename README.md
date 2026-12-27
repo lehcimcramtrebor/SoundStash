@@ -1,4 +1,4 @@
-# 🎵 SoundStash v8.0.0
+# 🎵 SoundStash v8.0.1
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -11,6 +11,13 @@
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v8.0.1 (Correctif)
+
+- **Télécommande LAN — Radios Web** : Synchronisation complète des stations favorites, personnalisées et résultats `RadioManager.state` vers la PWA mobile (`_getRadioPool` dédupliqué, lecture/arrêt `play-radio`/`stop-radio`, resynchronisation instantanée et filet de sécurité backend `radio_manager.load_radios()` dès la connexion).
+- **Finition UI & Audit** : Remplacement des 5 derniers symboles texte `✕` par des icônes SVG `icons.js` et couverture complète des routeurs `backend/routers/*.py` dans `scripts/audit_codebase.py` (**409/409** tests Electron PASS, **16/16** suites Python).
 
 ---
 

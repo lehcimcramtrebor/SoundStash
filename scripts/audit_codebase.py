@@ -20,20 +20,24 @@ def run_audit():
 
     # 1. API Route Coverage & Matching
     print("\n--- 1. API ROUTES AUDIT (Frontend vs Backend) ---")
-    backend_app_path = Path("backend/app.py")
-    with open(backend_app_path, "r", encoding="utf-8") as f:
-        app_code = f.read()
+    route_sources = [Path("backend/app.py"), Path("backend/remote_control.py")]
+    routers_dir = Path("backend/routers")
+    if routers_dir.exists():
+        route_sources.extend(sorted(routers_dir.glob("*.py")))
 
-    # Match @app.get('/api/...'), @app.post('/api/...'), etc.
-    route_pattern = re.compile(r'@app\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)["\']')
+    # Match @app.get('/api/...'), @router.post('/api/...'), @remote_app.get('/api/...'), etc.
+    route_pattern = re.compile(r'@(?:app|router|remote_app)\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)["\']')
     backend_routes = {}
-    for match in route_pattern.finditer(app_code):
-        method, path = match.groups()
-        # normalize path
-        norm_path = re.sub(r'\{[^}]+\}', '*', path).rstrip('/')
-        backend_routes[(method.upper(), norm_path)] = path
+    for src_path in route_sources:
+        if not src_path.is_file():
+            continue
+        code_txt = src_path.read_text(encoding="utf-8")
+        for match in route_pattern.finditer(code_txt):
+            method, path = match.groups()
+            norm_path = re.sub(r'\{[^}]+\}', '*', path).rstrip('/')
+            backend_routes[(method.upper(), norm_path)] = path
 
-    print(f"Backend routes registered in app.py: {len(backend_routes)}")
+    print(f"Backend routes registered across app.py, routers/*.py & remote_control.py: {len(backend_routes)}")
 
     frontend_calls = []
     frontend_dir = Path("frontend")
@@ -44,42 +48,48 @@ def run_audit():
             except Exception:
                 continue
 
-            # Match fetch("/api/...", { method: "POST" }) including multiline options
+            # Match fetch("/api/...", { method: "POST" }) including multiline options (without crossing another fetch)
             fetch_matches = re.finditer(
-                r'fetch\(\s*[`"\'](/api/[^`"\'?#\s]+)(?:\?[^`"\'#]*)?[`"\'](?:,\s*\{.*?\bmethod\s*:\s*["\']([A-Za-z]+)["\'])?',
+                r'fetch\(\s*[`"\'](/api/[^`"\'?#\s]+)(?:\?[^`"\'#]*)?[`"\'](?:,\s*\{[^;]{0,300}?\bmethod\s*:\s*["\']([A-Za-z]+)["\'])?',
                 content,
                 re.DOTALL,
             )
             for m in fetch_matches:
-                api_path = m.group(1).rstrip('/')
+                raw_api_path = m.group(1).rstrip('/')
+                # Normalize JS template expressions like ${encodeURIComponent(id)} to wildcard *
+                api_path = re.sub(r'\$\{[^}]+\}', '*', raw_api_path)
                 method = (m.group(2) or "GET").upper()
                 frontend_calls.append((str(file.relative_to(Path("."))), api_path, method))
 
     print(f"Frontend fetch calls identified: {len(frontend_calls)}")
 
+    def _paths_match(call_path: str, route_norm: str) -> bool:
+        if call_path == route_norm:
+            return True
+        c_parts = call_path.split("/")
+        r_parts = route_norm.split("/")
+        if len(c_parts) != len(r_parts):
+            return False
+        return all(cp == rp or cp == "*" or rp == "*" for cp, rp in zip(c_parts, r_parts))
+
     route_issues = []
     for src_file, api_path, method in frontend_calls:
         # Check if there is an exact or wildcard match in backend_routes
-        matched = False
-        for (b_method, b_norm), orig_path in backend_routes.items():
-            if method != b_method:
-                continue
-            if api_path == b_norm:
-                matched = True
-                break
-            # check wildcard match
-            pattern = "^" + re.escape(b_norm).replace(r"\*", r"[^/]+") + "$"
-            if re.match(pattern, api_path):
-                matched = True
-                break
+        matched = any(
+            method == b_method and _paths_match(api_path, b_norm)
+            for (b_method, b_norm) in backend_routes.keys()
+        )
 
         if not matched:
             # Check if route exists under a different HTTP method
-            alt_methods = [b_m for (b_m, b_norm) in backend_routes.keys() if api_path == b_norm or re.match("^" + re.escape(b_norm).replace(r"\*", r"[^/]+") + "$", api_path)]
+            alt_methods = [
+                b_m for (b_m, b_norm) in backend_routes.keys()
+                if _paths_match(api_path, b_norm)
+            ]
             if alt_methods:
                 route_issues.append((src_file, f"METHOD MISMATCH: Call uses {method} {api_path}, but backend expects {alt_methods[0]}"))
             else:
-                route_issues.append((src_file, f"MISSING ENDPOINT: Call uses {method} {api_path} (No route in backend/app.py)"))
+                route_issues.append((src_file, f"MISSING ENDPOINT: Call uses {method} {api_path} (No route in backend/app.py or backend/routers/*.py)"))
 
     if route_issues:
         print(f"[!] Route issues found ({len(route_issues)}):")
@@ -182,13 +192,13 @@ def run_audit():
     m_updater = re.search(r'currentVersion\s*:\s*["\']([^"\']+)["\']', app_updater_js)
     updater_ver = m_updater.group(1) if m_updater else "NOT FOUND"
 
-    m_html = re.search(r'id="app-installed-version"[^>]*>v?([^<]+)<', index_html)
+    m_html = re.search(r'id="app-installed-version"[^>]*>v?([^<]+)<', all_html_text)
     html_ver = m_html.group(1).strip() if m_html else "NOT FOUND"
 
     print(f"  backend/version.json : {version_json.get('version')}")
     print(f"  package.json         : {pkg_json.get('version')}")
     print(f"  app_updater.js       : {updater_ver}")
-    print(f"  frontend/index.html  : {html_ver}")
+    print(f"  frontend/index.html (+ partials) : {html_ver}")
 
     all_ver = {version_json.get('version'), pkg_json.get('version'), updater_ver, html_ver}
     if len(all_ver) == 1:

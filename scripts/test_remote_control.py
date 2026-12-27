@@ -1841,7 +1841,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             svc = rc_mod.RemoteControlService(port=port, owner_store_path=Path(tmp) / "owner.json")
             base = f"http://127.0.0.1:{port}"
             fake_disk_radios = {
-                "version": "8.0.0",
+                "version": "8.0.1",
                 "favorites": [
                     {"id": "fip_paris", "name": "FIP", "url": "http://icecast.radiofrance.fr/fip-midfi.mp3", "country": "France", "tags": "eclectic, jazz"},
                     {"id": "radio_nova", "name": "Radio Nova", "url": "http://novazz.ice.infomaniak.ch/novazz-128.mp3", "country": "France", "tags": "groove, soul"},

@@ -1,4 +1,4 @@
-# SoundStash — Index & Contexte Maître pour Agents IA (v8.0.0)
+# SoundStash — Index & Contexte Maître pour Agents IA (v8.0.1)
 
 > **LIRE CE FICHIER EN PREMIER.** Il constitue la carte d'orientation concise (< 250 lignes) du projet.
 > Pour approfondir un sous-système, charger **uniquement** la fiche thématique correspondante dans `docs/`.
@@ -12,7 +12,7 @@
 | [`docs/ARCHITECTURE_BACKEND.md`](docs/ARCHITECTURE_BACKEND.md) | Routes FastAPI, SQLite WAL (`db.py`), LUFS, Paroles, Télécommande LAN, Profils USB v2, Docteur, Backup `.zip`, pipeline Innertube/`yt-dlp`/Kid3. |
 | [`docs/ARCHITECTURE_FRONTEND.md`](docs/ARCHITECTURE_FRONTEND.md) | Structure des 16 CSS, 8 partials HTML et 45 modules JS (`frontend/js/*`), Mini-lecteur, `remote.html` PWA/Jukebox, Atelier flottant 4 onglets, Paramètres 6 rubriques, Manuel v8.0 & Guide de démarrage. |
 | [`docs/AUDIO_ENGINE.md`](docs/AUDIO_ENGINE.md) | `AudioPlayer`, `AudioFader`, LUFS GainNode, `audio_gapless.js`, DSP 10 bandes, `userQueue`, **Mix local**, Radios Web & timeshift 30 min, **Mode Ambiance 5 univers + Cinéma Ambilight**, ponts Electron. |
-| [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md) | Historique détaillé des versions **v7.0.0 → v8.0.0** (à ne lire qu'en cas d'analyse de régression). |
+| [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md) | Historique détaillé des versions **v7.0.0 → v8.0.1** (à ne lire qu'en cas d'analyse de régression). |
 | [`docs/CHANGELOG_LEGACY_v1_v6.md`](docs/CHANGELOG_LEGACY_v1_v6.md) | Archive historique antérieure (**v1.0 → v6.2.0**, Phases 1 à 211 & audit initial `§12`). |
 
 ### Protocole de Maintenance du Contexte
@@ -23,7 +23,7 @@
 
 ## 2. Vue d'Ensemble & Stack Technique
 
-**SoundStash** (`v8.0.0`) est une application desktop Windows (Electron + FastAPI Python) dédiée à la recherche, au téléchargement, au taggage haute précision (Kid3-CLI, MusicBrainz, iTunes/Apple Music), à l'écoute audiophile (Lecteur local, normalisation **LUFS**, **Gapless**, **paroles `.lrc`/embarquées**, **Mix local** hors-ligne, Hub Vidéo 16:9, Radios Web avec timeshift 30 min, Mode Ambiance 5 univers + Mode Cinéma Ambilight), au contrôle mobile **LAN opt-in**, à l'intégration Windows native (**Tray**, **Thumbar**, **Mini-lecteur**), à l'**Export USB v2** (profils SQLite + Diff incrémental) et à la maintenance (**Docteur** + **Backup `.zip`**).
+**SoundStash** (`v8.0.1`) est une application desktop Windows (Electron + FastAPI Python) dédiée à la recherche, au téléchargement, au taggage haute précision (Kid3-CLI, MusicBrainz, iTunes/Apple Music), à l'écoute audiophile (Lecteur local, normalisation **LUFS**, **Gapless**, **paroles `.lrc`/embarquées**, **Mix local** hors-ligne, Hub Vidéo 16:9, Radios Web avec timeshift 30 min, Mode Ambiance 5 univers + Mode Cinéma Ambilight), au contrôle mobile **LAN opt-in**, à l'intégration Windows native (**Tray**, **Thumbar**, **Mini-lecteur**), à l'**Export USB v2** (profils SQLite + Diff incrémental) et à la maintenance (**Docteur** + **Backup `.zip`**).
 
 - **Packaging** : Electron (`main.js`, `preload.js`, `electron_tray_mini.js`, `youtube_auth.js`, `electron-builder.json`, `scripts/afterPack.js`).
 - **Backend** : Python 3.13 embarqué (`python_runtime/python.exe`), FastAPI + Uvicorn sur `127.0.0.1:8000` (`backend/app.py` + 11 routeurs `backend/routers/*.py` + package `backend/tagger_pkg/` + SQLite WAL `backend/db.py`).
@@ -57,7 +57,7 @@ SoundStash/
 ├── electron_tray_mini.js      # System Tray Windows, Thumbar RGBA, Mini-lecteur flottant
 ├── youtube_auth.js            # Auth YouTube via navigateur Chromium système + CDP natif
 ├── electron-builder.json      # Packaging Windows NSIS + Portable (exclusions scripts/docs/*.db*)
-├── package.json               # Version v8.0.0, scripts npm & dépendances Electron
+├── package.json               # Version v8.0.1, scripts npm & dépendances Electron
 ├── bin/                       # yt-dlp.exe, ffmpeg.exe, ffprobe.exe, kid3/kid3-cli.exe
 ├── build/                     # icon.ico, icon.png
 ├── docs/                      # ARCHITECTURE_BACKEND.md, ARCHITECTURE_FRONTEND.md, AUDIO_ENGINE.md,
@@ -92,7 +92,7 @@ SoundStash/
 
 | Commande | Portée |
 | :--- | :--- |
-| `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=8.0.0`, parité i18n, verrous imbriqués, déréférencements DOM. |
+| `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=8.0.1`, parité i18n, verrous imbriqués, déréférencements DOM. |
 | `npx electron scripts/test_core_modules.js` | Suite E2E Electron (`scripts/tests_electron/00_setup_helpers.js` à `17_manual_v8_and_startup_guide.js` + `99_teardown_report.js`, **409 assertions**, 0 erreur console, bac à sable isolé + géométrie responsive 760–2560 px). |
 | `npx electron scripts/test_usb_export_e2e.js` | Test E2E Electron dédié à l'onglet Export USB / Externe (détection clés, 2 passes incrémentales, dark/light). |
 | `python scripts/test_sqlite_index.py` | SQLite WAL, schema v1, upsert/recherche, préservation v8, quarantaine `.corrupt.bak`, multi-threads, fermeture Windows. |

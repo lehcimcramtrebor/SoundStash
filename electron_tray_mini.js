@@ -566,7 +566,7 @@ function createTrayAndMiniPlayerController(deps) {
             updateTrayMenu();
         });
 
-        miniWindow.loadURL(`http://127.0.0.1:${port}/static/mini_player.html?v=8.0.0`, {
+        miniWindow.loadURL(`http://127.0.0.1:${port}/static/mini_player.html?v=8.0.1`, {
             extraHeaders: 'pragma: no-cache\ncache-control: no-cache',
         });
 
