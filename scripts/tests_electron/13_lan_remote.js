@@ -973,7 +973,7 @@
                     document.getElementById("remote-qr-overlay-instance-id")
                 );
 
-                // Rendu PC des 6 permissions granulaires + TTL sur un invité simulé
+                // Rendu PC des 7 permissions granulaires (dont download=false par défaut) + TTL sur un invité simulé
                 let pcGuestPermsRenderOk = false;
                 if (typeof window.renderRemoteJukeboxUI === "function") {
                     window.renderRemoteJukeboxUI({
@@ -984,12 +984,17 @@
                             nickname: "Clara",
                             queued_count: 1,
                             remaining_sec: 41000,
-                            permissions: { volume: true, playback: false, skip_seek: true, radios: false, ambient: true, queue: true }
+                            permissions: { volume: true, playback: false, skip_seek: true, radios: false, ambient: true, queue: true, download: false }
                         }]
                     });
                     const chips = document.querySelectorAll('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"]');
+                    const dlChip = document.querySelector('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"][data-perm-key="download"]');
                     const ttlEl = document.querySelector("#remote-guests-list .remote-guest-ttl");
-                    pcGuestPermsRenderOk = Boolean(chips.length === 6 && ttlEl && ttlEl.textContent.includes("11h"));
+                    pcGuestPermsRenderOk = Boolean(
+                        chips.length === 7 &&
+                        dlChip && dlChip.getAttribute("data-perm-val") === "0" &&
+                        ttlEl && ttlEl.textContent.includes("11h")
+                    );
                     window.renderRemoteJukeboxUI({ remote_guest_jukebox_only: false, remote_guest_max_queue: 3, guests: [] });
                 }
 
@@ -1004,11 +1009,19 @@
                     remoteHtmlText.includes('id="owner-apply-all-btn"') &&
                     remoteHtmlText.includes("permissions_updated") &&
                     remoteHtmlText.includes("/permissions") &&
+                    remoteHtmlText.includes('id="btn-lib-download-mode"') &&
+                    remoteHtmlText.includes('id="btn-dl-fmt-original"') &&
+                    remoteHtmlText.includes('id="btn-dl-fmt-mp3"') &&
+                    remoteHtmlText.includes('id="lib-dl-ios-hint"') &&
+                    remoteHtmlText.includes('id="dl-progress-card"') &&
+                    remoteHtmlText.includes('id="dl-save-link"') &&
+                    remoteHtmlText.includes("/api/library/download/prepare") &&
+                    remoteHtmlText.includes("download_transcode_available") &&
                     !emojiRe.test(remoteHtmlText)
                 );
 
                 assert(
-                    "Télécommande LAN — Live « En cours » réel, géométrie file PC, Multi-PC, micro-barre plein écran & permissions granulaires",
+                    "Télécommande LAN — Live « En cours » réel, géométrie file PC, Multi-PC, micro-barre, permissions (7 clés) & Mode Téléchargement iOS",
                     realNowPlayingLiveOk && queueCardLayoutOk && pcMultiPcDomOk && pcGuestPermsRenderOk && mobileFullscreenPermsOk,
                     JSON.stringify({ realNowPlayingLiveOk, npDiag, queueCardLayoutOk, pcMultiPcDomOk, pcGuestPermsRenderOk, mobileFullscreenPermsOk })
                 );

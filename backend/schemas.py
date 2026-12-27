@@ -205,6 +205,7 @@ class RemoteGuestPermissionsRequest(BaseModel):
     radios: Optional[bool] = None
     ambient: Optional[bool] = None
     queue: Optional[bool] = None
+    download: Optional[bool] = None
 
     class Config:
         extra = "forbid"

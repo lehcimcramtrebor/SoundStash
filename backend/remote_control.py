@@ -24,20 +24,26 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+import unicodedata
+import urllib.parse
+import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 import uvicorn
 from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.background import BackgroundTask
 from starlette.responses import Response
 
-from backend.config import FRONTEND_DIR, PROJECT_ROOT, atomic_write_json, config, save_config
+from backend.config import FFMPEG_PATH, FRONTEND_DIR, PROJECT_ROOT, atomic_write_json, config, save_config
 from backend.deps import _is_safe_audio_path
 from backend.logger import get_logger
 from backend.qr_svg import generate_qr_svg
@@ -64,8 +70,71 @@ INSTANCE_NAME_MIN_LEN = 2
 INSTANCE_NAME_MAX_LEN = 32
 INSTANCE_ID_RE = re.compile(r"^[0-9A-F]{4,8}$")
 
-GUEST_PERMISSION_KEYS = ("volume", "playback", "skip_seek", "radios", "ambient", "queue")
+GUEST_PERMISSION_KEYS = ("volume", "playback", "skip_seek", "radios", "ambient", "queue", "download")
 GUEST_PERMISSION_KEY_SET = frozenset(GUEST_PERMISSION_KEYS)
+
+DOWNLOAD_TICKET_TTL_SECONDS = 180.0
+DOWNLOAD_MAX_TRACKS = 150
+DOWNLOAD_MAX_TOTAL_BYTES = 4 * 1024 * 1024 * 1024  # 4 Go
+DOWNLOAD_MAX_ACTIVE_PER_SESSION = 1
+DOWNLOAD_MAX_ACTIVE_GLOBAL = 2
+DOWNLOAD_FFMPEG_TIMEOUT = 180.0
+_DOWNLOAD_INVALID_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]+')
+
+_AUDIO_MIME_MAP: Dict[str, str] = {
+    ".mp3": "audio/mpeg",
+    ".flac": "audio/flac",
+    ".m4a": "audio/mp4",
+    ".mp4": "audio/mp4",
+    ".aac": "audio/aac",
+    ".ogg": "audio/ogg",
+    ".oga": "audio/ogg",
+    ".opus": "audio/opus",
+    ".wav": "audio/wav",
+    ".wma": "audio/x-ms-wma",
+    ".alac": "audio/mp4",
+    ".aiff": "audio/aiff",
+    ".aif": "audio/aiff",
+    ".zip": "application/zip",
+}
+
+
+def resolve_ffmpeg_executable() -> Optional[str]:
+    """Localise l'exécutable ffmpeg embarqué (bin/) ou présent dans le PATH système."""
+    cand = str(FFMPEG_PATH or "").strip()
+    if cand and os.path.isfile(cand):
+        return cand
+    found = shutil.which(cand or "ffmpeg") or shutil.which("ffmpeg")
+    return found if found and os.path.isfile(found) else None
+
+
+def _sanitize_download_filename(raw: Any, fallback: str = "audio", max_len: int = 120) -> str:
+    txt = str(raw or "").strip()
+    txt = _DOWNLOAD_INVALID_FILENAME_RE.sub(" ", txt)
+    txt = re.sub(r"\s+", " ", txt).strip(" .")
+    if not txt:
+        return fallback
+    if len(txt) > max_len:
+        txt = txt[:max_len].strip(" .")
+    return txt or fallback
+
+
+def _guess_audio_media_type(path: Path) -> str:
+    ext = path.suffix.lower()
+    if ext in _AUDIO_MIME_MAP:
+        return _AUDIO_MIME_MAP[ext]
+    guessed, _ = mimetypes.guess_type(str(path))
+    return guessed or "application/octet-stream"
+
+
+def _build_content_disposition(filename: str) -> str:
+    """Construit un en-tête Content-Disposition RFC 5987 compatible Safari iOS & Android."""
+    clean_name = _sanitize_download_filename(Path(filename).stem, fallback="download") + Path(filename).suffix.lower()
+    ascii_stem = unicodedata.normalize("NFKD", Path(clean_name).stem).encode("ascii", "ignore").decode("ascii")
+    ascii_stem = re.sub(r'[^A-Za-z0-9._ -]+', "_", ascii_stem).strip(" .") or "download"
+    ascii_name = ascii_stem + Path(clean_name).suffix.lower()
+    utf8_quoted = urllib.parse.quote(clean_name, safe="")
+    return f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_quoted}'
 
 COMMAND_PERMISSION_MAP: Dict[str, str] = {
     "volume": "volume",
@@ -326,6 +395,7 @@ class RemoteControlService:
         play_now_timeout: float = PLAY_NOW_TIMEOUT_SECONDS,
         decline_cooldown: float = PLAY_NOW_DECLINE_COOLDOWN_SECONDS,
         guest_session_ttl: float = GUEST_SESSION_TTL_SECONDS,
+        ffmpeg_path_override: Any = ...,
     ):
         self._lock = threading.RLock()
         self._port = int(port) if (1024 <= int(port) <= 65535) else DEFAULT_REMOTE_PORT
@@ -341,6 +411,11 @@ class RemoteControlService:
         self._play_now_timeout = max(0.05, float(play_now_timeout))
         self._decline_cooldown = max(0.0, float(decline_cooldown))
         self._guest_session_ttl = max(0.05, float(guest_session_ttl))
+        self._ffmpeg_path_override = ffmpeg_path_override
+
+        # Moteur de téléchargement LAN (tâches de préparation & tickets jetables à usage unique)
+        self._download_jobs: Dict[str, Dict[str, Any]] = {}
+        self._download_tickets: Dict[str, str] = {}
 
         # Identification multi-PC & Accès Propriétaire permanent (PBKDF2-HMAC-SHA256 salé + tokens SHA-256)
         self._instance_id: str = ""
@@ -443,8 +518,27 @@ class RemoteControlService:
                 "radios": False,
                 "ambient": False,
                 "queue": True,
+                "download": False,
             }
-        return {k: True for k in GUEST_PERMISSION_KEYS}
+        # 'download' vaut TOUJOURS False par défaut pour un nouvel invité (accord explicite de l'hôte)
+        return {
+            "volume": True,
+            "playback": True,
+            "skip_seek": True,
+            "radios": True,
+            "ambient": True,
+            "queue": True,
+            "download": False,
+        }
+
+    def _get_ffmpeg_bin(self) -> Optional[str]:
+        if self._ffmpeg_path_override is not ...:
+            raw = str(self._ffmpeg_path_override or "").strip()
+            return raw if raw and os.path.isfile(raw) else None
+        return resolve_ffmpeg_executable()
+
+    def is_download_transcode_available(self) -> bool:
+        return self._get_ffmpeg_bin() is not None
 
     def _load_owner_auth_state(self) -> None:
         needs_persist = False
@@ -533,11 +627,12 @@ class RemoteControlService:
         config.remote_instance_name = inst_name
         save_config(config)
 
-    def get_instance_info(self) -> Dict[str, str]:
+    def get_instance_info(self) -> Dict[str, Any]:
         with self._lock:
             return {
                 "instance_name": self._instance_name,
                 "instance_id": self._instance_id,
+                "download_transcode_available": self.is_download_transcode_available(),
             }
 
     def set_instance_name(self, raw_name: str) -> Dict[str, Any]:
@@ -590,6 +685,8 @@ class RemoteControlService:
         self._broadcast_state_to_mobiles(snapshot)
         for sid, perms in updated_guests:
             if sid:
+                if not perms.get("download", False):
+                    self._cancel_session_downloads(sid)
                 self._send_ws_filtered(
                     {"type": "permissions_updated", "session_id": sid, "permissions": perms},
                     target_session_id=sid,
@@ -653,10 +750,14 @@ class RemoteControlService:
                 target_nick = str(target_meta.get("nickname") or "")
 
         for esid in expired_sids:
+            self._cancel_session_downloads(esid)
             self._close_ws_by_session_id(esid, code=4401, reason="expired")
 
         if not found:
             return {"ok": False, "status_code": 404, "error": "guest_not_found", "detail": "Invité introuvable ou session expirée."}
+
+        if not updated_perms.get("download", False):
+            self._cancel_session_downloads(clean_sid)
 
         self._send_ws_filtered(
             {"type": "permissions_updated", "session_id": clean_sid, "permissions": updated_perms},
@@ -920,6 +1021,7 @@ class RemoteControlService:
                     "instance_id": self._instance_id,
                 }
         if expired_sid:
+            self._cancel_session_downloads(expired_sid)
             self._close_ws_by_session_id(expired_sid, code=4401, reason="expired")
         return result
 
@@ -1109,7 +1211,10 @@ class RemoteControlService:
         """Révoque uniquement les sessions invités (RAM + WS invités) sans déconnecter les propriétaires."""
         with self._lock:
             revoked = len(self._sessions)
+            sids = [str(m.get("session_id") or "") for m in self._sessions.values() if m.get("session_id")]
             self._sessions.clear()
+        for sid in sids:
+            self._cancel_session_downloads(sid)
         self._close_ws_by_role("guest")
         return revoked
 
@@ -1118,6 +1223,7 @@ class RemoteControlService:
         with self._lock:
             revoked = len(self._sessions)
             self._sessions.clear()
+        self._cancel_all_downloads()
         self._close_ws_by_role(None)
         return revoked
 
@@ -2360,6 +2466,7 @@ class RemoteControlService:
                 ]
             snapshot = dict(self._state)
 
+        self._cancel_session_downloads(clean_sid)
         self._close_ws_by_session_id(clean_sid, code=4403, reason="kicked")
         for cr in cancelled_reqs:
             dispatch_remote_event("play_now_resolved", cr)
@@ -2474,6 +2581,708 @@ class RemoteControlService:
 
         dispatch_remote_command(clean_cmd, payload, role=clean_role)
         return {"ok": True, "status_code": 200, "cmd": clean_cmd, "role": clean_role}
+
+    # ------------------------------------------------------------------
+    # Mode Téléchargement LAN (titres / albums .zip, MP3 320k ffmpeg, tickets jetables)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _cleanup_temp_dir_safe(temp_dir: Optional[Path]) -> None:
+        if temp_dir is None:
+            return
+        try:
+            td = Path(temp_dir)
+        except Exception:
+            return
+        if not td.exists():
+            return
+        for attempt in range(4):
+            try:
+                shutil.rmtree(str(td), ignore_errors=False)
+                return
+            except Exception:
+                if attempt < 3:
+                    time.sleep(0.05 * (attempt + 1))
+        try:
+            shutil.rmtree(str(td), ignore_errors=True)
+        except Exception:
+            pass
+
+    def _cleanup_download_job_files(self, job_id: str, temp_dir: Optional[Path]) -> None:
+        """Supprime le dossier temporaire d'un job après envoi ou abandon (appelé via BackgroundTask)."""
+        self._cleanup_temp_dir_safe(temp_dir)
+        with self._lock:
+            job = self._download_jobs.get(job_id)
+            if job is not None:
+                job["temp_dir"] = None
+                if job.get("used"):
+                    self._download_jobs.pop(job_id, None)
+
+    def _cancel_job_unlocked(self, job: Dict[str, Any]) -> Tuple[Optional[subprocess.Popen], Optional[Path]]:
+        ev = job.get("_cancel_event")
+        if ev is not None:
+            ev.set()
+        proc = job.get("_proc")
+        job["_proc"] = None
+        tok = job.get("ticket")
+        if tok:
+            self._download_tickets.pop(tok, None)
+            job["ticket"] = None
+        job["status"] = "cancelled"
+        td = job.get("temp_dir")
+        job["temp_dir"] = None
+        return proc, td
+
+    def _cancel_session_downloads(self, session_id: str) -> int:
+        clean_sid = str(session_id or "").strip()
+        if not clean_sid:
+            return 0
+        to_terminate: List[subprocess.Popen] = []
+        to_cleanup: List[Path] = []
+        cancelled = 0
+        with self._lock:
+            for jid in list(self._download_jobs.keys()):
+                job = self._download_jobs.get(jid)
+                if not job or str(job.get("owner_session_id") or "") != clean_sid:
+                    continue
+                proc, td = self._cancel_job_unlocked(job)
+                if proc is not None:
+                    to_terminate.append(proc)
+                if td is not None:
+                    to_cleanup.append(td)
+                self._download_jobs.pop(jid, None)
+                cancelled += 1
+        for proc in to_terminate:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        for td in to_cleanup:
+            self._cleanup_temp_dir_safe(td)
+        return cancelled
+
+    def _cancel_all_downloads(self) -> None:
+        to_terminate: List[subprocess.Popen] = []
+        to_cleanup: List[Path] = []
+        with self._lock:
+            for jid in list(self._download_jobs.keys()):
+                job = self._download_jobs.pop(jid, None)
+                if not job:
+                    continue
+                proc, td = self._cancel_job_unlocked(job)
+                if proc is not None:
+                    to_terminate.append(proc)
+                if td is not None:
+                    to_cleanup.append(td)
+            self._download_tickets.clear()
+        for proc in to_terminate:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        for td in to_cleanup:
+            self._cleanup_temp_dir_safe(td)
+
+    def _cleanup_expired_downloads(self) -> None:
+        now = time.time()
+        to_cleanup: List[Path] = []
+        with self._lock:
+            for jid in list(self._download_jobs.keys()):
+                job = self._download_jobs.get(jid)
+                if not job:
+                    continue
+                st = job.get("status")
+                exp = float(job.get("expires_at") or 0.0)
+                created = float(job.get("created_at") or 0.0)
+                if st == "ready" and exp > 0.0 and now >= exp:
+                    tok = job.get("ticket")
+                    if tok:
+                        self._download_tickets.pop(tok, None)
+                    td = job.get("temp_dir")
+                    if td is not None:
+                        to_cleanup.append(td)
+                    self._download_jobs.pop(jid, None)
+                elif st in ("error", "cancelled") and (now - created) > DOWNLOAD_TICKET_TTL_SECONDS:
+                    td = job.get("temp_dir")
+                    if td is not None:
+                        to_cleanup.append(td)
+                    self._download_jobs.pop(jid, None)
+        for td in to_cleanup:
+            self._cleanup_temp_dir_safe(td)
+
+    def _is_download_file_allowed(self, file_path: Path) -> bool:
+        try:
+            if not file_path.is_file():
+                return False
+            resolved = file_path.resolve()
+            if _is_safe_audio_path(resolved, include_video=False):
+                return True
+            # En environnement de test isolé avec DB temporaire, confiner strictement au dossier de la DB de test
+            if self._db_override is not None and hasattr(self._db_override, "db_path"):
+                try:
+                    test_root = Path(self._db_override.db_path).resolve().parent
+                    resolved.relative_to(test_root)
+                    return True
+                except ValueError:
+                    return False
+        except Exception:
+            return False
+        return False
+
+    def _query_album_tracks_for_download(self, album: str, artist: str = "") -> List[Dict[str, Any]]:
+        clean_album = str(album or "").strip()
+        clean_artist = str(artist or "").strip()
+        if not clean_album:
+            return []
+        db = self._get_library_db()
+        conn = db.get_connection()
+        artist_expr = "COALESCE(NULLIF(TRIM(artist), ''), 'Inconnu')"
+        album_expr = "COALESCE(NULLIF(TRIM(album), ''), 'Singles')"
+        conds = [f"LOWER({album_expr}) = LOWER(?)"]
+        params: List[Any] = [clean_album]
+        if clean_artist:
+            conds.append(f"LOWER({artist_expr}) = LOWER(?)")
+            params.append(clean_artist)
+        rows = conn.execute(
+            f"""
+            SELECT rowid AS id, path, title, artist, album, year, duration, track_number, disc_number, cover_path
+            FROM tracks
+            WHERE {' AND '.join(conds)}
+            ORDER BY COALESCE(disc_number, 1) ASC, COALESCE(track_number, 9999) ASC, title COLLATE NOCASE ASC
+            """,
+            tuple(params),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+    def _transcode_track_to_mp3_320(self, src_path: Path, dst_path: Path, job: Dict[str, Any]) -> None:
+        """
+        Convertit une piste en MP3 320 kbps via ffmpeg (copie directe sans réencodage si source déjà .mp3).
+        Préserve métadonnées & pochette avec repli automatique sans stream vidéo si nécessaire.
+        """
+        if src_path.suffix.lower() == ".mp3":
+            shutil.copy2(str(src_path), str(dst_path))
+            return
+
+        ffmpeg_bin = self._get_ffmpeg_bin()
+        if not ffmpeg_bin:
+            raise RuntimeError("transcode_unavailable")
+
+        creation_flags = subprocess.CREATE_NO_WINDOW if hasattr(subprocess, "CREATE_NO_WINDOW") else 0
+        cmds = [
+            [
+                ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(src_path),
+                "-map", "0:a:0", "-map", "0:v:0?",
+                "-c:a", "libmp3lame", "-b:a", "320k",
+                "-c:v", "copy",
+                "-map_metadata", "0", "-id3v2_version", "3",
+                str(dst_path),
+            ],
+            [
+                ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", str(src_path),
+                "-vn",
+                "-c:a", "libmp3lame", "-b:a", "320k",
+                "-map_metadata", "0", "-id3v2_version", "3",
+                str(dst_path),
+            ],
+        ]
+
+        cancel_ev = job.get("_cancel_event")
+        last_rc = 1
+        for cmd in cmds:
+            if cancel_ev is not None and cancel_ev.is_set():
+                raise RuntimeError("cancelled")
+            if dst_path.exists():
+                try:
+                    dst_path.unlink()
+                except Exception:
+                    pass
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                creationflags=creation_flags,
+            )
+            with self._lock:
+                job["_proc"] = proc
+            try:
+                proc.communicate(timeout=DOWNLOAD_FFMPEG_TIMEOUT)
+                last_rc = int(proc.returncode or 0)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                raise RuntimeError("transcode_timeout")
+            finally:
+                with self._lock:
+                    if job.get("_proc") is proc:
+                        job["_proc"] = None
+
+            if cancel_ev is not None and cancel_ev.is_set():
+                raise RuntimeError("cancelled")
+            if last_rc == 0 and dst_path.is_file() and dst_path.stat().st_size > 0:
+                return
+
+        raise RuntimeError(f"ffmpeg_failed_{last_rc}")
+
+    def _run_download_job(self, job_id: str) -> None:
+        with self._lock:
+            job = self._download_jobs.get(job_id)
+            if not job:
+                return
+            req_type = job["req_type"]
+            fmt = job["format"]
+            tracks = list(job["_tracks"])
+            temp_dir = Path(job["temp_dir"])
+            out_filename = str(job["filename"])
+            cancel_ev = job["_cancel_event"]
+
+        try:
+            if req_type == "track" and fmt == "mp3":
+                rec = tracks[0]
+                src = Path(rec["_resolved_path"])
+                dst = temp_dir / out_filename
+                self._transcode_track_to_mp3_320(src, dst, job)
+                if cancel_ev.is_set():
+                    raise RuntimeError("cancelled")
+                final_path = dst
+                with self._lock:
+                    job["progress"] = 1
+            else:
+                # Album .zip (ZIP_STORED pour vitesse max et décompression instantanée sur iOS Fichiers)
+                zip_path = temp_dir / out_filename
+                disc_set = {int(t.get("disc_number") or 1) for t in tracks}
+                multi_disc = len(disc_set) > 1
+                used_names: Set[str] = set()
+
+                with zipfile.ZipFile(str(zip_path), "w", compression=zipfile.ZIP_STORED) as zf:
+                    for idx, rec in enumerate(tracks):
+                        if cancel_ev.is_set():
+                            raise RuntimeError("cancelled")
+                        src = Path(rec["_resolved_path"])
+                        out_ext = ".mp3" if fmt == "mp3" else (src.suffix.lower() or ".audio")
+                        tnum = rec.get("track_number")
+                        try:
+                            tnum_int = int(tnum) if tnum is not None else (idx + 1)
+                        except (TypeError, ValueError):
+                            tnum_int = idx + 1
+                        prefix = f"D{int(rec.get('disc_number') or 1)}-{tnum_int:02d}" if multi_disc else f"{tnum_int:02d}"
+                        safe_title = _sanitize_download_filename(rec.get("title") or src.stem, fallback=f"Track {tnum_int:02d}", max_len=95)
+                        base_arc = f"{prefix} - {safe_title}"
+                        arcname = f"{base_arc}{out_ext}"
+                        dup_n = 2
+                        while arcname.lower() in used_names:
+                            arcname = f"{base_arc} ({dup_n}){out_ext}"
+                            dup_n += 1
+                        used_names.add(arcname.lower())
+
+                        if fmt == "mp3":
+                            tmp_mp3 = temp_dir / f"_trk_{idx:03d}.mp3"
+                            try:
+                                self._transcode_track_to_mp3_320(src, tmp_mp3, job)
+                                if cancel_ev.is_set():
+                                    raise RuntimeError("cancelled")
+                                zf.write(str(tmp_mp3), arcname=arcname)
+                            finally:
+                                if tmp_mp3.exists():
+                                    try:
+                                        tmp_mp3.unlink()
+                                    except Exception:
+                                        pass
+                        else:
+                            zf.write(str(src), arcname=arcname)
+
+                        with self._lock:
+                            job["progress"] = idx + 1
+
+                    # Inclure cover.jpg si pochette résoluble facilement dans le dossier album
+                    if tracks and not cancel_ev.is_set():
+                        cov_p = self._resolve_library_cover_file(tracks[0].get("cover_path"), tracks[0].get("path"))
+                        if cov_p is not None and cov_p.is_file():
+                            try:
+                                if cov_p.stat().st_size <= 15 * 1024 * 1024:
+                                    cov_ext = cov_p.suffix.lower()
+                                    cov_arc = "cover.png" if cov_ext == ".png" else "cover.jpg"
+                                    if cov_arc.lower() not in used_names:
+                                        zf.write(str(cov_p), arcname=cov_arc)
+                            except Exception:
+                                pass
+
+                if cancel_ev.is_set():
+                    raise RuntimeError("cancelled")
+                final_path = zip_path
+
+            size_bytes = int(final_path.stat().st_size)
+            ticket = secrets.token_urlsafe(24)
+            now_ts = time.time()
+            with self._lock:
+                cur_job = self._download_jobs.get(job_id)
+                if not cur_job or cancel_ev.is_set() or cur_job.get("status") == "cancelled":
+                    raise RuntimeError("cancelled")
+                cur_job["status"] = "ready"
+                cur_job["file_path"] = final_path
+                cur_job["size_bytes"] = size_bytes
+                cur_job["media_type"] = _guess_audio_media_type(final_path)
+                cur_job["ticket"] = ticket
+                cur_job["download_url"] = f"/api/library/download/file/{ticket}"
+                cur_job["expires_at"] = now_ts + DOWNLOAD_TICKET_TTL_SECONDS
+                cur_job["used"] = False
+                self._download_tickets[ticket] = job_id
+        except Exception as exc:
+            self._cleanup_temp_dir_safe(temp_dir)
+            with self._lock:
+                cur_job = self._download_jobs.get(job_id)
+                if cur_job is not None:
+                    cur_job["temp_dir"] = None
+                    if cancel_ev.is_set() or str(exc) == "cancelled":
+                        cur_job["status"] = "cancelled"
+                    else:
+                        cur_job["status"] = "error"
+                        cur_job["error"] = "La préparation du téléchargement a échoué."
+                        logger.warning(f"[LanRemote] Échec préparation téléchargement {job_id}: {exc}")
+
+    def prepare_library_download(
+        self,
+        req_type: str,
+        format_name: str,
+        session: Dict[str, Any],
+        owner_token: str,
+        track_id: Any = None,
+        album: str = "",
+        artist: str = "",
+    ) -> Dict[str, Any]:
+        """Prépare un téléchargement LAN sécurisé (piste instantanée ou tâche de fond MP3 320k / album .zip)."""
+        self._cleanup_expired_downloads()
+
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        session_id = str(session.get("session_id") or "")
+        clean_type = str(req_type or "").strip().lower()
+        clean_fmt = str(format_name or "original").strip().lower()
+
+        with self._lock:
+            party_locked = bool(self._state.get("partyLocked"))
+            guest_perms = self._resolve_guest_permissions_unlocked(session) if role != "owner" else None
+
+        if party_locked and role != "owner":
+            return {
+                "ok": False,
+                "status_code": 423,
+                "party_locked": True,
+                "error": "party_locked",
+                "detail": "Mode Soirée actif sur le PC : téléchargements verrouillés.",
+            }
+
+        if role != "owner" and not (guest_perms or {}).get("download", False):
+            return {
+                "ok": False,
+                "status_code": 403,
+                "error": "permission_denied",
+                "permission": "download",
+                "detail": "Permission 'download' désactivée par l'hôte.",
+            }
+
+        if clean_type not in ("track", "album"):
+            return {"ok": False, "status_code": 400, "error": "invalid_type", "detail": "Type attendu : 'track' ou 'album'."}
+        if clean_fmt not in ("original", "mp3"):
+            return {"ok": False, "status_code": 400, "error": "invalid_format", "detail": "Format attendu : 'original' ou 'mp3'."}
+        if clean_fmt == "mp3" and not self.is_download_transcode_available():
+            return {"ok": False, "status_code": 400, "error": "transcode_unavailable", "detail": "Conversion MP3 indisponible (ffmpeg introuvable)."}
+
+        # Garde-fous de charge : max 1 tâche active/session, max 2 au global
+        with self._lock:
+            active_jobs = [j for j in self._download_jobs.values() if j.get("status") == "preparing"]
+            sess_active = sum(1 for j in active_jobs if str(j.get("owner_session_id") or "") == session_id)
+            if sess_active >= DOWNLOAD_MAX_ACTIVE_PER_SESSION or len(active_jobs) >= DOWNLOAD_MAX_ACTIVE_GLOBAL:
+                return {
+                    "ok": False,
+                    "status_code": 429,
+                    "error": "download_busy",
+                    "detail": "Un téléchargement est déjà en préparation. Patientez quelques secondes.",
+                }
+
+        # Résolution stricte depuis SQLite (JAMAIS aucun chemin client)
+        resolved_records: List[Dict[str, Any]] = []
+        if clean_type == "track":
+            rec = self._resolve_track_by_id(track_id)
+            if rec:
+                p = Path(str(rec.get("path") or ""))
+                if self._is_download_file_allowed(p):
+                    rec["_resolved_path"] = p.resolve()
+                    resolved_records.append(rec)
+        else:
+            rows = self._query_album_tracks_for_download(album=album, artist=artist)
+            for rec in rows:
+                p = Path(str(rec.get("path") or ""))
+                if self._is_download_file_allowed(p):
+                    rec["_resolved_path"] = p.resolve()
+                    resolved_records.append(rec)
+
+        if not resolved_records:
+            return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Fichier audio introuvable dans la bibliothèque."}
+
+        total_bytes = 0
+        for rec in resolved_records:
+            try:
+                total_bytes += int(Path(rec["_resolved_path"]).stat().st_size)
+            except OSError:
+                pass
+        if len(resolved_records) > DOWNLOAD_MAX_TRACKS or total_bytes > DOWNLOAD_MAX_TOTAL_BYTES:
+            return {
+                "ok": False,
+                "status_code": 413,
+                "error": "download_too_large",
+                "detail": "Limite dépassée (max 150 pistes ou 4 Go par téléchargement).",
+            }
+
+        now_ts = time.time()
+        job_id = secrets.token_hex(10)
+
+        # Cas rapide : piste unique en format original -> ticket prêt immédiatement, zéro copie temporaire
+        if clean_type == "track" and clean_fmt == "original":
+            rec = resolved_records[0]
+            src_path = Path(rec["_resolved_path"])
+            ext = src_path.suffix.lower() or ".audio"
+            art_part = _sanitize_download_filename(rec.get("artist") or "", fallback="", max_len=50)
+            tit_part = _sanitize_download_filename(rec.get("title") or src_path.stem, fallback="Track", max_len=70)
+            out_name = f"{art_part} - {tit_part}{ext}" if art_part else f"{tit_part}{ext}"
+            ticket = secrets.token_urlsafe(24)
+            size_b = int(src_path.stat().st_size)
+            job_rec = {
+                "job_id": job_id,
+                "req_type": "track",
+                "format": "original",
+                "status": "ready",
+                "progress": 1,
+                "total": 1,
+                "filename": out_name,
+                "size_bytes": size_b,
+                "media_type": _guess_audio_media_type(src_path),
+                "file_path": src_path,
+                "temp_dir": None,
+                "ticket": ticket,
+                "download_url": f"/api/library/download/file/{ticket}",
+                "owner_session_id": session_id,
+                "owner_role": role,
+                "owner_token": str(owner_token or ""),
+                "created_at": now_ts,
+                "expires_at": now_ts + DOWNLOAD_TICKET_TTL_SECONDS,
+                "used": False,
+                "error": None,
+                "_cancel_event": threading.Event(),
+                "_proc": None,
+            }
+            with self._lock:
+                self._download_jobs[job_id] = job_rec
+                self._download_tickets[ticket] = job_id
+            return {
+                "ok": True,
+                "status_code": 200,
+                "job_id": job_id,
+                "status": "ready",
+                "progress": 1,
+                "total": 1,
+                "ticket": ticket,
+                "download_url": job_rec["download_url"],
+                "filename": out_name,
+                "size_bytes": size_b,
+                "format": "original",
+                "instant": True,
+            }
+
+        # Cas préparé en tâche de fond : album .zip ou transcodage MP3 320 kbps
+        if clean_type == "track":
+            rec = resolved_records[0]
+            art_part = _sanitize_download_filename(rec.get("artist") or "", fallback="", max_len=50)
+            tit_part = _sanitize_download_filename(rec.get("title") or "Track", fallback="Track", max_len=70)
+            out_name = f"{art_part} - {tit_part}.mp3" if art_part else f"{tit_part}.mp3"
+        else:
+            art_part = _sanitize_download_filename(artist or resolved_records[0].get("artist") or "", fallback="", max_len=48)
+            alb_part = _sanitize_download_filename(album or resolved_records[0].get("album") or "Album", fallback="Album", max_len=64)
+            suffix = " (MP3 320k)" if clean_fmt == "mp3" else ""
+            out_name = f"{art_part} - {alb_part}{suffix}.zip" if art_part else f"{alb_part}{suffix}.zip"
+
+        temp_dir = Path(tempfile.mkdtemp(prefix="ss_dl_"))
+        job_rec = {
+            "job_id": job_id,
+            "req_type": clean_type,
+            "format": clean_fmt,
+            "status": "preparing",
+            "progress": 0,
+            "total": len(resolved_records),
+            "filename": out_name,
+            "size_bytes": None,
+            "media_type": None,
+            "file_path": None,
+            "temp_dir": temp_dir,
+            "ticket": None,
+            "download_url": None,
+            "owner_session_id": session_id,
+            "owner_role": role,
+            "owner_token": str(owner_token or ""),
+            "created_at": now_ts,
+            "expires_at": 0.0,
+            "used": False,
+            "error": None,
+            "_tracks": resolved_records,
+            "_cancel_event": threading.Event(),
+            "_proc": None,
+        }
+        with self._lock:
+            self._download_jobs[job_id] = job_rec
+
+        worker = threading.Thread(
+            target=self._run_download_job,
+            args=(job_id,),
+            name=f"SoundStash-DL-{job_id[:6]}",
+            daemon=True,
+        )
+        worker.start()
+
+        return {
+            "ok": True,
+            "status_code": 200,
+            "job_id": job_id,
+            "status": "preparing",
+            "progress": 0,
+            "total": len(resolved_records),
+            "filename": out_name,
+            "format": clean_fmt,
+            "instant": False,
+        }
+
+    def get_download_job_status(self, job_id: str, session: Dict[str, Any]) -> Dict[str, Any]:
+        self._cleanup_expired_downloads()
+        clean_jid = str(job_id or "").strip()
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        session_id = str(session.get("session_id") or "")
+
+        with self._lock:
+            job = self._download_jobs.get(clean_jid)
+            if not job:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Tâche de téléchargement introuvable."}
+            if role != "owner" and str(job.get("owner_session_id") or "") != session_id:
+                return {"ok": False, "status_code": 403, "error": "forbidden", "detail": "Accès refusé à cette tâche."}
+            return {
+                "ok": True,
+                "status_code": 200,
+                "job_id": clean_jid,
+                "status": job.get("status"),
+                "progress": int(job.get("progress") or 0),
+                "total": int(job.get("total") or 0),
+                "filename": job.get("filename"),
+                "size_bytes": job.get("size_bytes"),
+                "download_url": job.get("download_url"),
+                "format": job.get("format"),
+                "error": job.get("error"),
+            }
+
+    def cancel_download_job(self, job_id: str, session: Dict[str, Any]) -> Dict[str, Any]:
+        clean_jid = str(job_id or "").strip()
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        session_id = str(session.get("session_id") or "")
+        proc_to_stop: Optional[subprocess.Popen] = None
+        td_to_clean: Optional[Path] = None
+
+        with self._lock:
+            job = self._download_jobs.get(clean_jid)
+            if not job:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Tâche introuvable."}
+            if role != "owner" and str(job.get("owner_session_id") or "") != session_id:
+                return {"ok": False, "status_code": 403, "error": "forbidden", "detail": "Accès refusé."}
+            proc_to_stop, td_to_clean = self._cancel_job_unlocked(job)
+            self._download_jobs.pop(clean_jid, None)
+
+        if proc_to_stop is not None:
+            try:
+                proc_to_stop.terminate()
+            except Exception:
+                pass
+        self._cleanup_temp_dir_safe(td_to_clean)
+        return {"ok": True, "status_code": 200, "job_id": clean_jid, "status": "cancelled"}
+
+    def consume_download_ticket(self, ticket: str) -> Dict[str, Any]:
+        """Valide et consomme un ticket jetable à usage unique (sans Bearer dans l'URL)."""
+        self._cleanup_expired_downloads()
+        clean_tok = str(ticket or "").strip()
+        if not clean_tok:
+            return {"ok": False, "status_code": 404, "error": "ticket_not_found", "detail": "Lien de téléchargement invalide."}
+
+        td_to_clean: Optional[Path] = None
+        with self._lock:
+            jid = self._download_tickets.get(clean_tok)
+            if not jid:
+                return {"ok": False, "status_code": 410, "error": "ticket_invalid_or_used", "detail": "Lien expiré ou déjà utilisé."}
+            job = self._download_jobs.get(jid)
+            if not job:
+                self._download_tickets.pop(clean_tok, None)
+                return {"ok": False, "status_code": 410, "error": "ticket_expired", "detail": "Lien expiré."}
+            if job.get("used"):
+                self._download_tickets.pop(clean_tok, None)
+                return {"ok": False, "status_code": 410, "error": "ticket_used", "detail": "Ce lien à usage unique a déjà été utilisé."}
+            if job.get("status") != "ready" or time.time() >= float(job.get("expires_at") or 0.0):
+                self._download_tickets.pop(clean_tok, None)
+                td_to_clean = job.get("temp_dir")
+                job["temp_dir"] = None
+                self._download_jobs.pop(jid, None)
+                expired = True
+            else:
+                expired = False
+                owner_token = str(job.get("owner_token") or "")
+                party_locked = bool(self._state.get("partyLocked"))
+
+        if td_to_clean is not None:
+            self._cleanup_temp_dir_safe(td_to_clean)
+        if expired:
+            return {"ok": False, "status_code": 410, "error": "ticket_expired", "detail": "Lien de téléchargement expiré."}
+
+        # Re-vérification live de la session et du droit 'download' (hors PartyLock pour guest)
+        live_sess = self.get_token_session(owner_token)
+        if live_sess is None:
+            with self._lock:
+                self._download_tickets.pop(clean_tok, None)
+                job = self._download_jobs.pop(jid, None)
+                if job and job.get("temp_dir"):
+                    td_to_clean = job.get("temp_dir")
+            self._cleanup_temp_dir_safe(td_to_clean)
+            return {"ok": False, "status_code": 403, "error": "session_invalid", "detail": "Session expirée ou révoquée."}
+
+        if live_sess.get("role") != "owner":
+            if party_locked:
+                return {"ok": False, "status_code": 423, "error": "party_locked", "detail": "Mode Soirée actif : téléchargement verrouillé."}
+            with self._lock:
+                perms = self._resolve_guest_permissions_unlocked(live_sess)
+            if not perms.get("download", False):
+                with self._lock:
+                    self._download_tickets.pop(clean_tok, None)
+                    job = self._download_jobs.pop(jid, None)
+                    if job and job.get("temp_dir"):
+                        td_to_clean = job.get("temp_dir")
+                self._cleanup_temp_dir_safe(td_to_clean)
+                return {"ok": False, "status_code": 403, "error": "permission_denied", "permission": "download", "detail": "Permission 'download' révoquée."}
+
+        with self._lock:
+            job = self._download_jobs.get(jid)
+            if not job or job.get("used"):
+                return {"ok": False, "status_code": 410, "error": "ticket_used", "detail": "Lien déjà utilisé."}
+            fpath = job.get("file_path")
+            if not fpath or not Path(fpath).is_file():
+                self._download_tickets.pop(clean_tok, None)
+                return {"ok": False, "status_code": 404, "error": "file_missing", "detail": "Fichier indisponible."}
+            # Consommation stricte à usage unique
+            job["used"] = True
+            self._download_tickets.pop(clean_tok, None)
+            return {
+                "ok": True,
+                "status_code": 200,
+                "job_id": jid,
+                "file_path": Path(fpath),
+                "filename": str(job.get("filename") or Path(fpath).name),
+                "size_bytes": int(Path(fpath).stat().st_size),
+                "media_type": str(job.get("media_type") or _guess_audio_media_type(Path(fpath))),
+                "temp_dir": job.get("temp_dir"),
+            }
 
     # ------------------------------------------------------------------
     # Mini-application FastAPI isolée (LAN uniquement)
@@ -2670,6 +3479,7 @@ self.addEventListener("fetch", (event) => {
                 "remaining_sec": sess.get("remaining_sec"),
                 "instance_name": sess.get("instance_name", ""),
                 "instance_id": sess.get("instance_id", ""),
+                "download_transcode_available": service.is_download_transcode_available(),
             }
 
         # --------------------------------------------------------------
@@ -2839,6 +3649,79 @@ self.addEventListener("fetch", (event) => {
                 path=str(cover_p),
                 media_type=mime or "image/jpeg",
                 headers={"Cache-Control": "no-cache, must-revalidate"},
+            )
+
+        @remote_app.post("/api/library/download/prepare")
+        async def remote_library_download_prepare(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            tok = service._extract_token(authorization, token)
+            sess = service.get_token_session(tok)
+            if sess is None:
+                raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Objet JSON attendu.")
+            res = await asyncio.to_thread(
+                service.prepare_library_download,
+                body.get("type", ""),
+                body.get("format", "original"),
+                sess,
+                tok or "",
+                body.get("track_id"),
+                body.get("album", ""),
+                body.get("artist", ""),
+            )
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.get("/api/library/download/status/{job_id}")
+        async def remote_library_download_status(
+            job_id: str,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            res = service.get_download_job_status(job_id, sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
+            return res
+
+        @remote_app.post("/api/library/download/cancel/{job_id}")
+        async def remote_library_download_cancel(
+            job_id: str,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            res = await asyncio.to_thread(service.cancel_download_job, job_id, sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
+            return res
+
+        @remote_app.get("/api/library/download/file/{ticket}")
+        async def remote_library_download_file(ticket: str):
+            res = await asyncio.to_thread(service.consume_download_ticket, ticket)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
+            bg_task = BackgroundTask(service._cleanup_download_job_files, res["job_id"], res["temp_dir"])
+            headers = {
+                "Content-Disposition": _build_content_disposition(res["filename"]),
+                "Content-Length": str(res["size_bytes"]),
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "no-store",
+            }
+            return FileResponse(
+                path=str(res["file_path"]),
+                media_type=res["media_type"],
+                headers=headers,
+                background=bg_task,
             )
 
         @remote_app.post("/api/library/play-now")
@@ -3231,6 +4114,7 @@ self.addEventListener("fetch", (event) => {
                 "owner_tokens_count": len(self._owner_token_hashes),
                 "instance_name": self._instance_name,
                 "instance_id": self._instance_id,
+                "download_transcode_available": self.is_download_transcode_available(),
                 "guest_session_ttl_seconds": int(round(self._guest_session_ttl)),
                 "last_error": self._last_error,
             }

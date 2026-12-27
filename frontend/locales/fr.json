@@ -509,6 +509,12 @@
     "remote.perms.skipSeek": "Suiv./Préc.",
     "remote.perms.radios": "Radios",
     "remote.perms.ambient": "Ambiance",
-    "remote.perms.queue": "File"
+    "remote.perms.queue": "File",
+    "remote.perms.download": "Téléchargement",
+    "remote.download.modeLabel": "Mode Téléchargement",
+    "remote.download.formatOriginal": "Original",
+    "remote.download.formatMp3": "MP3 320k",
+    "remote.download.saveFileBtn": "Enregistrer le fichier",
+    "remote.download.iosHint": "Sur iPhone/iPad, les fichiers arrivent dans l'appli Fichiers (Téléchargements). Utilisez VLC pour enchaîner tout un album."
   }
 }

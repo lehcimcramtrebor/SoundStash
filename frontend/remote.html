@@ -1111,6 +1111,249 @@
             opacity: 1;
             transform: translateX(-50%) translateY(0);
         }
+        .rm-toast.clickable {
+            pointer-events: auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            max-width: calc(100vw - 24px);
+        }
+        .rm-toast-link {
+            color: var(--accent);
+            font-weight: 700;
+            text-decoration: underline;
+            flex-shrink: 0;
+        }
+
+        /* Mode Téléchargement Bibliothèque (v8.0) */
+        .lib-dl-toggle-row {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .lib-dl-toggle-row.visible { display: flex; }
+        .lib-dl-toggle-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            min-height: 36px;
+            padding: 0 12px;
+            border-radius: 999px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 0.8rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .lib-dl-toggle-btn.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: #ffffff;
+        }
+        .lib-dl-panel {
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--card-alt);
+            border: 1px solid rgba(255, 42, 75, 0.35);
+        }
+        .lib-dl-panel.visible { display: flex; }
+        .lib-dl-panel-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .lib-dl-format-seg {
+            display: inline-grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 4px;
+            padding: 3px;
+            border-radius: 10px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+        }
+        .lib-dl-fmt-btn {
+            min-height: 30px;
+            padding: 0 10px;
+            border: none;
+            border-radius: 7px;
+            background: transparent;
+            color: var(--muted);
+            font-size: 0.76rem;
+            font-weight: 700;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .lib-dl-fmt-btn.active {
+            background: var(--accent);
+            color: #ffffff;
+        }
+        .lib-dl-fmt-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .lib-dl-exit-btn {
+            min-height: 32px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--muted);
+            font-size: 0.75rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+        }
+        .lib-dl-ios-hint {
+            display: none;
+            font-size: 0.74rem;
+            line-height: 1.4;
+            color: var(--muted);
+            padding-top: 2px;
+        }
+        .lib-dl-ios-hint.visible { display: block; }
+        .lib-crumb-dl-btn {
+            display: none;
+            margin-left: auto;
+            min-height: 32px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid var(--accent);
+            background: var(--accent-soft);
+            color: #ffffff;
+            font-size: 0.75rem;
+            font-weight: 700;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .lib-crumb-dl-btn.visible { display: inline-flex; }
+        .lib-row-album-dl {
+            padding-right: 8px;
+        }
+        .lib-row-album-main {
+            flex: 1;
+            min-width: 0;
+            border: none;
+            background: transparent;
+            color: inherit;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-align: left;
+            cursor: pointer;
+        }
+        .dl-progress-card {
+            display: none;
+            position: fixed;
+            left: 12px;
+            right: 12px;
+            bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+            max-width: 520px;
+            margin: 0 auto;
+            z-index: 950;
+            padding: 12px 14px;
+            border-radius: 16px;
+            background: rgba(20, 24, 36, 0.97);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(255, 42, 75, 0.45);
+            box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+            flex-direction: column;
+            gap: 9px;
+        }
+        .dl-progress-card.visible { display: flex; }
+        .dl-card-top {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .dl-card-ico {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: var(--accent-soft);
+            color: var(--accent);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .dl-card-meta {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .dl-card-title {
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: var(--text);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .dl-card-sub {
+            font-size: 0.76rem;
+            color: var(--muted);
+        }
+        .dl-bar-track {
+            width: 100%;
+            height: 6px;
+            border-radius: 999px;
+            background: rgba(148, 163, 184, 0.18);
+            overflow: hidden;
+        }
+        .dl-bar-fill {
+            height: 100%;
+            width: 0%;
+            background: var(--accent);
+            border-radius: 999px;
+            transition: width 0.25s ease;
+        }
+        .dl-card-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .dl-save-link {
+            display: none;
+            flex: 1;
+            min-height: 44px;
+            padding: 0 14px;
+            border-radius: 11px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.88rem;
+            font-weight: 700;
+            text-decoration: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+        }
+        .dl-save-link.visible { display: inline-flex; }
+        .dl-cancel-btn {
+            min-height: 36px;
+            padding: 0 12px;
+            border-radius: 9px;
+            border: 1px solid var(--border);
+            background: var(--card-alt);
+            color: var(--text);
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
     </style>
 </head>
 <body>
@@ -1298,6 +1541,29 @@
         <!-- ONGLET BIBLIOTHÈQUE -->
         <section id="pane-library" class="tab-pane">
             <div class="lib-wrap">
+                <div id="lib-dl-toggle-row" class="lib-dl-toggle-row">
+                    <button type="button" id="btn-lib-download-mode" class="lib-dl-toggle-btn" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span id="lib-dl-toggle-label">Mode Téléchargement</span>
+                    </button>
+                </div>
+
+                <div id="lib-dl-panel" class="lib-dl-panel">
+                    <div class="lib-dl-panel-top">
+                        <div class="lib-dl-format-seg" role="group" aria-label="Format">
+                            <button type="button" id="btn-dl-fmt-original" class="lib-dl-fmt-btn active" data-dlfmt="original">Original</button>
+                            <button type="button" id="btn-dl-fmt-mp3" class="lib-dl-fmt-btn" data-dlfmt="mp3">MP3 320k</button>
+                        </div>
+                        <button type="button" id="btn-lib-dl-exit" class="lib-dl-exit-btn">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            <span id="lib-dl-exit-label">Quitter</span>
+                        </button>
+                    </div>
+                    <div id="lib-dl-ios-hint" class="lib-dl-ios-hint">
+                        Sur iPhone/iPad, les fichiers arrivent dans l'appli Fichiers (Téléchargements). Utilisez VLC pour enchaîner tout un album.
+                    </div>
+                </div>
+
                 <div class="lib-search-row">
                     <span class="lib-search-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -1321,12 +1587,39 @@
                         <span id="lib-back-label">Retour</span>
                     </button>
                     <span id="lib-crumb-title" class="lib-crumb-title"></span>
+                    <button type="button" id="lib-crumb-dl-album" class="lib-crumb-dl-btn">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span id="lib-crumb-dl-label">.zip</span>
+                    </button>
                 </div>
 
                 <div id="lib-list" class="list-wrap"></div>
                 <button type="button" id="lib-load-more" class="lib-load-more">Charger plus</button>
             </div>
         </section>
+
+        <!-- CARTE PROGRESSION & ENREGISTREMENT TÉLÉCHARGEMENT (COMPATIBLE SAFARI iOS) -->
+        <div id="dl-progress-card" class="dl-progress-card" role="status" aria-live="polite">
+            <div class="dl-card-top">
+                <span class="dl-card-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                </span>
+                <div class="dl-card-meta">
+                    <div id="dl-card-title" class="dl-card-title">Téléchargement</div>
+                    <div id="dl-card-sub" class="dl-card-sub">Préparation…</div>
+                </div>
+                <button type="button" id="dl-btn-cancel" class="dl-cancel-btn">Annuler</button>
+            </div>
+            <div id="dl-bar-track" class="dl-bar-track">
+                <div id="dl-bar-fill" class="dl-bar-fill"></div>
+            </div>
+            <div class="dl-card-actions">
+                <a id="dl-save-link" class="dl-save-link" href="#" download>
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span id="dl-save-link-label">Enregistrer le fichier</span>
+                </a>
+            </div>
+        </div>
 
         <div id="rm-toast" class="rm-toast" role="status" aria-live="polite"></div>
 
@@ -1378,20 +1671,34 @@
             const OWNER_TOKEN_KEY = "soundstash_remote_owner_token";
             const OWNER_ROLE_KEY = "soundstash_remote_role";
             const NICK_STORAGE_KEY = "soundstash_remote_nickname";
+            const DL_FORMAT_STORAGE_KEY = "soundstash_remote_dl_format";
             let token = "";
             let clientRole = "guest";
             let clientNickname = "";
             let clientSessionId = "";
             let instanceName = "SoundStash";
             let instanceId = "";
-            const PERM_KEYS = ["volume", "playback", "skip_seek", "radios", "ambient", "queue"];
+            let downloadTranscodeAvailable = true;
+            let downloadModeActive = false;
+            let downloadFormat = (function () {
+                try {
+                    const saved = localStorage.getItem(DL_FORMAT_STORAGE_KEY);
+                    return saved === "mp3" ? "mp3" : "original";
+                } catch (e) {
+                    return "original";
+                }
+            })();
+            let activeDownloadJob = null;
+            let downloadPollTimer = null;
+            const PERM_KEYS = ["volume", "playback", "skip_seek", "radios", "ambient", "queue", "download"];
             let clientPermissions = {
                 volume: true,
                 playback: true,
                 skip_seek: true,
                 radios: true,
                 ambient: true,
-                queue: true
+                queue: true,
+                download: false
             };
             let ws = null;
             let reconnectDelay = 1000;
@@ -1451,6 +1758,23 @@
             const libCrumbTitle = document.getElementById("lib-crumb-title");
             const libListEl = document.getElementById("lib-list");
             const libLoadMoreBtn = document.getElementById("lib-load-more");
+            const libDlToggleRow = document.getElementById("lib-dl-toggle-row");
+            const btnLibDownloadMode = document.getElementById("btn-lib-download-mode");
+            const libDlToggleLabel = document.getElementById("lib-dl-toggle-label");
+            const libDlPanel = document.getElementById("lib-dl-panel");
+            const btnDlFmtOriginal = document.getElementById("btn-dl-fmt-original");
+            const btnDlFmtMp3 = document.getElementById("btn-dl-fmt-mp3");
+            const btnLibDlExit = document.getElementById("btn-lib-dl-exit");
+            const libDlIosHint = document.getElementById("lib-dl-ios-hint");
+            const libCrumbDlAlbumBtn = document.getElementById("lib-crumb-dl-album");
+            const dlProgressCard = document.getElementById("dl-progress-card");
+            const dlCardTitle = document.getElementById("dl-card-title");
+            const dlCardSub = document.getElementById("dl-card-sub");
+            const dlBarTrack = document.getElementById("dl-bar-track");
+            const dlBarFill = document.getElementById("dl-bar-fill");
+            const dlBtnCancel = document.getElementById("dl-btn-cancel");
+            const dlSaveLink = document.getElementById("dl-save-link");
+            const dlSaveLinkLabel = document.getElementById("dl-save-link-label");
 
             const libState = {
                 loadedOnce: false,
@@ -1467,14 +1791,52 @@
                 return Boolean(currentState && currentState.lang === "en");
             }
 
-            function showMobileToast(msg) {
+            function showMobileToast(msg, fallbackLinkUrl, fallbackLinkLabel) {
                 if (!toastEl || !msg) return;
-                toastEl.textContent = msg;
+                toastEl.innerHTML = "";
+                if (fallbackLinkUrl) {
+                    toastEl.classList.add("clickable");
+                    const sp = document.createElement("span");
+                    sp.textContent = msg;
+                    const a = document.createElement("a");
+                    a.className = "rm-toast-link";
+                    a.href = fallbackLinkUrl;
+                    a.setAttribute("download", "");
+                    a.textContent = fallbackLinkLabel || (isEnLang() ? "Save" : "Enregistrer");
+                    toastEl.appendChild(sp);
+                    toastEl.appendChild(a);
+                } else {
+                    toastEl.classList.remove("clickable");
+                    toastEl.textContent = msg;
+                }
                 toastEl.classList.add("visible");
                 if (toastTimer) clearTimeout(toastTimer);
                 toastTimer = setTimeout(function () {
                     toastEl.classList.remove("visible");
-                }, 2400);
+                    toastEl.classList.remove("clickable");
+                }, fallbackLinkUrl ? 6000 : 2400);
+            }
+
+            function isIosDevice() {
+                try {
+                    const ua = navigator.userAgent || "";
+                    return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+                } catch (e) {
+                    return false;
+                }
+            }
+
+            function formatBytesHuman(bytes) {
+                const n = Number(bytes || 0);
+                if (!Number.isFinite(n) || n <= 0) return "";
+                const isEn = isEnLang();
+                if (n >= 1024 * 1024 * 1024) {
+                    return (n / (1024 * 1024 * 1024)).toFixed(2).replace(".", isEn ? "." : ",") + (isEn ? " GB" : " Go");
+                }
+                if (n >= 1024 * 1024) {
+                    return (n / (1024 * 1024)).toFixed(1).replace(".", isEn ? "." : ",") + (isEn ? " MB" : " Mo");
+                }
+                return Math.max(1, Math.round(n / 1024)) + (isEn ? " KB" : " Ko");
             }
 
             const coverImg = document.getElementById("rm-cover");
@@ -1532,7 +1894,16 @@
                     const res = await fetch("/api/info");
                     if (res.ok) {
                         const info = await res.json();
-                        if (info) applyInstanceInfo(info.instance_name, info.instance_id);
+                        if (info) {
+                            applyInstanceInfo(info.instance_name, info.instance_id);
+                            if (typeof info.download_transcode_available === "boolean") {
+                                downloadTranscodeAvailable = info.download_transcode_available;
+                                if (!downloadTranscodeAvailable && downloadFormat === "mp3") {
+                                    downloadFormat = "original";
+                                }
+                                updateDownloadModeUI(false);
+                            }
+                        }
                     }
                 } catch (e) {}
             }
@@ -1567,7 +1938,8 @@
                     skip_seek: "Suiv./Préc.",
                     radios: "Radios",
                     ambient: "Ambiance",
-                    queue: "File"
+                    queue: "File",
+                    download: "Téléchargement"
                 };
                 const mapEn = {
                     volume: "Volume",
@@ -1575,9 +1947,224 @@
                     skip_seek: "Skip/Seek",
                     radios: "Radios",
                     ambient: "Ambient",
-                    queue: "Queue"
+                    queue: "Queue",
+                    download: "Download"
                 };
                 return (isEn ? mapEn : mapFr)[permKey] || permKey;
+            }
+
+            function closeDownloadCard(cancelOnServer) {
+                if (downloadPollTimer) {
+                    clearInterval(downloadPollTimer);
+                    downloadPollTimer = null;
+                }
+                const jobToCancel = activeDownloadJob;
+                activeDownloadJob = null;
+                if (dlProgressCard) dlProgressCard.classList.remove("visible");
+                if (dlSaveLink) {
+                    dlSaveLink.classList.remove("visible");
+                    dlSaveLink.setAttribute("href", "#");
+                }
+                if (cancelOnServer && jobToCancel && jobToCancel.job_id && jobToCancel.status === "preparing" && token) {
+                    fetch("/api/library/download/cancel/" + encodeURIComponent(jobToCancel.job_id), {
+                        method: "POST",
+                        headers: { "Authorization": "Bearer " + token }
+                    }).catch(function () {});
+                }
+            }
+
+            function updateDownloadModeUI(reloadLibIfNeeded) {
+                const isEn = isEnLang();
+                const canDownload = hasPerm("download");
+                if (!canDownload && downloadModeActive) {
+                    downloadModeActive = false;
+                    closeDownloadCard(true);
+                }
+                if (!canDownload && activeDownloadJob) {
+                    closeDownloadCard(false);
+                }
+                if (!downloadTranscodeAvailable && downloadFormat === "mp3") {
+                    downloadFormat = "original";
+                }
+                if (libDlToggleRow) libDlToggleRow.classList.toggle("visible", canDownload);
+                if (btnLibDownloadMode) {
+                    btnLibDownloadMode.classList.toggle("active", Boolean(canDownload && downloadModeActive));
+                    btnLibDownloadMode.setAttribute("aria-pressed", (canDownload && downloadModeActive) ? "true" : "false");
+                }
+                if (libDlToggleLabel) {
+                    libDlToggleLabel.textContent = isEn ? "Download Mode" : "Mode Téléchargement";
+                }
+                const exitLbl = document.getElementById("lib-dl-exit-label");
+                if (exitLbl) exitLbl.textContent = isEn ? "Exit" : "Quitter";
+                if (libDlPanel) {
+                    libDlPanel.classList.toggle("visible", Boolean(canDownload && downloadModeActive));
+                }
+                if (btnDlFmtOriginal) {
+                    btnDlFmtOriginal.classList.toggle("active", downloadFormat === "original");
+                    btnDlFmtOriginal.textContent = isEn ? "Original" : "Original";
+                }
+                if (btnDlFmtMp3) {
+                    btnDlFmtMp3.classList.toggle("active", downloadFormat === "mp3");
+                    btnDlFmtMp3.disabled = !downloadTranscodeAvailable;
+                    btnDlFmtMp3.title = downloadTranscodeAvailable
+                        ? "MP3 320 kbps"
+                        : (isEn ? "ffmpeg unavailable on host PC" : "ffmpeg indisponible sur le PC hôte");
+                }
+                if (libDlIosHint) {
+                    libDlIosHint.textContent = isEn
+                        ? "On iPhone/iPad, files save to the Files app (Downloads). Use VLC to play a full album back-to-back."
+                        : "Sur iPhone/iPad, les fichiers arrivent dans l'appli Fichiers (Téléchargements). Utilisez VLC pour enchaîner tout un album.";
+                    libDlIosHint.classList.toggle("visible", Boolean(canDownload && downloadModeActive && isIosDevice()));
+                }
+                const top = libState.stack.length ? libState.stack[libState.stack.length - 1] : null;
+                if (libCrumbDlAlbumBtn) {
+                    const showCrumbDl = Boolean(canDownload && downloadModeActive && !libState.searchQuery && top && top.kind === "album-tracks");
+                    libCrumbDlAlbumBtn.classList.toggle("visible", showCrumbDl);
+                    const cl = document.getElementById("lib-crumb-dl-label");
+                    if (cl) cl.textContent = isEn ? "Album (.zip)" : "Album (.zip)";
+                }
+                if (reloadLibIfNeeded && libState.loadedOnce) {
+                    loadLibraryView(false);
+                }
+            }
+
+            async function startLibraryDownload(opts) {
+                if (!token || !hasPerm("download")) return;
+                const isEn = isEnLang();
+                const fmt = (downloadFormat === "mp3" && downloadTranscodeAvailable) ? "mp3" : "original";
+                const body = { type: opts.type, format: fmt };
+                if (opts.type === "track") {
+                    body.track_id = opts.track_id;
+                } else {
+                    body.album = opts.album || "";
+                    body.artist = opts.artist || "";
+                }
+                try {
+                    const res = await fetch("/api/library/download/prepare", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                        body: JSON.stringify(body)
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    if (!res.ok || !data.ok) {
+                        if (data.error === "download_busy") {
+                            showMobileToast(isEn ? "A download is already being prepared." : "Un téléchargement est déjà en préparation.");
+                        } else if (data.error === "download_too_large") {
+                            showMobileToast(isEn ? "Selection exceeds download limit (150 tracks / 4 GB)." : "Sélection trop volumineuse (max 150 pistes / 4 Go).");
+                        } else if (data.error === "transcode_unavailable") {
+                            showMobileToast(isEn ? "MP3 conversion unavailable on host PC." : "Conversion MP3 indisponible sur le PC hôte.");
+                        } else {
+                            showMobileToast(formatJukeboxError(data));
+                        }
+                        return;
+                    }
+
+                    // Cas instantané (piste unique en format original)
+                    if (data.instant && data.download_url) {
+                        window.location.assign(data.download_url);
+                        const sz = formatBytesHuman(data.size_bytes);
+                        const msg = (isEn ? "Download started" : "Téléchargement lancé") + (sz ? " (" + sz + ")" : "");
+                        showMobileToast(msg, data.download_url, isEn ? "Save" : "Enregistrer");
+                        return;
+                    }
+
+                    // Cas préparé en arrière-plan (album .zip ou transcodage MP3 320k)
+                    closeDownloadCard(false);
+                    activeDownloadJob = {
+                        job_id: data.job_id,
+                        status: "preparing",
+                        label: opts.label || data.filename || (isEn ? "Download" : "Téléchargement"),
+                        format: fmt
+                    };
+                    if (dlProgressCard) dlProgressCard.classList.add("visible");
+                    if (dlCardTitle) dlCardTitle.textContent = activeDownloadJob.label;
+                    if (dlCardSub) {
+                        dlCardSub.textContent = fmt === "mp3"
+                            ? (isEn ? "Encoding 0 / " + data.total + "..." : "Encodage 0 / " + data.total + "…")
+                            : (isEn ? "Packaging 0 / " + data.total + "..." : "Préparation 0 / " + data.total + "…");
+                    }
+                    if (dlBarTrack) dlBarTrack.style.display = "block";
+                    if (dlBarFill) dlBarFill.style.width = "6%";
+                    if (dlSaveLink) dlSaveLink.classList.remove("visible");
+                    if (dlBtnCancel) {
+                        dlBtnCancel.textContent = isEn ? "Cancel" : "Annuler";
+                        dlBtnCancel.style.display = "inline-flex";
+                    }
+
+                    downloadPollTimer = setInterval(function () {
+                        pollDownloadJobStatus(data.job_id);
+                    }, 650);
+                } catch (e) {
+                    showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                }
+            }
+
+            async function pollDownloadJobStatus(jobId) {
+                if (!token || !activeDownloadJob || activeDownloadJob.job_id !== jobId) {
+                    if (downloadPollTimer) { clearInterval(downloadPollTimer); downloadPollTimer = null; }
+                    return;
+                }
+                const isEn = isEnLang();
+                try {
+                    const res = await fetch("/api/library/download/status/" + encodeURIComponent(jobId), {
+                        headers: { "Authorization": "Bearer " + token }
+                    });
+                    if (res.status === 401) { closeDownloadCard(false); showPinScreen("Session expirée."); return; }
+                    if (!res.ok) { closeDownloadCard(false); return; }
+                    const st = await res.json();
+                    if (!activeDownloadJob || activeDownloadJob.job_id !== jobId) return;
+
+                    activeDownloadJob.status = st.status;
+                    const prog = Math.max(0, Number(st.progress || 0));
+                    const tot = Math.max(1, Number(st.total || 1));
+
+                    if (st.status === "preparing") {
+                        const pct = Math.max(6, Math.min(98, Math.round((prog / tot) * 100)));
+                        if (dlBarFill) dlBarFill.style.width = pct + "%";
+                        if (dlCardSub) {
+                            dlCardSub.textContent = st.format === "mp3"
+                                ? (isEn ? "Encoding " + prog + " / " + tot + "..." : "Encodage " + prog + " / " + tot + "…")
+                                : (isEn ? "Packaging " + prog + " / " + tot + "..." : "Préparation " + prog + " / " + tot + "…");
+                        }
+                        return;
+                    }
+
+                    if (downloadPollTimer) { clearInterval(downloadPollTimer); downloadPollTimer = null; }
+
+                    if (st.status === "ready" && st.download_url) {
+                        if (dlBarFill) dlBarFill.style.width = "100%";
+                        if (dlBarTrack) dlBarTrack.style.display = "none";
+                        const sz = formatBytesHuman(st.size_bytes);
+                        if (dlCardSub) {
+                            dlCardSub.textContent = isEn
+                                ? (isIosDevice() ? "Tap below to save in Files" : "Ready to save")
+                                : (isIosDevice() ? "Touchez ci-dessous pour enregistrer dans Fichiers" : "Prêt à enregistrer");
+                        }
+                        if (dlSaveLink && dlSaveLinkLabel) {
+                            dlSaveLink.setAttribute("href", st.download_url);
+                            dlSaveLink.setAttribute("download", st.filename || "");
+                            dlSaveLinkLabel.textContent = (isEn ? "Save file" : "Enregistrer le fichier") + (sz ? " (" + sz + ")" : "");
+                            dlSaveLink.classList.add("visible");
+                        }
+                        if (dlBtnCancel) {
+                            dlBtnCancel.textContent = isEn ? "Close" : "Fermer";
+                        }
+                        // Sur Android / Desktop (hors iOS), tenter le lancement automatique en laissant le bouton de secours affiché
+                        if (!isIosDevice()) {
+                            window.location.assign(st.download_url);
+                        }
+                        return;
+                    }
+
+                    if (st.status === "error") {
+                        closeDownloadCard(false);
+                        showMobileToast(st.error || (isEn ? "Download preparation failed." : "Échec de préparation du téléchargement."));
+                        return;
+                    }
+
+                    closeDownloadCard(false);
+                } catch (e) {}
             }
 
             function applyLibraryQueuePermission() {
@@ -1740,7 +2327,7 @@
                     permGrid.className = "owner-perm-grid";
                     const gPerms = (g.permissions && typeof g.permissions === "object") ? g.permissions : {};
                     PERM_KEYS.forEach(function (pKey) {
-                        const isOn = Boolean(gPerms[pKey] !== false);
+                        const isOn = pKey === "download" ? Boolean(gPerms[pKey] === true) : Boolean(gPerms[pKey] !== false);
                         const pBtn = document.createElement("button");
                         pBtn.type = "button";
                         pBtn.className = "owner-perm-btn" + (isOn ? " is-on" : "");
@@ -1799,6 +2386,9 @@
                 token = "";
                 clientRole = "guest";
                 clientNickname = "";
+                clientPermissions.download = false;
+                downloadModeActive = false;
+                closeDownloadCard(false);
                 libState.loadedOnce = false;
                 updateRoleUI();
                 clearAllStoredTokens();
@@ -1837,7 +2427,11 @@
                         if (info && (info.instance_name || info.instance_id)) {
                             applyInstanceInfo(info.instance_name, info.instance_id);
                         }
+                        if (info && typeof info.download_transcode_available === "boolean") {
+                            downloadTranscodeAvailable = info.download_transcode_available;
+                        }
                         updateRoleUI();
+                        updateDownloadModeUI(false);
                         if (currentState) renderState(currentState);
                         if (clientRole === "owner") fetchOwnerGuests();
                         return true;
@@ -1973,9 +2567,12 @@
                             updateRoleUI();
                         }
                         if (msg && msg.type === "permissions_updated" && msg.permissions) {
+                            const prevDl = Boolean(clientPermissions.download);
                             setClientPermissions(msg.permissions);
                             if (currentState) renderState(currentState);
                             applyLibraryQueuePermission();
+                            const nextDl = Boolean(clientPermissions.download);
+                            updateDownloadModeUI(prevDl !== nextDl);
                             showMobileToast(isEnLang() ? "Your permissions were updated by the host." : "Vos permissions ont été mises à jour par l'hôte.");
                         }
                         if (msg && msg.guests_overview && clientRole === "owner") {
@@ -2130,6 +2727,7 @@
                 const radioTabBtn = document.querySelector('.nav-tab[data-tab="radios"]');
                 if (radioTabBtn) radioTabBtn.classList.toggle("disabled", !canRadios);
                 applyLibraryQueuePermission();
+                updateDownloadModeUI(false);
 
                 titleEl.textContent = st.title || "SoundStash";
                 artistEl.textContent = st.artist || (isEn ? "Ready to play" : "Aucune lecture en cours");
@@ -2315,6 +2913,22 @@
                 const actions = document.createElement("div");
                 actions.className = "lib-track-actions";
 
+                // En Mode Téléchargement (audio uniquement) : remplacer File/Lire par le bouton Télécharger
+                if (downloadModeActive && hasPerm("download") && trk.media_type !== "video") {
+                    const btnDl = document.createElement("button");
+                    btnDl.type = "button";
+                    btnDl.className = "lib-action-btn primary";
+                    btnDl.title = isEn ? "Download track" : "Télécharger le titre";
+                    btnDl.setAttribute("aria-label", btnDl.title);
+                    btnDl.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+                    btnDl.addEventListener("click", function () {
+                        startLibraryDownload({ type: "track", track_id: trk.id, label: trk.title || "Track" });
+                    });
+                    actions.appendChild(btnDl);
+                    row.appendChild(actions);
+                    return row;
+                }
+
                 const btnQueue = document.createElement("button");
                 btnQueue.type = "button";
                 btnQueue.className = "lib-action-btn";
@@ -2432,6 +3046,50 @@
 
             function renderLibAlbumRow(alb) {
                 const isEn = isEnLang();
+                const openAlbum = function () {
+                    libState.searchQuery = "";
+                    if (libSearchInput) libSearchInput.value = "";
+                    if (libSearchClear) libSearchClear.classList.remove("visible");
+                    libState.stack.push({ kind: "album-tracks", label: alb.album, artist: alb.artist, album: alb.album });
+                    loadLibraryView(false);
+                };
+
+                if (downloadModeActive && hasPerm("download")) {
+                    const row = document.createElement("div");
+                    row.className = "lib-row lib-row-album-dl";
+                    const mainBtn = document.createElement("button");
+                    mainBtn.type = "button";
+                    mainBtn.className = "lib-row-album-main";
+                    mainBtn.appendChild(makeCoverThumb(alb.cover_track_id));
+                    const main = document.createElement("div");
+                    main.className = "list-item-main";
+                    const t = document.createElement("div");
+                    t.className = "list-item-title";
+                    t.textContent = alb.album || "Album";
+                    const s = document.createElement("div");
+                    s.className = "list-item-sub";
+                    const yr = alb.year ? " (" + alb.year + ")" : "";
+                    s.textContent = (alb.artist || "") + yr + " · " + alb.track_count + (isEn ? " tracks" : " pistes");
+                    main.appendChild(t);
+                    main.appendChild(s);
+                    mainBtn.appendChild(main);
+                    mainBtn.addEventListener("click", openAlbum);
+                    row.appendChild(mainBtn);
+
+                    const dlBtn = document.createElement("button");
+                    dlBtn.type = "button";
+                    dlBtn.className = "lib-action-btn primary";
+                    dlBtn.title = isEn ? "Download album (.zip)" : "Télécharger l'album (.zip)";
+                    dlBtn.setAttribute("aria-label", dlBtn.title);
+                    dlBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>.zip</span>';
+                    dlBtn.addEventListener("click", function (ev) {
+                        ev.stopPropagation();
+                        startLibraryDownload({ type: "album", album: alb.album, artist: alb.artist, label: alb.album || "Album" });
+                    });
+                    row.appendChild(dlBtn);
+                    return row;
+                }
+
                 const btn = document.createElement("button");
                 btn.type = "button";
                 btn.className = "lib-row lib-row-clickable";
@@ -2448,13 +3106,7 @@
                 main.appendChild(t);
                 main.appendChild(s);
                 btn.appendChild(main);
-                btn.addEventListener("click", function () {
-                    libState.searchQuery = "";
-                    if (libSearchInput) libSearchInput.value = "";
-                    if (libSearchClear) libSearchClear.classList.remove("visible");
-                    libState.stack.push({ kind: "album-tracks", label: alb.album, artist: alb.artist, album: alb.album });
-                    loadLibraryView(false);
-                });
+                btn.addEventListener("click", openAlbum);
                 return btn;
             }
 
@@ -2497,6 +3149,7 @@
                     libBreadcrumb.classList.toggle("visible", !q && Boolean(top));
                     if (top && libCrumbTitle) libCrumbTitle.textContent = top.label || "";
                 }
+                updateDownloadModeUI(false);
 
                 try {
                     if (q) {
@@ -2901,6 +3554,48 @@
             if (libLoadMoreBtn) {
                 libLoadMoreBtn.addEventListener("click", function () {
                     loadLibraryView(true);
+                });
+            }
+            if (btnLibDownloadMode) {
+                btnLibDownloadMode.addEventListener("click", function () {
+                    if (!hasPerm("download")) return;
+                    downloadModeActive = !downloadModeActive;
+                    updateDownloadModeUI(true);
+                });
+            }
+            if (btnLibDlExit) {
+                btnLibDlExit.addEventListener("click", function () {
+                    downloadModeActive = false;
+                    updateDownloadModeUI(true);
+                });
+            }
+            [btnDlFmtOriginal, btnDlFmtMp3].forEach(function (btn) {
+                if (!btn) return;
+                btn.addEventListener("click", function () {
+                    if (btn.disabled) return;
+                    const fmt = btn.getAttribute("data-dlfmt") === "mp3" ? "mp3" : "original";
+                    downloadFormat = fmt;
+                    try { localStorage.setItem(DL_FORMAT_STORAGE_KEY, fmt); } catch (e) {}
+                    updateDownloadModeUI(false);
+                });
+            });
+            if (libCrumbDlAlbumBtn) {
+                libCrumbDlAlbumBtn.addEventListener("click", function () {
+                    const top = libState.stack.length ? libState.stack[libState.stack.length - 1] : null;
+                    if (!top || top.kind !== "album-tracks") return;
+                    startLibraryDownload({ type: "album", album: top.album, artist: top.artist, label: top.album || "Album" });
+                });
+            }
+            if (dlBtnCancel) {
+                dlBtnCancel.addEventListener("click", function () {
+                    closeDownloadCard(true);
+                });
+            }
+            if (dlSaveLink) {
+                dlSaveLink.addEventListener("click", function () {
+                    setTimeout(function () {
+                        closeDownloadCard(false);
+                    }, 1200);
                 });
             }
 

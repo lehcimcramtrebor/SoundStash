@@ -1318,6 +1318,340 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertEqual(c_all, 200)
                     c_v2_after, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "volume", "payload": 0.65}, headers=g2_hdr)
                     self.assertEqual(c_v2_after, 200)
+                    # 'download' reste False même après apply_to_existing=True
+                    me_g2 = json.loads(_http_req(f"{base}/api/me", headers=g2_hdr)[1])
+                    self.assertFalse(me_g2["permissions"]["download"])
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 17. Mode Téléchargement LAN : permission download, piste originale, album .zip ZIP_STORED, ticket unique & PartyLock
+    # ------------------------------------------------------------------
+    def test_17_library_download_permissions_original_zip_and_security(self):
+        import io as _io
+        import time as _time
+        import zipfile as _zf
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_dl_orig_") as tmp:
+            tmp_path = Path(tmp)
+            alb_dir = tmp_path / "SecretDlRoot" / "Daft Punk" / "Découverte"
+            alb_dir.mkdir(parents=True, exist_ok=True)
+            t1_bytes = b"FLAC_FAKE_DATA_TRACK_01_" * 128
+            t2_bytes = b"FLAC_FAKE_DATA_TRACK_02_" * 96
+            t1_path = alb_dir / "01 - Été Indien.flac"
+            t2_path = alb_dir / "02 - Nuit Étoilée.flac"
+            cov_path = alb_dir / "cover.png"
+            t1_path.write_bytes(t1_bytes)
+            t2_path.write_bytes(t2_bytes)
+            cov_path.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00" * 64)
+
+            db = SoundStashDB(tmp_path / "dl.db")
+            db.upsert_tracks_batch([
+                {"path": str(t1_path), "title": "Été Indien", "artist": "Daft Punk", "album": "Découverte", "duration": 180.0, "track_number": 1, "cover_path": str(cov_path)},
+                {"path": str(t2_path), "title": "Nuit Étoilée", "artist": "Daft Punk", "album": "Découverte", "duration": 210.0, "track_number": 2, "cover_path": str(cov_path)},
+            ])
+
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
+            svc.set_owner_pin("334455")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_res = svc.check_pin_and_issue_token("334455", "10.0.11.1", nickname="Hôte")
+                g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.11.2", nickname="Inès")
+                o_hdr = {"Authorization": f"Bearer {o_res['token']}"}
+                g_hdr = {"Authorization": f"Bearer {g_res['token']}"}
+
+                # 17A. Par défaut : guest.download == False (même hors Jukebox), owner.download == True
+                self.assertFalse(g_res["permissions"]["download"])
+                self.assertTrue(o_res["permissions"]["download"])
+
+                # 17B. Guest sans droit -> HTTP 403 permission_denied / download
+                c_forb, b_forb, _ = _http_req(
+                    f"{base}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "track", "track_id": 1, "format": "original"},
+                    headers=g_hdr,
+                )
+                self.assertEqual(c_forb, 403)
+                j_forb = json.loads(b_forb)
+                self.assertEqual(j_forb["error"], "permission_denied")
+                self.assertEqual(j_forb["permission"], "download")
+
+                # 17C. Owner active 'download' pour Inès -> piste originale instantanée + headers RFC 5987 + octets exacts
+                c_patch, _, _ = _http_req(
+                    f"{base}/api/guests/{g_res['session_id']}/permissions",
+                    method="PATCH",
+                    payload={"download": True},
+                    headers=o_hdr,
+                )
+                self.assertEqual(c_patch, 200)
+
+                c_prep, b_prep, _ = _http_req(
+                    f"{base}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "track", "track_id": 1, "format": "original"},
+                    headers=g_hdr,
+                )
+                self.assertEqual(c_prep, 200)
+                self.assertNotIn("SecretDlRoot", b_prep)
+                self.assertNotIn(":\\", b_prep)
+                j_prep = json.loads(b_prep)
+                self.assertTrue(j_prep["instant"])
+                self.assertEqual(j_prep["status"], "ready")
+                dl_url = j_prep["download_url"]
+                self.assertNotIn(g_res["token"], dl_url)
+
+                # Téléchargement sans Bearer token dans l'URL
+                with urllib.request.urlopen(f"{base}{dl_url}", timeout=4.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    raw_dl = resp.read()
+                    self.assertEqual(raw_dl, t1_bytes)
+                    cd = resp.headers.get("Content-Disposition", "")
+                    self.assertIn("attachment;", cd)
+                    self.assertIn("filename*=UTF-8''", cd)
+                    self.assertEqual(resp.headers.get("Content-Length"), str(len(t1_bytes)))
+                    self.assertEqual(resp.headers.get("X-Content-Type-Options"), "nosniff")
+                    self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
+
+                # 17D. Ticket strictement à usage unique -> 2e appel refusé (410)
+                c_reuse, _, _ = _http_req(f"{base}{dl_url}")
+                self.assertEqual(c_reuse, 410)
+
+                # 17E. Téléchargement d'un album complet en .zip (ZIP_STORED, noms propres, zéro chemin disque, nettoyage temp)
+                c_ap, b_ap, _ = _http_req(
+                    f"{base}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "album", "album": "Découverte", "artist": "Daft Punk", "format": "original"},
+                    headers=g_hdr,
+                )
+                self.assertEqual(c_ap, 200)
+                self.assertNotIn("SecretDlRoot", b_ap)
+                jid = json.loads(b_ap)["job_id"]
+                with svc._lock:
+                    temp_dir_ref = svc._download_jobs[jid]["temp_dir"]
+
+                zip_url = None
+                for _ in range(50):
+                    c_st, b_st, _ = _http_req(f"{base}/api/library/download/status/{jid}", headers=g_hdr)
+                    self.assertEqual(c_st, 200)
+                    self.assertNotIn("SecretDlRoot", b_st)
+                    jst = json.loads(b_st)
+                    if jst["status"] == "ready":
+                        zip_url = jst["download_url"]
+                        self.assertEqual(jst["progress"], 2)
+                        self.assertEqual(jst["total"], 2)
+                        break
+                    _time.sleep(0.05)
+                self.assertIsNotNone(zip_url, "Le job album .zip n'est pas passé à ready")
+
+                with urllib.request.urlopen(f"{base}{zip_url}", timeout=5.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    zip_bytes = resp.read()
+                    self.assertIn("application/zip", resp.headers.get("Content-Type", ""))
+
+                with _zf.ZipFile(_io.BytesIO(zip_bytes), "r") as zf:
+                    infos = zf.infolist()
+                    names = [i.filename for i in infos]
+                    self.assertIn("01 - Été Indien.flac", names)
+                    self.assertIn("02 - Nuit Étoilée.flac", names)
+                    self.assertIn("cover.png", names)
+                    for inf in infos:
+                        self.assertEqual(inf.compress_type, _zf.ZIP_STORED)
+                        self.assertNotIn("SecretDlRoot", inf.filename)
+                        self.assertNotIn(":", inf.filename)
+                        self.assertNotIn("\\", inf.filename)
+                    self.assertEqual(zf.read("01 - Été Indien.flac"), t1_bytes)
+                    self.assertEqual(zf.read("02 - Nuit Étoilée.flac"), t2_bytes)
+
+                # Vérifier que le dossier temporaire est supprimé après transfert (BackgroundTask)
+                for _ in range(30):
+                    if temp_dir_ref is None or not Path(temp_dir_ref).exists():
+                        break
+                    _time.sleep(0.05)
+                self.assertFalse(Path(temp_dir_ref).exists(), "Le dossier temporaire du zip doit être nettoyé")
+
+                # 17F. PartyLock actif : guest bloqué (423), owner autorisé (200)
+                svc.update_state_from_pc({"title": "Été Indien", "partyLocked": True})
+                c_pl_g, _, _ = _http_req(
+                    f"{base}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "track", "track_id": 1, "format": "original"},
+                    headers=g_hdr,
+                )
+                self.assertEqual(c_pl_g, 423)
+                c_pl_o, _, _ = _http_req(
+                    f"{base}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "track", "track_id": 1, "format": "original"},
+                    headers=o_hdr,
+                )
+                self.assertEqual(c_pl_o, 200)
+                svc.update_state_from_pc({"title": "Été Indien", "partyLocked": False})
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 18. Transcodage MP3 320k (copie directe .mp3, conversion ffmpeg / fallback, indispo ffmpeg, révocation & expulsion)
+    # ------------------------------------------------------------------
+    def test_18_library_download_mp3_transcode_and_revocation(self):
+        import struct as _struct
+        import time as _time
+        import wave as _wave
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_dl_mp3_") as tmp:
+            tmp_path = Path(tmp)
+            alb_dir = tmp_path / "SecretMp3Root" / "Artist" / "Mix"
+            alb_dir.mkdir(parents=True, exist_ok=True)
+
+            # Piste 1 : déjà un .mp3 -> copie directe sans réencodage
+            mp3_bytes = b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 64
+            mp3_src = alb_dir / "01 - Already MP3.mp3"
+            mp3_src.write_bytes(mp3_bytes)
+
+            # Piste 2 : vrai fichier WAV PCM 44.1 kHz mono 0.25s pour conversion réelle via ffmpeg si présent
+            wav_src = alb_dir / "02 - Tone Sample.wav"
+            with _wave.open(str(wav_src), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(44100)
+                frames = b"".join(_struct.pack("<h", 0) for _ in range(11025))
+                wf.writeframes(frames)
+
+            db = SoundStashDB(tmp_path / "mp3.db")
+            db.upsert_tracks_batch([
+                {"path": str(mp3_src), "title": "Already MP3", "artist": "Artist", "album": "Mix", "duration": 10.0, "track_number": 1},
+                {"path": str(wav_src), "title": "Tone Sample", "artist": "Artist", "album": "Mix", "duration": 1.0, "track_number": 2},
+            ])
+
+            # 18A. Si ffmpeg absent -> /api/info indique false et format=mp3 renvoie 400 transcode_unavailable
+            port_noff = _find_free_port()
+            svc_noff = rc_mod.RemoteControlService(
+                port=port_noff,
+                owner_store_path=tmp_path / "owner_noff.json",
+                db=db,
+                ffmpeg_path_override="",
+            )
+            svc_noff.set_owner_pin("556677")
+            try:
+                self.assertTrue(svc_noff.start(port=port_noff)["running"])
+                base_noff = f"http://127.0.0.1:{port_noff}"
+                info_noff = json.loads(_http_req(f"{base_noff}/api/info")[1])
+                self.assertFalse(info_noff["download_transcode_available"])
+                o_tok = svc_noff.check_pin_and_issue_token("556677", "10.0.12.1")["token"]
+                c_400, b_400, _ = _http_req(
+                    f"{base_noff}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "track", "track_id": 2, "format": "mp3"},
+                    headers={"Authorization": f"Bearer {o_tok}"},
+                )
+                self.assertEqual(c_400, 400)
+                self.assertEqual(json.loads(b_400)["error"], "transcode_unavailable")
+            finally:
+                svc_noff.stop(timeout=3.0)
+
+            # 18B. Serveur principal : copie directe .mp3 sans Popen, conversion WAV->MP3 via ffmpeg (ou mock), et révocation immédiate
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
+            svc.set_owner_pin("778800")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("778800", "10.0.12.2")["token"]
+                g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.12.3", nickname="Sam")
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g_hdr = {"Authorization": f"Bearer {g_res['token']}"}
+                self.assertEqual(
+                    _http_req(f"{base}/api/guests/{g_res['session_id']}/permissions", method="PATCH", payload={"download": True}, headers=o_hdr)[0],
+                    200,
+                )
+
+                # Copie directe si déjà .mp3 (zéro appel ffmpeg Popen)
+                if svc.is_download_transcode_available():
+                    with mock.patch.object(rc_mod.subprocess, "Popen", side_effect=AssertionError("Ne doit pas réencoder un .mp3")):
+                        c_p1, b_p1, _ = _http_req(
+                            f"{base}/api/library/download/prepare",
+                            method="POST",
+                            payload={"type": "track", "track_id": 1, "format": "mp3"},
+                            headers=o_hdr,
+                        )
+                        self.assertEqual(c_p1, 200)
+                        jid1 = json.loads(b_p1)["job_id"]
+                        url1 = None
+                        for _ in range(40):
+                            jst = json.loads(_http_req(f"{base}/api/library/download/status/{jid1}", headers=o_hdr)[1])
+                            if jst["status"] == "ready":
+                                url1 = jst["download_url"]
+                                break
+                            _time.sleep(0.05)
+                        self.assertIsNotNone(url1)
+                        with urllib.request.urlopen(f"{base}{url1}", timeout=4.0) as resp:
+                            self.assertEqual(resp.read(), mp3_bytes)
+
+                    # Conversion réelle WAV -> MP3 320 kbps via ffmpeg
+                    c_p2, b_p2, _ = _http_req(
+                        f"{base}/api/library/download/prepare",
+                        method="POST",
+                        payload={"type": "track", "track_id": 2, "format": "mp3"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_p2, 200)
+                    jid2 = json.loads(b_p2)["job_id"]
+                    url2 = None
+                    for _ in range(100):
+                        jst2 = json.loads(_http_req(f"{base}/api/library/download/status/{jid2}", headers=o_hdr)[1])
+                        if jst2["status"] == "ready":
+                            url2 = jst2["download_url"]
+                            break
+                        self.assertNotEqual(jst2["status"], "error")
+                        _time.sleep(0.08)
+                    self.assertIsNotNone(url2)
+                    with urllib.request.urlopen(f"{base}{url2}", timeout=5.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.headers.get("Content-Type"), "audio/mpeg")
+                        encoded_bytes = resp.read()
+                        self.assertGreater(len(encoded_bytes), 100)
+
+                # 18C. Révocation de 'download' invalide immédiatement un ticket déjà prêt
+                c_pg, b_pg, _ = _http_req(
+                    f"{base}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "track", "track_id": 1, "format": "original"},
+                    headers=g_hdr,
+                )
+                self.assertEqual(c_pg, 200)
+                revoked_url = json.loads(b_pg)["download_url"]
+
+                self.assertEqual(
+                    _http_req(f"{base}/api/guests/{g_res['session_id']}/permissions", method="PATCH", payload={"download": False}, headers=o_hdr)[0],
+                    200,
+                )
+                c_after_rev, _, _ = _http_req(f"{base}{revoked_url}")
+                self.assertIn(c_after_rev, (403, 410))
+
+                # 18D. Réactiver download puis expulser l'invité -> ticket invalidé immédiatement
+                self.assertEqual(
+                    _http_req(f"{base}/api/guests/{g_res['session_id']}/permissions", method="PATCH", payload={"download": True}, headers=o_hdr)[0],
+                    200,
+                )
+                c_pg2, b_pg2, _ = _http_req(
+                    f"{base}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "track", "track_id": 1, "format": "original"},
+                    headers=g_hdr,
+                )
+                self.assertEqual(c_pg2, 200)
+                kicked_url = json.loads(b_pg2)["download_url"]
+                self.assertEqual(
+                    _http_req(f"{base}/api/guests/{g_res['session_id']}/kick", method="POST", payload={"remove_queued": True}, headers=o_hdr)[0],
+                    200,
+                )
+                c_after_kick, _, _ = _http_req(f"{base}{kicked_url}")
+                self.assertIn(c_after_kick, (403, 410))
             finally:
                 svc.stop(timeout=3.0)
                 db.close_all_connections()

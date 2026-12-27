@@ -3261,7 +3261,8 @@ const REMOTE_GUEST_PERM_META = [
     { key: "skip_seek", i18nKey: "remote.perms.skipSeek", fallback: "Suiv./Préc." },
     { key: "radios", i18nKey: "remote.perms.radios", fallback: "Radios" },
     { key: "ambient", i18nKey: "remote.perms.ambient", fallback: "Ambiance" },
-    { key: "queue", i18nKey: "remote.perms.queue", fallback: "File" }
+    { key: "queue", i18nKey: "remote.perms.queue", fallback: "File" },
+    { key: "download", i18nKey: "remote.perms.download", fallback: "Téléchargement" }
 ];
 
 function _formatGuestTtlRemaining(remainingSec) {
@@ -3319,9 +3320,12 @@ function renderRemoteJukeboxUI(status) {
         const xIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("x", 13) : "";
         const perms = (g.permissions && typeof g.permissions === "object") ? g.permissions : {};
         const permChips = REMOTE_GUEST_PERM_META.map((pm) => {
-            const on = Boolean(perms[pm.key] !== false);
+            const on = pm.key === "download" ? Boolean(perms[pm.key] === true) : Boolean(perms[pm.key] !== false);
             const lbl = _fwTr(pm.i18nKey, pm.fallback);
-            return `<button type="button" class="remote-perm-chip${on ? " is-on" : ""}" data-session-id="${esc(g.session_id)}" data-perm-key="${pm.key}" data-perm-val="${on ? "1" : "0"}" aria-pressed="${on ? "true" : "false"}">${esc(lbl)}</button>`;
+            const dlIco = (pm.key === "download" && typeof window.getUiIconSvg === "function")
+                ? `${window.getUiIconSvg("import", 11)} `
+                : "";
+            return `<button type="button" class="remote-perm-chip${on ? " is-on" : ""}" data-session-id="${esc(g.session_id)}" data-perm-key="${pm.key}" data-perm-val="${on ? "1" : "0"}" aria-pressed="${on ? "true" : "false"}">${dlIco}${esc(lbl)}</button>`;
         }).join("");
 
         row.innerHTML = `

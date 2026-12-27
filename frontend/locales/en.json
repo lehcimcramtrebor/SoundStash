@@ -4064,6 +4064,12 @@
     "remote.perms.skipSeek": "Skip/Seek",
     "remote.perms.radios": "Radios",
     "remote.perms.ambient": "Ambient",
-    "remote.perms.queue": "Queue"
+    "remote.perms.queue": "Queue",
+    "remote.perms.download": "Download",
+    "remote.download.modeLabel": "Download Mode",
+    "remote.download.formatOriginal": "Original",
+    "remote.download.formatMp3": "MP3 320k",
+    "remote.download.saveFileBtn": "Save file",
+    "remote.download.iosHint": "On iPhone/iPad, files save to the Files app (Downloads). Use VLC to play a full album back-to-back."
   }
 }
