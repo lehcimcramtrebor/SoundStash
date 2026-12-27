@@ -41,6 +41,9 @@ function switchSettingsSubtab(subtabId) {
     });
     if (subtabId === "subtab-maintenance") {
         if (typeof refreshLogsInfo === "function") refreshLogsInfo();
+        if (window.DoctorAndBackupUI && typeof window.DoctorAndBackupUI.init === "function") {
+            window.DoctorAndBackupUI.init();
+        }
     }
 }
 

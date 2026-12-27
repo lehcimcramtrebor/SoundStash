@@ -19,6 +19,7 @@ from backend.loudness_analyzer import loudness_analyzer
 from backend.remote_control import remote_control_service
 from backend.radio_manager import init_stations_cache_worker, radio_manager
 from backend.routers import (
+    doctor_backup_router,
     exporter_router,
     library_collection_router,
     playlists_stats_router,
@@ -177,6 +178,7 @@ app.include_router(playlists_stats_router.router)
 app.include_router(radio_router.router)
 app.include_router(remote_router.router)
 app.include_router(exporter_router.router)
+app.include_router(doctor_backup_router.router)
 
 
 @app.websocket("/ws/logs")

@@ -718,6 +718,101 @@
                             <div id="audit-summary-container" style="display: none; margin-bottom: 8px;"></div>
                         </div>
 
+                        <!-- Docteur de bibliothèque (v8.0) -->
+                        <div class="settings-section-card" id="card-library-doctor">
+                            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 8px;">
+                                <h3 class="settings-card-title" style="margin-bottom: 0; display: inline-flex; align-items: center; gap: 8px;">
+                                    <span data-ui-icon="activity" data-ui-icon-size="18" style="display: inline-flex;"></span>
+                                    <span data-i18n="doctor.cardTitle">Docteur de bibliothèque</span>
+                                </h3>
+                                <button type="button" id="btn-doctor-scan" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;">
+                                    <span data-ui-icon="search" data-ui-icon-size="15" style="display: inline-flex;"></span>
+                                    <span data-i18n="doctor.scanBtn">Lancer le diagnostic</span>
+                                </button>
+                            </div>
+                            <p class="text-muted" style="font-size: 0.82rem; margin-top: 0; margin-bottom: 12px;" data-i18n="doctor.cardHint">
+                                Détecte les doublons exacts (SHA-256) et probables, les fichiers à faible bitrate et les pistes corrompues ou manquantes. Aucune suppression automatique.
+                            </p>
+                            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 14px; margin-bottom: 12px;">
+                                <label style="display: inline-flex; align-items: center; gap: 8px; font-size: 0.83rem; color: var(--text);">
+                                    <span data-i18n="doctor.bitrateThresholdLabel">Seuil faible bitrate :</span>
+                                    <select id="doctor-bitrate-select" class="form-control" style="width: auto; padding: 4px 10px; font-size: 0.83rem;">
+                                        <option value="96">96 kbps</option>
+                                        <option value="128" selected>128 kbps</option>
+                                        <option value="192">192 kbps</option>
+                                    </select>
+                                </label>
+                                <label class="checkbox-label" style="margin: 0; font-size: 0.83rem;">
+                                    <input type="checkbox" id="doctor-deep-check">
+                                    <span data-i18n="doctor.deepCheckLabel">Vérification approfondie (ffprobe)</span>
+                                </label>
+                            </div>
+
+                            <div id="doctor-summary-grid" style="display: none; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 8px; margin-bottom: 12px;">
+                                <div style="padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-hover, rgba(255,255,255,0.04));">
+                                    <div style="font-size: 0.74rem; color: var(--text-muted);" data-i18n="doctor.catExact">Doublons exacts</div>
+                                    <div id="doctor-count-exact" style="font-size: 1.1rem; font-weight: 700; color: var(--text);">0</div>
+                                </div>
+                                <div style="padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-hover, rgba(255,255,255,0.04));">
+                                    <div style="font-size: 0.74rem; color: var(--text-muted);" data-i18n="doctor.catProbable">Doublons probables</div>
+                                    <div id="doctor-count-probable" style="font-size: 1.1rem; font-weight: 700; color: var(--text);">0</div>
+                                </div>
+                                <div style="padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-hover, rgba(255,255,255,0.04));">
+                                    <div style="font-size: 0.74rem; color: var(--text-muted);" data-i18n="doctor.catLowBitrate">Faible bitrate</div>
+                                    <div id="doctor-count-low-bitrate" style="font-size: 1.1rem; font-weight: 700; color: var(--text);">0</div>
+                                </div>
+                                <div style="padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-hover, rgba(255,255,255,0.04));">
+                                    <div style="font-size: 0.74rem; color: var(--text-muted);" data-i18n="doctor.catCorrupted">Corrompus</div>
+                                    <div id="doctor-count-corrupted" style="font-size: 1.1rem; font-weight: 700; color: var(--text);">0</div>
+                                </div>
+                            </div>
+
+                            <div id="doctor-action-bar" style="display: none; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-hover, rgba(255,255,255,0.04));">
+                                <span id="doctor-selected-count" class="text-muted" style="font-size: 0.82rem;">0 piste(s) sélectionnée(s)</span>
+                                <button type="button" id="btn-doctor-quarantine" class="btn btn-secondary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <span data-ui-icon="shield" data-ui-icon-size="14" style="display: inline-flex;"></span>
+                                    <span data-i18n="doctor.quarantineBtn">Mettre en quarantaine la sélection</span>
+                                </button>
+                            </div>
+
+                            <div id="doctor-results-container"></div>
+                        </div>
+
+                        <!-- Sauvegarde & Restauration du profil (.zip) (v8.0) -->
+                        <div class="settings-section-card" id="card-profile-backup">
+                            <h3 class="settings-card-title" style="display: inline-flex; align-items: center; gap: 8px;">
+                                <span data-ui-icon="box" data-ui-icon-size="18" style="display: inline-flex;"></span>
+                                <span data-i18n="backup.cardTitle">Sauvegarde &amp; Restauration du profil (.zip)</span>
+                            </h3>
+                            <p class="text-muted" style="font-size: 0.82rem; margin-top: 0; margin-bottom: 12px;" data-i18n="backup.cardHint">
+                                Archive portable incluant vos réglages (sans cookies ni secrets), playlists, statistiques, radios et profils USB. Un instantané de sécurité est toujours créé avant restauration.
+                            </p>
+                            <div style="display: flex; flex-direction: column; gap: 10px;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-hover, rgba(255,255,255,0.04));">
+                                    <label class="checkbox-label" style="margin: 0; font-size: 0.83rem;">
+                                        <input type="checkbox" id="backup-include-lufs">
+                                        <span data-i18n="backup.includeLufsLabel">Inclure le cache ReplayGain / LUFS</span>
+                                    </label>
+                                    <button type="button" id="btn-backup-export" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;">
+                                        <span data-ui-icon="export" data-ui-icon-size="15" style="display: inline-flex;"></span>
+                                        <span data-i18n="backup.exportBtn">Exporter mon profil (.zip)</span>
+                                    </button>
+                                </div>
+                                <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-hover, rgba(255,255,255,0.04));">
+                                    <label class="checkbox-label" style="margin: 0; font-size: 0.83rem;">
+                                        <input type="checkbox" id="backup-preserve-library-path" checked>
+                                        <span data-i18n="backup.preserveLibraryPathLabel">Conserver le dossier bibliothèque actuel</span>
+                                    </label>
+                                    <input type="file" id="backup-restore-file-input" accept=".zip,application/zip" style="display: none;">
+                                    <button type="button" id="btn-backup-restore" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px;">
+                                        <span data-ui-icon="import" data-ui-icon-size="15" style="display: inline-flex;"></span>
+                                        <span data-i18n="backup.restoreBtn">Restaurer depuis une archive (.zip)</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div id="backup-status-box" style="display: none; margin-top: 10px; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); font-size: 0.83rem; color: var(--text);"></div>
+                        </div>
+
                         <div class="settings-section-card">
                             <h3 class="settings-card-title">
                                 <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>

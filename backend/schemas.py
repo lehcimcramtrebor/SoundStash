@@ -401,3 +401,18 @@ class LocalMixNextRequest(BaseModel):
     same_decade_only: bool = False
     artist_window: int = 5
     rng_seed: Optional[int] = None
+
+
+class DoctorScanRequest(BaseModel):
+    low_bitrate_kbps: int = 128
+    deep_check: bool = False
+
+
+class DoctorActionRequest(BaseModel):
+    paths: List[str] = []
+    mode: str = "quarantine"  # "quarantine" | "delete"
+
+
+class BackupExportRequest(BaseModel):
+    include_loudness_cache: bool = False
+    output_path: Optional[str] = None

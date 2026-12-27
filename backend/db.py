@@ -819,6 +819,113 @@ class SoundStashDB:
             "pending": max(0, total - analyzed),
         }
 
+    def get_all_loudness_entries(self) -> Dict[str, Dict[str, float]]:
+        """Retourne un dictionnaire {path: {'lufs': ..., 'gain_db': ...}} pour les pistes analysées."""
+        conn = self.get_connection()
+        rows = conn.execute(
+            "SELECT path, lufs, gain_db FROM tracks WHERE lufs IS NOT NULL"
+        ).fetchall()
+        out: Dict[str, Dict[str, float]] = {}
+        for r in rows:
+            entry: Dict[str, float] = {"lufs": float(r["lufs"])}
+            if r["gain_db"] is not None:
+                entry["gain_db"] = float(r["gain_db"])
+            out[str(r["path"])] = entry
+        return out
+
+    # ------------------------------------------------------------------
+    # Opérations Docteur de bibliothèque (audio_hash & diagnostic — v8.0)
+    # ------------------------------------------------------------------
+
+    def update_track_hash(self, path: Path | str, audio_hash: Optional[str]) -> bool:
+        """Met à jour l'empreinte SHA-256 (`audio_hash`) d'une piste dans SQLite."""
+        norm_path = normalize_db_path(path)
+        if not norm_path:
+            return False
+        hash_val = str(audio_hash).strip() if audio_hash else None
+
+        def _op(conn: sqlite3.Connection) -> bool:
+            cur = conn.execute(
+                "UPDATE tracks SET audio_hash = ? WHERE path = ?",
+                (hash_val, norm_path),
+            )
+            if cur.rowcount and cur.rowcount > 0:
+                return True
+            cur2 = conn.execute(
+                "UPDATE tracks SET audio_hash = ? WHERE path = ? COLLATE NOCASE",
+                (hash_val, norm_path),
+            )
+            return bool(cur2.rowcount and cur2.rowcount > 0)
+
+        return bool(self._run_write_tx(_op))
+
+    def update_track_hashes_batch(self, pairs: Sequence[Tuple[Path | str, Optional[str]]]) -> int:
+        """Met à jour en lot les empreintes `audio_hash` dans une transaction unique."""
+        normalized: List[Tuple[Optional[str], str]] = []
+        for raw_path, raw_hash in pairs:
+            norm_path = normalize_db_path(raw_path)
+            if not norm_path:
+                continue
+            hash_val = str(raw_hash).strip() if raw_hash else None
+            normalized.append((hash_val, norm_path))
+        if not normalized:
+            return 0
+
+        def _op(conn: sqlite3.Connection) -> int:
+            updated = 0
+            for hash_val, norm_path in normalized:
+                cur = conn.execute(
+                    "UPDATE tracks SET audio_hash = ? WHERE path = ?",
+                    (hash_val, norm_path),
+                )
+                if cur.rowcount and cur.rowcount > 0:
+                    updated += cur.rowcount
+                else:
+                    cur2 = conn.execute(
+                        "UPDATE tracks SET audio_hash = ? WHERE path = ? COLLATE NOCASE",
+                        (hash_val, norm_path),
+                    )
+                    if cur2.rowcount and cur2.rowcount > 0:
+                        updated += cur2.rowcount
+            return updated
+
+        return int(self._run_write_tx(_op))
+
+    def get_tracks_for_doctor(self) -> List[Dict[str, Any]]:
+        """Retourne toutes les pistes avec leurs champs techniques utiles au Docteur de bibliothèque."""
+        conn = self.get_connection()
+        rows = conn.execute(
+            """
+            SELECT path, title, artist, album, album_artist, genre, year,
+                   track_number, disc_number, duration, bitrate, sample_rate,
+                   file_size, mtime, folder_path, cover_path, lufs, gain_db,
+                   audio_hash, extra_json
+            FROM tracks
+            ORDER BY folder_path COLLATE NOCASE, path COLLATE NOCASE
+            """
+        ).fetchall()
+        return [_row_to_track_dict(r) for r in rows]
+
+    def delete_tracks_by_paths(self, paths: Sequence[Path | str]) -> int:
+        """Supprime explicitement une liste de pistes par leur chemin normalisé."""
+        norm_paths = [normalize_db_path(p) for p in paths if normalize_db_path(p)]
+        if not norm_paths:
+            return 0
+
+        def _op(conn: sqlite3.Connection) -> int:
+            deleted = 0
+            for i in range(0, len(norm_paths), 500):
+                chunk = norm_paths[i : i + 500]
+                placeholders = ",".join("?" for _ in chunk)
+                cur = conn.execute(
+                    f"DELETE FROM tracks WHERE path IN ({placeholders})",
+                    chunk,
+                )
+                deleted += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+            return deleted
+
+        return int(self._run_write_tx(_op))
+
     # ------------------------------------------------------------------
     # Opérations Profils USB (usb_profiles — v8.0)
     # ------------------------------------------------------------------
@@ -1393,6 +1500,36 @@ def get_tracks_missing_loudness(
 
 def get_loudness_stats(db: Optional[SoundStashDB] = None) -> Dict[str, int]:
     return (db or get_db()).get_loudness_stats()
+
+
+def get_all_loudness_entries(db: Optional[SoundStashDB] = None) -> Dict[str, Dict[str, float]]:
+    return (db or get_db()).get_all_loudness_entries()
+
+
+def update_track_hash(
+    path: Path | str,
+    audio_hash: Optional[str],
+    db: Optional[SoundStashDB] = None,
+) -> bool:
+    return (db or get_db()).update_track_hash(path, audio_hash)
+
+
+def update_track_hashes_batch(
+    pairs: Sequence[Tuple[Path | str, Optional[str]]],
+    db: Optional[SoundStashDB] = None,
+) -> int:
+    return (db or get_db()).update_track_hashes_batch(pairs)
+
+
+def get_tracks_for_doctor(db: Optional[SoundStashDB] = None) -> List[Dict[str, Any]]:
+    return (db or get_db()).get_tracks_for_doctor()
+
+
+def delete_tracks_by_paths(
+    paths: Sequence[Path | str],
+    db: Optional[SoundStashDB] = None,
+) -> int:
+    return (db or get_db()).delete_tracks_by_paths(paths)
 
 
 def list_usb_profiles(db: Optional[SoundStashDB] = None) -> List[Dict[str, Any]]:
