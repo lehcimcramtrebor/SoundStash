@@ -3884,6 +3884,8 @@
     "audio.lufs.target18": "-18 LUFS (Hi-Fi / ReplayGain)",
     "audio.lufs.scanStart": "Start analysis",
     "audio.lufs.scanStop": "Stop analysis",
+    "audio.lufs.scanHintTitle": "Analysis can take a long time on a large collection, but runs in the background without interrupting playback and can be stopped or resumed at any time.",
+    "audio.lufs.scanDurationHint": "On a large collection, the first analysis can take a long time (tens of minutes or more). It runs in the background without interrupting playback, skips already measured tracks (incremental), and can be stopped and resumed at any time.",
     "audio.lufs.progressIdle": "0 / 0 tracks analyzed",
     "audio.lufs.progressPattern": "{analyzed} / {total} tracks analyzed",
     "audio.lufs.scanStartedToast": "Background ReplayGain / LUFS analysis started.",
