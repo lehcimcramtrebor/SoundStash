@@ -5,6 +5,7 @@ const http = require('http');
 const net = require('net');
 const { spawn, exec } = require('child_process');
 const youtubeAuth = require('./youtube_auth');
+const { createTrayAndMiniPlayerController } = require('./electron_tray_mini');
 
 // Définir l'identité de l'application
 app.name = 'SoundStash';
@@ -583,252 +584,46 @@ function saveWindowState() {
     }
 }
 
-// Données d'état multimédia partagées (pour barre des tâches & tray)
-let currentMediaState = {
-    isPlaying: false,
-    isRadio: false,
-    title: '',
-    artist: '',
-    album: ''
-};
-
-// Icônes miniatures pour la barre des tâches Windows (Prev, Play, Pause, Next)
-const THUMBAR_ICONS = {
-    play: nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAZ0lEQVR4nO2VMQ7AMAgDcdT/f5kuZSw1Jok65Gbk002YHX6Nu3t3Y6yWDObIH5YJAkVSEig1ZUHASmQBW9MSBJlkiiCruWwSALCsAC/j7QIkw+0CEONSAchhqQDFcboAwvC2f3CwL26OZzgL+gJedQAAAABJRU5ErkJggg=='),
-    pause: nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAOUlEQVR4nO3QMQoAIAxD0aT3v3OdnEQiiLj8t6ZQ+BJ+827o7l6ObZ/uU+mx4kFCoohEEYkiEkHXBurxCCKR/4LVAAAAAElFTkSuQmCC'),
-    prev: nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAa0lEQVR4nO2UwQ6AMAxCwfj/v4wnEw+aQLueHMclg712LbD1T+khBHfezo9VD8KHzinjNoHM8sUECvoSEyg0twlUMLYJ1DC3AkhyNOAOqQZFTWYhJJ4DhjTlQaMZ0tpFNGiWLDs2f9oWRnUBYZAsH7LcW0cAAAAASUVORK5CYII='),
-    next: nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAAZUlEQVR4nO2PQQrAIAwEXen/v5ziIRdBm90oCHWukR2nlMt/MTNj3jr9ra6SjJgKGqOfLRM4qiQsUGsogcNIJAFTIwucL0laAACz+7NrOFWA4DhdAGKYLoAwHiqAOBwqyI5fzuAFuT44B0vrjIgAAAAASUVORK5CYII=')
-};
+// Contrôleur natif Windows v8.0 : System Tray, Thumbar (bitmaps RGBA) & Mini-lecteur flottant
+const trayMini = createTrayAndMiniPlayerController({
+    BrowserWindow,
+    Menu,
+    Tray,
+    nativeImage,
+    screen,
+    ipcMain,
+    getMainWindow: () => mainWindow,
+    getServerPort: () => serverPort,
+    getAppIconPath: () => getAppIconPath(),
+    getEffectiveLang: () => getEffectiveLang(),
+    getUserDataPath: () => app.getPath('userData'),
+    onRequestQuit: () => checkAndQuit(),
+    onSettingsChanged: (settings) => {
+        if (settings && typeof settings.minimizeToTray === 'boolean') {
+            updateAppConfigField('minimize_to_tray', settings.minimizeToTray);
+        }
+        if (settings && (settings.lang === 'auto' || settings.lang === 'fr' || settings.lang === 'en')) {
+            updateAppConfigField('language', settings.lang);
+        }
+    }
+});
+trayMini.registerIpcHandlers();
 
 function updateThumbarButtons(isPlaying) {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (process.platform !== 'win32') return;
-
-    const isEn = getEffectiveLang() === 'en';
-    const isRadio = Boolean(currentMediaState.isRadio);
-    try {
-        if (isRadio) {
-            mainWindow.setThumbarButtons([
-                {
-                    tooltip: isEn ? 'Rewind 15 seconds (Timeshift)' : 'Reculer de 15 secondes (Direct)',
-                    icon: THUMBAR_ICONS.prev,
-                    click() {
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('media-action', 'radio-rewind');
-                        }
-                    }
-                },
-                {
-                    tooltip: isPlaying ? (isEn ? 'Pause live stream' : 'Mettre en pause le direct') : (isEn ? 'Resume live stream' : 'Reprendre le direct'),
-                    icon: isPlaying ? THUMBAR_ICONS.pause : THUMBAR_ICONS.play,
-                    click() {
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('media-action', 'play-pause');
-                        }
-                    }
-                },
-                {
-                    tooltip: isEn ? 'Jump to Live stream' : 'Revenir au direct (Temps réel)',
-                    icon: THUMBAR_ICONS.next,
-                    click() {
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('media-action', 'radio-live');
-                        }
-                    }
-                }
-            ]);
-        } else {
-            mainWindow.setThumbarButtons([
-                {
-                    tooltip: isEn ? 'Previous track' : 'Piste précédente',
-                    icon: THUMBAR_ICONS.prev,
-                    click() {
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('media-action', 'prev');
-                        }
-                    }
-                },
-                {
-                    tooltip: isPlaying ? (isEn ? 'Pause' : 'Mettre en pause') : (isEn ? 'Play' : 'Lire'),
-                    icon: isPlaying ? THUMBAR_ICONS.pause : THUMBAR_ICONS.play,
-                    click() {
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('media-action', 'play-pause');
-                        }
-                    }
-                },
-                {
-                    tooltip: isEn ? 'Next track' : 'Piste suivante',
-                    icon: THUMBAR_ICONS.next,
-                    click() {
-                        if (mainWindow && !mainWindow.isDestroyed()) {
-                            mainWindow.webContents.send('media-action', 'next');
-                        }
-                    }
-                }
-            ]);
-        }
-    } catch (e) {
-        console.warn('[Electron] setThumbarButtons error:', e.message);
-    }
+    trayMini.updateThumbarButtons(isPlaying);
 }
 
-let tray = null;
-
 function createTray() {
-    if (tray) return;
-    const iconPath = getAppIconPath();
-    if (!iconPath) return;
-
-    try {
-        tray = new Tray(iconPath);
-        tray.setToolTip('SoundStash by Helmicretro');
-
-        const toggleWindow = () => {
-            if (!mainWindow || mainWindow.isDestroyed()) return;
-            if (mainWindow.isVisible()) {
-                mainWindow.hide();
-            } else {
-                if (mainWindow.isMinimized()) mainWindow.restore();
-                mainWindow.show();
-                mainWindow.focus();
-            }
-            updateTrayMenu();
-        };
-
-        tray.on('click', toggleWindow);
-        tray.on('double-click', toggleWindow);
-
-        updateTrayMenu();
-    } catch (e) {
-        console.warn('[Electron] Erreur création Tray:', e.message);
-    }
+    const cfg = getAppConfig();
+    trayMini.setTraySettings({
+        minimizeToTray: Boolean(cfg.minimize_to_tray === true),
+        lang: cfg.language || 'auto'
+    });
+    trayMini.createTray();
 }
 
 function updateTrayMenu() {
-    if (!tray) return;
-
-    const isEn = getEffectiveLang() === 'en';
-    const isPlaying = currentMediaState.isPlaying;
-    const isRadio = Boolean(currentMediaState.isRadio);
-    const isVisible = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible();
-    const trackIcon = isRadio ? '📻' : '🎵';
-    const trackLabel = currentMediaState.title
-        ? `${trackIcon} ${currentMediaState.title}${currentMediaState.artist ? ' — ' + currentMediaState.artist : ''}`
-        : (isEn ? (isRadio ? '📻 Live Radio' : '🎵 No track playing') : (isRadio ? '📻 Radio Web en direct' : '🎵 Aucun morceau en cours'));
-
-    // Mettre à jour l'infobulle (tooltip) près de l'horloge
-    if (currentMediaState.title) {
-        tray.setToolTip(`SoundStash: ${currentMediaState.title}${currentMediaState.artist ? ' - ' + currentMediaState.artist : ''}`);
-    } else {
-        tray.setToolTip('SoundStash by Helmicretro');
-    }
-
-    const menuItems = [
-        { label: trackLabel, enabled: false },
-        { type: 'separator' }
-    ];
-
-    if (isRadio) {
-        menuItems.push(
-            {
-                label: isPlaying ? (isEn ? '⏸ Pause live stream' : '⏸ Mettre en pause le direct') : (isEn ? '▶ Resume live stream' : '▶ Reprendre le direct'),
-                click: () => {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        currentMediaState.isPlaying = !currentMediaState.isPlaying;
-                        updateTrayMenu();
-                        updateThumbarButtons(currentMediaState.isPlaying);
-                        mainWindow.webContents.send('media-action', 'play-pause');
-                    }
-                }
-            },
-            {
-                label: isEn ? '⏪ Rewind 15 seconds' : '⏪ Reculer de 15s (Direct)',
-                click: () => {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        mainWindow.webContents.send('media-action', 'radio-rewind');
-                    }
-                }
-            },
-            {
-                label: isEn ? '🔴 Jump to Live' : '🔴 Revenir au direct',
-                click: () => {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        mainWindow.webContents.send('media-action', 'radio-live');
-                    }
-                }
-            }
-        );
-    } else {
-        menuItems.push(
-            {
-                label: isPlaying ? (isEn ? '⏸ Pause' : '⏸ Mettre en pause') : (isEn ? '▶ Play' : '▶ Lire'),
-                click: () => {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        currentMediaState.isPlaying = !currentMediaState.isPlaying;
-                        updateTrayMenu();
-                        updateThumbarButtons(currentMediaState.isPlaying);
-                        mainWindow.webContents.send('media-action', 'play-pause');
-                    }
-                }
-            },
-            {
-                label: isEn ? '⏮ Previous track' : '⏮ Piste précédente',
-                click: () => {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        mainWindow.webContents.send('media-action', 'prev');
-                    }
-                }
-            },
-            {
-                label: isEn ? '⏭ Next track' : '⏭ Piste suivante',
-                click: () => {
-                    if (mainWindow && !mainWindow.isDestroyed()) {
-                        mainWindow.webContents.send('media-action', 'next');
-                    }
-                }
-            }
-        );
-    }
-
-    menuItems.push(
-        { type: 'separator' },
-        {
-            label: isVisible ? (isEn ? '👁 Hide window' : '👁 Masquer la fenêtre') : (isEn ? '👁 Show SoundStash' : '👁 Afficher SoundStash'),
-            click: () => {
-                if (!mainWindow || mainWindow.isDestroyed()) return;
-                if (mainWindow.isVisible()) {
-                    mainWindow.hide();
-                } else {
-                    if (mainWindow.isMinimized()) mainWindow.restore();
-                    mainWindow.show();
-                    mainWindow.focus();
-                }
-                updateTrayMenu();
-            }
-        },
-        {
-            label: isEn ? '⚙ Settings' : '⚙ Paramètres',
-            click: () => {
-                if (!mainWindow || mainWindow.isDestroyed()) return;
-                if (mainWindow.isMinimized()) mainWindow.restore();
-                mainWindow.show();
-                mainWindow.focus();
-                mainWindow.webContents.send('navigate-to-tab', 'tab-settings');
-                updateTrayMenu();
-            }
-        },
-        { type: 'separator' },
-        {
-            label: isEn ? '✕ Quit SoundStash' : '✕ Quitter SoundStash',
-            click: () => {
-                checkAndQuit();
-            }
-        }
-    );
-
-    const contextMenu = Menu.buildFromTemplate(menuItems);
-    tray.setContextMenu(contextMenu);
+    trayMini.updateTrayMenu();
 }
 
 // Fonction centrale pour fermer proprement l'application
@@ -842,10 +637,7 @@ function doQuit() {
         displayWakeLockId = null;
     }
     killPythonServer();
-    if (tray) {
-        tray.destroy();
-        tray = null;
-    }
+    trayMini.destroyAll();
     app.quit();
 }
 
@@ -916,9 +708,7 @@ ipcMain.on('mark-tray-notice-seen', () => {
 ipcMain.on('set-app-language', (event, lang) => {
     const clean = String(lang || 'auto').trim().toLowerCase();
     if (clean === 'auto' || clean === 'fr' || clean === 'en') {
-        updateAppConfigField('language', clean);
-        updateThumbarButtons(currentMediaState.isPlaying);
-        updateTrayMenu();
+        trayMini.setTraySettings({ lang: clean });
     }
 });
 
@@ -952,11 +742,8 @@ ipcMain.handle('install-update', async (event, installerPath) => {
     // 3. Fermer le backend Python pour libérer TOUS les fichiers du répertoire SoundStash
     killPythonServer();
 
-    // 4. Détruire le Systray
-    if (tray) {
-        try { tray.destroy(); } catch (e) {}
-        tray = null;
-    }
+    // 4. Détruire le Systray et le Mini-lecteur
+    trayMini.destroyAll();
 
     // 5. Lancer l'installeur Windows de manière 100% autonome et détachée
     try {
@@ -1056,15 +843,7 @@ ipcMain.handle('yt-auth:clear-session', async () => {
 // Handler IPC pour mise à jour de l'état multimédia depuis le frontend
 ipcMain.on('playback-state-changed', (event, state) => {
     if (!state) return;
-    currentMediaState = {
-        isPlaying: Boolean(state.isPlaying),
-        isRadio: Boolean(state.isRadio),
-        title: state.title || '',
-        artist: state.artist || '',
-        album: state.album || ''
-    };
-    updateThumbarButtons(currentMediaState.isPlaying);
-    updateTrayMenu();
+    trayMini.updatePlaybackState(state);
 });
 
 // Créer la fenêtre principale Electron
@@ -1162,7 +941,7 @@ function createMainWindow(port) {
         }
     });
 
-    // Fermeture avec la croix rouge (✕) : affichage de la modale de confirmation avec alternative Systray
+    // Fermeture avec la croix rouge (✕) : réduction directe dans le Tray si minimize_to_tray est actif, sinon modale
     mainWindow.on('close', (event) => {
         if (isQuitting) {
             clearTimeout(saveTimeout);
@@ -1173,6 +952,12 @@ function createMainWindow(port) {
         event.preventDefault();
         clearTimeout(saveTimeout);
         saveWindowState();
+
+        if (trayMini.getTraySettings().minimizeToTray) {
+            mainWindow.hide();
+            trayMini.updateTrayMenu();
+            return;
+        }
 
         if (mainWindow.isMinimized()) mainWindow.restore();
         mainWindow.show();
@@ -1379,19 +1164,14 @@ powerMonitor.on('resume', async () => {
 
 app.on('window-all-closed', () => {
     killPythonServer();
-    if (tray) {
-        tray.destroy();
-        tray = null;
-    }
+    trayMini.destroyAll();
     if (process.platform !== 'darwin') {
         app.quit();
     }
 });
 
 app.on('before-quit', () => {
+    isQuitting = true;
     killPythonServer();
-    if (tray) {
-        tray.destroy();
-        tray = null;
-    }
+    trayMini.destroyAll();
 });

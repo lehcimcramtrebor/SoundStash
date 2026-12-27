@@ -3896,6 +3896,12 @@
     "lyrics.badgeSynced": "Synced",
     "lyrics.badgeStatic": "Static",
     "lyrics.emptyTitle": "No local lyrics available",
-    "lyrics.emptyHint": "Place a matching .lrc file next to the track or embed lyrics tags (ID3, FLAC, M4A)."
+    "lyrics.emptyHint": "Place a matching .lrc file next to the track or embed lyrics tags (ID3, FLAC, M4A).",
+    "miniPlayer.toggleBtnTitle": "Open / close floating Mini-Player",
+    "miniPlayer.restoreWindow": "Restore main window",
+    "miniPlayer.closeWindow": "Close mini-player",
+    "miniPlayer.partyLockBlocked": "Party Lock active: unlock to control playback.",
+    "tray.minimizeToTrayDirect": "Minimize to notification area on close",
+    "tray.minimizeToTrayDirectHint": "Hides the window directly to the Windows system tray when clicking close (use Quit from the tray icon to exit)."
   }
 }

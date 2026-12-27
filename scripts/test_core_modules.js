@@ -1,10 +1,11 @@
-const { app, BrowserWindow, ipcMain, session } = require('electron');
+const { app, BrowserWindow, ipcMain, session, nativeImage } = require('electron');
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const http = require('http');
 const youtubeAuth = require('../youtube_auth');
+const { createThumbarBitmap, buildThumbarIcons } = require('../electron_tray_mini');
 
 const PORT = 8031;
 
@@ -92,6 +93,33 @@ app.whenReady().then(async () => {
         ipcMain.handle('yt-auth:clear-session', async () => {
             return youtubeAuth.clearYouTubeSession({ electron: { app, session } });
         });
+        ipcMain.handle('tray:set-settings', (ev, opts) => ({
+            minimizeToTray: Boolean(opts && opts.minimizeToTray),
+            lang: (opts && opts.lang) || 'auto'
+        }));
+        ipcMain.handle('mini-player:toggle', () => ({ open: true }));
+        ipcMain.handle('mini-player:close', () => ({ open: false }));
+        ipcMain.handle('window:show-main', () => ({ shown: true }));
+
+        // Vérification directe côté Main de la génération des bitmaps RGBA pour setThumbarButtons
+        let thumbarCheck = { ok: false, sizes: {} };
+        try {
+            const icons = buildThumbarIcons(nativeImage);
+            const kinds = ['play', 'pause', 'prev', 'next'];
+            let allValid = true;
+            for (const k of kinds) {
+                const raw = createThumbarBitmap(k, 24);
+                const img = icons[k];
+                const sz = img ? img.getSize() : { width: 0, height: 0 };
+                thumbarCheck.sizes[k] = `${sz.width}x${sz.height}`;
+                if (!raw || raw.buffer.length !== 24 * 24 * 4 || !img || img.isEmpty() || sz.width !== 24 || sz.height !== 24) {
+                    allValid = false;
+                }
+            }
+            thumbarCheck.ok = allValid;
+        } catch (tbErr) {
+            thumbarCheck.error = tbErr.message;
+        }
 
         const win = new BrowserWindow({
             width: 1280,
@@ -113,6 +141,7 @@ app.whenReady().then(async () => {
         });
 
         await win.loadURL(`http://127.0.0.1:${PORT}/`);
+        await win.webContents.executeJavaScript(`window.__TEST_THUMBAR_CHECK__ = ${JSON.stringify(thumbarCheck)};`);
         // Attendre l'initialisation du DOM et des composants
         const testsDir = path.join(__dirname, 'tests_electron');
         const testFiles = fs.readdirSync(testsDir)

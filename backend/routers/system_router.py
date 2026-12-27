@@ -67,6 +67,7 @@ async def get_configuration():
         },
         "cooldown_album": config.cooldown_album,
         "cooldown_single": config.cooldown_single,
+        "minimize_to_tray": getattr(config, "minimize_to_tray", False),
         "minimize_to_tray_on_close": config.minimize_to_tray_on_close,
         "minimize_to_tray_on_minimize": config.minimize_to_tray_on_minimize,
         "has_seen_tray_notice": config.has_seen_tray_notice,
@@ -120,6 +121,8 @@ async def update_configuration(req: UpdateConfigRequest):
         config.cooldown_album = max(0, req.cooldown_album)
     if req.cooldown_single is not None:
         config.cooldown_single = max(0, req.cooldown_single)
+    if req.minimize_to_tray is not None:
+        config.minimize_to_tray = bool(req.minimize_to_tray)
     if req.minimize_to_tray_on_close is not None:
         config.minimize_to_tray_on_close = req.minimize_to_tray_on_close
     if req.minimize_to_tray_on_minimize is not None:

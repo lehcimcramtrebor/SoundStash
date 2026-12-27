@@ -359,6 +359,9 @@ const AudioPlayer = {
             if (window.LyricsViewer && typeof window.LyricsViewer.syncTime === "function" && this.audio) {
                 window.LyricsViewer.syncTime(this.audio.currentTime);
             }
+            if (window.MiniPlayerBridge && typeof window.MiniPlayerBridge.pushState === "function") {
+                window.MiniPlayerBridge.pushState(false);
+            }
             if (this.isSeeking) return;
             this.updateProgressUI();
         });
@@ -2033,8 +2036,10 @@ const AudioPlayer = {
             }
         }
 
-        // 2. Synchronisation Electron (Boutons miniatures barre des tâches & System Tray)
-        if (window.electronAPI && window.electronAPI.updatePlaybackState) {
+        // 2. Synchronisation Electron (Boutons miniatures barre des tâches, System Tray & Mini-lecteur)
+        if (window.MiniPlayerBridge && typeof window.MiniPlayerBridge.pushState === "function") {
+            window.MiniPlayerBridge.pushState(true);
+        } else if (window.electronAPI && window.electronAPI.updatePlaybackState) {
             window.electronAPI.updatePlaybackState({
                 isPlaying: this.isPlaying,
                 isRadio: isRadio,

@@ -332,6 +332,7 @@ function setupSettings() {
         const pattern = document.getElementById("cfg-naming-pattern").value;
         const delTemp = document.getElementById("cfg-delete-temp").checked;
         const minToTray = document.getElementById("cfg-minimize-to-tray") ? document.getElementById("cfg-minimize-to-tray").checked : true;
+        const minToTrayDirect = document.getElementById("cfg-minimize-to-tray-direct") ? document.getElementById("cfg-minimize-to-tray-direct").checked : false;
         const minOnMin = document.getElementById("cfg-minimize-on-minimize") ? document.getElementById("cfg-minimize-on-minimize").checked : true;
         const startFullscreen = document.getElementById("cfg-start-fullscreen") ? document.getElementById("cfg-start-fullscreen").checked : true;
         const audioFaderEnabled = document.getElementById("cfg-audio-crossfade") ? document.getElementById("cfg-audio-crossfade").checked : true;
@@ -376,6 +377,7 @@ function setupSettings() {
                     auto_sync_videos: autoSyncVideos,
                     naming_pattern: pattern,
                     delete_temp_after_export: delTemp,
+                    minimize_to_tray: minToTrayDirect,
                     minimize_to_tray_on_close: minToTray,
                     minimize_to_tray_on_minimize: minOnMin,
                     start_in_fullscreen: startFullscreen,
@@ -1585,6 +1587,15 @@ async function loadConfiguration() {
 
         const minToTrayEl = document.getElementById("cfg-minimize-to-tray");
         if (minToTrayEl) minToTrayEl.checked = data.minimize_to_tray_on_close !== false;
+        const minToTrayDirectEl = document.getElementById("cfg-minimize-to-tray-direct");
+        const isMinToTrayDirect = Boolean(data.minimize_to_tray === true);
+        if (minToTrayDirectEl) minToTrayDirectEl.checked = isMinToTrayDirect;
+        if (window.electronAPI && typeof window.electronAPI.setTraySettings === "function") {
+            window.electronAPI.setTraySettings({
+                minimizeToTray: isMinToTrayDirect,
+                lang: data.language || "auto"
+            }).catch(() => {});
+        }
         const minOnMinEl = document.getElementById("cfg-minimize-on-minimize");
         if (minOnMinEl) minOnMinEl.checked = data.minimize_to_tray_on_minimize !== false;
         const startFsEl = document.getElementById("cfg-start-fullscreen");

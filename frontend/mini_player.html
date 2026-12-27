@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SoundStash Mini-Player</title>
+    <link rel="stylesheet" href="/static/css/mini_player.css?v=7.6.0">
+</head>
+<body>
+    <div id="mini-shell" class="mini-shell">
+        <div class="mini-top-row">
+            <div class="mini-cover-wrap">
+                <img id="mp-cover" class="mini-cover" src="/static/placeholder-cover.svg" alt="Cover" referrerpolicy="no-referrer">
+            </div>
+
+            <div class="mini-meta">
+                <div class="mini-title-row">
+                    <span id="mp-live-badge" class="mini-live-badge" style="display: none;">LIVE</span>
+                    <div id="mp-title" class="mini-title">SoundStash</div>
+                </div>
+                <div id="mp-artist" class="mini-artist">Prêt pour la lecture</div>
+            </div>
+
+            <div class="mini-win-actions">
+                <button type="button" id="mp-btn-restore" class="mini-icon-btn mini-icon-subtle" title="Restaurer la fenêtre principale" aria-label="Restaurer la fenêtre principale">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <line x1="10" y1="14" x2="21" y2="3"></line>
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                    </svg>
+                </button>
+                <button type="button" id="mp-btn-close" class="mini-icon-btn mini-icon-subtle" title="Fermer le mini-lecteur" aria-label="Fermer le mini-lecteur">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <div class="mini-bottom-row">
+            <div class="mini-controls">
+                <button type="button" id="mp-btn-prev" class="mini-icon-btn" title="Précédent" aria-label="Précédent">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                        <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path>
+                    </svg>
+                </button>
+                <button type="button" id="mp-btn-play" class="mini-icon-btn mini-play-btn" title="Lecture / Pause" aria-label="Lecture / Pause">
+                    <svg id="mp-icon-play" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                        <path d="M8 5v14l11-7z"></path>
+                    </svg>
+                    <svg id="mp-icon-pause" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="display: none;" aria-hidden="true">
+                        <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"></path>
+                    </svg>
+                </button>
+                <button type="button" id="mp-btn-next" class="mini-icon-btn" title="Suivant" aria-label="Suivant">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                        <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <div id="mp-progress-wrap" class="mini-progress-wrap">
+                <div id="mp-progress-bar" class="mini-progress-bar" role="slider" aria-label="Progression" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                    <div id="mp-progress-fill" class="mini-progress-fill"></div>
+                </div>
+                <span id="mp-time-label" class="mini-time-label">0:00</span>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/player/mini_player.js?v=7.6.0"></script>
+</body>
+</html>

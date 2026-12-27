@@ -135,6 +135,7 @@ class UpdateConfigRequest(BaseModel):
     delete_temp_after_export: Optional[bool] = None
     cooldown_album: Optional[int] = None
     cooldown_single: Optional[int] = None
+    minimize_to_tray: Optional[bool] = None
     minimize_to_tray_on_close: Optional[bool] = None
     minimize_to_tray_on_minimize: Optional[bool] = None
     has_seen_tray_notice: Optional[bool] = None

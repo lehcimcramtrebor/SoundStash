@@ -225,6 +225,7 @@ class AppConfig(BaseModel):
     cooldown_album: int = 30       # Pause après un album ou une playlist complète
     cooldown_single: int = 10      # Pause après un titre seul / audio rip / vidéo
     # Réduction dans la zone de notification (Systray près de l'horloge)
+    minimize_to_tray: bool = False
     minimize_to_tray_on_close: bool = True
     minimize_to_tray_on_minimize: bool = True
     has_seen_tray_notice: bool = False

@@ -1,0 +1,136 @@
+
+        // 42. v8.0 Lot 4 — System Tray Windows, Boutons Barre des Tâches & Mini-Lecteur Flottant
+        {
+            const api = window.electronAPI;
+            const bridge = window.MiniPlayerBridge;
+            const ap = window.AudioPlayer;
+            const emojiRe = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+
+            // 42.1 Présence des API IPC dans preload.js & du pont MiniPlayerBridge
+            const preloadApiOk = Boolean(
+                api &&
+                typeof api.updatePlaybackState === "function" &&
+                typeof api.toggleMiniPlayer === "function" &&
+                typeof api.closeMiniPlayer === "function" &&
+                typeof api.showMainWindow === "function" &&
+                typeof api.setTraySettings === "function" &&
+                typeof api.onPlaybackCommand === "function" &&
+                typeof api.sendMiniCommand === "function" &&
+                typeof api.onMiniStateUpdate === "function"
+            );
+            const unsubTest = preloadApiOk ? api.onPlaybackCommand(() => {}) : null;
+            const unsubIsFn = typeof unsubTest === "function";
+            if (unsubIsFn) unsubTest();
+
+            assert(
+                "Tray & Mini-Lecteur — Pont IPC preload.js complet (avec désabonnement) & MiniPlayerBridge présent",
+                preloadApiOk && unsubIsFn && Boolean(bridge && typeof bridge.handleCommand === "function"),
+                JSON.stringify({ preloadApiOk, unsubIsFn, hasBridge: Boolean(bridge) })
+            );
+
+            // 42.2 Persistance backend du réglage minimize_to_tray (défaut false, round-trip POST/GET /api/config)
+            const cfgBefore = await fetch("/api/config").then(r => r.json());
+            const defaultIsFalse = cfgBefore && cfgBefore.minimize_to_tray === false;
+            const postOn = await fetch("/api/config", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ minimize_to_tray: true })
+            });
+            const cfgAfterOn = await fetch("/api/config").then(r => r.json());
+            // Restaurer à false pour ne jamais impacter la fermeture des tests
+            await fetch("/api/config", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ minimize_to_tray: false })
+            });
+            const cfgRestored = await fetch("/api/config").then(r => r.json());
+
+            assert(
+                "System Tray — Persistance config minimize_to_tray (défaut false + round-trip API)",
+                defaultIsFalse && postOn.ok && cfgAfterOn.minimize_to_tray === true && cfgRestored.minimize_to_tray === false,
+                JSON.stringify({ before: cfgBefore?.minimize_to_tray, afterOn: cfgAfterOn?.minimize_to_tray, restored: cfgRestored?.minimize_to_tray })
+            );
+
+            // 42.3 Génération bitmaps RGBA 24x24 pour setThumbarButtons (sans erreur, 4 icônes valides)
+            const tbCheck = window.__TEST_THUMBAR_CHECK__;
+            assert(
+                "Barre des tâches Windows — Bitmaps RGBA 24x24 générés sans erreur (play/pause/prev/next)",
+                Boolean(tbCheck && tbCheck.ok),
+                JSON.stringify(tbCheck)
+            );
+
+            // 42.4 Routage des commandes play-pause/next/prev/seek-percent + respect strict de PartyLock
+            const origToggle = ap.togglePlayPause;
+            const origNext = ap.playNext;
+            const origPrev = ap.playPrev;
+            const origParty = window.isPartyLockActive;
+            const origRadio = ap.isRadioPlaying;
+            const calls = [];
+            try {
+                ap.isRadioPlaying = false;
+                ap.togglePlayPause = () => calls.push("play-pause");
+                ap.playNext = () => calls.push("next");
+                ap.playPrev = () => calls.push("prev");
+
+                window.isPartyLockActive = false;
+                const r1 = bridge.handleCommand("play-pause");
+                const r2 = bridge.handleCommand("next");
+                const r3 = bridge.handleCommand("prev");
+
+                // Sous PartyLock actif, aucune commande ne doit passer
+                window.isPartyLockActive = true;
+                const blockedPlay = bridge.handleCommand("play-pause");
+                const blockedNext = bridge.handleCommand("next");
+
+                assert(
+                    "MiniPlayerBridge — Routage play-pause/next/prev & protection PartyLock active",
+                    r1 && r2 && r3 && calls.join(",") === "play-pause,next,prev" && blockedPlay === false && blockedNext === false,
+                    JSON.stringify({ calls, r1, r2, r3, blockedPlay, blockedNext })
+                );
+            } finally {
+                ap.togglePlayPause = origToggle;
+                ap.playNext = origNext;
+                ap.playPrev = origPrev;
+                ap.isRadioPlaying = origRadio;
+                window.isPartyLockActive = origParty;
+            }
+
+            // 42.5 Bouton Mini-lecteur, page mini_player.html accessible, SVG uniquement & 0 emoji UI
+            const floatBtn = document.getElementById("mini-player-float-btn");
+            const trayCheckbox = document.getElementById("cfg-minimize-to-tray-direct");
+            const hasSvgFloatBtn = Boolean(floatBtn && floatBtn.querySelector("svg"));
+            const miniHtmlRes = await fetch("/static/mini_player.html?v=7.6.0");
+            const miniHtmlText = miniHtmlRes.ok ? await miniHtmlRes.text() : "";
+            const miniHtmlClean = miniHtmlRes.ok && miniHtmlText.includes("mp-btn-play") && !emojiRe.test(miniHtmlText);
+
+            assert(
+                "Mini-Lecteur & UI — Bouton barre lecteur SVG, checkbox Tray, mini_player.html servi & 0 emoji",
+                Boolean(floatBtn && trayCheckbox) && hasSvgFloatBtn && miniHtmlClean,
+                JSON.stringify({ hasFloatBtn: Boolean(floatBtn), hasTrayCb: Boolean(trayCheckbox), hasSvgFloatBtn, miniHtmlStatus: miniHtmlRes.status, miniHtmlClean })
+            );
+
+            // 42.6 Parité stricte i18n FR/EN des clés miniPlayer.* & tray.* (0 emoji)
+            const [frRes, enRes] = await Promise.all([
+                fetch("/static/locales/fr.json").then(r => r.json()),
+                fetch("/static/locales/en.json").then(r => r.json())
+            ]);
+            const trayMiniKeys = [
+                "miniPlayer.toggleBtnTitle",
+                "miniPlayer.restoreWindow",
+                "miniPlayer.closeWindow",
+                "miniPlayer.partyLockBlocked",
+                "tray.minimizeToTrayDirect",
+                "tray.minimizeToTrayDirectHint"
+            ];
+            const frDict = frRes.keys || frRes;
+            const enDict = enRes.keys || enRes;
+            const missingFr = trayMiniKeys.filter(k => typeof frDict[k] !== "string" || !frDict[k].trim());
+            const missingEn = trayMiniKeys.filter(k => typeof enDict[k] !== "string" || !enDict[k].trim());
+            const hasEmoji = trayMiniKeys.some(k => emojiRe.test(String(frDict[k] || "")) || emojiRe.test(String(enDict[k] || "")));
+
+            assert(
+                "i18n Tray & Mini-Lecteur — Parité complète FR/EN (6 clés) & 0 emoji",
+                missingFr.length === 0 && missingEn.length === 0 && !hasEmoji,
+                JSON.stringify({ missingFr, missingEn, hasEmoji })
+            );
+        }

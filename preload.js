@@ -16,6 +16,26 @@ contextBridge.exposeInMainWorld('electronAPI', {
     showItemInFolder: (targetPath) => ipcRenderer.invoke('show-item-in-folder', targetPath),
     openExternal: (url) => ipcRenderer.invoke('open-external', url),
     updatePlaybackState: (state) => ipcRenderer.send('playback-state-changed', state),
+    toggleMiniPlayer: () => ipcRenderer.invoke('mini-player:toggle'),
+    closeMiniPlayer: () => ipcRenderer.invoke('mini-player:close'),
+    showMainWindow: () => ipcRenderer.invoke('window:show-main'),
+    setTraySettings: (opts) => ipcRenderer.invoke('tray:set-settings', opts),
+    onPlaybackCommand: (callback) => {
+        if (typeof callback !== 'function') return () => {};
+        const listener = (event, data) => {
+            if (!data) return;
+            callback(data.cmd, data.payload);
+        };
+        ipcRenderer.on('playback-command', listener);
+        return () => ipcRenderer.removeListener('playback-command', listener);
+    },
+    sendMiniCommand: (cmd, payload = null) => ipcRenderer.send('mini-player:command', { cmd, payload }),
+    onMiniStateUpdate: (callback) => {
+        if (typeof callback !== 'function') return () => {};
+        const listener = (event, state) => callback(state);
+        ipcRenderer.on('mini-state-update', listener);
+        return () => ipcRenderer.removeListener('mini-state-update', listener);
+    },
     setDisplayWakeLock: (enable) => ipcRenderer.invoke('set-display-wake-lock', enable),
     minimize: () => ipcRenderer.send('minimize'),
     minimizeToTray: () => ipcRenderer.send('minimize-to-tray'),
