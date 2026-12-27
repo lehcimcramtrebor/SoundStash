@@ -17,7 +17,11 @@ from backend.remote_control import (
 )
 from backend.schemas import (
     RemoteFirewallConfigureRequest,
+    RemoteGuestKickRequest,
+    RemoteJukeboxSettingsRequest,
     RemoteOwnerPinRequest,
+    RemoteQueueRemoveRequest,
+    RemoteRequestResolveRequest,
     RemoteToggleRequest,
 )
 
@@ -84,6 +88,47 @@ async def revoke_remote_owner_sessions():
     status = remote_control_service.get_status()
     status["revoked_owner_sessions"] = revoked
     return status
+
+
+@router.post("/api/remote/jukebox-settings")
+async def update_remote_jukebox_settings(req: RemoteJukeboxSettingsRequest):
+    """Met à jour les réglages Jukebox invités (droits bridés & quota max par invité, localhost uniquement)."""
+    return remote_control_service.update_jukebox_settings(
+        guest_jukebox_only=req.guest_jukebox_only,
+        guest_max_queue=req.guest_max_queue,
+    )
+
+
+@router.post("/api/remote/requests/{request_id}/resolve")
+async def resolve_remote_play_now_request(request_id: str, req: RemoteRequestResolveRequest):
+    """Résout une demande invité « Jouer maintenant » depuis le PC (accept | queue | decline)."""
+    res = remote_control_service.resolve_play_now_request(
+        request_id=request_id,
+        decision=req.decision,
+        resolver_role="owner",
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=int(res.get("status_code", 400)), detail=res.get("detail") or res.get("error") or "Erreur")
+    return res
+
+
+@router.post("/api/remote/guests/{session_id}/kick")
+async def kick_remote_guest(session_id: str, req: Optional[RemoteGuestKickRequest] = None):
+    """Expulse un invité spécifique par session_id depuis le PC (localhost uniquement)."""
+    remove_queued = True if req is None else bool(req.remove_queued)
+    res = remote_control_service.kick_guest(session_id=session_id, remove_queued=remove_queued)
+    if not res.get("ok"):
+        raise HTTPException(status_code=int(res.get("status_code", 404)), detail=res.get("detail") or "Invité introuvable.")
+    return res
+
+
+@router.post("/api/remote/queue/remove")
+async def remove_remote_queue_request(req: RemoteQueueRemoveRequest):
+    """Retire une demande Jukebox spécifique de la file depuis le PC (localhost uniquement)."""
+    res = remote_control_service.remove_queue_request(request_id=req.request_id, session={"role": "owner", "session_id": "pc"})
+    if not res.get("ok"):
+        raise HTTPException(status_code=int(res.get("status_code", 404)), detail=res.get("detail") or "Demande introuvable.")
+    return res
 
 
 @router.post("/api/remote/state")

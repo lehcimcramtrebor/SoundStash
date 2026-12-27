@@ -364,3 +364,40 @@
             <div class="remote-qr-footer-hint" data-i18n="remote.qrOverlay.dismissHint">Appuyez sur Q ou Échap pour fermer</div>
         </div>
     </div>
+
+    <!-- BANNIÈRE TEMPS RÉEL DEMANDE INVITÉ "JOUER MAINTENANT" (Hors Mode Ambiance) -->
+    <div id="remote-request-banner" class="remote-request-banner" style="display: none;" role="alertdialog" aria-live="assertive">
+        <div class="remote-request-card">
+            <div class="remote-request-top">
+                <div class="remote-request-thumb-wrap">
+                    <img id="remote-req-cover" src="/static/placeholder-cover.svg" alt="Cover" onerror="window.handleCoverError ? window.handleCoverError(this) : (this.src='/static/placeholder-cover.svg');">
+                </div>
+                <div class="remote-request-info">
+                    <div class="remote-request-badge">
+                        <span class="ui-icon" data-ui-icon="smartphone" data-ui-icon-size="13" aria-hidden="true"></span>
+                        <span id="remote-req-header-text">Un invité souhaite jouer maintenant</span>
+                    </div>
+                    <div id="remote-req-title" class="remote-request-title">Titre</div>
+                    <div id="remote-req-artist" class="remote-request-artist">Artiste</div>
+                </div>
+                <span id="remote-req-countdown" class="remote-request-countdown">30s</span>
+            </div>
+            <div class="remote-request-progress-track">
+                <div id="remote-req-progress-bar" class="remote-request-progress-bar" style="width: 100%;"></div>
+            </div>
+            <div class="remote-request-actions">
+                <button type="button" id="btn-remote-req-accept" class="btn btn-sm btn-primary">
+                    <span class="ui-icon" data-ui-icon="play" data-ui-icon-size="13" aria-hidden="true"></span>
+                    <span data-i18n="remote.request.acceptBtn">Accepter</span>
+                </button>
+                <button type="button" id="btn-remote-req-queue" class="btn btn-sm btn-secondary">
+                    <span class="ui-icon" data-ui-icon="queue" data-ui-icon-size="13" aria-hidden="true"></span>
+                    <span data-i18n="remote.request.queueBtn">Mettre en file</span>
+                </button>
+                <button type="button" id="btn-remote-req-decline" class="btn btn-sm btn-secondary">
+                    <span class="ui-icon" data-ui-icon="x" data-ui-icon-size="13" aria-hidden="true"></span>
+                    <span data-i18n="remote.request.declineBtn">Refuser</span>
+                </button>
+            </div>
+        </div>
+    </div>

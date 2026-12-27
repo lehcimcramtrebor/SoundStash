@@ -141,6 +141,16 @@ def dispatch_remote_clients_changed(connected_clients: int):
     _dispatch_ws_payload(msg, "dispatch_remote_clients_changed")
 
 
+def dispatch_remote_event(event_type: str, data: dict):
+    """Diffuse un événement temps réel Télécommande/Jukebox vers le renderer PC."""
+    msg = {
+        "type": str(event_type or "remote_event"),
+        "data": data if isinstance(data, dict) else {},
+        "timestamp": time.time(),
+    }
+    _dispatch_ws_payload(msg, f"dispatch_remote_event:{event_type}")
+
+
 set_temp_updated_callback(dispatch_temp_updated)
 
 

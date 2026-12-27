@@ -41,7 +41,7 @@ from backend.config import FRONTEND_DIR, PROJECT_ROOT, atomic_write_json, config
 from backend.deps import _is_safe_audio_path
 from backend.logger import get_logger
 from backend.qr_svg import generate_qr_svg
-from backend.ws_manager import dispatch_remote_clients_changed, dispatch_remote_command
+from backend.ws_manager import dispatch_remote_clients_changed, dispatch_remote_command, dispatch_remote_event
 
 logger = get_logger(__name__)
 
@@ -141,6 +141,9 @@ def _get_pwa_icon_png_bytes(size: int) -> Optional[bytes]:
     return out_bytes
 
 ALLOWED_REMOTE_COMMANDS = frozenset({
+    "play",
+    "pause",
+    "toggle",
     "play-pause",
     "next",
     "prev",
@@ -149,11 +152,39 @@ ALLOWED_REMOTE_COMMANDS = frozenset({
     "mute",
     "play-radio",
     "stop-radio",
+    "radio",
     "play-queue-index",
     "toggle-ambient",
     "queue-track",
     "play-track",
+    "request-play-now",
+    "remove-queue-request",
 })
+
+# Commandes bloquées pour les invités (HTTP 403) lorsque Mode Jukebox invité est activé
+GUEST_JUKEBOX_RESTRICTED_COMMANDS = frozenset({
+    "play",
+    "pause",
+    "toggle",
+    "play-pause",
+    "next",
+    "prev",
+    "seek",
+    "volume",
+    "mute",
+    "play-radio",
+    "stop-radio",
+    "radio",
+    "play-queue-index",
+    "toggle-ambient",
+    "play-track",
+})
+
+PLAY_NOW_TIMEOUT_SECONDS = 30.0
+PLAY_NOW_DECLINE_COOLDOWN_SECONDS = 120.0
+GUEST_MAX_QUEUE_MIN = 1
+GUEST_MAX_QUEUE_MAX = 10
+DEFAULT_GUEST_MAX_QUEUE = 3
 
 _NICKNAME_EXTRA_CHARS = frozenset({" ", "-", "_", "'"})
 _NICKNAME_MIN_LEN = 2
@@ -227,6 +258,8 @@ class RemoteControlService:
         owner_store_path: Optional[Path | str] = None,
         db: Any = None,
         playlist_provider: Any = None,
+        play_now_timeout: float = PLAY_NOW_TIMEOUT_SECONDS,
+        decline_cooldown: float = PLAY_NOW_DECLINE_COOLDOWN_SECONDS,
     ):
         self._lock = threading.RLock()
         self._port = int(port) if (1024 <= int(port) <= 65535) else DEFAULT_REMOTE_PORT
@@ -237,16 +270,26 @@ class RemoteControlService:
         self._owner_store_path: Optional[Path] = Path(owner_store_path) if owner_store_path is not None else None
         self._db_override = db
         self._playlist_provider_override = playlist_provider
+        self._play_now_timeout = max(0.05, float(play_now_timeout))
+        self._decline_cooldown = max(0.0, float(decline_cooldown))
 
         # Accès Propriétaire permanent (PBKDF2-HMAC-SHA256 salé + tokens SHA-256 persistés)
         self._owner_pin_hash: str = ""
         self._owner_token_hashes: List[Dict[str, Any]] = []
+        self._guest_jukebox_only: bool = False
+        self._guest_max_queue: int = DEFAULT_GUEST_MAX_QUEUE
         self._load_owner_auth_state()
 
         # Sessions invités en RAM : token -> {"session_id", "nickname", "connected_at", "created_at", "ip", "role": "guest"}
         self._sessions: Dict[str, Dict[str, Any]] = {}
         # Anti-brute-force par IP : ip -> {"failures": int, "locked_until": float}
         self._rate_limits: Dict[str, Dict[str, Any]] = {}
+
+        # Moteur Jukebox Lot 2 : file FIFO nominative, demandes "Jouer maintenant", cooldowns refus
+        self._jukebox_queue: List[Dict[str, Any]] = []
+        self._play_now_requests: Dict[str, Dict[str, Any]] = {}
+        self._play_now_timers: Dict[str, threading.Timer] = {}
+        self._decline_cooldowns: Dict[str, float] = {}
 
         # État de lecture courant poussé par le PC (strictement assaini pour le LAN)
         self._state: Dict[str, Any] = {
@@ -266,6 +309,10 @@ class RemoteControlService:
             "hasCover": False,
             "coverVersion": 0,
             "lang": "fr",
+            "jukeboxOnly": bool(self._guest_jukebox_only),
+            "guestMaxQueue": int(self._guest_max_queue),
+            "currentTrackId": None,
+            "currentRequestedBy": None,
         }
         self._current_cover_path: Optional[Path] = None
         self._last_cover_lookup_key: Optional[tuple] = None
@@ -274,8 +321,8 @@ class RemoteControlService:
         self._server_thread: Optional[threading.Thread] = None
         self._server_loop: Optional[asyncio.AbstractEventLoop] = None
         self._uvicorn_server: Optional[uvicorn.Server] = None
-        # WebSocket connectés : ws -> role ("owner" | "guest")
-        self._ws_clients: Dict[WebSocket, str] = {}
+        # WebSocket connectés : ws -> {"role", "session_id", "nickname", "token"}
+        self._ws_clients: Dict[WebSocket, Dict[str, Any]] = {}
         self._app: FastAPI = self._build_remote_app()
 
     # ------------------------------------------------------------------
@@ -305,6 +352,14 @@ class RemoteControlService:
             out.append(entry_out)
         return out[-MAX_OWNER_TOKENS:]
 
+    @staticmethod
+    def _clamp_max_queue(val: Any) -> int:
+        try:
+            n = int(val)
+        except (TypeError, ValueError):
+            return DEFAULT_GUEST_MAX_QUEUE
+        return max(GUEST_MAX_QUEUE_MIN, min(GUEST_MAX_QUEUE_MAX, n))
+
     def _load_owner_auth_state(self) -> None:
         if self._owner_store_path is not None:
             if self._owner_store_path.is_file():
@@ -313,6 +368,10 @@ class RemoteControlService:
                     if isinstance(data, dict):
                         self._owner_pin_hash = str(data.get("remote_owner_pin_hash") or "").strip()
                         self._owner_token_hashes = self._sanitize_owner_token_list(data.get("remote_owner_token_hashes"))
+                        if "remote_guest_jukebox_only" in data:
+                            self._guest_jukebox_only = bool(data.get("remote_guest_jukebox_only", False))
+                        if "remote_guest_max_queue" in data:
+                            self._guest_max_queue = self._clamp_max_queue(data.get("remote_guest_max_queue"))
                 except Exception as exc:
                     logger.warning(f"[LanRemote] Impossible de charger le magasin propriétaire : {exc}")
             return
@@ -321,11 +380,15 @@ class RemoteControlService:
         self._owner_token_hashes = self._sanitize_owner_token_list(
             getattr(config, "remote_owner_token_hashes", [])
         )
+        self._guest_jukebox_only = bool(getattr(config, "remote_guest_jukebox_only", False))
+        self._guest_max_queue = self._clamp_max_queue(getattr(config, "remote_guest_max_queue", DEFAULT_GUEST_MAX_QUEUE))
 
     def _save_owner_auth_state(self) -> None:
         with self._lock:
             pin_hash = self._owner_pin_hash
             tok_list = [dict(x) for x in self._owner_token_hashes[-MAX_OWNER_TOKENS:]]
+            jb_only = bool(self._guest_jukebox_only)
+            max_q = int(self._guest_max_queue)
 
         if self._owner_store_path is not None:
             atomic_write_json(
@@ -333,6 +396,8 @@ class RemoteControlService:
                 {
                     "remote_owner_pin_hash": pin_hash,
                     "remote_owner_token_hashes": tok_list,
+                    "remote_guest_jukebox_only": jb_only,
+                    "remote_guest_max_queue": max_q,
                 },
                 indent=2,
             )
@@ -340,7 +405,34 @@ class RemoteControlService:
 
         config.remote_owner_pin_hash = pin_hash
         config.remote_owner_token_hashes = tok_list
+        config.remote_guest_jukebox_only = jb_only
+        config.remote_guest_max_queue = max_q
         save_config(config)
+
+    def update_jukebox_settings(
+        self,
+        guest_jukebox_only: Optional[bool] = None,
+        guest_max_queue: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Met à jour et persiste le mode Jukebox invité + quota max, puis diffuse à tous les écrans."""
+        with self._lock:
+            if guest_jukebox_only is not None:
+                self._guest_jukebox_only = bool(guest_jukebox_only)
+            if guest_max_queue is not None:
+                self._guest_max_queue = self._clamp_max_queue(guest_max_queue)
+            self._state["jukeboxOnly"] = bool(self._guest_jukebox_only)
+            self._state["guestMaxQueue"] = int(self._guest_max_queue)
+            snapshot = dict(self._state)
+            jb_only = bool(self._guest_jukebox_only)
+            max_q = int(self._guest_max_queue)
+
+        self._save_owner_auth_state()
+        self._broadcast_state_to_mobiles(snapshot)
+        dispatch_remote_event("remote_jukebox_settings_changed", {
+            "remote_guest_jukebox_only": jb_only,
+            "remote_guest_max_queue": max_q,
+        })
+        return self.get_status()
 
     # ------------------------------------------------------------------
     # Authentification PIN double rôle (owner / guest) & gestion des jetons
@@ -475,7 +567,7 @@ class RemoteControlService:
                     "ip": ip,
                     "role": "guest",
                 }
-                return {
+                res_guest_ok = {
                     "ok": True,
                     "token": token,
                     "role": "guest",
@@ -484,6 +576,8 @@ class RemoteControlService:
                     "nickname": clean_nick,
                     "session_id": session_id,
                 }
+                self._notify_guests_updated()
+                return res_guest_ok
 
             # Échec PIN : incrémenter le compteur et bloquer 60s après 5 essais
             if bucket is None or bucket.get("locked_until", 0.0) <= now and bucket.get("failures", 0) >= MAX_PIN_FAILURES:
@@ -566,8 +660,8 @@ class RemoteControlService:
         with self._lock:
             loop = self._server_loop
             ws_list = [
-                ws for ws, r in self._ws_clients.items()
-                if target_role is None or r == target_role
+                ws for ws, info in self._ws_clients.items()
+                if target_role is None or info.get("role") == target_role
             ]
             for ws in ws_list:
                 self._ws_clients.pop(ws, None)
@@ -587,6 +681,146 @@ class RemoteControlService:
                 pass
 
         dispatch_remote_clients_changed(remaining)
+        self._notify_guests_updated()
+
+    def _close_ws_by_session_id(self, session_id: str, code: int = 4403, reason: str = "kicked") -> None:
+        """Ferme uniquement les WebSockets correspondant à un session_id précis."""
+        with self._lock:
+            loop = self._server_loop
+            ws_list = [
+                ws for ws, info in self._ws_clients.items()
+                if info.get("session_id") == session_id
+            ]
+            for ws in ws_list:
+                self._ws_clients.pop(ws, None)
+            remaining = len(self._ws_clients)
+
+        if loop and loop.is_running() and ws_list:
+            async def _close_selected() -> None:
+                for ws in ws_list:
+                    try:
+                        await ws.send_json({"type": "kicked", "reason": reason})
+                    except Exception:
+                        pass
+                    try:
+                        await ws.close(code=code, reason=reason)
+                    except Exception:
+                        pass
+
+            try:
+                asyncio.run_coroutine_threadsafe(_close_selected(), loop)
+            except Exception:
+                pass
+
+        dispatch_remote_clients_changed(remaining)
+
+    def _send_ws_filtered(
+        self,
+        msg: Dict[str, Any],
+        target_role: Optional[str] = None,
+        target_session_id: Optional[str] = None,
+    ) -> None:
+        with self._lock:
+            loop = self._server_loop
+            clients = [
+                ws for ws, info in self._ws_clients.items()
+                if (target_role is None or info.get("role") == target_role)
+                and (target_session_id is None or info.get("session_id") == target_session_id)
+            ]
+        if not loop or not loop.is_running() or not clients:
+            return
+
+        async def _send_sel() -> None:
+            dead: List[WebSocket] = []
+            for ws in clients:
+                try:
+                    await ws.send_json(msg)
+                except Exception:
+                    dead.append(ws)
+            if dead:
+                with self._lock:
+                    for ws in dead:
+                        self._ws_clients.pop(ws, None)
+                    remaining = len(self._ws_clients)
+                dispatch_remote_clients_changed(remaining)
+
+        try:
+            asyncio.run_coroutine_threadsafe(_send_sel(), loop)
+        except Exception:
+            pass
+
+    def _build_guests_snapshot_unlocked(self) -> List[Dict[str, Any]]:
+        """Construit la liste nominative des invités actifs avec compteur de titres en file."""
+        now_ts = time.time()
+        queued_counts: Dict[str, int] = {}
+        for item in self._jukebox_queue:
+            sid = str(item.get("requested_by_session_id") or "")
+            if sid:
+                queued_counts[sid] = queued_counts.get(sid, 0) + 1
+
+        guests_list: List[Dict[str, Any]] = []
+        expired_tokens: List[str] = []
+        for tok, meta in self._sessions.items():
+            if now_ts - float(meta.get("created_at", 0.0)) > SESSION_TTL_SECONDS:
+                expired_tokens.append(tok)
+                continue
+            sid = str(meta.get("session_id") or "")
+            guests_list.append({
+                "session_id": sid,
+                "nickname": str(meta.get("nickname") or ""),
+                "connected_at": str(meta.get("connected_at") or ""),
+                "queued_count": queued_counts.get(sid, 0),
+            })
+        for tok in expired_tokens:
+            self._sessions.pop(tok, None)
+        return guests_list
+
+    def _get_pending_requests_unlocked(self) -> List[Dict[str, Any]]:
+        now = time.time()
+        out: List[Dict[str, Any]] = []
+        for req in self._play_now_requests.values():
+            if req.get("status") != "pending":
+                continue
+            out.append({
+                "request_id": req["request_id"],
+                "track_id": req["track_id"],
+                "title": req["title"],
+                "artist": req["artist"],
+                "album": req["album"],
+                "cover_url": req["cover_url"],
+                "nickname": req["nickname"],
+                "session_id": req["session_id"],
+                "created_at": req["created_at"],
+                "expires_at": req["expires_at"],
+                "remaining_sec": max(0, int(round(req["expires_at"] - now))),
+                "status": "pending",
+            })
+        out.sort(key=lambda r: r.get("created_at", 0.0))
+        return out
+
+    def _notify_guests_updated(self) -> None:
+        with self._lock:
+            guests = self._build_guests_snapshot_unlocked()
+            pending = self._get_pending_requests_unlocked()
+            jb_only = bool(self._guest_jukebox_only)
+            max_q = int(self._guest_max_queue)
+        payload = {
+            "guests": guests,
+            "pending_requests": pending,
+            "remote_guest_jukebox_only": jb_only,
+            "remote_guest_max_queue": max_q,
+        }
+        dispatch_remote_event("remote_guests_changed", payload)
+        self._send_ws_filtered({"type": "guests_updated", **payload}, target_role="owner")
+
+    def get_guests_overview(self) -> Dict[str, Any]:
+        with self._lock:
+            return {
+                "guests": self._build_guests_snapshot_unlocked(),
+                "pending_requests": self._get_pending_requests_unlocked(),
+                "remote_guest_jukebox_only": bool(self._guest_jukebox_only),
+                "remote_guest_max_queue": int(self._guest_max_queue),
+            }
 
     def disconnect_guests(self) -> int:
         """Révoque uniquement les sessions invités (RAM + WS invités) sans déconnecter les propriétaires."""
@@ -668,9 +902,13 @@ class RemoteControlService:
         # Assainir la file d'attente résumée (max 40 éléments, aucun chemin disque exposé)
         raw_queue = payload.get("queue") if isinstance(payload.get("queue"), list) else []
         safe_queue: List[Dict[str, Any]] = []
+        pc_request_ids: Set[str] = set()
         for idx, item in enumerate(raw_queue[:40]):
             if not isinstance(item, dict):
                 continue
+            req_id = str(item.get("request_id") or "").strip() or None
+            if req_id:
+                pc_request_ids.add(req_id)
             safe_queue.append({
                 "index": int(item.get("index", idx)),
                 "title": str(item.get("title") or "")[:140],
@@ -678,6 +916,11 @@ class RemoteControlService:
                 "album": str(item.get("album") or "")[:120],
                 "isCurrent": bool(item.get("isCurrent", False)),
                 "fromUserQueue": bool(item.get("fromUserQueue", False)),
+                "request_id": req_id,
+                "track_id": item.get("track_id"),
+                "requested_by": str(item.get("requested_by") or "")[:30] or None,
+                "requested_by_session_id": str(item.get("requested_by_session_id") or "")[:32] or None,
+                "requested_by_role": str(item.get("requested_by_role") or "")[:12] or None,
             })
 
         # Assainir la liste des radios Web disponibles (max 50 stations)
@@ -697,7 +940,27 @@ class RemoteControlService:
                 "isActive": bool(item.get("isActive", False)),
             })
 
+        cur_track_id_raw = payload.get("currentTrackId")
+        try:
+            cur_track_id = int(cur_track_id_raw) if cur_track_id_raw is not None else None
+        except (TypeError, ValueError):
+            cur_track_id = None
+        cur_req_by = str(payload.get("currentRequestedBy") or "").strip()[:30] or None
+
+        guests_changed = False
         with self._lock:
+            # Réconcilier le registre Jukebox si le PC envoie explicitement sa file active
+            if "queue" in payload:
+                before_len = len(self._jukebox_queue)
+                now_m = time.monotonic()
+                # Garder les éléments présents côté PC ou tout juste ajoutés (< 2.5s avant le prochain push PC)
+                self._jukebox_queue = [
+                    it for it in self._jukebox_queue
+                    if (it.get("request_id") in pc_request_ids)
+                    or ((now_m - float(it.get("_added_mono", 0.0))) < 2.5)
+                ]
+                guests_changed = len(self._jukebox_queue) != before_len
+
             prev_cover = self._current_cover_path
             self._current_cover_path = cover_file
             cover_ver = int(self._state.get("coverVersion", 0))
@@ -721,10 +984,16 @@ class RemoteControlService:
                 "hasCover": cover_file is not None,
                 "coverVersion": cover_ver,
                 "lang": "en" if str(payload.get("lang") or "").lower() == "en" else "fr",
+                "jukeboxOnly": bool(self._guest_jukebox_only),
+                "guestMaxQueue": int(self._guest_max_queue),
+                "currentTrackId": cur_track_id,
+                "currentRequestedBy": cur_req_by,
             }
             snapshot = dict(self._state)
 
         self._broadcast_state_to_mobiles(snapshot)
+        if guests_changed:
+            self._notify_guests_updated()
         return snapshot
 
     def get_public_state(self) -> Dict[str, Any]:
@@ -1117,45 +1386,549 @@ class RemoteControlService:
             "tracks": tracks,
         }
 
-    def handle_mobile_command(self, cmd: str, payload: Any = None, role: str = "guest") -> Dict[str, Any]:
-        """Valide et relaie une commande mobile vers le PC via ws_manager (owner contourne PartyLock)."""
-        clean_cmd = str(cmd or "").strip()
-        clean_role = "owner" if str(role or "").lower() == "owner" else "guest"
-        if clean_cmd not in ALLOWED_REMOTE_COMMANDS:
-            return {"ok": False, "status_code": 400, "detail": f"Commande non autorisée : {clean_cmd}"}
+    def _is_track_currently_playing_unlocked(self, resolved: Dict[str, Any]) -> bool:
+        tid = int(resolved["id"])
+        if self._state.get("currentTrackId") is not None and int(self._state["currentTrackId"]) == tid:
+            return True
+        if self._state.get("isPlaying") and not self._state.get("isRadio"):
+            cur_t = str(self._state.get("title") or "").strip().lower()
+            cur_a = str(self._state.get("artist") or "").strip().lower()
+            res_t = str(resolved.get("title") or "").strip().lower()
+            res_a = str(resolved.get("artist") or "").strip().lower()
+            if cur_t and res_t and cur_t == res_t and (not cur_a or not res_a or cur_a == res_a):
+                return True
+        return False
+
+    def _enqueue_jukebox_entry(
+        self,
+        resolved: Dict[str, Any],
+        session: Dict[str, Any],
+        enforce_guest_rules: bool = True,
+    ) -> Dict[str, Any]:
+        """Ajoute une piste dans la file Jukebox FIFO nominative avec anti-doublon et quota invité."""
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        nickname = str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité"))[:_NICKNAME_MAX_LEN]
+        session_id = str(session.get("session_id") or "")
+        tid = int(resolved["id"])
 
         with self._lock:
-            if self._state.get("partyLocked") and clean_role != "owner":
+            if enforce_guest_rules and role != "owner":
+                if self._is_track_currently_playing_unlocked(resolved):
+                    return {
+                        "ok": False,
+                        "status_code": 409,
+                        "error": "already_playing",
+                        "detail": "Ce titre est déjà en cours de lecture.",
+                    }
+                if any(int(it.get("track_id", -1)) == tid for it in self._jukebox_queue):
+                    return {
+                        "ok": False,
+                        "status_code": 409,
+                        "error": "duplicate_track",
+                        "detail": "Ce titre est déjà dans la file Jukebox.",
+                    }
+                guest_count = sum(
+                    1 for it in self._jukebox_queue
+                    if str(it.get("requested_by_session_id") or "") == session_id
+                )
+                if guest_count >= int(self._guest_max_queue):
+                    return {
+                        "ok": False,
+                        "status_code": 429,
+                        "error": "guest_queue_limit",
+                        "max": int(self._guest_max_queue),
+                        "detail": f"Limite atteinte ({self._guest_max_queue} titres en attente maximum par invité).",
+                    }
+
+            request_id = secrets.token_hex(8)
+            entry = {
+                "request_id": request_id,
+                "track_id": tid,
+                "title": str(resolved.get("title") or ""),
+                "artist": str(resolved.get("artist") or ""),
+                "album": str(resolved.get("album") or ""),
+                "duration": float(resolved.get("duration") or 0.0),
+                "track_number": resolved.get("track_number"),
+                "requested_by": nickname,
+                "requested_by_session_id": session_id,
+                "requested_by_role": role,
+                "_added_mono": time.monotonic(),
+            }
+            self._jukebox_queue.append(entry)
+
+            # Mettre à jour aussi le snapshot local queue si le PC n'a pas encore repoussé
+            self._state["queue"] = [
+                {
+                    "index": idx,
+                    "title": it["title"],
+                    "artist": it["artist"],
+                    "album": it["album"],
+                    "isCurrent": False,
+                    "fromUserQueue": True,
+                    "request_id": it["request_id"],
+                    "track_id": it["track_id"],
+                    "requested_by": it["requested_by"],
+                    "requested_by_session_id": it["requested_by_session_id"],
+                    "requested_by_role": it["requested_by_role"],
+                }
+                for idx, it in enumerate(self._jukebox_queue)
+            ] + [
+                q for q in (self._state.get("queue") or [])
+                if not q.get("request_id")
+            ]
+            snapshot = dict(self._state)
+
+        pc_payload = {
+            "request_id": request_id,
+            "track_id": tid,
+            "path": str(resolved["path"]),
+            "title": str(resolved.get("title") or ""),
+            "artist": str(resolved.get("artist") or ""),
+            "album": str(resolved.get("album") or ""),
+            "duration": float(resolved.get("duration") or 0.0),
+            "track_number": resolved.get("track_number"),
+            "cover_path": str(resolved.get("cover_path") or ""),
+            "requested_by": nickname,
+            "requested_by_session_id": session_id,
+            "requested_by_role": role,
+        }
+        dispatch_remote_command("queue-track", pc_payload, role=role)
+        self._broadcast_state_to_mobiles(snapshot)
+        self._notify_guests_updated()
+        return {
+            "ok": True,
+            "status_code": 200,
+            "cmd": "queue-track",
+            "role": role,
+            "request_id": request_id,
+            "track_id": tid,
+            "title": str(resolved.get("title") or ""),
+            "requested_by": nickname,
+        }
+
+    def remove_queue_request(self, request_id: str, session: Dict[str, Any]) -> Dict[str, Any]:
+        """Retire une demande Jukebox spécifique (owner : toutes ; guest : uniquement les siennes)."""
+        clean_id = str(request_id or "").strip()
+        if not clean_id:
+            return {"ok": False, "status_code": 400, "error": "invalid_request_id", "detail": "Identifiant de demande manquant."}
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        session_id = str(session.get("session_id") or "")
+
+        with self._lock:
+            target_idx = next((i for i, it in enumerate(self._jukebox_queue) if it.get("request_id") == clean_id), -1)
+            if target_idx < 0:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Demande introuvable dans la file."}
+            target = self._jukebox_queue[target_idx]
+            if role != "owner" and str(target.get("requested_by_session_id") or "") != session_id:
+                return {"ok": False, "status_code": 403, "error": "forbidden", "detail": "Vous ne pouvez retirer que vos propres demandes."}
+            removed = self._jukebox_queue.pop(target_idx)
+            self._state["queue"] = [
+                q for q in (self._state.get("queue") or [])
+                if q.get("request_id") != clean_id
+            ]
+            snapshot = dict(self._state)
+
+        dispatch_remote_command("remove-queue-request", {"request_id": clean_id}, role=role)
+        self._broadcast_state_to_mobiles(snapshot)
+        self._notify_guests_updated()
+        return {"ok": True, "status_code": 200, "request_id": clean_id, "title": removed.get("title", "")}
+
+    def create_play_now_request(self, track_id: Any, session: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Owner : joue immédiatement la piste.
+        Guest : crée une demande 'Jouer maintenant' valable 30 s avec 1 demande max en cours + cooldown 120 s après refus.
+        """
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        nickname = str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité"))[:_NICKNAME_MAX_LEN]
+        session_id = str(session.get("session_id") or "")
+
+        with self._lock:
+            if self._state.get("partyLocked") and role != "owner":
                 return {
                     "ok": False,
                     "status_code": 423,
                     "party_locked": True,
+                    "error": "party_locked",
                     "detail": "Mode Soirée actif sur le PC : commandes verrouillées.",
                 }
 
-        if clean_cmd in ("queue-track", "play-track"):
-            raw_tid = payload.get("track_id", payload.get("id")) if isinstance(payload, dict) else payload
-            resolved = self._resolve_track_by_id(raw_tid)
-            if not resolved:
-                return {"ok": False, "status_code": 404, "detail": "Piste introuvable dans la bibliothèque."}
+        resolved = self._resolve_track_by_id(track_id)
+        if not resolved:
+            return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Piste introuvable dans la bibliothèque."}
+        tid = int(resolved["id"])
+
+        # Propriétaire -> lecture immédiate sans validation
+        if role == "owner":
+            with self._lock:
+                self._jukebox_queue = [it for it in self._jukebox_queue if int(it.get("track_id", -1)) != tid]
+                self._state["currentTrackId"] = tid
+                self._state["currentRequestedBy"] = nickname
             pc_payload = {
-                "track_id": int(resolved["id"]),
+                "track_id": tid,
                 "path": str(resolved["path"]),
-                "title": str(resolved["title"] or ""),
-                "artist": str(resolved["artist"] or ""),
-                "album": str(resolved["album"] or ""),
-                "duration": float(resolved["duration"] or 0.0),
-                "track_number": resolved["track_number"],
-                "cover_path": str(resolved["cover_path"] or ""),
+                "title": str(resolved.get("title") or ""),
+                "artist": str(resolved.get("artist") or ""),
+                "album": str(resolved.get("album") or ""),
+                "duration": float(resolved.get("duration") or 0.0),
+                "track_number": resolved.get("track_number"),
+                "cover_path": str(resolved.get("cover_path") or ""),
+                "requested_by": nickname,
+                "requested_by_session_id": session_id,
+                "requested_by_role": "owner",
+                "remove_duplicate_track_id": tid,
             }
-            dispatch_remote_command(clean_cmd, pc_payload, role=clean_role)
+            dispatch_remote_command("play-track", pc_payload, role="owner")
             return {
                 "ok": True,
                 "status_code": 200,
-                "cmd": clean_cmd,
+                "status": "accepted",
+                "immediate": True,
+                "track_id": tid,
+                "title": str(resolved.get("title") or ""),
+            }
+
+        # Invité -> vérifications anti-doublon, 1 demande active max, cooldown 120 s après refus
+        now_m = time.monotonic()
+        now_ts = time.time()
+        with self._lock:
+            if self._is_track_currently_playing_unlocked(resolved):
+                return {
+                    "ok": False,
+                    "status_code": 409,
+                    "error": "already_playing",
+                    "detail": "Ce titre est déjà en cours de lecture.",
+                }
+            if any(
+                r.get("status") == "pending" and str(r.get("session_id") or "") == session_id
+                for r in self._play_now_requests.values()
+            ):
+                return {
+                    "ok": False,
+                    "status_code": 429,
+                    "error": "play_now_pending",
+                    "detail": "Vous avez déjà une demande « Jouer maintenant » en attente de validation.",
+                }
+            cd_until = float(self._decline_cooldowns.get(session_id, 0.0))
+            if cd_until > now_m:
+                retry_after = max(1, int(cd_until - now_m))
+                return {
+                    "ok": False,
+                    "status_code": 429,
+                    "error": "play_now_cooldown",
+                    "retry_after": retry_after,
+                    "detail": f"Veuillez patienter {retry_after} s avant une nouvelle demande « Jouer maintenant ».",
+                }
+
+            request_id = secrets.token_hex(8)
+            expires_at = now_ts + self._play_now_timeout
+            req_record = {
+                "request_id": request_id,
+                "track_id": tid,
+                "title": str(resolved.get("title") or ""),
+                "artist": str(resolved.get("artist") or ""),
+                "album": str(resolved.get("album") or ""),
+                "cover_url": f"/api/library/cover/{tid}",
+                "nickname": nickname,
+                "session_id": session_id,
+                "created_at": now_ts,
+                "expires_at": expires_at,
+                "status": "pending",
+                "_resolved_track": resolved,
+            }
+            self._play_now_requests[request_id] = req_record
+
+            timer = threading.Timer(self._play_now_timeout, self._expire_play_now_request, args=(request_id,))
+            timer.daemon = True
+            self._play_now_timers[request_id] = timer
+            timer.start()
+
+            req_public = {
+                "request_id": request_id,
+                "track_id": tid,
+                "title": req_record["title"],
+                "artist": req_record["artist"],
+                "album": req_record["album"],
+                "cover_url": req_record["cover_url"],
+                "nickname": nickname,
+                "session_id": session_id,
+                "created_at": now_ts,
+                "expires_at": expires_at,
+                "expires_in": int(round(self._play_now_timeout)),
+                "status": "pending",
+            }
+
+        dispatch_remote_event("play_now_request", req_public)
+        self._send_ws_filtered({"type": "play_now_request", "request": req_public}, target_role="owner")
+        return {
+            "ok": True,
+            "status_code": 200,
+            "status": "pending",
+            "request_id": request_id,
+            "expires_in": int(round(self._play_now_timeout)),
+            "title": req_public["title"],
+        }
+
+    def _cancel_play_now_timer_unlocked(self, request_id: str) -> None:
+        t = self._play_now_timers.pop(request_id, None)
+        if t is not None:
+            try:
+                t.cancel()
+            except Exception:
+                pass
+
+    def _expire_play_now_request(self, request_id: str) -> None:
+        with self._lock:
+            req = self._play_now_requests.get(request_id)
+            if not req or req.get("status") != "pending":
+                return
+            self._cancel_play_now_timer_unlocked(request_id)
+            req["status"] = "expired"
+            payload = {
+                "request_id": request_id,
+                "status": "expired",
+                "decision": "expired",
+                "title": req["title"],
+                "nickname": req["nickname"],
+                "session_id": req["session_id"],
+            }
+        dispatch_remote_event("play_now_resolved", payload)
+        self._send_ws_filtered({"type": "play_now_resolved", **payload}, target_role="owner")
+        self._send_ws_filtered({"type": "play_now_resolved", **payload}, target_session_id=payload["session_id"])
+
+    def resolve_play_now_request(
+        self,
+        request_id: str,
+        decision: str,
+        resolver_role: str = "owner",
+    ) -> Dict[str, Any]:
+        """Résolution atomique (premier arrivé gagne) : 'accept' | 'queue' | 'decline'."""
+        if str(resolver_role or "").lower() != "owner":
+            return {"ok": False, "status_code": 403, "error": "forbidden", "detail": "Action réservée au propriétaire."}
+        clean_dec = str(decision or "").strip().lower()
+        if clean_dec not in ("accept", "queue", "decline"):
+            return {"ok": False, "status_code": 400, "error": "invalid_decision", "detail": "Décision invalide (accept, queue ou decline)."}
+
+        with self._lock:
+            req = self._play_now_requests.get(str(request_id or "").strip())
+            if not req:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Demande introuvable."}
+            if req.get("status") != "pending":
+                return {
+                    "ok": False,
+                    "status_code": 409,
+                    "error": "already_resolved",
+                    "current_status": req.get("status"),
+                    "detail": "Cette demande a déjà été traitée.",
+                }
+            self._cancel_play_now_timer_unlocked(req["request_id"])
+            status_map = {"accept": "accepted", "queue": "queued", "decline": "declined"}
+            final_status = status_map[clean_dec]
+            req["status"] = final_status
+            resolved_track = req.get("_resolved_track")
+            tid = int(req["track_id"])
+            guest_sid = str(req["session_id"])
+            guest_nick = str(req["nickname"])
+            title = str(req["title"])
+
+            if clean_dec == "decline":
+                self._decline_cooldowns[guest_sid] = time.monotonic() + self._decline_cooldown
+            elif clean_dec == "accept":
+                # Retirer un éventuel doublon en file avant lecture immédiate
+                self._jukebox_queue = [it for it in self._jukebox_queue if int(it.get("track_id", -1)) != tid]
+                self._state["currentTrackId"] = tid
+                self._state["currentRequestedBy"] = guest_nick
+
+        if clean_dec == "accept" and resolved_track:
+            pc_payload = {
+                "track_id": tid,
+                "path": str(resolved_track["path"]),
+                "title": title,
+                "artist": str(resolved_track.get("artist") or ""),
+                "album": str(resolved_track.get("album") or ""),
+                "duration": float(resolved_track.get("duration") or 0.0),
+                "track_number": resolved_track.get("track_number"),
+                "cover_path": str(resolved_track.get("cover_path") or ""),
+                "requested_by": guest_nick,
+                "requested_by_session_id": guest_sid,
+                "requested_by_role": "guest",
+                "remove_duplicate_track_id": tid,
+            }
+            dispatch_remote_command("play-track", pc_payload, role="owner")
+        elif clean_dec == "queue" and resolved_track:
+            # Bascule en file Jukebox FIFO (sans être bloquée par le quota invité puisque validée par l'hôte)
+            self._enqueue_jukebox_entry(
+                resolved_track,
+                {"role": "guest", "nickname": guest_nick, "session_id": guest_sid},
+                enforce_guest_rules=False,
+            )
+
+        res_payload = {
+            "request_id": req["request_id"],
+            "status": final_status,
+            "decision": clean_dec,
+            "track_id": tid,
+            "title": title,
+            "nickname": guest_nick,
+            "session_id": guest_sid,
+        }
+        dispatch_remote_event("play_now_resolved", res_payload)
+        self._send_ws_filtered({"type": "play_now_resolved", **res_payload}, target_role="owner")
+        self._send_ws_filtered({"type": "play_now_resolved", **res_payload}, target_session_id=guest_sid)
+        self._notify_guests_updated()
+        return {"ok": True, "status_code": 200, **res_payload}
+
+    def kick_guest(self, session_id: str, remove_queued: bool = True) -> Dict[str, Any]:
+        """Expulse un invité précis sans perturber les autres invités ni les propriétaires."""
+        clean_sid = str(session_id or "").strip()
+        if not clean_sid:
+            return {"ok": False, "status_code": 400, "error": "invalid_session_id", "detail": "Identifiant de session manquant."}
+
+        cancelled_reqs: List[Dict[str, Any]] = []
+        removed_queue_count = 0
+        kicked_nick = ""
+
+        with self._lock:
+            tokens_to_remove = [
+                tok for tok, meta in self._sessions.items()
+                if str(meta.get("session_id") or "") == clean_sid
+            ]
+            if not tokens_to_remove:
+                return {"ok": False, "status_code": 404, "error": "guest_not_found", "detail": "Invité introuvable ou déjà déconnecté."}
+
+            for tok in tokens_to_remove:
+                meta = self._sessions.pop(tok, {})
+                if not kicked_nick:
+                    kicked_nick = str(meta.get("nickname") or "")
+
+            # Annuler ses demandes play-now en attente
+            for req in self._play_now_requests.values():
+                if req.get("status") == "pending" and str(req.get("session_id") or "") == clean_sid:
+                    self._cancel_play_now_timer_unlocked(req["request_id"])
+                    req["status"] = "cancelled"
+                    cancelled_reqs.append({
+                        "request_id": req["request_id"],
+                        "status": "cancelled",
+                        "decision": "cancelled",
+                        "title": req["title"],
+                        "nickname": req["nickname"],
+                        "session_id": clean_sid,
+                    })
+
+            if remove_queued:
+                before = len(self._jukebox_queue)
+                self._jukebox_queue = [
+                    it for it in self._jukebox_queue
+                    if str(it.get("requested_by_session_id") or "") != clean_sid
+                ]
+                removed_queue_count = before - len(self._jukebox_queue)
+                self._state["queue"] = [
+                    q for q in (self._state.get("queue") or [])
+                    if str(q.get("requested_by_session_id") or "") != clean_sid
+                ]
+            snapshot = dict(self._state)
+
+        self._close_ws_by_session_id(clean_sid, code=4403, reason="kicked")
+        for cr in cancelled_reqs:
+            dispatch_remote_event("play_now_resolved", cr)
+            self._send_ws_filtered({"type": "play_now_resolved", **cr}, target_role="owner")
+        if remove_queued and removed_queue_count > 0:
+            dispatch_remote_command("remove-guest-queue", {"session_id": clean_sid}, role="owner")
+            self._broadcast_state_to_mobiles(snapshot)
+        self._notify_guests_updated()
+        return {
+            "ok": True,
+            "status_code": 200,
+            "session_id": clean_sid,
+            "nickname": kicked_nick,
+            "removed_queued": removed_queue_count,
+            "cancelled_requests": len(cancelled_reqs),
+        }
+
+    def handle_mobile_command(
+        self,
+        cmd: str,
+        payload: Any = None,
+        role: str = "guest",
+        session: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Valide et relaie une commande mobile vers le PC (respecte PartyLock, Mode Jukebox invité, quotas)."""
+        clean_cmd = str(cmd or "").strip()
+        sess = dict(session) if isinstance(session, dict) else {"role": role, "nickname": "", "session_id": ""}
+        clean_role = "owner" if str(sess.get("role") or role or "").lower() == "owner" else "guest"
+        sess["role"] = clean_role
+
+        if clean_cmd not in ALLOWED_REMOTE_COMMANDS:
+            return {"ok": False, "status_code": 400, "error": "invalid_command", "detail": f"Commande non autorisée : {clean_cmd}"}
+
+        with self._lock:
+            party_locked = bool(self._state.get("partyLocked"))
+            jukebox_only = bool(self._guest_jukebox_only)
+
+        if party_locked and clean_role != "owner":
+            return {
+                "ok": False,
+                "status_code": 423,
+                "party_locked": True,
+                "error": "party_locked",
+                "detail": "Mode Soirée actif sur le PC : commandes verrouillées.",
+            }
+
+        if jukebox_only and clean_role != "owner" and clean_cmd in GUEST_JUKEBOX_RESTRICTED_COMMANDS:
+            return {
+                "ok": False,
+                "status_code": 403,
+                "error": "jukebox_mode_restricted",
+                "detail": "Mode Jukebox actif : seuls l'exploration et l'ajout à la file sont autorisés pour les invités.",
+            }
+
+        if clean_cmd == "request-play-now":
+            raw_tid = payload.get("track_id", payload.get("id")) if isinstance(payload, dict) else payload
+            return self.create_play_now_request(raw_tid, sess)
+
+        if clean_cmd == "remove-queue-request":
+            req_id = payload.get("request_id") if isinstance(payload, dict) else payload
+            return self.remove_queue_request(str(req_id or ""), sess)
+
+        if clean_cmd == "queue-track":
+            raw_tid = payload.get("track_id", payload.get("id")) if isinstance(payload, dict) else payload
+            resolved = self._resolve_track_by_id(raw_tid)
+            if not resolved:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Piste introuvable dans la bibliothèque."}
+            return self._enqueue_jukebox_entry(resolved, sess, enforce_guest_rules=(clean_role != "owner"))
+
+        if clean_cmd == "play-track":
+            raw_tid = payload.get("track_id", payload.get("id")) if isinstance(payload, dict) else payload
+            resolved = self._resolve_track_by_id(raw_tid)
+            if not resolved:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Piste introuvable dans la bibliothèque."}
+            tid = int(resolved["id"])
+            nick = str(sess.get("nickname") or ("Hôte" if clean_role == "owner" else ""))[:_NICKNAME_MAX_LEN]
+            with self._lock:
+                self._jukebox_queue = [it for it in self._jukebox_queue if int(it.get("track_id", -1)) != tid]
+                self._state["currentTrackId"] = tid
+                self._state["currentRequestedBy"] = nick or None
+            pc_payload = {
+                "track_id": tid,
+                "path": str(resolved["path"]),
+                "title": str(resolved.get("title") or ""),
+                "artist": str(resolved.get("artist") or ""),
+                "album": str(resolved.get("album") or ""),
+                "duration": float(resolved.get("duration") or 0.0),
+                "track_number": resolved.get("track_number"),
+                "cover_path": str(resolved.get("cover_path") or ""),
+                "requested_by": nick or None,
+                "requested_by_session_id": str(sess.get("session_id") or ""),
+                "requested_by_role": clean_role,
+                "remove_duplicate_track_id": tid,
+            }
+            dispatch_remote_command("play-track", pc_payload, role=clean_role)
+            return {
+                "ok": True,
+                "status_code": 200,
+                "cmd": "play-track",
                 "role": clean_role,
-                "track_id": int(resolved["id"]),
-                "title": str(resolved["title"] or ""),
+                "track_id": tid,
+                "title": str(resolved.get("title") or ""),
             }
 
         dispatch_remote_command(clean_cmd, payload, role=clean_role)
@@ -1414,52 +2187,167 @@ class RemoteControlService:
                 headers={"Cache-Control": "no-cache, must-revalidate"},
             )
 
+        @remote_app.post("/api/library/play-now")
+        async def remote_library_play_now(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            tid = body.get("track_id", body.get("id")) if isinstance(body, dict) else None
+            res = service.create_play_now_request(tid, sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.post("/api/queue/remove")
+        async def remote_queue_remove(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            req_id = body.get("request_id") if isinstance(body, dict) else ""
+            res = service.remove_queue_request(str(req_id or ""), sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        def _require_owner_lan_session(authorization: Optional[str], query_token: Optional[str]) -> Dict[str, Any]:
+            sess = _require_lan_session(authorization, query_token)
+            if sess.get("role") != "owner":
+                raise HTTPException(status_code=403, detail="Action réservée au propriétaire.")
+            return sess
+
+        @remote_app.post("/api/requests/{request_id}/resolve")
+        async def remote_lan_resolve_request(
+            request_id: str,
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            decision = body.get("decision", "") if isinstance(body, dict) else ""
+            res = service.resolve_play_now_request(request_id, decision, resolver_role="owner")
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.get("/api/guests")
+        async def remote_lan_get_guests(
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            return service.get_guests_overview()
+
+        @remote_app.post("/api/guests/{session_id}/kick")
+        async def remote_lan_kick_guest(
+            session_id: str,
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            remove_queued = True
+            try:
+                body = await request.json()
+                if isinstance(body, dict) and "remove_queued" in body:
+                    remove_queued = bool(body.get("remove_queued"))
+            except Exception:
+                pass
+            res = service.kick_guest(session_id, remove_queued=remove_queued)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
+            return res
+
+        @remote_app.post("/api/jukebox/settings")
+        async def remote_lan_jukebox_settings(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            jb_only = body.get("guest_jukebox_only") if isinstance(body, dict) and "guest_jukebox_only" in body else None
+            max_q = body.get("guest_max_queue") if isinstance(body, dict) and "guest_max_queue" in body else None
+            service.update_jukebox_settings(guest_jukebox_only=jb_only, guest_max_queue=max_q)
+            return service.get_guests_overview()
+
         @remote_app.post("/api/remote/command")
         async def remote_post_command(
             request: Request,
             authorization: Optional[str] = Header(default=None),
             token: Optional[str] = Query(default=None),
         ):
-            tok = service._extract_token(authorization, token)
-            role = service.get_token_role(tok)
-            if role is None:
-                raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
+            sess = _require_lan_session(authorization, token)
             try:
                 body = await request.json()
             except Exception:
                 raise HTTPException(status_code=400, detail="Corps JSON invalide.")
             cmd = body.get("cmd", "") if isinstance(body, dict) else ""
             payload = body.get("payload") if isinstance(body, dict) else None
-            res = service.handle_mobile_command(cmd, payload, role=role)
+            res = service.handle_mobile_command(cmd, payload, role=sess["role"], session=sess)
             if not res.get("ok"):
                 return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
             return res
 
         @remote_app.websocket("/ws/remote")
         async def remote_websocket(websocket: WebSocket, token: Optional[str] = Query(default=None)):
-            role = service.get_token_role(token)
-            if role is None:
+            sess = service.get_token_session(token)
+            if sess is None:
                 await websocket.close(code=4401, reason="Unauthorized")
                 return
             await websocket.accept()
             with service._lock:
-                service._ws_clients[websocket] = role
+                service._ws_clients[websocket] = {
+                    "role": sess["role"],
+                    "session_id": sess["session_id"],
+                    "nickname": sess["nickname"],
+                    "token": str(token or "").strip(),
+                }
                 count_now = len(service._ws_clients)
             dispatch_remote_clients_changed(count_now)
+            service._notify_guests_updated()
             try:
-                await websocket.send_json({
+                init_msg: Dict[str, Any] = {
                     "type": "state",
                     "state": service.get_public_state(),
-                    "role": role,
-                })
+                    "role": sess["role"],
+                    "session_id": sess["session_id"],
+                    "nickname": sess["nickname"],
+                }
+                if sess["role"] == "owner":
+                    init_msg["guests_overview"] = service.get_guests_overview()
+                await websocket.send_json(init_msg)
                 while True:
                     msg = await websocket.receive_json()
-                    cur_role = service.get_token_role(token)
-                    if cur_role is None:
+                    cur_sess = service.get_token_session(token)
+                    if cur_sess is None:
                         await websocket.close(code=4401, reason="Session revoked")
                         break
                     if isinstance(msg, dict) and msg.get("cmd"):
-                        res = service.handle_mobile_command(msg.get("cmd", ""), msg.get("payload"), role=cur_role)
+                        res = service.handle_mobile_command(
+                            msg.get("cmd", ""),
+                            msg.get("payload"),
+                            role=cur_sess["role"],
+                            session=cur_sess,
+                        )
                         await websocket.send_json({"type": "ack", **res})
             except (WebSocketDisconnect, ConnectionResetError, BrokenPipeError):
                 pass
@@ -1470,6 +2358,7 @@ class RemoteControlService:
                     service._ws_clients.pop(websocket, None)
                     count_after = len(service._ws_clients)
                 dispatch_remote_clients_changed(count_after)
+                service._notify_guests_updated()
 
         return remote_app
 
@@ -1571,6 +2460,9 @@ class RemoteControlService:
         return self.get_status()
 
     def stop(self, timeout: float = 3.0) -> Dict[str, Any]:
+        with self._lock:
+            for rid in list(self._play_now_timers.keys()):
+                self._cancel_play_now_timer_unlocked(rid)
         self.disconnect_all()
         with self._lock:
             self._enabled = False
@@ -1601,22 +2493,10 @@ class RemoteControlService:
                     qr_svg = generate_qr_svg(pair_url, ec_level="M", size_px=196)
                 except Exception as exc:
                     logger.warning(f"[LanRemote] Erreur génération QR SVG : {exc}")
-            owner_clients = sum(1 for r in self._ws_clients.values() if r == "owner")
-            guest_clients = sum(1 for r in self._ws_clients.values() if r != "owner")
-            now_ts = time.time()
-            guests_list: List[Dict[str, Any]] = []
-            expired_tokens: List[str] = []
-            for tok, meta in self._sessions.items():
-                if now_ts - float(meta.get("created_at", 0.0)) > SESSION_TTL_SECONDS:
-                    expired_tokens.append(tok)
-                    continue
-                guests_list.append({
-                    "session_id": str(meta.get("session_id") or ""),
-                    "nickname": str(meta.get("nickname") or ""),
-                    "connected_at": str(meta.get("connected_at") or ""),
-                })
-            for tok in expired_tokens:
-                self._sessions.pop(tok, None)
+            owner_clients = sum(1 for info in self._ws_clients.values() if info.get("role") == "owner")
+            guest_clients = sum(1 for info in self._ws_clients.values() if info.get("role") != "owner")
+            guests_list = self._build_guests_snapshot_unlocked()
+            pending_list = self._get_pending_requests_unlocked()
             return {
                 "enabled": bool(self._enabled),
                 "running": bool(self._running),
@@ -1630,6 +2510,9 @@ class RemoteControlService:
                 "guest_clients": guest_clients,
                 "owner_clients": owner_clients,
                 "guests": guests_list,
+                "pending_requests": pending_list,
+                "remote_guest_jukebox_only": bool(self._guest_jukebox_only),
+                "remote_guest_max_queue": int(self._guest_max_queue),
                 "owner_pin_configured": bool(self._owner_pin_hash),
                 "owner_tokens_count": len(self._owner_token_hashes),
                 "last_error": self._last_error,

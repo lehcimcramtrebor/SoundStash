@@ -441,6 +441,226 @@
             color: #93c5fd;
             border-bottom-color: rgba(59, 130, 246, 0.3);
         }
+        .jukebox-banner {
+            display: none;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 16px;
+            background: rgba(99, 102, 241, 0.16);
+            border-bottom: 1px solid rgba(99, 102, 241, 0.35);
+            color: #c7d2fe;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+        .jukebox-banner.visible { display: flex; }
+        .header-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .owner-guests-btn {
+            display: none;
+            align-items: center;
+            gap: 5px;
+            min-height: 36px;
+            padding: 0 10px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card-alt);
+            color: var(--text);
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .owner-guests-btn.visible { display: inline-flex; }
+        .owner-req-banner {
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            padding: 12px 14px;
+            background: #1f1726;
+            border-bottom: 1px solid rgba(255, 42, 75, 0.45);
+        }
+        .owner-req-banner.visible { display: flex; }
+        .owner-req-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .owner-req-meta { min-width: 0; flex: 1; }
+        .owner-req-who {
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+        .owner-req-track {
+            font-size: 0.9rem;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .owner-req-cd {
+            font-family: ui-monospace, monospace;
+            font-size: 0.78rem;
+            font-weight: 700;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.1);
+            flex-shrink: 0;
+        }
+        .owner-req-actions {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+        }
+        .owner-req-btn {
+            min-height: 38px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .owner-req-btn.accept {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: #ffffff;
+        }
+        .rm-requested-by {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            margin-top: 2px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--accent);
+        }
+        .rm-requested-by.visible { display: inline-flex; }
+        .queue-req-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            margin-top: 3px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: #fda4af;
+        }
+        .queue-row-wrap {
+            width: 100%;
+            min-height: 54px;
+            padding: 8px 10px 8px 14px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .queue-row-wrap.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+        }
+        .queue-row-main-btn {
+            flex: 1;
+            min-width: 0;
+            border: none;
+            background: transparent;
+            color: inherit;
+            text-align: left;
+            cursor: pointer;
+            padding: 2px 0;
+        }
+        .queue-row-main-btn:disabled { opacity: 0.65; cursor: default; }
+        .queue-del-btn {
+            min-width: 36px;
+            min-height: 36px;
+            border-radius: 9px;
+            border: 1px solid var(--border);
+            background: var(--card-alt);
+            color: #fda4af;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .nav-tab.disabled {
+            opacity: 0.35;
+            pointer-events: none;
+        }
+        .owner-drawer-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(5, 7, 14, 0.72);
+            z-index: 900;
+            align-items: flex-end;
+            justify-content: center;
+        }
+        .owner-drawer-backdrop.visible { display: flex; }
+        .owner-drawer {
+            width: 100%;
+            max-width: 520px;
+            max-height: 78dvh;
+            background: var(--card);
+            border-top: 1px solid var(--border);
+            border-radius: 20px 20px 0 0;
+            padding: 16px 16px calc(18px + env(safe-area-inset-bottom));
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            overflow-y: auto;
+        }
+        .owner-drawer-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .owner-drawer-title { font-size: 1rem; font-weight: 700; }
+        .owner-toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--card-alt);
+            border: 1px solid var(--border);
+            font-size: 0.85rem;
+            font-weight: 600;
+        }
+        .owner-guest-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+        }
+        .owner-kick-btn {
+            min-height: 34px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 42, 75, 0.45);
+            background: var(--accent-soft);
+            color: #ffffff;
+            font-size: 0.76rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
 
         /* Onglet Bibliothèque */
         .lib-wrap {
@@ -698,13 +918,19 @@
                     <span id="guest-badge-text"></span>
                 </span>
             </div>
-            <button id="btn-logout" class="header-logout" type="button" title="Déconnexion" aria-label="Déconnexion">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-                    <polyline points="16 17 21 12 16 7"/>
-                    <line x1="21" y1="12" x2="9" y2="12"/>
-                </svg>
-            </button>
+            <div class="header-actions">
+                <button id="btn-owner-guests" class="owner-guests-btn" type="button" aria-label="Invités">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <span id="owner-guests-btn-count">0</span>
+                </button>
+                <button id="btn-logout" class="header-logout" type="button" title="Déconnexion" aria-label="Déconnexion">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                        <polyline points="16 17 21 12 16 7"/>
+                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                </button>
+            </div>
         </header>
 
         <div id="party-banner" class="party-banner" role="status">
@@ -713,6 +939,29 @@
                 <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
             </svg>
             <span id="party-banner-text">Mode Soirée actif sur le PC : contrôles temporairement verrouillés.</span>
+        </div>
+
+        <div id="jukebox-banner" class="jukebox-banner" role="status">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>
+            </svg>
+            <span id="jukebox-banner-text">Mode Jukebox : explorez la bibliothèque et ajoutez vos titres à la file.</span>
+        </div>
+
+        <!-- BANNIÈRE ADMIN OWNER : DEMANDE INVITÉ "JOUER MAINTENANT" -->
+        <div id="owner-request-banner" class="owner-req-banner" role="alertdialog" aria-live="assertive">
+            <div class="owner-req-top">
+                <div class="owner-req-meta">
+                    <div id="owner-req-who" class="owner-req-who">Un invité souhaite jouer maintenant</div>
+                    <div id="owner-req-track" class="owner-req-track">Titre — Artiste</div>
+                </div>
+                <span id="owner-req-cd" class="owner-req-cd">30s</span>
+            </div>
+            <div class="owner-req-actions">
+                <button type="button" id="owner-req-accept" class="owner-req-btn accept">Accepter</button>
+                <button type="button" id="owner-req-queue" class="owner-req-btn">En file</button>
+                <button type="button" id="owner-req-decline" class="owner-req-btn">Refuser</button>
+            </div>
         </div>
 
         <!-- ONGLET LECTEUR -->
@@ -731,6 +980,7 @@
                     <div id="rm-title" class="track-title">SoundStash</div>
                 </div>
                 <div id="rm-artist" class="track-artist">Aucune lecture en cours</div>
+                <div id="rm-requested-by" class="rm-requested-by"></div>
             </div>
 
             <div id="rm-progress-block" class="progress-block">
@@ -817,6 +1067,23 @@
 
         <div id="rm-toast" class="rm-toast" role="status" aria-live="polite"></div>
 
+        <!-- TIROIR ADMIN OWNER : INVITÉS & MODE JUKEBOX -->
+        <div id="owner-guests-drawer" class="owner-drawer-backdrop" role="dialog" aria-modal="true">
+            <div class="owner-drawer">
+                <div class="owner-drawer-hdr">
+                    <span id="owner-drawer-title" class="owner-drawer-title">Invités &amp; Mode Jukebox</span>
+                    <button type="button" id="owner-drawer-close" class="header-logout" aria-label="Fermer">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <label class="owner-toggle-row">
+                    <span id="owner-toggle-jukebox-label">Mode Jukebox invité (droits bridés)</span>
+                    <input type="checkbox" id="owner-toggle-jukebox" style="width: 20px; height: 20px; accent-color: var(--accent);">
+                </label>
+                <div id="owner-guests-list" class="list-wrap"></div>
+            </div>
+        </div>
+
         <nav class="bottom-nav" aria-label="Navigation">
             <button class="nav-tab active" data-tab="player" type="button">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
@@ -846,6 +1113,7 @@
             let token = "";
             let clientRole = "guest";
             let clientNickname = "";
+            let clientSessionId = "";
             let ws = null;
             let reconnectDelay = 1000;
             let reconnectTimer = null;
@@ -853,6 +1121,9 @@
             let isSeeking = false;
             let currentState = null;
             let toastTimer = null;
+            let ownerPendingRequests = [];
+            let ownerReqTimer = null;
+            let ownerGuestsData = [];
 
             const screenPin = document.getElementById("screen-pin");
             const screenRemote = document.getElementById("screen-remote");
@@ -866,6 +1137,17 @@
             const guestBadge = document.getElementById("guest-badge");
             const guestBadgeText = document.getElementById("guest-badge-text");
             const partyBanner = document.getElementById("party-banner");
+            const jukeboxBanner = document.getElementById("jukebox-banner");
+            const rmRequestedBy = document.getElementById("rm-requested-by");
+            const btnOwnerGuests = document.getElementById("btn-owner-guests");
+            const ownerGuestsBtnCount = document.getElementById("owner-guests-btn-count");
+            const ownerGuestsDrawer = document.getElementById("owner-guests-drawer");
+            const ownerGuestsList = document.getElementById("owner-guests-list");
+            const ownerToggleJukebox = document.getElementById("owner-toggle-jukebox");
+            const ownerReqBanner = document.getElementById("owner-request-banner");
+            const ownerReqWho = document.getElementById("owner-req-who");
+            const ownerReqTrack = document.getElementById("owner-req-track");
+            const ownerReqCd = document.getElementById("owner-req-cd");
             const toastEl = document.getElementById("rm-toast");
 
             const libSearchInput = document.getElementById("lib-search-input");
@@ -936,6 +1218,12 @@
                 if (ownerBadgeText) {
                     ownerBadgeText.textContent = isEnLang() ? "Permanent access" : "Accès permanent";
                 }
+                if (btnOwnerGuests) {
+                    btnOwnerGuests.classList.toggle("visible", isOwner);
+                }
+                if (!isOwner && ownerReqBanner) {
+                    ownerReqBanner.classList.remove("visible");
+                }
                 if (guestBadge) {
                     const showGuest = !isOwner && Boolean(clientNickname);
                     guestBadge.classList.toggle("visible", showGuest);
@@ -943,6 +1231,131 @@
                         guestBadgeText.textContent = clientNickname;
                     }
                 }
+            }
+
+            function renderOwnerRequestBanner() {
+                if (!ownerReqBanner) return;
+                if (clientRole !== "owner" || !ownerPendingRequests.length) {
+                    ownerReqBanner.classList.remove("visible");
+                    if (ownerReqTimer) { clearInterval(ownerReqTimer); ownerReqTimer = null; }
+                    return;
+                }
+                const req = ownerPendingRequests[0];
+                const isEn = isEnLang();
+                if (ownerReqWho) {
+                    ownerReqWho.textContent = (req.nickname || (isEn ? "Guest" : "Invité")) + (isEn ? " wants to play now" : " souhaite jouer maintenant");
+                }
+                if (ownerReqTrack) {
+                    ownerReqTrack.textContent = (req.title || "") + (req.artist ? " — " + req.artist : "");
+                }
+                document.getElementById("owner-req-accept").textContent = isEn ? "Accept" : "Accepter";
+                document.getElementById("owner-req-queue").textContent = isEn ? "Queue" : "En file";
+                document.getElementById("owner-req-decline").textContent = isEn ? "Decline" : "Refuser";
+                ownerReqBanner.classList.add("visible");
+
+                const expMs = req.expires_at ? Number(req.expires_at) * 1000 : (Date.now() + 30000);
+                function tickCd() {
+                    const rem = Math.max(0, Math.ceil((expMs - Date.now()) / 1000));
+                    if (ownerReqCd) ownerReqCd.textContent = rem + "s";
+                    if (rem <= 0) {
+                        ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== req.request_id; });
+                        renderOwnerRequestBanner();
+                    }
+                }
+                if (ownerReqTimer) clearInterval(ownerReqTimer);
+                tickCd();
+                ownerReqTimer = setInterval(tickCd, 500);
+            }
+
+            async function resolveOwnerRequest(decision) {
+                if (clientRole !== "owner" || !ownerPendingRequests.length) return;
+                const req = ownerPendingRequests[0];
+                try {
+                    await fetch("/api/requests/" + encodeURIComponent(req.request_id) + "/resolve", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                        body: JSON.stringify({ decision: decision })
+                    });
+                } catch (e) {}
+                ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== req.request_id; });
+                renderOwnerRequestBanner();
+            }
+
+            function renderOwnerGuestsDrawer(overview) {
+                if (clientRole !== "owner") return;
+                if (overview && Array.isArray(overview.guests)) {
+                    ownerGuestsData = overview.guests;
+                }
+                if (overview && Array.isArray(overview.pending_requests)) {
+                    ownerPendingRequests = overview.pending_requests.slice();
+                    renderOwnerRequestBanner();
+                }
+                if (overview && typeof overview.remote_guest_jukebox_only === "boolean" && ownerToggleJukebox) {
+                    ownerToggleJukebox.checked = overview.remote_guest_jukebox_only;
+                }
+                if (ownerGuestsBtnCount) {
+                    ownerGuestsBtnCount.textContent = String(ownerGuestsData.length);
+                }
+                if (!ownerGuestsList) return;
+                const isEn = isEnLang();
+                document.getElementById("owner-drawer-title").textContent = isEn ? "Guests & Jukebox Mode" : "Invités & Mode Jukebox";
+                document.getElementById("owner-toggle-jukebox-label").textContent = isEn ? "Guest Jukebox mode (restricted controls)" : "Mode Jukebox invité (droits bridés)";
+                ownerGuestsList.innerHTML = "";
+                if (!ownerGuestsData.length) {
+                    const emp = document.createElement("div");
+                    emp.className = "empty-list";
+                    emp.style.padding = "20px 10px";
+                    emp.textContent = isEn ? "No guests connected." : "Aucun invité connecté.";
+                    ownerGuestsList.appendChild(emp);
+                    return;
+                }
+                ownerGuestsData.forEach(function (g) {
+                    const row = document.createElement("div");
+                    row.className = "owner-guest-item";
+                    const main = document.createElement("div");
+                    main.className = "list-item-main";
+                    const name = document.createElement("div");
+                    name.className = "list-item-title";
+                    name.textContent = g.nickname || "Invité";
+                    const sub = document.createElement("div");
+                    sub.className = "list-item-sub";
+                    sub.textContent = (g.queued_count || 0) + (isEn ? " in queue" : " en file");
+                    main.appendChild(name);
+                    main.appendChild(sub);
+                    row.appendChild(main);
+
+                    const kickBtn = document.createElement("button");
+                    kickBtn.type = "button";
+                    kickBtn.className = "owner-kick-btn";
+                    kickBtn.innerHTML = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg><span>' + (isEn ? "Kick" : "Expulser") + '</span>';
+                    kickBtn.addEventListener("click", async function () {
+                        kickBtn.disabled = true;
+                        try {
+                            const res = await fetch("/api/guests/" + encodeURIComponent(g.session_id) + "/kick", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                                body: JSON.stringify({ remove_queued: true })
+                            });
+                            if (res.ok) {
+                                showMobileToast((isEn ? "Guest disconnected: " : "Invité expulsé : ") + (g.nickname || ""));
+                                fetchOwnerGuests();
+                            }
+                        } catch (e) {}
+                    });
+                    row.appendChild(kickBtn);
+                    ownerGuestsList.appendChild(row);
+                });
+            }
+
+            async function fetchOwnerGuests() {
+                if (clientRole !== "owner" || !token) return;
+                try {
+                    const res = await fetch("/api/guests", { headers: { "Authorization": "Bearer " + token } });
+                    if (res.ok) {
+                        const data = await res.json();
+                        renderOwnerGuestsDrawer(data);
+                    }
+                } catch (e) {}
             }
 
             function clearAllStoredTokens() {
@@ -986,7 +1399,11 @@
                         if (info && typeof info.nickname === "string") {
                             clientNickname = info.nickname;
                         }
+                        if (info && typeof info.session_id === "string") {
+                            clientSessionId = info.session_id;
+                        }
                         updateRoleUI();
+                        if (clientRole === "owner") fetchOwnerGuests();
                         return true;
                     }
                 } catch (e) {}
@@ -1033,6 +1450,7 @@
                     token = data.token;
                     clientRole = data.role === "owner" ? "owner" : "guest";
                     clientNickname = String(data.nickname || nickVal || "");
+                    clientSessionId = String(data.session_id || "");
                     if (nickVal) {
                         try { localStorage.setItem(NICK_STORAGE_KEY, nickVal); } catch (e) {}
                     }
@@ -1110,7 +1528,41 @@
                         const msg = JSON.parse(ev.data);
                         if (msg && msg.role) {
                             clientRole = msg.role === "owner" ? "owner" : "guest";
+                            if (msg.session_id) clientSessionId = String(msg.session_id);
+                            if (msg.nickname) clientNickname = String(msg.nickname);
                             updateRoleUI();
+                        }
+                        if (msg && msg.guests_overview && clientRole === "owner") {
+                            renderOwnerGuestsDrawer(msg.guests_overview);
+                        }
+                        if (msg && msg.type === "kicked") {
+                            showPinScreen(isEnLang() ? "You have been disconnected by the host." : "Vous avez été déconnecté par l'hôte.");
+                            return;
+                        }
+                        if (msg && msg.type === "guests_updated" && clientRole === "owner") {
+                            renderOwnerGuestsDrawer(msg);
+                        }
+                        if (msg && msg.type === "play_now_request" && msg.request && clientRole === "owner") {
+                            ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== msg.request.request_id; });
+                            ownerPendingRequests.push(msg.request);
+                            renderOwnerRequestBanner();
+                        }
+                        if (msg && msg.type === "play_now_resolved") {
+                            if (clientRole === "owner") {
+                                ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== msg.request_id; });
+                                renderOwnerRequestBanner();
+                            } else if (msg.session_id && msg.session_id === clientSessionId) {
+                                const isEn = isEnLang();
+                                if (msg.status === "accepted") {
+                                    showMobileToast((isEn ? "Accepted! Playing now: " : "Acceptée ! Lecture lancée : ") + (msg.title || ""));
+                                } else if (msg.status === "queued") {
+                                    showMobileToast((isEn ? "Added to Jukebox queue: " : "Ajoutée à la file Jukebox : ") + (msg.title || ""));
+                                } else if (msg.status === "declined") {
+                                    showMobileToast(isEn ? "Request declined by the host." : "Demande refusée par l'hôte.");
+                                } else if (msg.status === "expired") {
+                                    showMobileToast(isEn ? "Request expired (no response)." : "Demande expirée (sans réponse).");
+                                }
+                            }
                         }
                         if (msg && msg.type === "state" && msg.state) {
                             renderState(msg.state);
@@ -1138,6 +1590,10 @@
                 ws.onclose = function (ev) {
                     connDot.classList.remove("online");
                     ws = null;
+                    if (ev && ev.code === 4403) {
+                        showPinScreen(isEnLang() ? "You have been disconnected by the host." : "Vous avez été déconnecté par l'hôte.");
+                        return;
+                    }
                     if (ev && ev.code === 4401) {
                         showPinScreen("Session déconnectée par SoundStash.");
                         return;
@@ -1183,23 +1639,45 @@
                 updateRoleUI();
                 const partyActive = Boolean(st.partyLocked);
                 const locked = partyActive && !isOwner;
+                const jukeboxRestricted = Boolean(st.jukeboxOnly) && !isOwner;
+                const controlsDisabled = locked || jukeboxRestricted;
+
                 document.getElementById("party-banner-text").textContent = (partyActive && isOwner)
                     ? (isEn ? "Party Lock active for guests (owner access enabled)." : "Mode Soirée actif pour les invités (accès propriétaire actif).")
                     : (isEn ? "Party Lock active on PC: remote controls are temporarily locked." : "Mode Soirée actif sur le PC : contrôles temporairement verrouillés.");
                 btnStopRadio.textContent = isEn ? "Stop Web Radio" : "Arrêter la Radio Web";
+                if (jukeboxBanner) {
+                    jukeboxBanner.classList.toggle("visible", jukeboxRestricted && !partyActive);
+                    const jbTxt = document.getElementById("jukebox-banner-text");
+                    if (jbTxt) {
+                        jbTxt.textContent = isEn
+                            ? "Jukebox mode active: browse the library and add tracks to the queue."
+                            : "Mode Jukebox : explorez la bibliothèque et ajoutez vos titres à la file.";
+                    }
+                }
+                if (ownerToggleJukebox && isOwner && typeof st.jukeboxOnly === "boolean") {
+                    ownerToggleJukebox.checked = st.jukeboxOnly;
+                }
 
                 partyBanner.classList.toggle("visible", partyActive);
                 partyBanner.classList.toggle("owner-info", partyActive && isOwner);
-                document.getElementById("rm-btn-prev").disabled = locked;
-                document.getElementById("rm-btn-play").disabled = locked;
-                document.getElementById("rm-btn-next").disabled = locked;
-                document.getElementById("rm-btn-mute").disabled = locked;
-                volEl.disabled = locked;
-                seekEl.disabled = locked || Boolean(st.isRadio);
-                btnAmbient.disabled = locked;
+                document.getElementById("rm-btn-prev").disabled = controlsDisabled;
+                document.getElementById("rm-btn-play").disabled = controlsDisabled;
+                document.getElementById("rm-btn-next").disabled = controlsDisabled;
+                document.getElementById("rm-btn-mute").disabled = controlsDisabled;
+                volEl.disabled = controlsDisabled;
+                seekEl.disabled = controlsDisabled || Boolean(st.isRadio);
+                btnAmbient.disabled = controlsDisabled;
+                const radioTabBtn = document.querySelector('.nav-tab[data-tab="radios"]');
+                if (radioTabBtn) radioTabBtn.classList.toggle("disabled", controlsDisabled);
 
                 titleEl.textContent = st.title || "SoundStash";
                 artistEl.textContent = st.artist || (isEn ? "Ready to play" : "Aucune lecture en cours");
+                if (rmRequestedBy) {
+                    const curReq = (!st.isRadio && st.currentRequestedBy) ? String(st.currentRequestedBy).trim() : "";
+                    rmRequestedBy.classList.toggle("visible", Boolean(curReq));
+                    rmRequestedBy.textContent = curReq ? ((isEn ? "Requested by " : "Demandé par ") + curReq) : "";
+                }
                 livePill.classList.toggle("visible", Boolean(st.isRadio));
                 progressBlock.style.opacity = st.isRadio ? "0.4" : "1";
 
@@ -1249,7 +1727,7 @@
                     coverPh.style.display = "block";
                 }
 
-                // File d'attente
+                // File d'attente (avec badge "Demandé par [Pseudo]" + suppression autorisée)
                 const q = Array.isArray(st.queue) ? st.queue : [];
                 queueListEl.innerHTML = "";
                 if (!q.length) {
@@ -1259,31 +1737,67 @@
                     queueListEl.appendChild(emp);
                 } else {
                     q.forEach(function (item) {
-                        const b = document.createElement("button");
-                        b.type = "button";
-                        b.className = "list-item" + (item.isCurrent ? " active" : "");
-                        b.disabled = locked;
-                        const main = document.createElement("div");
-                        main.className = "list-item-main";
+                        const wrap = document.createElement("div");
+                        wrap.className = "queue-row-wrap" + (item.isCurrent ? " active" : "");
+
+                        const mainBtn = document.createElement("button");
+                        mainBtn.type = "button";
+                        mainBtn.className = "queue-row-main-btn";
+                        mainBtn.disabled = controlsDisabled;
                         const t = document.createElement("div");
                         t.className = "list-item-title";
                         t.textContent = item.title || "Track";
                         const s = document.createElement("div");
                         s.className = "list-item-sub";
                         s.textContent = item.artist || item.album || "";
-                        main.appendChild(t);
-                        main.appendChild(s);
-                        b.appendChild(main);
-                        b.addEventListener("click", function () {
+                        mainBtn.appendChild(t);
+                        mainBtn.appendChild(s);
+                        if (item.requested_by) {
+                            const rp = document.createElement("div");
+                            rp.className = "queue-req-pill";
+                            rp.textContent = (isEn ? "Requested by " : "Demandé par ") + item.requested_by;
+                            mainBtn.appendChild(rp);
+                        }
+                        mainBtn.addEventListener("click", function () {
+                            if (controlsDisabled) return;
                             sendCommand("play-queue-index", { index: item.index, fromUserQueue: Boolean(item.fromUserQueue) });
                         });
-                        queueListEl.appendChild(b);
+                        wrap.appendChild(mainBtn);
+
+                        const canDelete = Boolean(
+                            item.request_id &&
+                            !locked &&
+                            (isOwner || (clientSessionId && item.requested_by_session_id === clientSessionId))
+                        );
+                        if (canDelete) {
+                            const delBtn = document.createElement("button");
+                            delBtn.type = "button";
+                            delBtn.className = "queue-del-btn";
+                            delBtn.title = isEn ? "Remove from queue" : "Retirer de la file";
+                            delBtn.setAttribute("aria-label", delBtn.title);
+                            delBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+                            delBtn.addEventListener("click", async function () {
+                                delBtn.disabled = true;
+                                try {
+                                    const res = await fetch("/api/queue/remove", {
+                                        method: "POST",
+                                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                                        body: JSON.stringify({ request_id: item.request_id })
+                                    });
+                                    if (res.ok) {
+                                        showMobileToast(isEn ? "Removed from queue." : "Retiré de la file.");
+                                    }
+                                } catch (e) {}
+                            });
+                            wrap.appendChild(delBtn);
+                        }
+                        queueListEl.appendChild(wrap);
                     });
                 }
 
                 // Radios Web
                 btnStopRadio.style.display = st.isRadio ? "block" : "none";
-                btnStopRadio.disabled = locked;
+                btnStopRadio.disabled = controlsDisabled;
                 const radios = Array.isArray(st.radios) ? st.radios : [];
                 radiosListEl.innerHTML = "";
                 if (!radios.length) {
@@ -1349,6 +1863,25 @@
                 return await res.json();
             }
 
+            function formatJukeboxError(data) {
+                const isEn = isEnLang();
+                const err = data && data.error ? String(data.error) : "";
+                if (err === "already_playing") return isEn ? "This track is already playing." : "Ce titre est déjà en cours de lecture.";
+                if (err === "duplicate_track") return isEn ? "Already in the Jukebox queue." : "Ce titre est déjà dans la file Jukebox.";
+                if (err === "guest_queue_limit") {
+                    const maxN = data && data.max ? data.max : 3;
+                    return isEn ? ("Limit reached (max " + maxN + " queued tracks per guest).") : ("Quota atteint (max " + maxN + " titres en attente par invité).");
+                }
+                if (err === "play_now_pending") return isEn ? "You already have a pending request." : "Vous avez déjà une demande en attente.";
+                if (err === "play_now_cooldown") {
+                    const sec = data && data.retry_after ? data.retry_after : 60;
+                    return isEn ? ("Please wait " + sec + "s before requesting again.") : ("Patientez " + sec + " s avant une nouvelle demande.");
+                }
+                if (err === "party_locked") return isEn ? "Party Lock active on PC." : "Mode Soirée actif sur le PC.";
+                if (err === "jukebox_mode_restricted") return isEn ? "Restricted in Jukebox mode." : "Action réservée en Mode Jukebox.";
+                return (data && data.detail) || (isEn ? "Action unavailable." : "Action impossible.");
+            }
+
             function renderLibTrackRow(trk) {
                 const isEn = isEnLang();
                 const locked = Boolean(currentState && currentState.partyLocked && clientRole !== "owner");
@@ -1379,13 +1912,26 @@
                 btnQueue.title = isEn ? "Add to queue" : "Ajouter à la file";
                 btnQueue.setAttribute("aria-label", btnQueue.title);
                 btnQueue.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-                btnQueue.addEventListener("click", function () {
-                    if (currentState && currentState.partyLocked && clientRole !== "owner") {
-                        showMobileToast(isEn ? "Party Lock active on PC." : "Mode Soirée actif sur le PC.");
-                        return;
+                btnQueue.addEventListener("click", async function () {
+                    btnQueue.disabled = true;
+                    try {
+                        const res = await fetch("/api/remote/command", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                            body: JSON.stringify({ cmd: "queue-track", payload: { track_id: trk.id } })
+                        });
+                        const data = await res.json().catch(function () { return {}; });
+                        if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                        if (!res.ok || !data.ok) {
+                            showMobileToast(formatJukeboxError(data));
+                        } else {
+                            showMobileToast((isEn ? "Added to queue: " : "Ajouté à la file : ") + (trk.title || ""));
+                        }
+                    } catch (e) {
+                        showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                    } finally {
+                        btnQueue.disabled = locked;
                     }
-                    sendCommand("queue-track", { track_id: trk.id });
-                    showMobileToast((isEn ? "Added to queue: " : "Ajouté à la file : ") + (trk.title || ""));
                 });
                 actions.appendChild(btnQueue);
 
@@ -1393,14 +1939,50 @@
                     const btnPlay = document.createElement("button");
                     btnPlay.type = "button";
                     btnPlay.className = "lib-action-btn primary";
-                    btnPlay.title = isEn ? "Play now" : "Lire";
+                    btnPlay.title = isEn ? "Play now" : "Lire maintenant";
                     btnPlay.setAttribute("aria-label", btnPlay.title);
                     btnPlay.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
-                    btnPlay.addEventListener("click", function () {
-                        sendCommand("play-track", { track_id: trk.id });
-                        showMobileToast((isEn ? "Playing: " : "Lecture lancée : ") + (trk.title || ""));
+                    btnPlay.addEventListener("click", async function () {
+                        try {
+                            const res = await fetch("/api/library/play-now", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                                body: JSON.stringify({ track_id: trk.id })
+                            });
+                            if (res.ok) showMobileToast((isEn ? "Playing: " : "Lecture lancée : ") + (trk.title || ""));
+                        } catch (e) {}
                     });
                     actions.appendChild(btnPlay);
+                } else {
+                    const btnReq = document.createElement("button");
+                    btnReq.type = "button";
+                    btnReq.className = "lib-action-btn";
+                    btnReq.disabled = locked;
+                    btnReq.title = isEn ? "Request play now" : "Demander maintenant";
+                    btnReq.setAttribute("aria-label", btnReq.title);
+                    btnReq.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+                    btnReq.addEventListener("click", async function () {
+                        btnReq.disabled = true;
+                        try {
+                            const res = await fetch("/api/library/play-now", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                                body: JSON.stringify({ track_id: trk.id })
+                            });
+                            const data = await res.json().catch(function () { return {}; });
+                            if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                            if (!res.ok || !data.ok) {
+                                showMobileToast(formatJukeboxError(data));
+                            } else {
+                                showMobileToast(isEn ? "Request sent to host..." : "Demande envoyée à l'hôte...");
+                            }
+                        } catch (e) {
+                            showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                        } finally {
+                            btnReq.disabled = locked;
+                        }
+                    });
+                    actions.appendChild(btnReq);
                 }
 
                 row.appendChild(actions);
@@ -1601,6 +2183,40 @@
                 });
             }
             document.getElementById("btn-logout").addEventListener("click", function () { showPinScreen(""); });
+            document.getElementById("owner-req-accept").addEventListener("click", function () { resolveOwnerRequest("accept"); });
+            document.getElementById("owner-req-queue").addEventListener("click", function () { resolveOwnerRequest("queue"); });
+            document.getElementById("owner-req-decline").addEventListener("click", function () { resolveOwnerRequest("decline"); });
+            if (btnOwnerGuests && ownerGuestsDrawer) {
+                btnOwnerGuests.addEventListener("click", function () {
+                    ownerGuestsDrawer.classList.add("visible");
+                    fetchOwnerGuests();
+                });
+                document.getElementById("owner-drawer-close").addEventListener("click", function () {
+                    ownerGuestsDrawer.classList.remove("visible");
+                });
+                ownerGuestsDrawer.addEventListener("click", function (ev) {
+                    if (ev.target === ownerGuestsDrawer) ownerGuestsDrawer.classList.remove("visible");
+                });
+            }
+            if (ownerToggleJukebox) {
+                ownerToggleJukebox.addEventListener("change", async function () {
+                    if (clientRole !== "owner") return;
+                    try {
+                        const res = await fetch("/api/jukebox/settings", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                            body: JSON.stringify({ guest_jukebox_only: Boolean(ownerToggleJukebox.checked) })
+                        });
+                        if (res.ok) {
+                            const ov = await res.json();
+                            renderOwnerGuestsDrawer(ov);
+                            showMobileToast(ownerToggleJukebox.checked
+                                ? (isEnLang() ? "Guest Jukebox mode enabled." : "Mode Jukebox invité activé.")
+                                : (isEnLang() ? "Guest Jukebox mode disabled." : "Mode Jukebox invité désactivé."));
+                        }
+                    } catch (e) {}
+                });
+            }
             document.getElementById("rm-btn-prev").addEventListener("click", function () { sendCommand("prev"); });
             document.getElementById("rm-btn-play").addEventListener("click", function () { sendCommand("play-pause"); });
             document.getElementById("rm-btn-next").addEventListener("click", function () { sendCommand("next"); });

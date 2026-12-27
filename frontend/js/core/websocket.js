@@ -413,6 +413,25 @@ function handleWsEvent(data) {
         }
         return;
     }
+    if (data.type === "play_now_request") {
+        if (window.RemoteRequestBanner && typeof window.RemoteRequestBanner.showRequest === "function") {
+            window.RemoteRequestBanner.showRequest(data.data || data);
+        }
+        return;
+    }
+    if (data.type === "play_now_resolved") {
+        if (window.RemoteRequestBanner && typeof window.RemoteRequestBanner.dismissRequest === "function") {
+            const payload = data.data || data;
+            window.RemoteRequestBanner.dismissRequest(payload && payload.request_id);
+        }
+        return;
+    }
+    if (data.type === "remote_guests_changed" || data.type === "remote_jukebox_settings_changed") {
+        if (typeof window.renderRemoteJukeboxUI === "function") {
+            window.renderRemoteJukeboxUI(data.data || data);
+        }
+        return;
+    }
     if (data.type === "export_progress") {
         window.dispatchEvent(new CustomEvent("ws_export_progress", { detail: data.data }));
         return;

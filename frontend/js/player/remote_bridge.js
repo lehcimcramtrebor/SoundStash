@@ -116,6 +116,8 @@
             let album = "";
             let trackPath = "";
             let coverPath = "";
+            let currentTrackId = null;
+            let currentRequestedBy = null;
 
             if (isRadio && ap.currentRadio) {
                 title = ap.currentRadio.name || "Radio Web";
@@ -127,19 +129,32 @@
                 trackPath = String(trk.filepath || trk.path || "").trim();
                 const covUrl = trk.cover_url || (ap.currentAlbum ? ap.currentAlbum.cover_url : "") || "";
                 coverPath = this._extractCoverPathFromUrl(covUrl);
+                if (trk.track_id != null && Number.isFinite(Number(trk.track_id))) {
+                    currentTrackId = Number(trk.track_id);
+                } else if (trk.id != null && Number.isFinite(Number(trk.id))) {
+                    currentTrackId = Number(trk.id);
+                }
+                currentRequestedBy = (typeof trk.requested_by === "string" && trk.requested_by.trim())
+                    ? trk.requested_by.trim()
+                    : null;
             }
 
             // Construire la file résumée (userQueue prioritaire + pistes de la playlist active)
             const queueSummary = [];
             if (Array.isArray(ap.userQueue)) {
-                ap.userQueue.slice(0, 15).forEach((qItem, qIdx) => {
+                ap.userQueue.slice(0, 20).forEach((qItem, qIdx) => {
                     queueSummary.push({
                         index: qIdx,
                         title: qItem.title || "",
                         artist: qItem.artist || "",
                         album: qItem.album || "",
                         isCurrent: false,
-                        fromUserQueue: true
+                        fromUserQueue: true,
+                        request_id: qItem.request_id || null,
+                        track_id: qItem.track_id != null ? qItem.track_id : (qItem.id != null ? qItem.id : null),
+                        requested_by: qItem.requested_by || null,
+                        requested_by_session_id: qItem.requested_by_session_id || null,
+                        requested_by_role: qItem.requested_by_role || null
                     });
                 });
             }
@@ -204,8 +219,35 @@
                 radios: radiosSummary,
                 ambientActive,
                 partyLocked,
+                currentTrackId,
+                currentRequestedBy,
                 lang
             };
+        },
+
+        enqueueJukeboxTrack(trackObj) {
+            const ap = window.AudioPlayer;
+            if (!ap || !trackObj) return -1;
+            if (!Array.isArray(ap.userQueue)) ap.userQueue = [];
+            // Insertion FIFO stricte : fin du bloc des demandes Jukebox existantes,
+            // avant toute piste autoMix et avant le reste de la playlist de fond.
+            let lastJbIdx = -1;
+            for (let i = 0; i < ap.userQueue.length; i++) {
+                if (ap.userQueue[i] && (ap.userQueue[i].isJukeboxRequest || ap.userQueue[i].request_id)) {
+                    lastJbIdx = i;
+                }
+            }
+            let insertAt = ap.userQueue.length;
+            if (lastJbIdx >= 0) {
+                insertAt = lastJbIdx + 1;
+            } else {
+                const firstAutoIdx = ap.userQueue.findIndex((it) => Boolean(it && it.autoMix));
+                insertAt = firstAutoIdx >= 0 ? firstAutoIdx : ap.userQueue.length;
+            }
+            ap.userQueue.splice(insertAt, 0, trackObj);
+            if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
+            if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") ap.renderQueueDrawer();
+            return insertAt;
         },
 
         _computeFastStateKey() {
@@ -229,7 +271,11 @@
             const curIdx = typeof ap.currentIndex === "number" ? ap.currentIndex : -1;
             const rm = window.RadioManager;
             const rLen = rm ? ((Array.isArray(rm.favorites) ? rm.favorites.length : 0) + (Array.isArray(rm.stations) ? rm.stations.length : 0)) : 0;
-            return `${title}|${artist}|${Boolean(ap.isPlaying)}|${isRadio}|${ap.volume}|${Boolean(ap.isMuted)}|${ambientActive}|${partyLocked}|${qLen}|${pLen}|${curIdx}|${Boolean(ap.currentTrackIsFromQueue)}|${rLen}|${lang}`;
+            const curReqBy = (!isRadio && trk && trk.requested_by) ? String(trk.requested_by) : "";
+            const jbSig = Array.isArray(ap.userQueue)
+                ? ap.userQueue.map((it) => (it && it.request_id) ? it.request_id : "").join(",")
+                : "";
+            return `${title}|${artist}|${Boolean(ap.isPlaying)}|${isRadio}|${ap.volume}|${Boolean(ap.isMuted)}|${ambientActive}|${partyLocked}|${qLen}|${pLen}|${curIdx}|${Boolean(ap.currentTrackIsFromQueue)}|${rLen}|${lang}|${curReqBy}|${jbSig}`;
         },
 
         pushState(force = false) {
@@ -393,8 +439,17 @@
                 if (!payload || typeof payload !== "object" || !payload.path) return false;
                 const rawPath = String(payload.path);
                 const covSource = String(payload.cover_path || rawPath);
+                const reqBy = (typeof payload.requested_by === "string" && payload.requested_by.trim())
+                    ? payload.requested_by.trim()
+                    : null;
                 const trackObj = {
                     id: payload.track_id,
+                    track_id: payload.track_id,
+                    request_id: payload.request_id || null,
+                    requested_by: reqBy,
+                    requested_by_session_id: payload.requested_by_session_id || null,
+                    requested_by_role: payload.requested_by_role || role || "guest",
+                    isJukeboxRequest: cmd === "queue-track" || Boolean(payload.request_id || reqBy),
                     title: String(payload.title || "Track"),
                     artist: String(payload.artist || ""),
                     album: String(payload.album || ""),
@@ -407,15 +462,43 @@
                     cover_url: `/api/audio/cover?path=${encodeURIComponent(covSource)}`
                 };
                 if (cmd === "queue-track") {
-                    if (!Array.isArray(ap.userQueue)) ap.userQueue = [];
-                    ap.userQueue.push(trackObj);
+                    this.enqueueJukeboxTrack(trackObj);
+                    this.pushState(true);
+                    return true;
+                }
+                if (payload.remove_duplicate_track_id != null && Array.isArray(ap.userQueue)) {
+                    const dupId = Number(payload.remove_duplicate_track_id);
+                    ap.userQueue = ap.userQueue.filter((it) => !it || Number(it.track_id != null ? it.track_id : it.id) !== dupId);
+                    if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
+                }
+                if (typeof ap.playQueueTrack === "function") {
+                    ap.playQueueTrack(trackObj);
+                    this.pushState(true);
+                    return true;
+                }
+                return false;
+            }
+            if (cmd === "remove-queue-request") {
+                const reqId = payload && typeof payload === "object" ? String(payload.request_id || "") : String(payload || "");
+                if (!reqId || !Array.isArray(ap.userQueue)) return false;
+                const before = ap.userQueue.length;
+                ap.userQueue = ap.userQueue.filter((it) => !it || it.request_id !== reqId);
+                if (ap.userQueue.length !== before) {
                     if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
                     if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") ap.renderQueueDrawer();
                     this.pushState(true);
                     return true;
                 }
-                if (typeof ap.playQueueTrack === "function") {
-                    ap.playQueueTrack(trackObj);
+                return false;
+            }
+            if (cmd === "remove-guest-queue") {
+                const sid = payload && typeof payload === "object" ? String(payload.session_id || "") : String(payload || "");
+                if (!sid || !Array.isArray(ap.userQueue)) return false;
+                const before = ap.userQueue.length;
+                ap.userQueue = ap.userQueue.filter((it) => !it || it.requested_by_session_id !== sid);
+                if (ap.userQueue.length !== before) {
+                    if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
+                    if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") ap.renderQueueDrawer();
                     this.pushState(true);
                     return true;
                 }
@@ -624,6 +707,119 @@
     };
 
     window.RemoteQrOverlay = RemoteQrOverlay;
+
+    // =========================================================
+    // Bannière PC temps réel "Jouer maintenant" (#remote-request-banner)
+    // =========================================================
+    const RemoteRequestBanner = {
+        _queue: [],
+        _active: null,
+        _timer: null,
+        _bound: false,
+
+        _getEl() {
+            return document.getElementById("remote-request-banner");
+        },
+
+        _bind() {
+            if (this._bound) return;
+            const banner = this._getEl();
+            if (!banner) return;
+            this._bound = true;
+            const btnAccept = document.getElementById("btn-remote-req-accept");
+            const btnQueue = document.getElementById("btn-remote-req-queue");
+            const btnDecline = document.getElementById("btn-remote-req-decline");
+            if (btnAccept) btnAccept.addEventListener("click", () => this.resolveActive("accept"));
+            if (btnQueue) btnQueue.addEventListener("click", () => this.resolveActive("queue"));
+            if (btnDecline) btnDecline.addEventListener("click", () => this.resolveActive("decline"));
+        },
+
+        showRequest(req) {
+            if (!req || !req.request_id) return false;
+            this._bind();
+            // Éviter les doublons
+            if (this._active && this._active.request_id === req.request_id) return true;
+            this._queue = this._queue.filter((r) => r && r.request_id !== req.request_id);
+            if (this._active) {
+                this._queue.push(req);
+                return true;
+            }
+            this._display(req);
+            return true;
+        },
+
+        _display(req) {
+            this._active = req;
+            const banner = this._getEl();
+            if (!banner) return;
+            const hdrEl = document.getElementById("remote-req-header-text");
+            const titleEl = document.getElementById("remote-req-title");
+            const artistEl = document.getElementById("remote-req-artist");
+            const coverEl = document.getElementById("remote-req-cover");
+            const cdEl = document.getElementById("remote-req-countdown");
+            const barEl = document.getElementById("remote-req-progress-bar");
+
+            const tpl = _qrTr("remote.request.wantsToPlay", "{name} souhaite jouer maintenant");
+            if (hdrEl) hdrEl.textContent = tpl.replace("{name}", String(req.nickname || "Invité"));
+            if (titleEl) titleEl.textContent = String(req.title || "Titre");
+            if (artistEl) artistEl.textContent = String(req.artist || req.album || "");
+            if (coverEl) coverEl.src = "/static/placeholder-cover.svg";
+
+            const totalSec = Math.max(1, Number(req.expires_in || 30));
+            const expiresAtMs = req.expires_at ? Number(req.expires_at) * 1000 : (Date.now() + totalSec * 1000);
+
+            const updateTick = () => {
+                const remMs = Math.max(0, expiresAtMs - Date.now());
+                const remSec = Math.ceil(remMs / 1000);
+                if (cdEl) cdEl.textContent = `${remSec}s`;
+                if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, (remMs / (totalSec * 1000)) * 100)).toFixed(1)}%`;
+                if (remMs <= 0) {
+                    this.dismissRequest(req.request_id);
+                }
+            };
+
+            if (this._timer) clearInterval(this._timer);
+            updateTick();
+            this._timer = setInterval(updateTick, 250);
+            banner.style.display = "block";
+        },
+
+        dismissRequest(requestId) {
+            const cleanId = String(requestId || "");
+            this._queue = this._queue.filter((r) => r && r.request_id !== cleanId);
+            if (!this._active || (cleanId && this._active.request_id !== cleanId)) {
+                return false;
+            }
+            if (this._timer) {
+                clearInterval(this._timer);
+                this._timer = null;
+            }
+            this._active = null;
+            if (this._queue.length > 0) {
+                this._display(this._queue.shift());
+            } else {
+                const banner = this._getEl();
+                if (banner) banner.style.display = "none";
+            }
+            return true;
+        },
+
+        async resolveActive(decision) {
+            if (!this._active || !this._active.request_id) return false;
+            const reqId = this._active.request_id;
+            try {
+                await fetch(`/api/remote/requests/${encodeURIComponent(reqId)}/resolve`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ decision })
+                });
+            } catch (e) {}
+            this.dismissRequest(reqId);
+            return true;
+        }
+    };
+
+    window.RemoteRequestBanner = RemoteRequestBanner;
 
     // Écouteur en phase capture : intercepte Échap avant le Mode Ambiance (sans le quitter)
     // et ouvre/ferme l'overlay QR sur la touche Q (libre dans SoundStash).

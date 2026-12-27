@@ -435,4 +435,114 @@
                     !jbHasEmoji,
                 JSON.stringify({ cardInRemotePane, tabSwitchOk, qrShortcutOk, trackCmdsOk, remoteLibHtmlOk, jbMissingFr, jbMissingEn, jbHasEmoji })
             );
+
+            // 43.10 Lot 2 Jukebox — Paramètres Jukebox/Invités, FIFO strict avant autoMix, nettoyage requested_by, bannière PC & remote.html admin
+            const jbBox = document.getElementById("remote-jukebox-box");
+            const jbOnlyChk = document.getElementById("cfg-remote-jukebox-only");
+            const jbMaxInp = document.getElementById("cfg-remote-max-queue");
+            const jbGuestsList = document.getElementById("remote-guests-list");
+            const reqBanner = document.getElementById("remote-request-banner");
+            const miniReqBadge = document.getElementById("mini-player-requested-by");
+
+            let jbSettingsUiOk = false;
+            if (typeof window.renderRemoteJukeboxUI === "function" && jbBox && jbGuestsList) {
+                window.renderRemoteJukeboxUI({
+                    remote_guest_jukebox_only: true,
+                    remote_guest_max_queue: 4,
+                    guests: [{ session_id: "sess_demo", nickname: "Camille", queued_count: 2 }]
+                });
+                const hasGuestRow = jbGuestsList.textContent.includes("Camille") && Boolean(jbGuestsList.querySelector('.btn-remote-kick-guest[data-session-id="sess_demo"]'));
+                window.renderRemoteJukeboxUI({ remote_guest_jukebox_only: false, remote_guest_max_queue: 3, guests: [] });
+                jbSettingsUiOk = Boolean(hasGuestRow && jbGuestsList.children.length === 0);
+            }
+
+            // FIFO strict dans userQueue (demandes dans l'ordre exact d'arrivée AVANT autoMix) + nettoyage requested_by
+            let fifoAndBadgeOk = false;
+            const origQueue2 = Array.isArray(ap.userQueue) ? ap.userQueue.slice() : [];
+            const origParty5 = window.isPartyLockActive;
+            try {
+                window.isPartyLockActive = false;
+                ap.userQueue = [{ title: "AutoMix Track", artist: "Mix", autoMix: true }];
+                rb.handleCommand("queue-track", { request_id: "r1", track_id: 11, path: "D:\\A.flac", title: "First", artist: "Art", requested_by: "Alice", requested_by_session_id: "s1" }, "guest");
+                rb.handleCommand("queue-track", { request_id: "r2", track_id: 12, path: "D:\\B.flac", title: "Second", artist: "Art", requested_by: "Bob", requested_by_session_id: "s2" }, "guest");
+                const orderOk = ap.userQueue.length === 3 &&
+                    ap.userQueue[0].title === "First" && ap.userQueue[0].requested_by === "Alice" &&
+                    ap.userQueue[1].title === "Second" && ap.userQueue[1].requested_by === "Bob" &&
+                    ap.userQueue[2].autoMix === true;
+
+                // Suppression ciblée d'une demande + remove-guest-queue
+                rb.handleCommand("remove-queue-request", { request_id: "r1" }, "owner");
+                const removedOneOk = ap.userQueue.length === 2 && ap.userQueue[0].title === "Second";
+                rb.handleCommand("remove-guest-queue", { session_id: "s2" }, "owner");
+                const removedGuestOk = ap.userQueue.length === 1 && ap.userQueue[0].autoMix === true;
+
+                // Badge requested_by affiché sur piste Jukebox, masqué sur piste normale
+                let badgeToggleOk = false;
+                if (typeof ap.updateCurrentTrackUI === "function" && miniReqBadge) {
+                    ap.isRadioPlaying = false;
+                    ap.updateCurrentTrackUI({ title: "First", artist: "Art", album: "Alb", requested_by: "Alice" });
+                    const shownForGuest = miniReqBadge.style.display !== "none" && miniReqBadge.textContent.includes("Alice");
+                    ap.updateCurrentTrackUI({ title: "Normal", artist: "Art", album: "Alb" });
+                    const hiddenForNormal = miniReqBadge.style.display === "none";
+                    badgeToggleOk = shownForGuest && hiddenForNormal;
+                }
+                fifoAndBadgeOk = Boolean(orderOk && removedOneOk && removedGuestOk && badgeToggleOk);
+            } finally {
+                ap.userQueue = origQueue2;
+                window.isPartyLockActive = origParty5;
+            }
+
+            // Bannière PC #remote-request-banner via handleWsEvent
+            let bannerOk = false;
+            if (reqBanner && window.RemoteRequestBanner) {
+                handleWsEvent({
+                    type: "play_now_request",
+                    data: { request_id: "pn_test_1", track_id: 42, title: "Supermassive", artist: "Muse", nickname: "Alex", expires_in: 30 }
+                });
+                const shown = reqBanner.style.display !== "none" && reqBanner.textContent.includes("Alex") && reqBanner.textContent.includes("Supermassive");
+                handleWsEvent({ type: "play_now_resolved", data: { request_id: "pn_test_1", status: "accepted" } });
+                const hidden = reqBanner.style.display === "none";
+                bannerOk = Boolean(shown && hidden);
+            }
+
+            const remoteLot2HtmlOk = remoteHtmlText.includes('id="jukebox-banner"') &&
+                remoteHtmlText.includes('id="owner-request-banner"') &&
+                remoteHtmlText.includes('id="owner-guests-drawer"') &&
+                remoteHtmlText.includes("/api/library/play-now") &&
+                remoteHtmlText.includes("/api/queue/remove") &&
+                remoteHtmlText.includes("/api/guests/") &&
+                !emojiRe.test(remoteHtmlText);
+
+            const lot2Keys = [
+                "remote.jukebox.boxTitle",
+                "remote.jukebox.onlyLabel",
+                "remote.jukebox.onlyHint",
+                "remote.jukebox.maxQueueLabel",
+                "remote.jukebox.guestsListTitle",
+                "remote.jukebox.noGuests",
+                "remote.jukebox.guestCountSingular",
+                "remote.jukebox.guestCountPlural",
+                "remote.jukebox.guestQueuedCount",
+                "remote.jukebox.kickBtn",
+                "remote.jukebox.kickedToast",
+                "remote.jukebox.requestedBy",
+                "remote.request.wantsToPlay",
+                "remote.request.acceptBtn",
+                "remote.request.queueBtn",
+                "remote.request.declineBtn"
+            ];
+            const l2MissingFr = lot2Keys.filter(k => typeof frDict[k] !== "string" || !frDict[k].trim());
+            const l2MissingEn = lot2Keys.filter(k => typeof enDict[k] !== "string" || !enDict[k].trim());
+            const l2HasEmoji = lot2Keys.some(k => emojiRe.test(String(frDict[k] || "")) || emojiRe.test(String(enDict[k] || "")))
+                || emojiRe.test(jbBox ? jbBox.textContent : "")
+                || emojiRe.test(reqBanner ? reqBanner.textContent : "");
+
+            assert(
+                "Télécommande Jukebox Lot 2 — Mode Jukebox, FIFO strict, badge requested_by, bannière PC, admin mobile & 16 clés FR/EN",
+                Boolean(jbBox && jbOnlyChk && jbMaxInp && jbGuestsList && reqBanner && miniReqBadge && jbSettingsUiOk && fifoAndBadgeOk && bannerOk && remoteLot2HtmlOk) &&
+                    l2MissingFr.length === 0 &&
+                    l2MissingEn.length === 0 &&
+                    !l2HasEmoji,
+                JSON.stringify({ jbSettingsUiOk, fifoAndBadgeOk, bannerOk, remoteLot2HtmlOk, l2MissingFr, l2MissingEn, l2HasEmoji })
+            );
         }

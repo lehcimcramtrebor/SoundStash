@@ -3243,7 +3243,62 @@ function renderRemoteLanStatusUI(status) {
     }
 
     renderRemoteOwnerUI(status);
+    renderRemoteJukeboxUI(status);
 }
+
+function renderRemoteJukeboxUI(status) {
+    if (!status || typeof status !== "object") return;
+    const onlyEl = document.getElementById("cfg-remote-jukebox-only");
+    const maxEl = document.getElementById("cfg-remote-max-queue");
+    const countBadge = document.getElementById("remote-guests-count-badge");
+    const emptyEl = document.getElementById("remote-guests-empty");
+    const listEl = document.getElementById("remote-guests-list");
+
+    if (onlyEl && typeof status.remote_guest_jukebox_only === "boolean") {
+        onlyEl.checked = status.remote_guest_jukebox_only;
+    }
+    if (maxEl && status.remote_guest_max_queue != null) {
+        maxEl.value = String(status.remote_guest_max_queue);
+    }
+
+    const guests = Array.isArray(status.guests) ? status.guests : null;
+    if (!guests) return;
+
+    if (countBadge) {
+        const key = guests.length === 1 ? "remote.jukebox.guestCountSingular" : "remote.jukebox.guestCountPlural";
+        const fb = guests.length === 1 ? "{n} invité" : "{n} invités";
+        countBadge.textContent = _fwTr(key, fb, { n: guests.length });
+    }
+    if (emptyEl) emptyEl.style.display = guests.length === 0 ? "block" : "none";
+    if (!listEl) return;
+
+    listEl.innerHTML = "";
+    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+    const kickLabel = _fwTr("remote.jukebox.kickBtn", "Expulser");
+    const queuedTpl = _fwTr("remote.jukebox.guestQueuedCount", "{n} en file");
+
+    guests.forEach((g) => {
+        if (!g || !g.session_id) return;
+        const row = document.createElement("div");
+        row.className = "remote-guest-row";
+        const qCount = Math.max(0, parseInt(g.queued_count || 0, 10) || 0);
+        const userIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("user", 14) : "";
+        const xIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("x", 13) : "";
+        row.innerHTML = `
+            <div class="remote-guest-meta">
+                ${userIco}
+                <span class="remote-guest-name">${esc(g.nickname || "Invité")}</span>
+                <span class="remote-guest-queued">${esc(queuedTpl.replace("{n}", String(qCount)))}</span>
+            </div>
+            <button type="button" class="btn-secondary btn-remote-kick-guest" data-session-id="${esc(g.session_id)}" data-nickname="${esc(g.nickname || "")}" style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 7px; font-size: 0.76rem; cursor: pointer;">
+                ${xIco}
+                <span>${esc(kickLabel)}</span>
+            </button>
+        `;
+        listEl.appendChild(row);
+    });
+}
+window.renderRemoteJukeboxUI = renderRemoteJukeboxUI;
 
 function renderRemoteOwnerUI(status) {
     if (!status || typeof status !== "object") return;
@@ -3360,6 +3415,63 @@ function setupLanRemoteControls() {
         portEl._soundstashFwBound = true;
         portEl.addEventListener("change", () => {
             refreshRemoteFirewallStatus().catch(() => {});
+        });
+    }
+
+    const jbOnlyEl = document.getElementById("cfg-remote-jukebox-only");
+    const jbMaxEl = document.getElementById("cfg-remote-max-queue");
+    const guestsListEl = document.getElementById("remote-guests-list");
+
+    async function _saveJukeboxSettings() {
+        const onlyVal = jbOnlyEl ? Boolean(jbOnlyEl.checked) : false;
+        const maxVal = Math.max(1, Math.min(10, parseInt(jbMaxEl ? jbMaxEl.value : "3", 10) || 3));
+        if (jbMaxEl) jbMaxEl.value = String(maxVal);
+        try {
+            const res = await fetch("/api/remote/jukebox-settings", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ guest_jukebox_only: onlyVal, guest_max_queue: maxVal })
+            });
+            if (res.ok) {
+                const st = await res.json();
+                renderRemoteJukeboxUI(st);
+            }
+        } catch (e) {}
+    }
+
+    if (jbOnlyEl && !jbOnlyEl._soundstashBound) {
+        jbOnlyEl._soundstashBound = true;
+        jbOnlyEl.addEventListener("change", _saveJukeboxSettings);
+    }
+    if (jbMaxEl && !jbMaxEl._soundstashBound) {
+        jbMaxEl._soundstashBound = true;
+        jbMaxEl.addEventListener("change", _saveJukeboxSettings);
+    }
+    if (guestsListEl && !guestsListEl._soundstashBound) {
+        guestsListEl._soundstashBound = true;
+        guestsListEl.addEventListener("click", async (ev) => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest(".btn-remote-kick-guest") : null;
+            if (!btn) return;
+            const sid = btn.getAttribute("data-session-id");
+            const nick = btn.getAttribute("data-nickname") || "";
+            if (!sid) return;
+            btn.disabled = true;
+            try {
+                const res = await fetch(`/api/remote/guests/${encodeURIComponent(sid)}/kick`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ remove_queued: true })
+                });
+                if (res.ok) {
+                    if (typeof showToast === "function") {
+                        showToast(_fwTr("remote.jukebox.kickedToast", "Invité « {name} » déconnecté.", { name: nick }), "info");
+                    }
+                    refreshRemoteLanStatus();
+                }
+            } catch (e) {
+            } finally {
+                btn.disabled = false;
+            }
         });
     }
 

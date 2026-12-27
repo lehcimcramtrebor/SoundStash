@@ -4031,6 +4031,22 @@
     "remote.qrOverlay.enableNowBtn": "Enable remote now",
     "remote.qrOverlay.dismissHint": "Press Q or Esc to close",
     "remote.qrOverlay.guestSingular": "{n} connected",
-    "remote.qrOverlay.guestPlural": "{n} connected"
+    "remote.qrOverlay.guestPlural": "{n} connected",
+    "remote.jukebox.boxTitle": "Jukebox Mode & Guests",
+    "remote.jukebox.onlyLabel": "Guest Jukebox mode (restricted controls)",
+    "remote.jukebox.onlyHint": "Blocks volume, pause, next/previous, Web Radios, and Ambient Mode for guests. Owner devices keep full control.",
+    "remote.jukebox.maxQueueLabel": "Max queued tracks per guest",
+    "remote.jukebox.guestsListTitle": "Live connected guests",
+    "remote.jukebox.noGuests": "No guests connected yet.",
+    "remote.jukebox.guestCountSingular": "{n} guest",
+    "remote.jukebox.guestCountPlural": "{n} guests",
+    "remote.jukebox.guestQueuedCount": "{n} queued",
+    "remote.jukebox.kickBtn": "Kick",
+    "remote.jukebox.kickedToast": "Guest '{name}' disconnected.",
+    "remote.jukebox.requestedBy": "Requested by {name}",
+    "remote.request.wantsToPlay": "{name} wants to play now",
+    "remote.request.acceptBtn": "Accept",
+    "remote.request.queueBtn": "Add to queue",
+    "remote.request.declineBtn": "Decline"
   }
 }

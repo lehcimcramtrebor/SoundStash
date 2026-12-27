@@ -476,6 +476,22 @@
     "remote.qrOverlay.enableNowBtn": "Activer la télécommande maintenant",
     "remote.qrOverlay.dismissHint": "Appuyez sur Q ou Échap pour fermer",
     "remote.qrOverlay.guestSingular": "{n} connecté",
-    "remote.qrOverlay.guestPlural": "{n} connectés"
+    "remote.qrOverlay.guestPlural": "{n} connectés",
+    "remote.jukebox.boxTitle": "Mode Jukebox & Invités",
+    "remote.jukebox.onlyLabel": "Mode Jukebox invité (droits bridés)",
+    "remote.jukebox.onlyHint": "Bloque volume, pause, suivant/précédent, radios et Mode Ambiance pour les invités. Les appareils propriétaire gardent le contrôle complet.",
+    "remote.jukebox.maxQueueLabel": "Max de titres en attente par invité",
+    "remote.jukebox.guestsListTitle": "Invités connectés en direct",
+    "remote.jukebox.noGuests": "Aucun invité connecté pour le moment.",
+    "remote.jukebox.guestCountSingular": "{n} invité",
+    "remote.jukebox.guestCountPlural": "{n} invités",
+    "remote.jukebox.guestQueuedCount": "{n} en file",
+    "remote.jukebox.kickBtn": "Expulser",
+    "remote.jukebox.kickedToast": "Invité « {name} » déconnecté.",
+    "remote.jukebox.requestedBy": "Demandé par {name}",
+    "remote.request.wantsToPlay": "{name} souhaite jouer maintenant",
+    "remote.request.acceptBtn": "Accepter",
+    "remote.request.queueBtn": "Mettre en file",
+    "remote.request.declineBtn": "Refuser"
   }
 }

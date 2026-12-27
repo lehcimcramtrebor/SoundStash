@@ -443,6 +443,22 @@ Object.assign(window.AudioPlayer, {
         if (miniThumb) miniThumb.src = coverUrl;
         if (miniTitle) miniTitle.textContent = trk.title;
         if (miniArtist) miniArtist.textContent = `${trk.artist}${albumName ? " • " + albumName : ""}`;
+        const miniReqEl = document.getElementById("mini-player-requested-by");
+        if (miniReqEl) {
+            const reqBy = (trk && typeof trk.requested_by === "string" && trk.requested_by.trim()) ? trk.requested_by.trim() : "";
+            if (reqBy && !this.isRadioPlaying) {
+                const tpl = (window.I18n && typeof window.I18n.tk === "function")
+                    ? window.I18n.tk("remote.jukebox.requestedBy")
+                    : "Demandé par {name}";
+                const label = (tpl && tpl !== "remote.jukebox.requestedBy" ? tpl : "Demandé par {name}").replace("{name}", reqBy);
+                const ico = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("smartphone", 12) : "";
+                miniReqEl.innerHTML = `${ico}<span>${escapeHtml(label)}</span>`;
+                miniReqEl.style.display = "inline-flex";
+            } else {
+                miniReqEl.innerHTML = "";
+                miniReqEl.style.display = "none";
+            }
+        }
 
         // Onglet Lecteur (Sidebar Album)
         const isVid = Boolean(

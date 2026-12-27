@@ -671,6 +671,9 @@ Object.assign(window.AudioPlayer, {
             this.updateQueueBadges();
             this.renderQueueDrawer();
             if (window.LocalMixManager) window.LocalMixManager.onQueueMutated(removed);
+            if (window.RemoteBridge && typeof window.RemoteBridge.pushState === "function") {
+                window.RemoteBridge.pushState(true);
+            }
             if (removed) showToast(`Morceau retiré de la file`, "info");
         }
     },
@@ -852,7 +855,9 @@ Object.assign(window.AudioPlayer, {
                             <div class="queue-item-title">${escapeHtml(currentTrack.title || "Titre inconnu")}</div>
                             <div class="queue-item-artist">${escapeHtml(currentTrack.artist || "Artiste inconnu")}</div>
                             <div class="queue-item-origin">
-                                ${isQueueTrack ? "★ Titre intercalé en priorité" : `Album : ${escapeHtml(albumTitle)}`}
+                                ${currentTrack.requested_by
+                                    ? `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("smartphone", 12) : ""} ${escapeHtml(((window.I18n && typeof window.I18n.tk === "function" && window.I18n.tk("remote.jukebox.requestedBy") !== "remote.jukebox.requestedBy") ? window.I18n.tk("remote.jukebox.requestedBy") : "Demandé par {name}").replace("{name}", currentTrack.requested_by))}`
+                                    : (isQueueTrack ? "★ Titre intercalé en priorité" : `Album : ${escapeHtml(albumTitle)}`)}
                             </div>
                         </div>
                         ${(window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(currentTrack)) ? `<button type="button" class="btn-queue-order btn-queue-current-mix btn-track-start-mix" data-i18n-title="localMix.action.startFromTrack" data-i18n-aria-label="localMix.action.startFromTrack" title="${escapeHtml(window.LocalMixManager.getStartMixTitle())}" aria-label="${escapeHtml(window.LocalMixManager.getStartMixTitle())}">${window.LocalMixManager.getStartMixIconSvg(13)}</button>` : ""}
@@ -931,12 +936,18 @@ Object.assign(window.AudioPlayer, {
                         : "";
                     const autoBadgeLabel = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk("localMix.badge.auto") : "Mix";
                     const keepTitle = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk("localMix.action.keepManualTitle") : "";
+                    const reqBy = (item && typeof item.requested_by === "string" && item.requested_by.trim()) ? item.requested_by.trim() : "";
+                    const reqTpl = (window.I18n && typeof window.I18n.tk === "function" && window.I18n.tk("remote.jukebox.requestedBy") !== "remote.jukebox.requestedBy")
+                        ? window.I18n.tk("remote.jukebox.requestedBy")
+                        : "Demandé par {name}";
+                    const reqBadgeText = reqBy ? reqTpl.replace("{name}", reqBy) : "";
                     listHtml += `
-                        <div class="queue-track-item ${isAuto ? "is-automix" : ""}" data-qidx="${idx}">
+                        <div class="queue-track-item ${isAuto ? "is-automix" : ""} ${reqBy ? "is-jukebox-request" : ""}" data-qidx="${idx}">
                             <img class="queue-item-thumb" src="${cover}" alt="Cover" onerror="window.handleCoverError(this);">
                             <div class="queue-item-info">
                                 <div class="queue-item-title-row">
                                     <div class="queue-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
+                                    ${reqBadgeText ? `<span class="queue-jukebox-badge" title="${escapeHtml(reqBadgeText)}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("smartphone", 11) : ""}<span>${escapeHtml(reqBadgeText)}</span></span>` : ""}
                                     ${isAuto ? `<span class="queue-automix-badge" title="${escapeHtml(reasonText || autoBadgeLabel)}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sparkles", 11) : ""} ${escapeHtml(autoBadgeLabel)}</span>` : ""}
                                 </div>
                                 <div class="queue-item-artist">${escapeHtml(item.artist)}</div>

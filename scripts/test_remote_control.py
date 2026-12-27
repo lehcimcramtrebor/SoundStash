@@ -656,6 +656,248 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 svc.stop(timeout=3.0)
                 db.close_all_connections()
 
+    # ------------------------------------------------------------------
+    # 8. Mode Jukebox invité (403), file FIFO nominative, quota (429) & anti-doublon (409)
+    # ------------------------------------------------------------------
+    def test_08_jukebox_mode_fifo_quota_and_duplicates(self):
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_jb_fifo_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "jb.db")
+            db.upsert_tracks_batch([
+                {"path": str(tmp_path / f"0{i} Song {i}.flac"), "title": f"Song {i}", "artist": "Band", "album": "LP", "duration": 200.0, "track_number": i}
+                for i in range(1, 7)
+            ])
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
+            svc.set_owner_pin("654321")
+            svc.update_jukebox_settings(guest_jukebox_only=True, guest_max_queue=2)
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("654321", "10.0.1.1", nickname="DJ")["token"]
+                g1_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.1.2", nickname="Alice")
+                g2_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.1.3", nickname="Bob")
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g1_hdr = {"Authorization": f"Bearer {g1_res['token']}"}
+                g2_hdr = {"Authorization": f"Bearer {g2_res['token']}"}
+
+                # 8A. En Mode Jukebox invité : transport/volume/radio/ambient -> 403 pour guest, 200 pour owner
+                dispatched = []
+                with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+                    for blocked_cmd in ("play-pause", "next", "prev", "volume", "play-radio", "toggle-ambient"):
+                        c_g, b_g, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": blocked_cmd, "payload": 0.5}, headers=g1_hdr)
+                        self.assertEqual(c_g, 403, f"Attendu 403 en mode Jukebox pour {blocked_cmd}")
+                        self.assertEqual(json.loads(b_g)["error"], "jukebox_mode_restricted")
+
+                    c_o, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "volume", "payload": 0.6}, headers=o_hdr)
+                    self.assertEqual(c_o, 200)
+
+                    # 8B. Anti-doublon sur piste en cours -> 409 already_playing
+                    svc.update_state_from_pc({"title": "Song 1", "artist": "Band", "isPlaying": True, "currentTrackId": 1})
+                    c_ap, b_ap, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 1}}, headers=g1_hdr)
+                    self.assertEqual(c_ap, 409)
+                    self.assertEqual(json.loads(b_ap)["error"], "already_playing")
+
+                    # 8C. FIFO strict : Alice ajoute track 2, Bob ajoute track 3, Alice ajoute track 4
+                    c_q2, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 2}}, headers=g1_hdr)
+                    c_q3, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 3}}, headers=g2_hdr)
+                    c_q4, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 4}}, headers=g1_hdr)
+                    self.assertEqual((c_q2, c_q3, c_q4), (200, 200, 200))
+
+                    # Vérifier l'ordre FIFO exact dans la file publique
+                    fifo_ids = [it["track_id"] for it in svc._jukebox_queue]
+                    fifo_nicks = [it["requested_by"] for it in svc._jukebox_queue]
+                    self.assertEqual(fifo_ids, [2, 3, 4])
+                    self.assertEqual(fifo_nicks, ["Alice", "Bob", "Alice"])
+
+                    # 8D. Anti-doublon sur piste déjà en file -> 409 duplicate_track
+                    c_dup, b_dup, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 2}}, headers=g2_hdr)
+                    self.assertEqual(c_dup, 409)
+                    self.assertEqual(json.loads(b_dup)["error"], "duplicate_track")
+
+                    # 8E. Quota max (2) atteint pour Alice -> 429 guest_queue_limit ; owner sans quota -> 200
+                    c_lim, b_lim, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 5}}, headers=g1_hdr)
+                    self.assertEqual(c_lim, 429)
+                    lim_json = json.loads(b_lim)
+                    self.assertEqual(lim_json["error"], "guest_queue_limit")
+                    self.assertEqual(lim_json["max"], 2)
+
+                    c_own5, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 5}}, headers=o_hdr)
+                    c_own6, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 6}}, headers=o_hdr)
+                    self.assertEqual((c_own5, c_own6), (200, 200))
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 9. Flux "Jouer maintenant" : pending, résolution atomique owner, refus 403 guest, cooldown & expiration
+    # ------------------------------------------------------------------
+    def test_09_play_now_approval_cooldown_atomic_and_expiry(self):
+        import time as _time
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_jb_pn_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "pn.db")
+            db.upsert_tracks_batch([
+                {"path": str(tmp_path / f"0{i} Hit {i}.flac"), "title": f"Hit {i}", "artist": "Star", "album": "Best", "duration": 210.0, "track_number": i}
+                for i in range(1, 5)
+            ])
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=tmp_path / "owner.json",
+                db=db,
+                play_now_timeout=0.35,
+                decline_cooldown=120.0,
+            )
+            svc.set_owner_pin("112233")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("112233", "10.0.2.1", nickname="Host")["token"]
+                g_tok = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.2.2", nickname="Eva")["token"]
+                g2_tok = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.2.3", nickname="Leo")["token"]
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g_hdr = {"Authorization": f"Bearer {g_tok}"}
+                g2_hdr = {"Authorization": f"Bearer {g2_tok}"}
+
+                dispatched = []
+                with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+                    # 9A. Demande guest -> pending ; 2e demande simultanée -> 429 play_now_pending
+                    c1, b1, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 1}, headers=g_hdr)
+                    self.assertEqual(c1, 200)
+                    req1_id = json.loads(b1)["request_id"]
+
+                    c_dup, b_dup, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 2}, headers=g_hdr)
+                    self.assertEqual(c_dup, 429)
+                    self.assertEqual(json.loads(b_dup)["error"], "play_now_pending")
+
+                    # 9B. Un guest ne peut PAS résoudre -> 403
+                    c_forb, _, _ = _http_req(f"{base}/api/requests/{req1_id}/resolve", method="POST", payload={"decision": "accept"}, headers=g_hdr)
+                    self.assertEqual(c_forb, 403)
+
+                    # 9C. Owner accepte -> 200 + play-track dispatché ; 2e résolution atomique -> 409 already_resolved
+                    c_acc, b_acc, _ = _http_req(f"{base}/api/requests/{req1_id}/resolve", method="POST", payload={"decision": "accept"}, headers=o_hdr)
+                    self.assertEqual(c_acc, 200)
+                    self.assertEqual(json.loads(b_acc)["status"], "accepted")
+                    self.assertTrue(any(c == "play-track" and p.get("requested_by") == "Eva" for c, p, _ in dispatched))
+
+                    c_twice, b_twice, _ = _http_req(f"{base}/api/requests/{req1_id}/resolve", method="POST", payload={"decision": "decline"}, headers=o_hdr)
+                    self.assertEqual(c_twice, 409)
+                    self.assertEqual(json.loads(b_twice)["error"], "already_resolved")
+
+                    # 9D. Owner refuse -> cooldown 120s appliqué au guest
+                    c2, b2, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 2}, headers=g_hdr)
+                    self.assertEqual(c2, 200)
+                    req2_id = json.loads(b2)["request_id"]
+                    c_dec, _, _ = _http_req(f"{base}/api/requests/{req2_id}/resolve", method="POST", payload={"decision": "decline"}, headers=o_hdr)
+                    self.assertEqual(c_dec, 200)
+
+                    c_cd, b_cd, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 3}, headers=g_hdr)
+                    self.assertEqual(c_cd, 429)
+                    cd_json = json.loads(b_cd)
+                    self.assertEqual(cd_json["error"], "play_now_cooldown")
+                    self.assertGreater(cd_json["retry_after"], 100)
+
+                    # 9E. Résolution "queue" bascule en file FIFO ; expiration auto ne déclenche PAS de cooldown
+                    c3, b3, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 3}, headers=g2_hdr)
+                    self.assertEqual(c3, 200)
+                    req3_id = json.loads(b3)["request_id"]
+                    c_q, b_q, _ = _http_req(f"{base}/api/requests/{req3_id}/resolve", method="POST", payload={"decision": "queue"}, headers=o_hdr)
+                    self.assertEqual(c_q, 200)
+                    self.assertEqual(json.loads(b_q)["status"], "queued")
+                    self.assertTrue(any(it["track_id"] == 3 and it["requested_by"] == "Leo" for it in svc._jukebox_queue))
+
+                    # Expiration auto après 0.35s
+                    c4, b4, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 4}, headers=g2_hdr)
+                    self.assertEqual(c4, 200)
+                    req4_id = json.loads(b4)["request_id"]
+                    _time.sleep(0.55)
+                    self.assertEqual(svc._play_now_requests[req4_id]["status"], "expired")
+                    # Pas de cooldown après expiration -> Leo peut redemander immédiatement
+                    c5, _, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 4}, headers=g2_hdr)
+                    self.assertEqual(c5, 200)
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 10. Expulsion ciblée (kick) & suppression sélective de la file
+    # ------------------------------------------------------------------
+    def test_10_targeted_kick_and_queue_removal(self):
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_jb_kick_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "kick.db")
+            db.upsert_tracks_batch([
+                {"path": str(tmp_path / f"0{i} Track {i}.flac"), "title": f"Track {i}", "artist": "Art", "album": "Alb", "duration": 180.0, "track_number": i}
+                for i in range(1, 5)
+            ])
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
+            svc.set_owner_pin("998877")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("998877", "10.0.3.1", nickname="Boss")["token"]
+                g1 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.3.2", nickname="Spammer")
+                g2 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.3.3", nickname="CleanGuest")
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g1_hdr = {"Authorization": f"Bearer {g1['token']}"}
+                g2_hdr = {"Authorization": f"Bearer {g2['token']}"}
+
+                with mock.patch.object(rc_mod, "dispatch_remote_command"):
+                    # Chaque invité ajoute un titre + Spammer envoie un play-now
+                    _, b_q1, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 1}}, headers=g1_hdr)
+                    _, b_q2, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 2}}, headers=g2_hdr)
+                    req_q1 = json.loads(b_q1)["request_id"]
+                    req_q2 = json.loads(b_q2)["request_id"]
+                    _, b_pn, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 3}, headers=g1_hdr)
+                    pn_id = json.loads(b_pn)["request_id"]
+
+                    # 10A. Guest ne peut pas supprimer la demande d'un autre guest (403) ni kick (403) ni GET /api/guests (403)
+                    c_del_forb, _, _ = _http_req(f"{base}/api/queue/remove", method="POST", payload={"request_id": req_q2}, headers=g1_hdr)
+                    self.assertEqual(c_del_forb, 403)
+                    c_kick_forb, _, _ = _http_req(f"{base}/api/guests/{g2['session_id']}/kick", method="POST", payload={}, headers=g1_hdr)
+                    self.assertEqual(c_kick_forb, 403)
+                    c_list_forb, _, _ = _http_req(f"{base}/api/guests", headers=g1_hdr)
+                    self.assertEqual(c_list_forb, 403)
+
+                    # 10B. Owner voit GET /api/guests avec queued_count exact
+                    c_glist, b_glist, _ = _http_req(f"{base}/api/guests", headers=o_hdr)
+                    self.assertEqual(c_glist, 200)
+                    glist = json.loads(b_glist)["guests"]
+                    self.assertEqual(len(glist), 2)
+
+                    # 10C. Owner expulse Spammer -> token Spammer révoqué, play-now annulé, file Spammer retirée, CleanGuest & Owner intacts
+                    c_kick, b_kick, _ = _http_req(
+                        f"{base}/api/guests/{g1['session_id']}/kick",
+                        method="POST",
+                        payload={"remove_queued": True},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_kick, 200)
+                    kick_json = json.loads(b_kick)
+                    self.assertEqual(kick_json["removed_queued"], 1)
+                    self.assertEqual(kick_json["cancelled_requests"], 1)
+                    self.assertFalse(svc.validate_token(g1["token"]))
+                    self.assertTrue(svc.validate_token(g2["token"]))
+                    self.assertEqual(svc.get_token_role(o_tok), "owner")
+                    self.assertEqual(svc._play_now_requests[pn_id]["status"], "cancelled")
+                    self.assertEqual([it["request_id"] for it in svc._jukebox_queue], [req_q2])
+
+                    # 10D. CleanGuest peut retirer SA propre demande (200)
+                    c_self_del, _, _ = _http_req(f"{base}/api/queue/remove", method="POST", payload={"request_id": req_q2}, headers=g2_hdr)
+                    self.assertEqual(c_self_del, 200)
+                    self.assertEqual(len(svc._jukebox_queue), 0)
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

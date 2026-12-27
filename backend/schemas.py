@@ -151,6 +151,8 @@ class UpdateConfigRequest(BaseModel):
     audio_gapless_enabled: Optional[bool] = None
     remote_enabled: Optional[bool] = None
     remote_port: Optional[int] = None
+    remote_guest_jukebox_only: Optional[bool] = None
+    remote_guest_max_queue: Optional[int] = None
     language: Optional[str] = None
     radio_country_codes: Optional[List[str]] = None
     local_mix_default_profile: Optional[str] = None
@@ -184,6 +186,23 @@ class RemoteFirewallConfigureRequest(BaseModel):
 
 class RemoteOwnerPinRequest(BaseModel):
     pin: str
+
+
+class RemoteJukeboxSettingsRequest(BaseModel):
+    guest_jukebox_only: Optional[bool] = None
+    guest_max_queue: Optional[int] = None
+
+
+class RemoteRequestResolveRequest(BaseModel):
+    decision: str  # "accept" | "queue" | "decline"
+
+
+class RemoteGuestKickRequest(BaseModel):
+    remove_queued: bool = True
+
+
+class RemoteQueueRemoveRequest(BaseModel):
+    request_id: str
 
 class MatchSearchItem(BaseModel):
     title: str

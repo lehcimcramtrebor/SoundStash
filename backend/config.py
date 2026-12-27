@@ -243,6 +243,9 @@ class AppConfig(BaseModel):
     # Accès Propriétaire permanent Télécommande LAN (PBKDF2-HMAC-SHA256 salé + tokens SHA-256, jamais en clair)
     remote_owner_pin_hash: str = ""
     remote_owner_token_hashes: List[Dict[str, Any]] = []
+    # Mode Jukebox invité (droits bridés + quota max par invité)
+    remote_guest_jukebox_only: bool = False
+    remote_guest_max_queue: int = 3
     # Auto-mise à jour en tâche de fond de yt-dlp (cooldown 24h)
     auto_update_yt_dlp: bool = True
     # Auto-vérification des mises à jour de SoundStash (GitHub releases)
