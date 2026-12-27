@@ -1,4 +1,4 @@
-# SoundStash — Index & Contexte Maître pour Agents IA (v7.5.1)
+# SoundStash — Index & Contexte Maître pour Agents IA (v7.6.0)
 
 > **LIRE CE FICHIER EN PREMIER.** Il constitue la carte d'orientation concise (< 250 lignes) du projet.
 > Pour approfondir un sous-système, charger **uniquement** la fiche thématique correspondante dans `docs/`.
@@ -12,7 +12,7 @@
 | [`docs/ARCHITECTURE_BACKEND.md`](docs/ARCHITECTURE_BACKEND.md) | Routes FastAPI, pipeline Innertube/`yt-dlp`/Kid3, staging `.downloading`, intégration transactionnelle, `/api/stream/prefetch`, Export USB/Autoradio, `tagger_pkg/`, `library_sync.py`. |
 | [`docs/ARCHITECTURE_FRONTEND.md`](docs/ARCHITECTURE_FRONTEND.md) | Structure des 14 CSS, 8 partials HTML et 39 modules JS (`frontend/js/*`), Atelier 4 onglets, Sas & Éditeur 1-clic, Export USB 3 profils, guide d'intervention rapide. |
 | [`docs/AUDIO_ENGINE.md`](docs/AUDIO_ENGINE.md) | `AudioPlayer`, `AudioFader`, DSP 10 bandes, `userQueue` (Phase 210), Smart Playback Resume, **Mix local**, Radios Web & timeshift 30 min, **Mode Ambiance 5 univers + Mode Cinéma Ambilight**, ponts Electron, NTFS. |
-| [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md) | Historique détaillé des versions **v7.0.0 → v7.5.1** (à ne lire qu'en cas d'analyse de régression). |
+| [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md) | Historique détaillé des versions **v7.0.0 → v7.6.0** (à ne lire qu'en cas d'analyse de régression). |
 | [`docs/CHANGELOG_LEGACY_v1_v6.md`](docs/CHANGELOG_LEGACY_v1_v6.md) | Archive historique antérieure (**v1.0 → v6.2.0**, Phases 1 à 211 & audit initial `§12`). |
 
 ### Protocole de Maintenance du Contexte
@@ -23,7 +23,7 @@
 
 ## 2. Vue d'Ensemble & Stack Technique
 
-**SoundStash** (`v7.5.1`) est une application desktop Windows (Electron + FastAPI Python) dédiée à la recherche, au téléchargement, au taggage haute précision (Kid3-CLI, MusicBrainz, iTunes/Apple Music), à l'écoute audiophile (Lecteur local, **Mix local** hors-ligne, Hub Vidéo 16:9, Radios Web avec contrôle du direct 30 min, Mode Ambiance 5 univers + Mode Cinéma Ambilight) et à l'exportation USB / Autoradio de collections multimédias.
+**SoundStash** (`v7.6.0`) est une application desktop Windows (Electron + FastAPI Python) dédiée à la recherche, au téléchargement, au taggage haute précision (Kid3-CLI, MusicBrainz, iTunes/Apple Music), à l'écoute audiophile (Lecteur local, **Mix local** hors-ligne, Hub Vidéo 16:9, Radios Web avec contrôle du direct 30 min, Mode Ambiance 5 univers + Mode Cinéma Ambilight) et à l'exportation USB / Autoradio de collections multimédias.
 
 - **Packaging** : Electron `v41.0.2` (`main.js`, `preload.js`, `youtube_auth.js`, `electron-builder.json`, `scripts/afterPack.js`).
 - **Backend** : Python 3.13 embarqué (`python_runtime/python.exe`), FastAPI + Uvicorn sur `127.0.0.1:8000` (`backend/app.py` + 9 routeurs `backend/routers/*.py` + package `backend/tagger_pkg/`).
@@ -57,7 +57,7 @@ SoundStash/
 ├── main.js / preload.js       # Processus principal Electron, Systray, IPC, Thumbar, WakeLock
 ├── youtube_auth.js            # Auth YouTube via navigateur Chromium système + CDP natif
 ├── electron-builder.json      # Packaging Windows NSIS + Portable (allowlist stricte + afterPack)
-├── package.json               # Version v7.5.1, scripts npm & dépendances Electron
+├── package.json               # Version v7.6.0, scripts npm & dépendances Electron
 ├── bin/                       # yt-dlp.exe, ffmpeg.exe, ffprobe.exe, kid3/kid3-cli.exe
 ├── build/                     # icon.ico, icon.png (références uniques)
 ├── docs/                      # ARCHITECTURE_BACKEND.md, ARCHITECTURE_FRONTEND.md, AUDIO_ENGINE.md,
@@ -85,14 +85,18 @@ SoundStash/
 
 | Commande | Portée |
 | :--- | :--- |
-| `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=7.5.1`, parité i18n, verrous imbriqués, déréférencements DOM. |
-| `npx electron scripts/test_core_modules.js` | Suite E2E Electron principale (modules `scripts/tests_electron/*.js`, **339+ assertions**, 0 erreur console, bac à sable isolé). |
+| `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=7.6.0`, parité i18n, verrous imbriqués, déréférencements DOM. |
+| `npx electron scripts/test_core_modules.js` | Suite E2E Electron principale (`scripts/tests_electron/00_setup_helpers.js` à `09_mix_search_video.js` + `99_teardown_report.js`, **349 assertions**, 0 erreur console, bac à sable isolé). |
 | `npx electron scripts/test_usb_export_e2e.js` | Test E2E Electron dédié à l'onglet Export USB / Externe (détection clés, 2 passes incrémentales, dark/light). |
+| `.\python_runtime\python.exe scripts\test_updaters.py` | Updaters (`app_updater.py`, `tool_updater.py`) : SemVer pré-release, timeouts, rate-limit 403/429, remplacement atomique & rollback `yt-dlp`. |
+| `.\python_runtime\python.exe scripts\test_migration_and_covers.py` | Migration de bibliothèque & restauration pochettes : espace disque, chemins imbriqués, copie vérifiée, validation image Pillow, écriture atomique. |
+| `.\python_runtime\python.exe scripts\test_local_mix.py` | Mix local (`local_mix.py`) : bibliothèque vide, piste unique, stats corrompues, fichiers supprimés, déduplication sans artiste. |
+| `.\python_runtime\python.exe scripts\test_persistence_and_sync.py` | Persistance JSON & Sync (`playback_stats.py`, `playlist_manager.py`, `library_sync.py`, `video_sync.py`) : `.corrupt.bak`, retry Windows, anti-path traversal, anti-réentrée sync, arrêt watcher. |
+| `.\python_runtime\python.exe scripts\test_usb_exporter.py` | Sanitisation FAT32, ID3v2.3, pochettes JPEG baseline `<= 500×500`, `.m3u`, clips `.mp4`, manifeste incrémental. |
+| `.\python_runtime\python.exe scripts\test_fast_stream_prefetch.py` | Single-flight `yt-dlp`, headers anti-403, support `Range`, `/api/stream/prefetch`. |
 | `.\python_runtime\python.exe scripts\test_atelier_lot1.py` | Staging `.downloading/`, rattrapage 2e passe, annulation propre, `check_track_gaps`, séparation WS. |
 | `.\python_runtime\python.exe scripts\test_atelier_lot2.py` | Copie transactionnelle `.exp_tmp`, `suspend_library_watcher`, Multi-CD, `merge`/`overwrite`, cache atomique. |
 | `.\python_runtime\python.exe scripts\test_atelier_lot3.py` | `/api/search/enrich-counts`, anti-tribute, homonymes, `SmartMatcher` singles/vidéos. |
-| `.\python_runtime\python.exe scripts\test_fast_stream_prefetch.py` | Single-flight `yt-dlp`, headers anti-403, support `Range`, `/api/stream/prefetch`. |
-| `.\python_runtime\python.exe scripts\test_usb_exporter.py` | Sanitisation FAT32, ID3v2.3, pochettes JPEG baseline `<= 500×500`, `.m3u`, clips `.mp4`, manifeste incrémental. |
 | `.\python_runtime\python.exe scripts\test_complete_matrix.py` | Matrice complète backend (syntaxe, imports, routes). |
 
 > **Règle de validation** : avant tout commit, vérifier `node -c` sur chaque fichier JS modifié, `audit_codebase.py` (`exit 0`), les tests Python ciblés et la suite Electron (`100 % PASS`, 0 erreur console, 0 pollution des données utilisateur).
