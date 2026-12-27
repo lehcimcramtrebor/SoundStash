@@ -197,6 +197,23 @@ Object.assign(window.AudioPlayer, {
         else startPlay();
     },
 
+    refreshNowPlayingIfVisible(forceRender = false) {
+        const pane = document.getElementById("player-view-now-playing");
+        const isVisible = Boolean(
+            forceRender ||
+            this.currentView === "now-playing" ||
+            (pane && pane.style.display && pane.style.display !== "none")
+        );
+        if (!isVisible) return false;
+        if (typeof this.renderPlayerTab === "function") {
+            this.renderPlayerTab();
+        }
+        if (typeof this.updatePlayStateUI === "function") {
+            this.updatePlayStateUI();
+        }
+        return true;
+    },
+
     syncNowPlayingAlbumForTrack(track) {
         if (!track || this.isRadioPlaying) return;
         const isVideo = Boolean(
@@ -209,6 +226,7 @@ Object.assign(window.AudioPlayer, {
             this.nowPlayingDisplayAlbum = null;
             this.nowPlayingDisplayTracks = null;
             this.updateCurrentTrackUI(track);
+            this.refreshNowPlayingIfVisible();
             this.updatePlayStateUI();
             return;
         }
@@ -219,16 +237,25 @@ Object.assign(window.AudioPlayer, {
             this.nowPlayingDisplayAlbum = null;
             this.nowPlayingDisplayTracks = null;
             this.updateCurrentTrackUI(track);
+            this.refreshNowPlayingIfVisible();
             this.updatePlayStateUI();
             return;
         }
 
-        // Si l'album affiché dans « En cours d'écoute » correspond déjà à cet album local, éviter un re-rendu complet inutile
+        // Si l'album affiché dans « En cours d'écoute » correspond déjà à cet album local (hors fallback 1 piste),
+        // rafraîchir tout de même renderPlayerTab() si le conteneur ne correspond pas ou ne contient pas la piste active.
         const curDispNorm = this._normTrackPath(this.nowPlayingDisplayAlbum && this.nowPlayingDisplayAlbum.path);
-        if (curDispNorm === normTarget && Array.isArray(this.nowPlayingDisplayTracks) && this.nowPlayingDisplayTracks.length > 0) {
+        const isFallbackDisp = Boolean(this.nowPlayingDisplayAlbum && this.nowPlayingDisplayAlbum._isImmediateFallback);
+        if (!isFallbackDisp && curDispNorm === normTarget && Array.isArray(this.nowPlayingDisplayTracks) && this.nowPlayingDisplayTracks.length > 0) {
             this.updateCurrentTrackUI(track);
             const container = document.getElementById("player-tracklist-container");
-            if (container && container.children.length !== this.nowPlayingDisplayTracks.length) {
+            const mainLayout = document.getElementById("player-main-layout");
+            const needsFullRender = Boolean(
+                !container ||
+                container.children.length !== this.nowPlayingDisplayTracks.length ||
+                (mainLayout && mainLayout.style.display === "none")
+            );
+            if (needsFullRender || this.currentView === "now-playing") {
                 this.renderPlayerTab();
             }
             this.updatePlayStateUI();
@@ -246,6 +273,15 @@ Object.assign(window.AudioPlayer, {
             this.updateCurrentTrackUI(track);
             this.renderPlayerTab();
             this.updatePlayStateUI();
+            if (this.isQueueDrawerOpen && typeof this.renderQueueDrawer === "function") {
+                this.renderQueueDrawer();
+            }
+            if (typeof this.syncSystemMediaState === "function") {
+                this.syncSystemMediaState();
+            }
+            if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                window.RemoteBridge.pushState(true);
+            }
         };
 
         const applyAlbumInfoForNowPlaying = (albumInfo, resolvedPath) => {
@@ -269,7 +305,8 @@ Object.assign(window.AudioPlayer, {
                 is_video: false,
                 is_concert: false,
                 warning: albumInfo.warning || null,
-                editor_draft: albumInfo.editor_draft || null
+                editor_draft: albumInfo.editor_draft || null,
+                _isImmediateFallback: Boolean(albumInfo._isImmediateFallback)
             };
 
             const rawTracks = (albumInfo.tracks || []).slice().sort((a, b) => {
@@ -378,7 +415,8 @@ Object.assign(window.AudioPlayer, {
             album_artist: (libMatch && libMatch.artist) || track.artist || "",
             year: (libMatch && libMatch.year) || track.year || "",
             genre: (libMatch && libMatch.genre) || track.genre || "",
-            tracks: []
+            tracks: [],
+            _isImmediateFallback: true
         }, immediatePath);
 
         const seq = ++this._nowPlayingSyncSeq;

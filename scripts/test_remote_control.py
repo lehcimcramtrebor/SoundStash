@@ -942,6 +942,167 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             finally:
                 svc.stop(timeout=3.0)
 
+    # ------------------------------------------------------------------
+    # 12. Admin file (owner) : reorder, remove par queue_index & clear (403 guest)
+    # ------------------------------------------------------------------
+    def test_12_admin_queue_reorder_remove_by_index_and_clear(self):
+        with tempfile.TemporaryDirectory(prefix="ss_q_admin_") as tmp:
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=Path(tmp) / "owner.json")
+            svc.set_owner_pin("556677")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("556677", "10.0.4.1", nickname="Owner")["token"]
+                g_tok = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.4.2", nickname="Guest1")["token"]
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g_hdr = {"Authorization": f"Bearer {g_tok}"}
+
+                svc.update_state_from_pc({
+                    "title": "Now Track",
+                    "artist": "Band",
+                    "isPlaying": True,
+                    "queue": [
+                        {"index": 0, "title": "Q0", "artist": "A", "fromUserQueue": True},
+                        {"index": 1, "title": "Q1", "artist": "B", "fromUserQueue": False},
+                        {"index": 2, "title": "Q2", "artist": "C", "fromUserQueue": False},
+                    ],
+                })
+
+                dispatched = []
+                with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+                    # 12A. Guest bloqué (403) sur reorder, remove par queue_index, clear
+                    self.assertEqual(_http_req(f"{base}/api/queue/reorder", method="POST", payload={"from_index": 0, "to_index": 2}, headers=g_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/queue/remove", method="POST", payload={"queue_index": 1}, headers=g_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/queue/clear", method="POST", payload={}, headers=g_hdr)[0], 403)
+
+                    # 12B. Validation stricte des indices (400 hors bornes / non-int)
+                    self.assertEqual(_http_req(f"{base}/api/queue/reorder", method="POST", payload={"from_index": -1, "to_index": 1}, headers=o_hdr)[0], 400)
+                    self.assertEqual(_http_req(f"{base}/api/queue/reorder", method="POST", payload={"from_index": 0, "to_index": 99}, headers=o_hdr)[0], 400)
+                    self.assertEqual(_http_req(f"{base}/api/queue/reorder", method="POST", payload={"from_index": "bad", "to_index": 1}, headers=o_hdr)[0], 400)
+
+                    # 12C. Owner réordonne Q2 -> position 0
+                    c_reo, _, _ = _http_req(f"{base}/api/queue/reorder", method="POST", payload={"from_index": 2, "to_index": 0}, headers=o_hdr)
+                    self.assertEqual(c_reo, 200)
+                    self.assertEqual([it["title"] for it in svc.get_public_state()["queue"]], ["Q2", "Q0", "Q1"])
+                    self.assertEqual(dispatched[-1], ("reorder-queue", {"from_index": 2, "to_index": 0}, "owner"))
+
+                    # 12D. Owner supprime titre normal par queue_index=1 (Q0)
+                    c_rm, _, _ = _http_req(f"{base}/api/queue/remove", method="POST", payload={"queue_index": 1}, headers=o_hdr)
+                    self.assertEqual(c_rm, 200)
+                    self.assertEqual([it["title"] for it in svc.get_public_state()["queue"]], ["Q2", "Q1"])
+                    self.assertEqual(dispatched[-1][0], "remove-queue-index")
+
+                    # 12E. Owner vide toute la file
+                    c_clr, _, _ = _http_req(f"{base}/api/queue/clear", method="POST", payload={}, headers=o_hdr)
+                    self.assertEqual(c_clr, 200)
+                    self.assertEqual(len(svc.get_public_state()["queue"]), 0)
+                    self.assertEqual(dispatched[-1][0], "clear-queue")
+            finally:
+                svc.stop(timeout=3.0)
+
+    # ------------------------------------------------------------------
+    # 13. Vidéos dans Bibliothèque LAN : /api/library/videos, /search, cover & lecture/file
+    # ------------------------------------------------------------------
+    def test_13_library_videos_search_cover_and_playback(self):
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_lan_vid_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "lib.db")
+            db.upsert_tracks_batch([
+                {"path": str(tmp_path / "AudioRoot" / "Daft Punk" / "01 Around The World.flac"), "title": "Around The World", "artist": "Daft Punk", "album": "Homework", "duration": 429.0, "track_number": 1},
+            ])
+            vid_dir = tmp_path / "SecretVideoRoot" / "Daft Punk"
+            vid_dir.mkdir(parents=True, exist_ok=True)
+            v1_path = vid_dir / "Around The World.mp4"
+            v2_path = vid_dir / "Alive Live Concert.mkv"
+            thumb_path = vid_dir / "Around The World.png"
+            v1_path.write_bytes(b"fake_mp4")
+            v2_path.write_bytes(b"fake_mkv")
+            thumb_path.write_bytes(
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+                b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+            )
+
+            class _FakeVideoProvider:
+                def get_all_videos(self):
+                    return [
+                        {"filepath": str(v1_path), "title": "Around The World (Clip)", "artist": "Daft Punk", "duration": 240.0, "resolution": "1080p", "is_concert": False},
+                        {"filepath": str(v2_path), "title": "Alive 2007 Live", "artist": "Daft Punk", "duration": 5200.0, "resolution": "4K", "is_concert": True},
+                    ]
+
+                def get_thumbnail_path(self, fp):
+                    if Path(fp) == v1_path:
+                        return thumb_path
+                    return tmp_path / "nonexistent.jpg"
+
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=tmp_path / "owner.json",
+                db=db,
+                video_provider=_FakeVideoProvider(),
+            )
+            svc.set_owner_pin("246810")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+
+                # 13A. 401 sans jeton
+                self.assertEqual(_http_req(f"{base}/api/library/videos")[0], 401)
+
+                o_tok = svc.check_pin_and_issue_token("246810", "10.0.5.1", nickname="Owner")["token"]
+                hdr = {"Authorization": f"Bearer {o_tok}"}
+
+                # 13B. Pagination /api/library/videos + 0 fuite chemin disque
+                c_v, b_v, _ = _http_req(f"{base}/api/library/videos?limit=1&offset=0", headers=hdr)
+                self.assertEqual(c_v, 200)
+                jv = json.loads(b_v)
+                self.assertEqual(jv["total"], 2)
+                self.assertTrue(jv["has_more"])
+                self.assertEqual(len(jv["videos"]), 1)
+                self.assertEqual(jv["videos"][0]["media_type"], "video")
+                self.assertTrue(jv["videos"][0]["id"].startswith("v_"))
+
+                # 13C. Recherche inclut les vidéos avec media_type="video"
+                c_s, b_s, _ = _http_req(f"{base}/api/library/search?q=Around", headers=hdr)
+                self.assertEqual(c_s, 200)
+                js = json.loads(b_s)
+                self.assertEqual(len(js["tracks"]), 1)
+                self.assertEqual(len(js["videos"]), 1)
+                clip_id = js["videos"][0]["id"]
+                self.assertEqual(js["videos"][0]["media_type"], "video")
+
+                for raw in (b_v, b_s):
+                    self.assertNotIn("SecretVideoRoot", raw)
+                    self.assertNotIn(".mp4", raw)
+                    self.assertNotIn(".mkv", raw)
+                    self.assertNotIn(":\\", raw)
+
+                # 13D. Miniature vidéo servie en 200 avec Cache-Control
+                req_th = urllib.request.Request(f"{base}/api/library/cover/{clip_id}", headers=hdr)
+                with urllib.request.urlopen(req_th, timeout=3.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertTrue(resp.read().startswith(b"\x89PNG"))
+                    self.assertIn("max-age=3600", resp.headers.get("Cache-Control", ""))
+
+                # 13E. queue-track & play-track sur une vidéo
+                dispatched = []
+                with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+                    c_qv, b_qv, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": clip_id}}, headers=hdr)
+                    c_pv, b_pv, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "play-track", "payload": {"track_id": clip_id}}, headers=hdr)
+                    self.assertEqual((c_qv, c_pv), (200, 200))
+                    self.assertNotIn("SecretVideoRoot", b_qv)
+                    self.assertNotIn("SecretVideoRoot", b_pv)
+                    self.assertTrue(dispatched[0][1]["is_video"])
+                    self.assertEqual(dispatched[1][0], "play-track")
+                    self.assertEqual(dispatched[1][1]["media_type"], "video")
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

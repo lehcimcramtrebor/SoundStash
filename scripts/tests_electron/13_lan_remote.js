@@ -663,4 +663,127 @@
                 pwaSwHtmlOk && pcSyncOk,
                 JSON.stringify({ pwaSwHtmlOk, pcSyncOk })
             );
+
+            // 43.12 Rafraîchissement live « L'écoute en cours » (sans changer d'onglet), reorder/remove/clear PC & ergonomie mobile 3 onglets + Vidéos
+            let liveNpRefreshOk = false;
+            let pcReorderRemoveClearOk = false;
+            const orig4312 = {
+                currentView: ap.currentView,
+                userQueue: Array.isArray(ap.userQueue) ? ap.userQueue.slice() : [],
+                playlist: Array.isArray(ap.playlist) ? ap.playlist.slice() : [],
+                activePlaylist: Array.isArray(ap.activePlaylist) ? ap.activePlaylist.slice() : [],
+                playbackContext: ap.playbackContext,
+                currentIndex: ap.currentIndex,
+                currentTrack: ap.currentTrack,
+                currentQueueTrack: ap.currentQueueTrack,
+                currentTrackIsFromQueue: ap.currentTrackIsFromQueue,
+                currentAlbum: ap.currentAlbum,
+                nowPlayingDisplayAlbum: ap.nowPlayingDisplayAlbum,
+                nowPlayingDisplayTracks: ap.nowPlayingDisplayTracks,
+                isRadioPlaying: ap.isRadioPlaying,
+                party: window.isPartyLockActive
+            };
+            const origPlay12 = ap.audio ? ap.audio.play : null;
+            const origLoad12 = ap.audio ? ap.audio.load : null;
+            try {
+                window.isPartyLockActive = false;
+                if (ap.audio) {
+                    ap.audio.play = () => Promise.resolve();
+                    ap.audio.load = () => {};
+                }
+                // Rester SUR l'onglet "now-playing" sans en sortir
+                ap.isRadioPlaying = false;
+                ap.currentView = "now-playing";
+                const npPane = document.getElementById("player-view-now-playing");
+                if (npPane) npPane.style.display = "block";
+
+                // 1) Changement de piste via remote alors que now-playing est déjà ouvert (y compris sur fallback 1 piste du même album)
+                rb.handleCommand("play-track", {
+                    track_id: 201,
+                    path: "D:\\Lib\\BandX\\AlbX\\01 First Live.flac",
+                    title: "First Live",
+                    artist: "BandX",
+                    album: "AlbX"
+                }, "owner");
+                const tracklistEl = document.getElementById("player-tracklist-container");
+                const firstRendered = Boolean(tracklistEl && tracklistEl.textContent.includes("First Live"));
+
+                // Deuxième piste du MÊME album (vérifie que la mémoïsation _isImmediateFallback ne bloque PAS le re-render)
+                rb.handleCommand("play-track", {
+                    track_id: 202,
+                    path: "D:\\Lib\\BandX\\AlbX\\02 Second Live.flac",
+                    title: "Second Live",
+                    artist: "BandX",
+                    album: "AlbX"
+                }, "owner");
+                const secondRendered = Boolean(
+                    tracklistEl && tracklistEl.textContent.includes("Second Live") &&
+                    document.getElementById("mini-player-title")?.textContent === "Second Live"
+                );
+                liveNpRefreshOk = Boolean(firstRendered && secondRendered);
+
+                // 2) Réordonnancement, suppression par index & clear sur file unifiée (userQueue + playlist à venir)
+                ap.currentAlbum = { title: "AlbX", artist: "BandX", path: "D:\\Lib\\BandX\\AlbX" };
+                ap.playlist = [
+                    { title: "Playing Now", artist: "BandX", filepath: "D:\\Lib\\BandX\\AlbX\\00.flac" },
+                    { title: "Pl Next 1", artist: "BandX", filepath: "D:\\Lib\\BandX\\AlbX\\01.flac" },
+                    { title: "Pl Next 2", artist: "BandX", filepath: "D:\\Lib\\BandX\\AlbX\\02.flac" }
+                ];
+                ap.activePlaylist = ap.playlist.slice();
+                ap.playbackContext = { album: ap.currentAlbum, playlist: ap.playlist.slice(), currentIndex: 0 };
+                ap.currentIndex = 0;
+                ap.userQueue = [
+                    { title: "UQ A", artist: "BandX", request_id: "ra", requested_by: "Léa" },
+                    { title: "UQ B", artist: "BandX", request_id: "rb", requested_by: "Tom" }
+                ];
+                // File unifiée attendue : [UQ A (0), UQ B (1), Pl Next 1 (2), Pl Next 2 (3)]
+                rb.reorderQueueItem(2, 0); // Monte Pl Next 1 en tête de userQueue
+                const crossMoveOk = ap.userQueue.length === 3 && ap.userQueue[0].title === "Pl Next 1" && ap.userQueue[1].title === "UQ A";
+                rb.removeQueueItemByIndex(3); // Retire Pl Next 2 de la playlist à venir
+                const removePlOk = ap.playbackContext.playlist.length === 1;
+                rb.clearUpcomingQueue();
+                const clearOk = ap.userQueue.length === 0 && ap.playbackContext.playlist.length === 1;
+                pcReorderRemoveClearOk = Boolean(crossMoveOk && removePlOk && clearOk);
+            } finally {
+                if (ap.audio) {
+                    if (origPlay12) ap.audio.play = origPlay12;
+                    if (origLoad12) ap.audio.load = origLoad12;
+                }
+                ap.currentView = orig4312.currentView;
+                ap.userQueue = orig4312.userQueue;
+                ap.playlist = orig4312.playlist;
+                ap.activePlaylist = orig4312.activePlaylist;
+                ap.playbackContext = orig4312.playbackContext;
+                ap.currentIndex = orig4312.currentIndex;
+                ap.currentTrack = orig4312.currentTrack;
+                ap.currentQueueTrack = orig4312.currentQueueTrack;
+                ap.currentTrackIsFromQueue = orig4312.currentTrackIsFromQueue;
+                ap.currentAlbum = orig4312.currentAlbum;
+                ap.nowPlayingDisplayAlbum = orig4312.nowPlayingDisplayAlbum;
+                ap.nowPlayingDisplayTracks = orig4312.nowPlayingDisplayTracks;
+                ap.isRadioPlaying = orig4312.isRadioPlaying;
+                window.isPartyLockActive = orig4312.party;
+                if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
+            }
+
+            // Vérifications ergonomie mobile remote.html
+            const mobileUxHtmlOk = remoteHtmlText.includes("user-select: none") &&
+                remoteHtmlText.includes("-webkit-touch-callout: none") &&
+                remoteHtmlText.includes("user-select: text") &&
+                remoteHtmlText.includes("position: fixed") &&
+                remoteHtmlText.includes("env(safe-area-inset-bottom") &&
+                !remoteHtmlText.includes('data-tab="queue"') &&
+                remoteHtmlText.includes('id="rm-queue-section"') &&
+                remoteHtmlText.includes("queue-drag-handle") &&
+                remoteHtmlText.includes("touch-action: none") &&
+                remoteHtmlText.includes("setPointerCapture") &&
+                remoteHtmlText.includes('data-libview="videos"') &&
+                remoteHtmlText.includes("/api/library/videos") &&
+                !emojiRe.test(remoteHtmlText);
+
+            assert(
+                "Télécommande LAN — Live Now-Playing PC, reorder/remove/clear file, UX mobile 3 onglets fixe, drag tactile & Vidéos",
+                liveNpRefreshOk && pcReorderRemoveClearOk && mobileUxHtmlOk,
+                JSON.stringify({ liveNpRefreshOk, pcReorderRemoveClearOk, mobileUxHtmlOk })
+            );
         }

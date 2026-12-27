@@ -2449,6 +2449,7 @@ const AudioPlayer = {
                 this.audio.pause();
             }
             this.updateCurrentTrackUI(trk);
+            if (typeof this.refreshNowPlayingIfVisible === "function") this.refreshNowPlayingIfVisible();
             this.updatePlayStateUI();
             let vidPath = trk.filepath || trk.path || trk.rel_path || "";
             if (!vidPath && (trk.thumbnail_url || trk.cover_url)) {
@@ -2526,6 +2527,15 @@ const AudioPlayer = {
         } else {
             this.updateCurrentTrackUI(trk);
             this.updatePlayStateUI();
+        }
+        if (typeof this.refreshNowPlayingIfVisible === "function") {
+            this.refreshNowPlayingIfVisible();
+        }
+        if (typeof this.syncSystemMediaState === "function") {
+            this.syncSystemMediaState();
+        }
+        if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+            window.RemoteBridge.pushState(true);
         }
         this.savePlaybackSession(true);
         if (window.LocalMixManager) window.LocalMixManager.onTrackStarted(trk);

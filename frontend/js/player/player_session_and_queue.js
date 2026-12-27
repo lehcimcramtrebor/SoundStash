@@ -488,6 +488,9 @@ Object.assign(window.AudioPlayer, {
             this.updateCurrentTrackUI(track);
             this.updatePlayStateUI();
         }
+        if (typeof this.refreshNowPlayingIfVisible === "function") {
+            this.refreshNowPlayingIfVisible();
+        }
         this.showPlayerBar();
         this.updateMiniDockVisibility();
         if (this.isQueueDrawerOpen && typeof this.renderQueueDrawer === "function") {

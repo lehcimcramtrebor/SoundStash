@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#0f1118">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -35,13 +35,25 @@
             color: var(--text);
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             overscroll-behavior: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        input, textarea {
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        button, .nav-tab, .lib-subtab-btn, .list-item, .lib-row-clickable, .queue-row-main-btn {
+            touch-action: manipulation;
+        }
+        img, svg {
+            -webkit-user-drag: none;
+            user-drag: none;
         }
         body {
             display: flex;
             flex-direction: column;
             min-height: 100dvh;
-            padding-top: env(safe-area-inset-top);
-            padding-bottom: env(safe-area-inset-bottom);
         }
         .screen { display: none; flex: 1; flex-direction: column; }
         .screen.active { display: flex; }
@@ -146,10 +158,13 @@
 
         /* Header & Bandeau PartyLock */
         .remote-header {
+            position: sticky;
+            top: 0;
+            z-index: 30;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 12px 16px;
+            padding: calc(10px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 10px calc(16px + env(safe-area-inset-left, 0px));
             border-bottom: 1px solid var(--border);
             background: var(--card);
         }
@@ -197,16 +212,16 @@
             display: none;
             flex: 1;
             overflow-y: auto;
-            padding: 18px 18px 24px;
+            padding: 18px calc(18px + env(safe-area-inset-right, 0px)) calc(96px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px));
         }
         .tab-pane.active { display: flex; flex-direction: column; }
 
         /* Onglet Lecteur */
         .player-pane {
             align-items: center;
-            justify-content: center;
+            justify-content: flex-start;
             gap: 18px;
-            max-width: 440px;
+            max-width: 480px;
             width: 100%;
             margin: 0 auto;
         }
@@ -389,12 +404,18 @@
             cursor: pointer;
         }
 
-        /* Barre d'onglets basse */
+        /* Barre d'onglets basse permanente (safe-area / overscan, 3 onglets) */
         .bottom-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            z-index: 40;
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(3, 1fr);
             background: var(--card);
             border-top: 1px solid var(--border);
+            padding: 4px env(safe-area-inset-right, 0px) calc(10px + env(safe-area-inset-bottom, 0px)) env(safe-area-inset-left, 0px);
         }
         .nav-tab {
             min-height: 56px;
@@ -582,6 +603,82 @@
             border-color: var(--accent);
             background: var(--accent-soft);
         }
+        .queue-row-wrap.is-dragging {
+            opacity: 0.92;
+            border-color: var(--accent);
+            background: var(--card-alt);
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+            transform: scale(1.02);
+            z-index: 5;
+        }
+        .queue-row-wrap.is-drop-target {
+            border-top: 2px solid var(--accent);
+        }
+        .queue-drag-handle {
+            width: 34px;
+            min-height: 40px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--muted);
+            cursor: grab;
+            touch-action: none;
+            flex-shrink: 0;
+            margin-left: -4px;
+        }
+        .queue-drag-handle:active { cursor: grabbing; color: var(--text); }
+        .queue-section-box {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 8px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border);
+        }
+        .queue-section-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .queue-section-title {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text);
+        }
+        .queue-clear-btn {
+            display: none;
+            align-items: center;
+            gap: 5px;
+            min-height: 32px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--muted);
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .queue-clear-btn.visible { display: inline-flex; }
+        .lib-video-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            padding: 1px 6px;
+            border-radius: 6px;
+            font-size: 0.66rem;
+            font-weight: 700;
+            background: rgba(99, 102, 241, 0.2);
+            color: #a5b4fc;
+            border: 1px solid rgba(99, 102, 241, 0.35);
+            vertical-align: middle;
+            margin-left: 6px;
+        }
         .queue-row-main-btn {
             flex: 1;
             min-width: 0;
@@ -727,7 +824,7 @@
         .lib-search-clear.visible { display: inline-flex; }
         .lib-subtabs {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(4, 1fr);
             gap: 6px;
         }
         .lib-subtab-btn {
@@ -866,7 +963,7 @@
         .rm-toast {
             position: fixed;
             left: 50%;
-            bottom: 72px;
+            bottom: calc(84px + env(safe-area-inset-bottom, 0px));
             transform: translateX(-50%) translateY(16px);
             max-width: calc(100vw - 32px);
             padding: 10px 16px;
@@ -983,10 +1080,10 @@
             </div>
         </div>
 
-        <!-- ONGLET LECTEUR -->
+        <!-- ONGLET LECTEUR (avec section À suivre intégrée) -->
         <section id="pane-player" class="tab-pane player-pane active">
             <div class="cover-box">
-                <img id="rm-cover" alt="Cover">
+                <img id="rm-cover" alt="Cover" draggable="false">
                 <svg id="rm-cover-placeholder" class="cover-placeholder" viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
                     <circle cx="12" cy="12" r="9"/>
                     <circle cx="12" cy="12" r="2.5"/>
@@ -1037,11 +1134,21 @@
                 </svg>
                 <span id="rm-ambient-label">Mode Ambiance</span>
             </button>
-        </section>
 
-        <!-- ONGLET FILE D'ATTENTE -->
-        <section id="pane-queue" class="tab-pane">
-            <div id="rm-queue-list" class="list-wrap"></div>
+            <!-- SECTION À SUIVRE (FILE D'ATTENTE INTÉGRÉE DANS LECTEUR) -->
+            <div id="rm-queue-section" class="queue-section-box">
+                <div class="queue-section-hdr">
+                    <div class="queue-section-title">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                        <span id="rm-queue-heading">À suivre (0)</span>
+                    </div>
+                    <button id="rm-btn-clear-queue" class="queue-clear-btn" type="button">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                        <span id="rm-clear-queue-label">Vider</span>
+                    </button>
+                </div>
+                <div id="rm-queue-list" class="list-wrap"></div>
+            </div>
         </section>
 
         <!-- ONGLET RADIOS WEB -->
@@ -1069,6 +1176,7 @@
                     <button type="button" class="lib-subtab-btn active" data-libview="artists" id="lib-tab-artists">Artistes</button>
                     <button type="button" class="lib-subtab-btn" data-libview="albums" id="lib-tab-albums">Albums</button>
                     <button type="button" class="lib-subtab-btn" data-libview="playlists" id="lib-tab-playlists">Playlists</button>
+                    <button type="button" class="lib-subtab-btn" data-libview="videos" id="lib-tab-videos">Vidéos</button>
                 </div>
 
                 <div id="lib-breadcrumb" class="lib-breadcrumb">
@@ -1108,17 +1216,13 @@
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
                 <span id="nav-label-player">Lecteur</span>
             </button>
-            <button class="nav-tab" data-tab="queue" type="button">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
-                <span id="nav-label-queue">File</span>
+            <button class="nav-tab" data-tab="library" type="button">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                <span id="nav-label-library">Bibliothèque</span>
             </button>
             <button class="nav-tab" data-tab="radios" type="button">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19" r="1.2"/></svg>
                 <span id="nav-label-radios">Radios</span>
-            </button>
-            <button class="nav-tab" data-tab="library" type="button">
-                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-                <span id="nav-label-library">Bibliothèque</span>
             </button>
         </nav>
     </div>
@@ -1138,6 +1242,8 @@
             let reconnectTimer = null;
             let lastCoverVer = -1;
             let isSeeking = false;
+            let isDraggingQueue = false;
+            let pendingQueueState = null;
             let currentState = null;
             let toastTimer = null;
             let ownerPendingRequests = [];
@@ -1642,7 +1748,6 @@
                 const isEn = st.lang === "en";
 
                 document.getElementById("nav-label-player").textContent = isEn ? "Player" : "Lecteur";
-                document.getElementById("nav-label-queue").textContent = isEn ? "Queue" : "File";
                 document.getElementById("nav-label-radios").textContent = isEn ? "Radios" : "Radios";
                 if (pwaInstallLabel) {
                     pwaInstallLabel.textContent = isEn ? "Install" : "Installer";
@@ -1652,11 +1757,15 @@
                 const tabArt = document.getElementById("lib-tab-artists");
                 const tabAlb = document.getElementById("lib-tab-albums");
                 const tabPl = document.getElementById("lib-tab-playlists");
+                const tabVid = document.getElementById("lib-tab-videos");
                 const backLbl = document.getElementById("lib-back-label");
                 if (tabArt) tabArt.textContent = isEn ? "Artists" : "Artistes";
                 if (tabAlb) tabAlb.textContent = isEn ? "Albums" : "Albums";
                 if (tabPl) tabPl.textContent = isEn ? "Playlists" : "Playlists";
+                if (tabVid) tabVid.textContent = isEn ? "Videos" : "Vidéos";
                 if (backLbl) backLbl.textContent = isEn ? "Back" : "Retour";
+                const clearQLbl = document.getElementById("rm-clear-queue-label");
+                if (clearQLbl) clearQLbl.textContent = isEn ? "Clear" : "Vider";
                 if (libSearchInput) libSearchInput.placeholder = isEn ? "Search track, artist, album..." : "Rechercher un titre, artiste, album...";
                 if (libLoadMoreBtn) libLoadMoreBtn.textContent = isEn ? "Load more" : "Charger plus";
                 document.getElementById("rm-ambient-label").textContent = isEn ? "Ambient Mode" : "Mode Ambiance";
@@ -1752,72 +1861,11 @@
                     coverPh.style.display = "block";
                 }
 
-                // File d'attente (avec badge "Demandé par [Pseudo]" + suppression autorisée)
-                const q = Array.isArray(st.queue) ? st.queue : [];
-                queueListEl.innerHTML = "";
-                if (!q.length) {
-                    const emp = document.createElement("div");
-                    emp.className = "empty-list";
-                    emp.textContent = isEn ? "Queue is empty." : "La file d'attente est vide.";
-                    queueListEl.appendChild(emp);
+                // Section "À suivre" intégrée dans Lecteur (pause re-render pendant drag actif)
+                if (isDraggingQueue) {
+                    pendingQueueState = st;
                 } else {
-                    q.forEach(function (item) {
-                        const wrap = document.createElement("div");
-                        wrap.className = "queue-row-wrap" + (item.isCurrent ? " active" : "");
-
-                        const mainBtn = document.createElement("button");
-                        mainBtn.type = "button";
-                        mainBtn.className = "queue-row-main-btn";
-                        mainBtn.disabled = controlsDisabled;
-                        const t = document.createElement("div");
-                        t.className = "list-item-title";
-                        t.textContent = item.title || "Track";
-                        const s = document.createElement("div");
-                        s.className = "list-item-sub";
-                        s.textContent = item.artist || item.album || "";
-                        mainBtn.appendChild(t);
-                        mainBtn.appendChild(s);
-                        if (item.requested_by) {
-                            const rp = document.createElement("div");
-                            rp.className = "queue-req-pill";
-                            rp.textContent = (isEn ? "Requested by " : "Demandé par ") + item.requested_by;
-                            mainBtn.appendChild(rp);
-                        }
-                        mainBtn.addEventListener("click", function () {
-                            if (controlsDisabled) return;
-                            sendCommand("play-queue-index", { index: item.index, fromUserQueue: Boolean(item.fromUserQueue) });
-                        });
-                        wrap.appendChild(mainBtn);
-
-                        const canDelete = Boolean(
-                            item.request_id &&
-                            !locked &&
-                            (isOwner || (clientSessionId && item.requested_by_session_id === clientSessionId))
-                        );
-                        if (canDelete) {
-                            const delBtn = document.createElement("button");
-                            delBtn.type = "button";
-                            delBtn.className = "queue-del-btn";
-                            delBtn.title = isEn ? "Remove from queue" : "Retirer de la file";
-                            delBtn.setAttribute("aria-label", delBtn.title);
-                            delBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
-                            delBtn.addEventListener("click", async function () {
-                                delBtn.disabled = true;
-                                try {
-                                    const res = await fetch("/api/queue/remove", {
-                                        method: "POST",
-                                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-                                        body: JSON.stringify({ request_id: item.request_id })
-                                    });
-                                    if (res.ok) {
-                                        showMobileToast(isEn ? "Removed from queue." : "Retiré de la file.");
-                                    }
-                                } catch (e) {}
-                            });
-                            wrap.appendChild(delBtn);
-                        }
-                        queueListEl.appendChild(wrap);
-                    });
+                    renderQueueSection(st, isEn, isOwner, locked, controlsDisabled);
                 }
 
                 // Radios Web
@@ -1868,6 +1916,7 @@
                 }
                 const img = document.createElement("img");
                 img.loading = "lazy";
+                img.draggable = false;
                 img.alt = "";
                 img.src = "/api/library/cover/" + encodeURIComponent(String(coverTrackId)) + "?token=" + encodeURIComponent(token);
                 img.addEventListener("error", function () {
@@ -1919,6 +1968,12 @@
                 const t = document.createElement("div");
                 t.className = "list-item-title";
                 t.textContent = trk.title || "Track";
+                if (trk.media_type === "video") {
+                    const vb = document.createElement("span");
+                    vb.className = "lib-video-badge";
+                    vb.innerHTML = '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg><span>' + (trk.resolution || (isEn ? "Video" : "Vidéo")) + '</span>';
+                    t.appendChild(vb);
+                }
                 const s = document.createElement("div");
                 s.className = "list-item-sub";
                 const durTxt = trk.duration ? " · " + fmtTime(trk.duration) : "";
@@ -2137,6 +2192,13 @@
                             libListEl.appendChild(lbl);
                         }
                         tracks.forEach(function (tr) { libListEl.appendChild(renderLibTrackRow(tr)); });
+                        if (!append && Array.isArray(data.videos) && data.videos.length) {
+                            const lbl = document.createElement("div");
+                            lbl.className = "lib-section-label";
+                            lbl.textContent = isEn ? "Videos" : "Vidéos";
+                            libListEl.appendChild(lbl);
+                            data.videos.forEach(function (v) { libListEl.appendChild(renderLibTrackRow(v)); });
+                        }
                         libState.offset += tracks.length;
                         libState.hasMore = Boolean(data.has_more);
                     } else if (top && top.kind === "artist-albums") {
@@ -2179,12 +2241,21 @@
                         const items = Array.isArray(data.playlists) ? data.playlists : [];
                         items.forEach(function (pl) { libListEl.appendChild(renderLibPlaylistRow(pl)); });
                         libState.hasMore = false;
+                    } else if (libState.rootTab === "videos") {
+                        const data = await apiLibFetch("/api/library/videos?limit=60&offset=" + libState.offset);
+                        if (!data) return;
+                        const items = Array.isArray(data.videos) ? data.videos : [];
+                        items.forEach(function (v) { libListEl.appendChild(renderLibTrackRow(v)); });
+                        libState.offset += items.length;
+                        libState.hasMore = Boolean(data.has_more);
                     }
 
                     if (!libListEl.children.length) {
                         const emp = document.createElement("div");
                         emp.className = "empty-list";
-                        emp.textContent = isEn ? "No results found." : "Aucun élément trouvé.";
+                        emp.textContent = (libState.rootTab === "videos" && !q)
+                            ? (isEn ? "No videos in the library." : "Aucune vidéo dans la bibliothèque.")
+                            : (isEn ? "No results found." : "Aucun élément trouvé.");
                         libListEl.appendChild(emp);
                     }
                     libLoadMoreBtn.classList.toggle("visible", libState.hasMore);
@@ -2192,6 +2263,215 @@
                 } finally {
                     libState.loading = false;
                 }
+            }
+
+            // ----------------------------------------------------------
+            // Section "À suivre" (intégrée dans Lecteur) + Drag & Drop Pointer Events (owner)
+            // ----------------------------------------------------------
+            function renderQueueSection(st, isEn, isOwner, locked, controlsDisabled) {
+                const q = Array.isArray(st.queue) ? st.queue : [];
+                const hdrEl = document.getElementById("rm-queue-heading");
+                const clearBtn = document.getElementById("rm-btn-clear-queue");
+                if (hdrEl) hdrEl.textContent = (isEn ? "Up Next" : "À suivre") + " (" + q.length + ")";
+                if (clearBtn) clearBtn.classList.toggle("visible", Boolean(isOwner && q.length > 0));
+
+                queueListEl.innerHTML = "";
+                if (!q.length) {
+                    const emp = document.createElement("div");
+                    emp.className = "empty-list";
+                    emp.style.padding = "18px 12px";
+                    emp.textContent = isEn ? "Queue is empty." : "La file d'attente est vide.";
+                    queueListEl.appendChild(emp);
+                    return;
+                }
+
+                q.forEach(function (item, idx) {
+                    const qIndex = typeof item.queue_index === "number" ? item.queue_index : idx;
+                    const wrap = document.createElement("div");
+                    wrap.className = "queue-row-wrap" + (item.isCurrent ? " active" : "");
+                    wrap.setAttribute("data-q-index", String(qIndex));
+
+                    if (isOwner) {
+                        const handle = document.createElement("div");
+                        handle.className = "queue-drag-handle";
+                        handle.setAttribute("role", "button");
+                        handle.setAttribute("aria-label", isEn ? "Reorder track" : "Réordonner");
+                        handle.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
+                        attachQueueDragHandlers(handle, wrap, qIndex);
+                        wrap.appendChild(handle);
+                    }
+
+                    const mainBtn = document.createElement("button");
+                    mainBtn.type = "button";
+                    mainBtn.className = "queue-row-main-btn";
+                    mainBtn.disabled = controlsDisabled;
+                    const t = document.createElement("div");
+                    t.className = "list-item-title";
+                    t.textContent = item.title || "Track";
+                    if (item.media_type === "video") {
+                        const vb = document.createElement("span");
+                        vb.className = "lib-video-badge";
+                        vb.textContent = isEn ? "Video" : "Vidéo";
+                        t.appendChild(vb);
+                    }
+                    const s = document.createElement("div");
+                    s.className = "list-item-sub";
+                    s.textContent = item.artist || item.album || "";
+                    mainBtn.appendChild(t);
+                    mainBtn.appendChild(s);
+                    if (item.requested_by) {
+                        const rp = document.createElement("div");
+                        rp.className = "queue-req-pill";
+                        rp.textContent = (isEn ? "Requested by " : "Demandé par ") + item.requested_by;
+                        mainBtn.appendChild(rp);
+                    }
+                    mainBtn.addEventListener("click", function () {
+                        if (controlsDisabled || isDraggingQueue) return;
+                        sendCommand("play-queue-index", { index: item.index, fromUserQueue: Boolean(item.fromUserQueue) });
+                    });
+                    wrap.appendChild(mainBtn);
+
+                    const canDelete = Boolean(
+                        !locked && (
+                            isOwner ||
+                            (item.request_id && clientSessionId && item.requested_by_session_id === clientSessionId)
+                        )
+                    );
+                    if (canDelete) {
+                        const delBtn = document.createElement("button");
+                        delBtn.type = "button";
+                        delBtn.className = "queue-del-btn";
+                        delBtn.title = isEn ? "Remove from queue" : "Retirer de la file";
+                        delBtn.setAttribute("aria-label", delBtn.title);
+                        delBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
+                        delBtn.addEventListener("click", async function () {
+                            delBtn.disabled = true;
+                            const bodyPayload = (isOwner && !item.request_id)
+                                ? { queue_index: qIndex }
+                                : (item.request_id ? { request_id: item.request_id } : { queue_index: qIndex });
+                            try {
+                                const res = await fetch("/api/queue/remove", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                                    body: JSON.stringify(bodyPayload)
+                                });
+                                if (res.ok) {
+                                    showMobileToast(isEn ? "Removed from queue." : "Retiré de la file.");
+                                }
+                            } catch (e) {}
+                        });
+                        wrap.appendChild(delBtn);
+                    }
+                    queueListEl.appendChild(wrap);
+                });
+            }
+
+            function attachQueueDragHandlers(handleEl, rowEl, startIndex) {
+                let activePointerId = null;
+                let targetIndex = startIndex;
+
+                function clearDropIndicators() {
+                    queueListEl.querySelectorAll(".queue-row-wrap.is-drop-target").forEach(function (el) {
+                        el.classList.remove("is-drop-target");
+                    });
+                }
+
+                handleEl.addEventListener("pointerdown", function (ev) {
+                    if (clientRole !== "owner") return;
+                    ev.preventDefault();
+                    activePointerId = ev.pointerId;
+                    targetIndex = startIndex;
+                    isDraggingQueue = true;
+                    pendingQueueState = null;
+                    rowEl.classList.add("is-dragging");
+                    try { handleEl.setPointerCapture(ev.pointerId); } catch (e) {}
+                });
+
+                handleEl.addEventListener("pointermove", function (ev) {
+                    if (activePointerId === null || ev.pointerId !== activePointerId) return;
+                    ev.preventDefault();
+                    const y = ev.clientY;
+                    // Auto-scroll doux près des bords
+                    const pane = document.getElementById("pane-player");
+                    if (pane) {
+                        const rect = pane.getBoundingClientRect();
+                        if (y < rect.top + 60) pane.scrollTop -= 12;
+                        else if (y > rect.bottom - 110) pane.scrollTop += 12;
+                    }
+                    const rows = Array.from(queueListEl.querySelectorAll(".queue-row-wrap"));
+                    let bestIdx = startIndex;
+                    for (let i = 0; i < rows.length; i++) {
+                        const r = rows[i].getBoundingClientRect();
+                        if (y < r.top + r.height / 2) {
+                            bestIdx = i;
+                            break;
+                        }
+                        bestIdx = i;
+                    }
+                    targetIndex = bestIdx;
+                    clearDropIndicators();
+                    if (rows[targetIndex] && targetIndex !== startIndex) {
+                        rows[targetIndex].classList.add("is-drop-target");
+                    }
+                });
+
+                async function finishDrag(ev, cancelled) {
+                    if (activePointerId === null || ev.pointerId !== activePointerId) return;
+                    try { handleEl.releasePointerCapture(ev.pointerId); } catch (e) {}
+                    activePointerId = null;
+                    isDraggingQueue = false;
+                    rowEl.classList.remove("is-dragging");
+                    clearDropIndicators();
+
+                    const prevQueue = currentState && Array.isArray(currentState.queue) ? currentState.queue.slice() : [];
+                    if (!cancelled && targetIndex !== startIndex && prevQueue.length > 1) {
+                        // Mise à jour optimiste immédiate
+                        const nextQ = prevQueue.slice();
+                        const moved = nextQ.splice(startIndex, 1)[0];
+                        nextQ.splice(targetIndex, 0, moved);
+                        nextQ.forEach(function (it, idx) { it.queue_index = idx; });
+                        currentState.queue = nextQ;
+                        renderState(currentState);
+                        try {
+                            const res = await fetch("/api/queue/reorder", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                                body: JSON.stringify({ from_index: startIndex, to_index: targetIndex })
+                            });
+                            if (!res.ok) {
+                                currentState.queue = prevQueue;
+                                renderState(currentState);
+                            }
+                        } catch (e) {
+                            currentState.queue = prevQueue;
+                            renderState(currentState);
+                        }
+                    } else if (pendingQueueState) {
+                        const latest = pendingQueueState;
+                        pendingQueueState = null;
+                        renderState(latest);
+                    }
+                }
+
+                handleEl.addEventListener("pointerup", function (ev) { finishDrag(ev, false); });
+                handleEl.addEventListener("pointercancel", function (ev) { finishDrag(ev, true); });
+            }
+
+            const btnClearQueue = document.getElementById("rm-btn-clear-queue");
+            if (btnClearQueue) {
+                btnClearQueue.addEventListener("click", async function () {
+                    if (clientRole !== "owner") return;
+                    const isEn = isEnLang();
+                    const ok = window.confirm(isEn ? "Clear all upcoming tracks in the queue?" : "Vider tous les titres à venir de la file ?");
+                    if (!ok) return;
+                    try {
+                        const res = await fetch("/api/queue/clear", {
+                            method: "POST",
+                            headers: { "Authorization": "Bearer " + token }
+                        });
+                        if (res.ok) showMobileToast(isEn ? "Queue cleared." : "File vidée.");
+                    } catch (e) {}
+                });
             }
 
             // Événements UI

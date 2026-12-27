@@ -129,8 +129,12 @@
                 trackPath = String(trk.filepath || trk.path || "").trim();
                 const covUrl = trk.cover_url || (ap.currentAlbum ? ap.currentAlbum.cover_url : "") || "";
                 coverPath = this._extractCoverPathFromUrl(covUrl);
-                if (trk.track_id != null && Number.isFinite(Number(trk.track_id))) {
+                if (typeof trk.track_id === "string" && trk.track_id.startsWith("v_")) {
+                    currentTrackId = trk.track_id;
+                } else if (trk.track_id != null && Number.isFinite(Number(trk.track_id))) {
                     currentTrackId = Number(trk.track_id);
+                } else if (typeof trk.id === "string" && trk.id.startsWith("v_")) {
+                    currentTrackId = trk.id;
                 } else if (trk.id != null && Number.isFinite(Number(trk.id))) {
                     currentTrackId = Number(trk.id);
                 }
@@ -139,17 +143,21 @@
                     : null;
             }
 
-            // Construire la file résumée (userQueue prioritaire + pistes de la playlist active)
+            // Construire la file "À suivre" unifiée (userQueue prioritaire + pistes à venir de la playlist)
             const queueSummary = [];
             if (Array.isArray(ap.userQueue)) {
-                ap.userQueue.slice(0, 20).forEach((qItem, qIdx) => {
+                ap.userQueue.slice(0, 30).forEach((qItem, qIdx) => {
+                    const isVid = Boolean(qItem && (qItem.type === "video" || qItem.is_video));
                     queueSummary.push({
+                        queue_index: queueSummary.length,
                         index: qIdx,
+                        source: "user_queue",
                         title: qItem.title || "",
                         artist: qItem.artist || "",
                         album: qItem.album || "",
                         isCurrent: false,
                         fromUserQueue: true,
+                        media_type: isVid ? "video" : "audio",
                         request_id: qItem.request_id || null,
                         track_id: qItem.track_id != null ? qItem.track_id : (qItem.id != null ? qItem.id : null),
                         requested_by: qItem.requested_by || null,
@@ -158,20 +166,34 @@
                     });
                 });
             }
-            const activeList = (ap.activePlaylist && ap.activePlaylist.length > 0) ? ap.activePlaylist : (ap.playlist || []);
-            if (Array.isArray(activeList) && activeList.length > 0) {
-                const startIdx = Math.max(0, (typeof ap.currentIndex === "number" ? ap.currentIndex : 0));
-                const sliceEnd = Math.min(activeList.length, startIdx + 20);
+            const baseList = (ap.playbackContext && Array.isArray(ap.playbackContext.playlist) && ap.playbackContext.playlist.length > 0)
+                ? ap.playbackContext.playlist
+                : ((ap.activePlaylist && ap.activePlaylist.length > 0) ? ap.activePlaylist : (ap.playlist || []));
+            const baseCurIdx = (ap.playbackContext && typeof ap.playbackContext.currentIndex === "number")
+                ? ap.playbackContext.currentIndex
+                : (typeof ap.currentIndex === "number" ? ap.currentIndex : -1);
+            if (!isRadio && Array.isArray(baseList) && baseList.length > 0 && baseCurIdx >= 0) {
+                const startIdx = baseCurIdx + 1;
+                const sliceEnd = Math.min(baseList.length, startIdx + 25);
                 for (let i = startIdx; i < sliceEnd; i++) {
-                    const item = activeList[i];
+                    const item = baseList[i];
                     if (!item) continue;
+                    const isVid = Boolean(item.type === "video" || item.is_video);
                     queueSummary.push({
+                        queue_index: queueSummary.length,
                         index: i,
+                        source: "playlist",
                         title: item.title || "",
                         artist: item.artist || (ap.currentAlbum ? ap.currentAlbum.artist : "") || "",
                         album: item.album || (ap.currentAlbum ? ap.currentAlbum.title : "") || "",
-                        isCurrent: !isRadio && !ap.currentTrackIsFromQueue && i === ap.currentIndex,
-                        fromUserQueue: false
+                        isCurrent: false,
+                        fromUserQueue: false,
+                        media_type: isVid ? "video" : "audio",
+                        request_id: item.request_id || null,
+                        track_id: item.track_id != null ? item.track_id : (item.id != null ? item.id : null),
+                        requested_by: item.requested_by || null,
+                        requested_by_session_id: item.requested_by_session_id || null,
+                        requested_by_role: item.requested_by_role || null
                     });
                 }
             }
@@ -248,6 +270,115 @@
             if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
             if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") ap.renderQueueDrawer();
             return insertAt;
+        },
+
+        _getUpcomingPlaylistRefs() {
+            const ap = window.AudioPlayer;
+            if (!ap) return { lists: [], startIdx: 0, upcomingLen: 0 };
+            const useCtx = Boolean(ap.playbackContext && Array.isArray(ap.playbackContext.playlist) && ap.playbackContext.playlist.length > 0);
+            const curIdx = useCtx
+                ? (typeof ap.playbackContext.currentIndex === "number" ? ap.playbackContext.currentIndex : -1)
+                : (typeof ap.currentIndex === "number" ? ap.currentIndex : -1);
+            if (curIdx < 0) return { lists: [], startIdx: 0, upcomingLen: 0 };
+            const startIdx = curIdx + 1;
+            const lists = [];
+            if (useCtx) lists.push(ap.playbackContext.playlist);
+            if (Array.isArray(ap.playlist) && !lists.includes(ap.playlist)) lists.push(ap.playlist);
+            if (Array.isArray(ap.activePlaylist) && !lists.includes(ap.activePlaylist)) lists.push(ap.activePlaylist);
+            const primary = lists[0] || [];
+            return { lists, startIdx, upcomingLen: Math.max(0, primary.length - startIdx) };
+        },
+
+        removeQueueItemByIndex(queueIndex) {
+            const ap = window.AudioPlayer;
+            if (!ap) return false;
+            const qIdx = parseInt(queueIndex, 10);
+            if (!Number.isFinite(qIdx) || qIdx < 0) return false;
+            if (!Array.isArray(ap.userQueue)) ap.userQueue = [];
+            const uLen = ap.userQueue.length;
+            if (qIdx < uLen) {
+                ap.userQueue.splice(qIdx, 1);
+                this._refreshPcNowPlayingUI({ queueChanged: true });
+                return true;
+            }
+            const { lists, startIdx, upcomingLen } = this._getUpcomingPlaylistRefs();
+            const plOff = qIdx - uLen;
+            if (plOff < 0 || plOff >= upcomingLen) return false;
+            const targetPlIdx = startIdx + plOff;
+            lists.forEach((lst) => {
+                if (targetPlIdx >= 0 && targetPlIdx < lst.length) {
+                    lst.splice(targetPlIdx, 1);
+                }
+            });
+            this._refreshPcNowPlayingUI({ queueChanged: true, trackChanged: false });
+            if (typeof ap.refreshNowPlayingIfVisible === "function") ap.refreshNowPlayingIfVisible();
+            return true;
+        },
+
+        reorderQueueItem(fromIndex, toIndex) {
+            const ap = window.AudioPlayer;
+            if (!ap) return false;
+            const fi = parseInt(fromIndex, 10);
+            const ti = parseInt(toIndex, 10);
+            if (!Number.isFinite(fi) || !Number.isFinite(ti) || fi < 0 || ti < 0) return false;
+            if (!Array.isArray(ap.userQueue)) ap.userQueue = [];
+            const uLen = ap.userQueue.length;
+            const { lists, startIdx, upcomingLen } = this._getUpcomingPlaylistRefs();
+            const total = uLen + upcomingLen;
+            if (fi >= total || ti >= total) return false;
+            if (fi === ti) return true;
+
+            if (fi < uLen && ti < uLen) {
+                const [moved] = ap.userQueue.splice(fi, 1);
+                ap.userQueue.splice(ti, 0, moved);
+            } else if (fi >= uLen && ti >= uLen) {
+                const fromPl = startIdx + (fi - uLen);
+                const toPl = startIdx + (ti - uLen);
+                lists.forEach((lst) => {
+                    if (fromPl < lst.length && toPl < lst.length) {
+                        const [m] = lst.splice(fromPl, 1);
+                        lst.splice(toPl, 0, m);
+                    }
+                });
+            } else if (fi >= uLen && ti < uLen) {
+                // Monter un titre de la playlist à venir dans userQueue
+                const fromPl = startIdx + (fi - uLen);
+                let picked = null;
+                lists.forEach((lst, lIdx) => {
+                    if (fromPl < lst.length) {
+                        const [m] = lst.splice(fromPl, 1);
+                        if (lIdx === 0) picked = m;
+                    }
+                });
+                if (picked) ap.userQueue.splice(ti, 0, picked);
+            } else {
+                // Descendre un titre de userQueue dans la playlist à venir
+                const [picked] = ap.userQueue.splice(fi, 1);
+                const newULen = ap.userQueue.length;
+                const destPl = startIdx + Math.max(0, ti - newULen);
+                lists.forEach((lst) => {
+                    const clamped = Math.min(lst.length, destPl);
+                    lst.splice(clamped, 0, picked);
+                });
+            }
+            this._refreshPcNowPlayingUI({ queueChanged: true });
+            if (typeof ap.refreshNowPlayingIfVisible === "function") ap.refreshNowPlayingIfVisible();
+            return true;
+        },
+
+        clearUpcomingQueue() {
+            const ap = window.AudioPlayer;
+            if (!ap) return false;
+            ap.userQueue = [];
+            const { lists, startIdx } = this._getUpcomingPlaylistRefs();
+            lists.forEach((lst) => {
+                if (startIdx >= 0 && startIdx < lst.length) {
+                    lst.splice(startIdx);
+                }
+            });
+            this._refreshPcNowPlayingUI({ queueChanged: true });
+            if (typeof ap.refreshNowPlayingIfVisible === "function") ap.refreshNowPlayingIfVisible();
+            return true;
         },
 
         _computeFastStateKey() {
@@ -529,6 +660,7 @@
                 const reqBy = (typeof payload.requested_by === "string" && payload.requested_by.trim())
                     ? payload.requested_by.trim()
                     : null;
+                const isVid = Boolean(payload.is_video || String(payload.media_type || "").toLowerCase() === "video");
                 const trackObj = {
                     id: payload.track_id,
                     track_id: payload.track_id,
@@ -540,14 +672,19 @@
                     title: String(payload.title || "Track"),
                     artist: String(payload.artist || ""),
                     album: String(payload.album || ""),
-                    album_path: albumFolder || undefined,
+                    album_path: isVid ? undefined : (albumFolder || undefined),
                     duration: Number(payload.duration || 0),
                     track_number: payload.track_number != null ? payload.track_number : null,
                     filepath: rawPath,
                     path: rawPath,
-                    type: "audio",
-                    stream_url: `/api/audio/stream-local?path=${encodeURIComponent(rawPath)}`,
-                    cover_url: `/api/audio/cover?path=${encodeURIComponent(covSource)}`
+                    rel_path: rawPath,
+                    type: isVid ? "video" : "audio",
+                    is_video: isVid,
+                    is_concert: Boolean(payload.is_concert),
+                    stream_url: isVid ? "" : `/api/audio/stream-local?path=${encodeURIComponent(rawPath)}`,
+                    cover_url: isVid
+                        ? `/api/videos/thumbnail?path=${encodeURIComponent(rawPath)}`
+                        : `/api/audio/cover?path=${encodeURIComponent(covSource)}`
                 };
                 if (cmd === "queue-track") {
                     this.enqueueJukeboxTrack(trackObj);
@@ -555,8 +692,8 @@
                     return true;
                 }
                 if (payload.remove_duplicate_track_id != null && Array.isArray(ap.userQueue)) {
-                    const dupId = Number(payload.remove_duplicate_track_id);
-                    ap.userQueue = ap.userQueue.filter((it) => !it || Number(it.track_id != null ? it.track_id : it.id) !== dupId);
+                    const dupId = String(payload.remove_duplicate_track_id);
+                    ap.userQueue = ap.userQueue.filter((it) => !it || String(it.track_id != null ? it.track_id : it.id) !== dupId);
                 }
                 if (typeof ap.playQueueTrack === "function") {
                     ap.playQueueTrack(trackObj);
@@ -564,6 +701,17 @@
                     return true;
                 }
                 return false;
+            }
+            if (cmd === "remove-queue-index") {
+                const qIdx = payload && typeof payload === "object" ? payload.queue_index : payload;
+                return this.removeQueueItemByIndex(qIdx);
+            }
+            if (cmd === "reorder-queue") {
+                if (!payload || typeof payload !== "object") return false;
+                return this.reorderQueueItem(payload.from_index, payload.to_index);
+            }
+            if (cmd === "clear-queue") {
+                return this.clearUpcomingQueue();
             }
             if (cmd === "remove-queue-request") {
                 const reqId = payload && typeof payload === "object" ? String(payload.request_id || "") : String(payload || "");

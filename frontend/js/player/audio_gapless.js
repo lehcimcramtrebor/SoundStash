@@ -384,6 +384,15 @@
                 if (typeof ap.updateCurrentTrackUI === "function") ap.updateCurrentTrackUI(trk);
                 if (typeof ap.updatePlayStateUI === "function") ap.updatePlayStateUI();
             }
+            if (typeof ap.refreshNowPlayingIfVisible === "function") {
+                ap.refreshNowPlayingIfVisible();
+            }
+            if (typeof ap.syncSystemMediaState === "function") {
+                ap.syncSystemMediaState();
+            }
+            if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                window.RemoteBridge.pushState(true);
+            }
             if (typeof ap.savePlaybackSession === "function") ap.savePlaybackSession(true);
             if (window.LocalMixManager) {
                 if (pre.sourceType === "queue" && typeof window.LocalMixManager.onPlaybackAdvanced === "function") {
