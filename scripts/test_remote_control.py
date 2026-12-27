@@ -8,6 +8,7 @@ Suite de tests unitaires isolés pour la Télécommande Mobile LAN v8.0
 import json
 import socket
 import sys
+import tempfile
 import unittest
 import urllib.error
 import urllib.request
@@ -186,7 +187,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
 
             # 3E. Commande relayée quand déverrouillé, bloquée (423) quand partyLocked=True
             dispatched = []
-            with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p: dispatched.append((c, p))):
+            with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
                 code_cmd, _, _ = _http_req(
                     f"{base}/api/remote/command",
                     method="POST",
@@ -194,7 +195,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     headers=auth_hdr,
                 )
                 self.assertEqual(code_cmd, 200)
-                self.assertEqual(dispatched, [("play-pause", None)])
+                self.assertEqual(dispatched, [("play-pause", None, "guest")])
 
                 svc.update_state_from_pc({"title": "Instant Crush", "partyLocked": True})
                 code_locked, body_locked, _ = _http_req(
@@ -329,11 +330,126 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertIn("delete rule", captured_cmds[1])
                 self.assertNotIn("add rule", captured_cmds[1])
 
-        # 4F. Vérification directe que l'app LAN isolée n'expose AUCUNE route pare-feu
+        # 4F. Vérification directe que l'app LAN isolée n'expose AUCUNE route pare-feu ni owner-pin
         lan_app = rc_mod.create_remote_lan_app(rc_mod.RemoteControlService(port=8766))
         lan_paths = {getattr(r, "path", "") for r in lan_app.routes}
         self.assertNotIn("/api/remote/firewall/status", lan_paths)
         self.assertNotIn("/api/remote/firewall/configure", lan_paths)
+        self.assertNotIn("/api/remote/owner-pin", lan_paths)
+        self.assertNotIn("/api/remote/owner-sessions/revoke", lan_paths)
+
+    def test_05_owner_pin_persistence_dual_role_partylock_and_pwa(self):
+        """Accès Propriétaire permanent, persistance après redémarrage, PartyLock bypass & PWA manifest/icônes."""
+        with tempfile.TemporaryDirectory(prefix="ss_owner_remote_") as tmp:
+            store_path = Path(tmp) / "owner_auth.json"
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=store_path)
+
+            # 5A. Validation stricte PIN propriétaire
+            for bad_pin in ("", "123", "12 34", "12!456", "a" * 17):
+                with self.assertRaises(ValueError):
+                    svc.set_owner_pin(bad_pin)
+
+            # 5B. Définition PIN propriétaire -> stocké PBKDF2 salé, JAMAIS en clair
+            st = svc.set_owner_pin("429876")
+            self.assertTrue(st["owner_pin_configured"])
+            self.assertEqual(st["owner_tokens_count"], 0)
+            raw_store = store_path.read_text(encoding="utf-8")
+            self.assertNotIn("429876", raw_store)
+            self.assertIn("pbkdf2_sha256$", raw_store)
+
+            # 5C. Auth owner vs guest sur la même méthode
+            res_owner = svc.check_pin_and_issue_token("429876", "10.0.0.5")
+            self.assertTrue(res_owner["ok"])
+            self.assertEqual(res_owner["role"], "owner")
+            self.assertTrue(res_owner["persistent"])
+            owner_tok = res_owner["token"]
+
+            guest_pin = svc.get_pin()
+            res_guest = svc.check_pin_and_issue_token(guest_pin, "10.0.0.6")
+            self.assertTrue(res_guest["ok"])
+            self.assertEqual(res_guest["role"], "guest")
+            self.assertFalse(res_guest["persistent"])
+            guest_tok = res_guest["token"]
+
+            # Le token brut propriétaire n'est JAMAIS écrit en clair sur disque
+            raw_store_after = store_path.read_text(encoding="utf-8")
+            self.assertNotIn(owner_tok, raw_store_after)
+
+            # 5D. regenerate_pin & disconnect_guests révoquent guest SANS toucher owner
+            svc.regenerate_pin()
+            self.assertFalse(svc.validate_token(guest_tok))
+            self.assertEqual(svc.get_token_role(owner_tok), "owner")
+
+            guest_tok2 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.0.7")["token"]
+            svc.disconnect_guests()
+            self.assertFalse(svc.validate_token(guest_tok2))
+            self.assertEqual(svc.get_token_role(owner_tok), "owner")
+
+            # 5E. Simulation de redémarrage complet : le token owner survit !
+            svc_restarted = rc_mod.RemoteControlService(port=port, owner_store_path=store_path)
+            self.assertTrue(svc_restarted.get_status()["owner_pin_configured"])
+            self.assertEqual(svc_restarted.get_token_role(owner_tok), "owner")
+
+            # 5F. Serveur LAN live : PWA public, /api/me, PartyLock bypass owner vs 423 guest, 404 routes localhost
+            started = svc_restarted.start(port=port)
+            self.assertTrue(started["running"])
+            base = f"http://127.0.0.1:{port}"
+            try:
+                # PWA manifest & icônes publics (sans auth)
+                code_man, body_man, _ = _http_req(f"{base}/manifest.webmanifest")
+                self.assertEqual(code_man, 200)
+                man = json.loads(body_man)
+                self.assertEqual(man["short_name"], "SoundStash")
+                self.assertEqual(man["display"], "standalone")
+                self.assertTrue(any(ic["src"] == "/icon-192.png" for ic in man["icons"]))
+
+                for icon_path, sig in (("/icon-192.png", b"\x89PNG"), ("/icon-512.png", b"\x89PNG"), ("/apple-touch-icon.png", b"\x89PNG")):
+                    with urllib.request.urlopen(f"{base}{icon_path}", timeout=3.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        raw_png = resp.read()
+                        self.assertTrue(raw_png.startswith(sig), f"Signature PNG invalide pour {icon_path}")
+
+                # Routes admin owner-pin strictement absentes (404) sur le LAN
+                for forbidden in ("/api/remote/owner-pin", "/api/remote/owner-sessions/revoke"):
+                    code_404, _, _ = _http_req(f"{base}{forbidden}", method="POST", payload={})
+                    self.assertEqual(code_404, 404)
+
+                # /api/me renvoie le rôle exact
+                owner_hdr = {"Authorization": f"Bearer {owner_tok}"}
+                code_me, body_me, _ = _http_req(f"{base}/api/me", headers=owner_hdr)
+                self.assertEqual(code_me, 200)
+                self.assertEqual(json.loads(body_me)["role"], "owner")
+
+                g_tok = svc_restarted.check_pin_and_issue_token(svc_restarted.get_pin(), "10.0.0.8")["token"]
+                guest_hdr = {"Authorization": f"Bearer {g_tok}"}
+                code_me_g, body_me_g, _ = _http_req(f"{base}/api/me", headers=guest_hdr)
+                self.assertEqual(code_me_g, 200)
+                self.assertEqual(json.loads(body_me_g)["role"], "guest")
+
+                # PartyLock actif : guest bloqué (423), owner autorisé (200 + role="owner")
+                svc_restarted.update_state_from_pc({"title": "Alive", "partyLocked": True})
+                dispatched = []
+                with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, role))):
+                    code_g_cmd, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "next"}, headers=guest_hdr)
+                    self.assertEqual(code_g_cmd, 423)
+                    code_o_cmd, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "next"}, headers=owner_hdr)
+                    self.assertEqual(code_o_cmd, 200)
+                    self.assertEqual(dispatched, [("next", "owner")])
+            finally:
+                svc_restarted.stop(timeout=3.0)
+
+            # 5G. revoke_owner_sessions révoque le token sans effacer le PIN ; clear_owner_pin efface tout
+            revoked = svc_restarted.revoke_owner_sessions()
+            self.assertEqual(revoked, 1)
+            self.assertFalse(svc_restarted.validate_token(owner_tok))
+            self.assertTrue(svc_restarted.get_status()["owner_pin_configured"])
+
+            owner_tok2 = svc_restarted.check_pin_and_issue_token("429876", "10.0.0.5")["token"]
+            self.assertEqual(svc_restarted.get_token_role(owner_tok2), "owner")
+            svc_restarted.clear_owner_pin()
+            self.assertFalse(svc_restarted.get_status()["owner_pin_configured"])
+            self.assertFalse(svc_restarted.validate_token(owner_tok2))
 
 
 if __name__ == "__main__":

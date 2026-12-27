@@ -1648,9 +1648,9 @@ async function loadConfiguration() {
         if (window.RemoteBridge && typeof window.RemoteBridge.setEnabled === "function") {
             window.RemoteBridge.setEnabled(isRemoteOn);
         }
-        if (isRemoteOn && typeof refreshRemoteLanStatus === "function") {
+        if (typeof refreshRemoteLanStatus === "function") {
             refreshRemoteLanStatus();
-        } else {
+        } else if (!isRemoteOn) {
             const det = document.getElementById("remote-lan-details");
             if (det) det.style.display = "none";
         }
@@ -3237,6 +3237,44 @@ function renderRemoteLanStatusUI(status) {
             window.RemoteBridge.setConnectedClients(status.connected_clients || 0);
         }
     }
+
+    renderRemoteOwnerUI(status);
+}
+
+function renderRemoteOwnerUI(status) {
+    if (!status || typeof status !== "object") return;
+    const badgeEl = document.getElementById("remote-owner-status-badge");
+    const saveLbl = document.getElementById("label-remote-owner-pin-save");
+    const revokeBtn = document.getElementById("btn-remote-owner-revoke");
+    const clearBtn = document.getElementById("btn-remote-owner-clear");
+
+    const configured = Boolean(status.owner_pin_configured);
+    const tokensCount = Math.max(0, parseInt(status.owner_tokens_count || 0, 10) || 0);
+
+    if (badgeEl) {
+        if (configured) {
+            badgeEl.textContent = _fwTr(
+                "remote.owner.statusConfigured",
+                "Configuré — {n} appareil(s) mémorisé(s)",
+                { n: tokensCount }
+            );
+            badgeEl.style.color = "#10b981";
+        } else {
+            badgeEl.textContent = _fwTr("remote.owner.statusUnset", "Non configuré");
+            badgeEl.style.color = "var(--text-secondary)";
+        }
+    }
+    if (saveLbl) {
+        saveLbl.textContent = configured
+            ? _fwTr("remote.owner.updateBtn", "Modifier le PIN")
+            : _fwTr("remote.owner.saveBtn", "Enregistrer le PIN");
+    }
+    if (revokeBtn) {
+        revokeBtn.style.display = tokensCount > 0 ? "inline-flex" : "none";
+    }
+    if (clearBtn) {
+        clearBtn.style.display = configured ? "inline-flex" : "none";
+    }
 }
 
 async function refreshRemoteLanStatus() {
@@ -3325,6 +3363,110 @@ function setupLanRemoteControls() {
     const fwAllowBtn = document.getElementById("btn-remote-fw-allow");
     const fwRemoveBtn = document.getElementById("btn-remote-fw-remove");
     const fwCopyBtn = document.getElementById("btn-remote-fw-copy-exe");
+
+    const ownerInput = document.getElementById("cfg-remote-owner-pin");
+    const ownerEyeBtn = document.getElementById("btn-remote-owner-pin-eye");
+    const ownerSaveBtn = document.getElementById("btn-remote-owner-pin-save");
+    const ownerRevokeBtn = document.getElementById("btn-remote-owner-revoke");
+    const ownerClearBtn = document.getElementById("btn-remote-owner-clear");
+    const ownerFb = document.getElementById("remote-owner-feedback");
+
+    function _setOwnerFeedback(msg, color) {
+        if (!ownerFb) return;
+        if (!msg) {
+            ownerFb.style.display = "none";
+            ownerFb.textContent = "";
+            return;
+        }
+        ownerFb.style.display = "block";
+        ownerFb.style.color = color || "var(--text-secondary)";
+        ownerFb.textContent = msg;
+    }
+
+    if (ownerEyeBtn && ownerInput && !ownerEyeBtn._soundstashBound) {
+        ownerEyeBtn._soundstashBound = true;
+        ownerEyeBtn.addEventListener("click", () => {
+            const isHidden = ownerInput.type === "password";
+            ownerInput.type = isHidden ? "text" : "password";
+            const iconSpan = document.getElementById("icon-remote-owner-eye");
+            if (iconSpan && typeof window.getUiIconSvg === "function") {
+                iconSpan.innerHTML = window.getUiIconSvg(isHidden ? "eyeOff" : "eye", 14);
+            }
+        });
+    }
+
+    if (ownerSaveBtn && ownerInput && !ownerSaveBtn._soundstashBound) {
+        ownerSaveBtn._soundstashBound = true;
+        ownerSaveBtn.addEventListener("click", async () => {
+            const rawPin = String(ownerInput.value || "").trim();
+            if (!/^[A-Za-z0-9]{4,16}$/.test(rawPin)) {
+                _setOwnerFeedback(_fwTr("remote.owner.invalidPin", "Le PIN doit contenir 4 à 16 caractères alphanumériques sans espaces."), "#f59e0b");
+                return;
+            }
+            ownerSaveBtn.disabled = true;
+            try {
+                const res = await fetch("/api/remote/owner-pin", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ pin: rawPin })
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    _setOwnerFeedback(data.detail || _fwTr("remote.owner.saveError", "Impossible d'enregistrer le PIN propriétaire."), "#ef4444");
+                    return;
+                }
+                ownerInput.value = "";
+                ownerInput.type = "password";
+                renderRemoteLanStatusUI(data);
+                const msg = _fwTr("remote.owner.savedToast", "PIN propriétaire enregistré. Les anciens accès permanents ont été réinitialisés.");
+                _setOwnerFeedback(msg, "#10b981");
+                if (typeof showToast === "function") showToast(msg, "success");
+            } catch (e) {
+                _setOwnerFeedback(_fwTr("remote.owner.saveError", "Impossible d'enregistrer le PIN propriétaire."), "#ef4444");
+            } finally {
+                ownerSaveBtn.disabled = false;
+            }
+        });
+    }
+
+    if (ownerRevokeBtn && !ownerRevokeBtn._soundstashBound) {
+        ownerRevokeBtn._soundstashBound = true;
+        ownerRevokeBtn.addEventListener("click", async () => {
+            ownerRevokeBtn.disabled = true;
+            try {
+                const res = await fetch("/api/remote/owner-sessions/revoke", { method: "POST" });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    renderRemoteLanStatusUI(data);
+                    const msg = _fwTr("remote.owner.revokedToast", "Tous les appareils permanents ont été révoqués.");
+                    _setOwnerFeedback(msg, "#10b981");
+                    if (typeof showToast === "function") showToast(msg, "info");
+                }
+            } catch (e) {} finally {
+                ownerRevokeBtn.disabled = false;
+            }
+        });
+    }
+
+    if (ownerClearBtn && !ownerClearBtn._soundstashBound) {
+        ownerClearBtn._soundstashBound = true;
+        ownerClearBtn.addEventListener("click", async () => {
+            ownerClearBtn.disabled = true;
+            try {
+                const res = await fetch("/api/remote/owner-pin", { method: "DELETE" });
+                const data = await res.json().catch(() => ({}));
+                if (res.ok) {
+                    if (ownerInput) ownerInput.value = "";
+                    renderRemoteLanStatusUI(data);
+                    const msg = _fwTr("remote.owner.clearedToast", "PIN propriétaire supprimé et accès permanents révoqués.");
+                    _setOwnerFeedback(msg, "#10b981");
+                    if (typeof showToast === "function") showToast(msg, "info");
+                }
+            } catch (e) {} finally {
+                ownerClearBtn.disabled = false;
+            }
+        });
+    }
 
     if (fwRefreshBtn && !fwRefreshBtn._soundstashBound) {
         fwRefreshBtn._soundstashBound = true;
@@ -3549,3 +3691,4 @@ async function configureRemoteFirewall(action) {
 window.refreshRemoteLanStatus = refreshRemoteLanStatus;
 window.refreshRemoteFirewallStatus = refreshRemoteFirewallStatus;
 window.renderRemoteFirewallUI = renderRemoteFirewallUI;
+window.renderRemoteOwnerUI = renderRemoteOwnerUI;

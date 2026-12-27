@@ -600,7 +600,7 @@
                                                 </button>
                                                 <button type="button" id="btn-remote-disconnect-all" class="btn-secondary" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 8px; font-size: 0.82rem; cursor: pointer;">
                                                     <span class="ui-icon" data-ui-icon="x" data-ui-icon-size="14" aria-hidden="true"></span>
-                                                    <span data-i18n="remote.settings.disconnectAllBtn">Déconnecter tout</span>
+                                                    <span data-i18n="remote.settings.disconnectAllBtn">Déconnecter les invités</span>
                                                 </button>
                                             </div>
                                         </div>
@@ -608,6 +608,41 @@
                                     <p class="settings-field-hint" style="margin-top: 10px;" data-i18n="remote.settings.firewallHint">
                                         Note : lors de la première activation, autorisez l'accès sur le réseau privé si le Pare-feu Windows vous le demande.
                                     </p>
+                                </div>
+
+                                <!-- Accès Propriétaire permanent (v8.0) -->
+                                <div id="remote-owner-pin-box" style="margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border-subtle, rgba(148,163,184,0.24)); background: var(--bg-secondary, rgba(148,163,184,0.05));">
+                                    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;">
+                                        <div style="display: inline-flex; align-items: center; gap: 7px; font-weight: 600; font-size: 0.85rem; color: var(--text-primary);">
+                                            <span class="ui-icon" data-ui-icon="key" data-ui-icon-size="15" aria-hidden="true"></span>
+                                            <span data-i18n="remote.owner.title">Accès propriétaire permanent</span>
+                                        </div>
+                                        <span id="remote-owner-status-badge" style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary);" data-i18n="remote.owner.statusUnset">Non configuré</span>
+                                    </div>
+                                    <p class="settings-field-hint" style="margin: 0 0 10px 0;" data-i18n="remote.owner.hint">
+                                        PIN fixe (4 à 16 caractères) stocké haché localement : mémorise votre accès sur l'écran d'accueil du téléphone (même après redémarrage) et garde la main pendant le Mode Soirée.
+                                    </p>
+                                    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+                                        <div style="display: inline-flex; align-items: center; gap: 4px; flex: 1; min-width: 170px; max-width: 240px;">
+                                            <input type="password" id="cfg-remote-owner-pin" inputmode="numeric" minlength="4" maxlength="16" autocomplete="new-password" data-i18n-placeholder="remote.owner.pinPlaceholder" placeholder="PIN fixe (4–16 car.)" style="width: 100%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-subtle, rgba(148,163,184,0.3)); background: var(--bg-primary, transparent); color: var(--text-primary); font-size: 0.84rem;">
+                                            <button type="button" id="btn-remote-owner-pin-eye" class="btn-secondary" data-i18n-title="remote.owner.toggleVisibility" title="Afficher / masquer le PIN" style="display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 8px; cursor: pointer; flex-shrink: 0;">
+                                                <span id="icon-remote-owner-eye" class="ui-icon" data-ui-icon="eye" data-ui-icon-size="14" aria-hidden="true"></span>
+                                            </button>
+                                        </div>
+                                        <button type="button" id="btn-remote-owner-pin-save" class="btn-secondary" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; cursor: pointer;">
+                                            <span class="ui-icon" data-ui-icon="save" data-ui-icon-size="14" aria-hidden="true"></span>
+                                            <span id="label-remote-owner-pin-save" data-i18n="remote.owner.saveBtn">Enregistrer le PIN</span>
+                                        </button>
+                                        <button type="button" id="btn-remote-owner-revoke" class="btn-secondary" style="display: none; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; cursor: pointer;">
+                                            <span class="ui-icon" data-ui-icon="x" data-ui-icon-size="14" aria-hidden="true"></span>
+                                            <span data-i18n="remote.owner.revokeBtn">Révoquer les appareils</span>
+                                        </button>
+                                        <button type="button" id="btn-remote-owner-clear" class="btn-secondary" style="display: none; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; cursor: pointer;">
+                                            <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14" aria-hidden="true"></span>
+                                            <span data-i18n="remote.owner.clearBtn">Supprimer</span>
+                                        </button>
+                                    </div>
+                                    <div id="remote-owner-feedback" style="display: none; margin-top: 8px; font-size: 0.78rem; color: var(--text-secondary);"></div>
                                 </div>
 
                                 <!-- Diagnostic réseau & Pare-feu Windows (v8.0) -->

@@ -403,7 +403,7 @@ function scheduleBadgeReset(delay = 5000) {
 function handleWsEvent(data) {
     if (data.type === "remote_command") {
         if (window.RemoteBridge && typeof window.RemoteBridge.handleCommand === "function") {
-            window.RemoteBridge.handleCommand(data.cmd, data.payload);
+            window.RemoteBridge.handleCommand(data.cmd, data.payload, data.role || "guest");
         }
         return;
     }

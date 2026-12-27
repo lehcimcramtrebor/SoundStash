@@ -4,6 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#0f1118">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="SoundStash">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <title>SoundStash Remote</title>
     <style>
         :root {
@@ -370,6 +378,25 @@
             cursor: pointer;
         }
         .nav-tab.active { color: var(--accent); }
+        .owner-badge {
+            display: none;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            background: rgba(34, 197, 94, 0.16);
+            color: #4ade80;
+            border: 1px solid rgba(34, 197, 94, 0.35);
+        }
+        .owner-badge.visible { display: inline-flex; }
+        .party-banner.owner-info {
+            background: rgba(59, 130, 246, 0.14);
+            color: #93c5fd;
+            border-bottom-color: rgba(59, 130, 246, 0.3);
+        }
     </style>
 </head>
 <body>
@@ -385,8 +412,8 @@
                 </svg>
             </div>
             <h1 class="pin-title">SoundStash Remote</h1>
-            <p id="pin-subtitle" class="pin-sub">Saisissez le code PIN à 6 chiffres affiché dans les Paramètres de SoundStash.</p>
-            <input id="pin-input" class="pin-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-label="PIN">
+            <p id="pin-subtitle" class="pin-sub">Saisissez le code PIN temporaire (6 chiffres) ou votre PIN propriétaire permanent.</p>
+            <input id="pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="16" autocomplete="one-time-code" placeholder="••••••" aria-label="PIN">
             <button id="pin-submit" class="pin-btn" type="button">Connecter</button>
             <div id="pin-error" class="pin-error" role="alert"></div>
         </div>
@@ -398,6 +425,10 @@
             <div class="remote-header-brand">
                 <span id="conn-dot" class="conn-dot" aria-hidden="true"></span>
                 <span>SoundStash Remote</span>
+                <span id="owner-badge" class="owner-badge">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span id="owner-badge-text">Accès permanent</span>
+                </span>
             </div>
             <button id="btn-logout" class="header-logout" type="button" title="Déconnexion" aria-label="Déconnexion">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -503,7 +534,10 @@
     <script>
         (function () {
             const TOKEN_KEY = "soundstash_remote_token";
+            const OWNER_TOKEN_KEY = "soundstash_remote_owner_token";
+            const OWNER_ROLE_KEY = "soundstash_remote_role";
             let token = "";
+            let clientRole = "guest";
             let ws = null;
             let reconnectDelay = 1000;
             let reconnectTimer = null;
@@ -517,6 +551,8 @@
             const pinSubmit = document.getElementById("pin-submit");
             const pinError = document.getElementById("pin-error");
             const connDot = document.getElementById("conn-dot");
+            const ownerBadge = document.getElementById("owner-badge");
+            const ownerBadgeText = document.getElementById("owner-badge-text");
             const partyBanner = document.getElementById("party-banner");
 
             const coverImg = document.getElementById("rm-cover");
@@ -546,29 +582,72 @@
                 return m + ":" + (s < 10 ? "0" : "") + s;
             }
 
+            function updateRoleUI() {
+                const isOwner = clientRole === "owner";
+                if (ownerBadge) {
+                    ownerBadge.classList.toggle("visible", isOwner);
+                }
+                if (ownerBadgeText) {
+                    const isEn = Boolean(currentState && currentState.lang === "en");
+                    ownerBadgeText.textContent = isEn ? "Permanent access" : "Accès permanent";
+                }
+            }
+
+            function clearAllStoredTokens() {
+                try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
+                try { localStorage.removeItem(OWNER_TOKEN_KEY); } catch (e) {}
+                try { localStorage.removeItem(OWNER_ROLE_KEY); } catch (e) {}
+            }
+
             function showPinScreen(msg) {
                 if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
                 if (ws) { try { ws.close(); } catch (e) {} ws = null; }
                 token = "";
-                try { sessionStorage.removeItem(TOKEN_KEY); } catch (e) {}
+                clientRole = "guest";
+                updateRoleUI();
+                clearAllStoredTokens();
                 screenRemote.classList.remove("active");
                 screenPin.classList.add("active");
                 if (msg) pinError.textContent = msg;
                 pinInput.focus();
             }
 
+            async function verifySessionRole() {
+                if (!token) return false;
+                try {
+                    const res = await fetch("/api/me", {
+                        headers: { "Authorization": "Bearer " + token }
+                    });
+                    if (res.status === 401) {
+                        showPinScreen("Session expirée ou révoquée. Saisissez le PIN.");
+                        return false;
+                    }
+                    if (res.ok) {
+                        const info = await res.json();
+                        clientRole = info && info.role === "owner" ? "owner" : "guest";
+                        updateRoleUI();
+                        return true;
+                    }
+                } catch (e) {}
+                return true;
+            }
+
             function showRemoteScreen() {
                 screenPin.classList.remove("active");
                 screenRemote.classList.add("active");
                 pinError.textContent = "";
-                connectWs();
-                fetchState();
+                updateRoleUI();
+                verifySessionRole().then(function (ok) {
+                    if (!ok) return;
+                    connectWs();
+                    fetchState();
+                });
             }
 
             async function authenticate(pinVal) {
-                const clean = String(pinVal || "").replace(/\D/g, "").slice(0, 6);
-                if (clean.length !== 6) {
-                    pinError.textContent = "Entrez un code PIN à 6 chiffres.";
+                const clean = String(pinVal || "").trim();
+                if (!/^[A-Za-z0-9]{4,16}$/.test(clean)) {
+                    pinError.textContent = "Entrez un code PIN valide (4 à 16 caractères sans espaces).";
                     return;
                 }
                 pinSubmit.disabled = true;
@@ -585,7 +664,14 @@
                         return;
                     }
                     token = data.token;
-                    try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) {}
+                    clientRole = data.role === "owner" ? "owner" : "guest";
+                    clearAllStoredTokens();
+                    if (clientRole === "owner" && data.persistent) {
+                        try { localStorage.setItem(OWNER_TOKEN_KEY, token); } catch (e) {}
+                        try { localStorage.setItem(OWNER_ROLE_KEY, "owner"); } catch (e) {}
+                    } else {
+                        try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) {}
+                    }
                     if (window.location.search) {
                         try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
                     }
@@ -616,7 +702,7 @@
 
             function sendCommand(cmd, payload) {
                 if (!token) return;
-                if (currentState && currentState.partyLocked) return;
+                if (currentState && currentState.partyLocked && clientRole !== "owner") return;
                 if (ws && ws.readyState === WebSocket.OPEN) {
                     ws.send(JSON.stringify({ cmd: cmd, payload: payload !== undefined ? payload : null }));
                     return;
@@ -651,6 +737,10 @@
                 ws.onmessage = function (ev) {
                     try {
                         const msg = JSON.parse(ev.data);
+                        if (msg && msg.role) {
+                            clientRole = msg.role === "owner" ? "owner" : "guest";
+                            updateRoleUI();
+                        }
                         if (msg && msg.type === "state" && msg.state) {
                             renderState(msg.state);
                         } else if (msg && msg.type === "tick" && currentState) {
@@ -706,13 +796,17 @@
                 document.getElementById("nav-label-queue").textContent = isEn ? "Queue" : "File";
                 document.getElementById("nav-label-radios").textContent = isEn ? "Radios" : "Radios";
                 document.getElementById("rm-ambient-label").textContent = isEn ? "Ambient Mode" : "Mode Ambiance";
-                document.getElementById("party-banner-text").textContent = isEn
-                    ? "Party Lock active on PC: remote controls are temporarily locked."
-                    : "Mode Soirée actif sur le PC : contrôles temporairement verrouillés.";
+                const isOwner = clientRole === "owner";
+                updateRoleUI();
+                const partyActive = Boolean(st.partyLocked);
+                const locked = partyActive && !isOwner;
+                document.getElementById("party-banner-text").textContent = (partyActive && isOwner)
+                    ? (isEn ? "Party Lock active for guests (owner access enabled)." : "Mode Soirée actif pour les invités (accès propriétaire actif).")
+                    : (isEn ? "Party Lock active on PC: remote controls are temporarily locked." : "Mode Soirée actif sur le PC : contrôles temporairement verrouillés.");
                 btnStopRadio.textContent = isEn ? "Stop Web Radio" : "Arrêter la Radio Web";
 
-                const locked = Boolean(st.partyLocked);
-                partyBanner.classList.toggle("visible", locked);
+                partyBanner.classList.toggle("visible", partyActive);
+                partyBanner.classList.toggle("owner-info", partyActive && isOwner);
                 document.getElementById("rm-btn-prev").disabled = locked;
                 document.getElementById("rm-btn-play").disabled = locked;
                 document.getElementById("rm-btn-next").disabled = locked;
@@ -880,15 +974,21 @@
                 coverPh.style.display = "block";
             });
 
-            // Auto-connexion via ?pin=... (QR code) ou sessionStorage
+            // Auto-connexion via ?pin=... (QR code), localStorage (propriétaire permanent) ou sessionStorage (invité)
             const params = new URLSearchParams(window.location.search);
             const urlPin = params.get("pin");
-            const savedTok = (function () { try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } })();
-            if (urlPin && /^\d{6}$/.test(urlPin.trim())) {
+            const savedOwnerTok = (function () { try { return localStorage.getItem(OWNER_TOKEN_KEY) || ""; } catch (e) { return ""; } })();
+            const savedGuestTok = (function () { try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } })();
+            if (urlPin && /^[A-Za-z0-9]{4,16}$/.test(urlPin.trim())) {
                 pinInput.value = urlPin.trim();
                 authenticate(urlPin.trim());
-            } else if (savedTok) {
-                token = savedTok;
+            } else if (savedOwnerTok) {
+                token = savedOwnerTok;
+                clientRole = "owner";
+                showRemoteScreen();
+            } else if (savedGuestTok) {
+                token = savedGuestTok;
+                clientRole = "guest";
                 showRemoteScreen();
             }
         })();

@@ -15,7 +15,11 @@ from backend.remote_control import (
     get_firewall_diagnostic,
     remote_control_service,
 )
-from backend.schemas import RemoteFirewallConfigureRequest, RemoteToggleRequest
+from backend.schemas import (
+    RemoteFirewallConfigureRequest,
+    RemoteOwnerPinRequest,
+    RemoteToggleRequest,
+)
 
 router = APIRouter()
 
@@ -51,10 +55,34 @@ async def regenerate_remote_pin():
 
 @router.post("/api/remote/disconnect-all")
 async def disconnect_all_remote_clients():
-    """Ferme toutes les sessions et connexions WebSocket mobiles actives."""
-    revoked = remote_control_service.disconnect_all()
+    """Déconnecte uniquement les sessions invités (laisse les appareils propriétaires connectés)."""
+    revoked = remote_control_service.disconnect_guests()
     status = remote_control_service.get_status()
     status["revoked_sessions"] = revoked
+    return status
+
+
+@router.post("/api/remote/owner-pin")
+async def set_remote_owner_pin(req: RemoteOwnerPinRequest):
+    """Définit ou met à jour le PIN Propriétaire permanent (localhost uniquement)."""
+    try:
+        return remote_control_service.set_owner_pin(req.pin)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/api/remote/owner-pin")
+async def delete_remote_owner_pin():
+    """Supprime le PIN Propriétaire et révoque tous les accès permanents (localhost uniquement)."""
+    return remote_control_service.clear_owner_pin()
+
+
+@router.post("/api/remote/owner-sessions/revoke")
+async def revoke_remote_owner_sessions():
+    """Révoque tous les jetons propriétaires actifs sans effacer le PIN configuré (localhost uniquement)."""
+    revoked = remote_control_service.revoke_owner_sessions()
+    status = remote_control_service.get_status()
+    status["revoked_owner_sessions"] = revoked
     return status
 
 

@@ -16,9 +16,13 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import hashlib
+import hmac
+import io
 import json
 import mimetypes
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -33,7 +37,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request, WebSocket, W
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from starlette.responses import Response
 
-from backend.config import FRONTEND_DIR, config
+from backend.config import FRONTEND_DIR, PROJECT_ROOT, atomic_write_json, config, save_config
 from backend.deps import _is_safe_audio_path
 from backend.logger import get_logger
 from backend.qr_svg import generate_qr_svg
@@ -51,6 +55,90 @@ WAIT_TIMEOUT = 0x00000102
 SESSION_TTL_SECONDS = 12 * 3600  # 12 heures
 MAX_PIN_FAILURES = 5
 LOCKOUT_SECONDS = 60.0
+OWNER_PIN_RE = re.compile(r"^[A-Za-z0-9]{4,16}$")
+OWNER_PBKDF2_ITERATIONS = 120_000
+MAX_OWNER_TOKENS = 20
+
+_PWA_ICON_CACHE: Dict[int, bytes] = {}
+_PWA_ICON_LOCK = threading.Lock()
+
+
+def hash_owner_pin(pin: str) -> str:
+    """Valide un PIN propriétaire (4 à 16 alphanumériques, sans espaces) et renvoie son hash PBKDF2-HMAC-SHA256 salé."""
+    if not isinstance(pin, str):
+        raise ValueError("PIN propriétaire invalide (4 à 16 caractères alphanumériques sans espaces).")
+    clean = pin.strip()
+    if not OWNER_PIN_RE.match(clean):
+        raise ValueError("PIN propriétaire invalide (4 à 16 caractères alphanumériques sans espaces).")
+    salt = secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256",
+        clean.encode("utf-8"),
+        salt.encode("ascii"),
+        OWNER_PBKDF2_ITERATIONS,
+    ).hex()
+    return f"pbkdf2_sha256${salt}${digest}"
+
+
+def verify_owner_pin(submitted_pin: str, stored_hash: str) -> bool:
+    """Vérifie en temps constant un PIN soumis contre un hash `pbkdf2_sha256$<salt>$<hex>`."""
+    if not submitted_pin or not stored_hash or not isinstance(stored_hash, str):
+        return False
+    parts = stored_hash.strip().split("$")
+    if len(parts) != 3 or parts[0] != "pbkdf2_sha256":
+        return False
+    salt, expected_hex = parts[1], parts[2]
+    if not salt or not expected_hex:
+        return False
+    try:
+        actual_hex = hashlib.pbkdf2_hmac(
+            "sha256",
+            str(submitted_pin).strip().encode("utf-8"),
+            salt.encode("ascii"),
+            OWNER_PBKDF2_ITERATIONS,
+        ).hex()
+        return hmac.compare_digest(actual_hex, expected_hex)
+    except Exception:
+        return False
+
+
+def _hash_owner_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _get_pwa_icon_png_bytes(size: int) -> Optional[bytes]:
+    """Génère (et met en cache) une icône PNG carrée pour manifest.webmanifest / Apple Touch Icon."""
+    with _PWA_ICON_LOCK:
+        cached = _PWA_ICON_CACHE.get(size)
+        if cached is not None:
+            return cached
+
+    candidates = [
+        PROJECT_ROOT / "build" / "icon.png",
+        FRONTEND_DIR / "soundstash_logo.png",
+    ]
+    src_path = next((p for p in candidates if p.is_file()), None)
+    if src_path is None:
+        return None
+
+    raw_bytes = src_path.read_bytes()
+    out_bytes = raw_bytes
+    try:
+        from PIL import Image  # type: ignore
+
+        with Image.open(io.BytesIO(raw_bytes)) as img:
+            rgba = img.convert("RGBA")
+            resample = getattr(getattr(Image, "Resampling", Image), "LANCZOS", Image.BICUBIC)
+            resized = rgba.resize((int(size), int(size)), resample)
+            buf = io.BytesIO()
+            resized.save(buf, format="PNG", optimize=True)
+            out_bytes = buf.getvalue()
+    except Exception:
+        out_bytes = raw_bytes
+
+    with _PWA_ICON_LOCK:
+        _PWA_ICON_CACHE[size] = out_bytes
+    return out_bytes
 
 ALLOWED_REMOTE_COMMANDS = frozenset({
     "play-pause",
@@ -98,15 +186,25 @@ def generate_pin_code() -> str:
 class RemoteControlService:
     """Gestionnaire autonome du serveur LAN Télécommande SoundStash."""
 
-    def __init__(self, port: int = DEFAULT_REMOTE_PORT):
+    def __init__(
+        self,
+        port: int = DEFAULT_REMOTE_PORT,
+        owner_store_path: Optional[Path | str] = None,
+    ):
         self._lock = threading.RLock()
         self._port = int(port) if (1024 <= int(port) <= 65535) else DEFAULT_REMOTE_PORT
         self._enabled = False
         self._running = False
         self._pin = generate_pin_code()
         self._last_error: Optional[str] = None
+        self._owner_store_path: Optional[Path] = Path(owner_store_path) if owner_store_path is not None else None
 
-        # Sessions mémoire : token -> {"created_at": float, "ip": str}
+        # Accès Propriétaire permanent (PBKDF2-HMAC-SHA256 salé + tokens SHA-256 persistés)
+        self._owner_pin_hash: str = ""
+        self._owner_token_hashes: List[Dict[str, Any]] = []
+        self._load_owner_auth_state()
+
+        # Sessions invités en RAM : token -> {"created_at": float, "ip": str, "role": "guest"}
         self._sessions: Dict[str, Dict[str, Any]] = {}
         # Anti-brute-force par IP : ip -> {"failures": int, "locked_until": float}
         self._rate_limits: Dict[str, Dict[str, Any]] = {}
@@ -137,30 +235,121 @@ class RemoteControlService:
         self._server_thread: Optional[threading.Thread] = None
         self._server_loop: Optional[asyncio.AbstractEventLoop] = None
         self._uvicorn_server: Optional[uvicorn.Server] = None
-        self._ws_clients: Set[WebSocket] = set()
+        # WebSocket connectés : ws -> role ("owner" | "guest")
+        self._ws_clients: Dict[WebSocket, str] = {}
         self._app: FastAPI = self._build_remote_app()
 
     # ------------------------------------------------------------------
-    # Authentification PIN, anti-brute-force & gestion des jetons
+    # Persistance sécurisée Accès Propriétaire (PIN hash + tokens SHA-256)
+    # ------------------------------------------------------------------
+
+    def _sanitize_owner_token_list(self, raw_list: Any) -> List[Dict[str, Any]]:
+        out: List[Dict[str, Any]] = []
+        if not isinstance(raw_list, list):
+            return out
+        seen: Set[str] = set()
+        for entry in raw_list:
+            if not isinstance(entry, dict):
+                continue
+            h = str(entry.get("hash") or "").strip().lower()
+            if len(h) != 64 or h in seen:
+                continue
+            seen.add(h)
+            now_ts = time.time()
+            out.append({
+                "hash": h,
+                "created_at": float(entry.get("created_at") or now_ts),
+                "last_used": float(entry.get("last_used") or now_ts),
+            })
+        return out[-MAX_OWNER_TOKENS:]
+
+    def _load_owner_auth_state(self) -> None:
+        if self._owner_store_path is not None:
+            if self._owner_store_path.is_file():
+                try:
+                    data = json.loads(self._owner_store_path.read_text(encoding="utf-8"))
+                    if isinstance(data, dict):
+                        self._owner_pin_hash = str(data.get("remote_owner_pin_hash") or "").strip()
+                        self._owner_token_hashes = self._sanitize_owner_token_list(data.get("remote_owner_token_hashes"))
+                except Exception as exc:
+                    logger.warning(f"[LanRemote] Impossible de charger le magasin propriétaire : {exc}")
+            return
+
+        self._owner_pin_hash = str(getattr(config, "remote_owner_pin_hash", "") or "").strip()
+        self._owner_token_hashes = self._sanitize_owner_token_list(
+            getattr(config, "remote_owner_token_hashes", [])
+        )
+
+    def _save_owner_auth_state(self) -> None:
+        with self._lock:
+            pin_hash = self._owner_pin_hash
+            tok_list = [dict(x) for x in self._owner_token_hashes[-MAX_OWNER_TOKENS:]]
+
+        if self._owner_store_path is not None:
+            atomic_write_json(
+                self._owner_store_path,
+                {
+                    "remote_owner_pin_hash": pin_hash,
+                    "remote_owner_token_hashes": tok_list,
+                },
+                indent=2,
+            )
+            return
+
+        config.remote_owner_pin_hash = pin_hash
+        config.remote_owner_token_hashes = tok_list
+        save_config(config)
+
+    # ------------------------------------------------------------------
+    # Authentification PIN double rôle (owner / guest) & gestion des jetons
     # ------------------------------------------------------------------
 
     def get_pin(self) -> str:
         with self._lock:
             return self._pin
 
+    def set_owner_pin(self, pin: str) -> Dict[str, Any]:
+        """Définit ou met à jour le PIN Propriétaire (PBKDF2-HMAC-SHA256) et révoque les anciens tokens owner."""
+        new_hash = hash_owner_pin(pin)
+        with self._lock:
+            self._owner_pin_hash = new_hash
+            self._owner_token_hashes = []
+            self._rate_limits.clear()
+        self._save_owner_auth_state()
+        self._close_ws_by_role("owner")
+        return self.get_status()
+
+    def clear_owner_pin(self) -> Dict[str, Any]:
+        """Efface le PIN Propriétaire et révoque immédiatement tous les accès permanents."""
+        with self._lock:
+            self._owner_pin_hash = ""
+            self._owner_token_hashes = []
+        self._save_owner_auth_state()
+        self._close_ws_by_role("owner")
+        return self.get_status()
+
+    def revoke_owner_sessions(self) -> int:
+        """Révoque uniquement les tokens propriétaires actifs sans effacer le PIN configuré."""
+        with self._lock:
+            revoked = len(self._owner_token_hashes)
+            self._owner_token_hashes = []
+        self._save_owner_auth_state()
+        self._close_ws_by_role("owner")
+        return revoked
+
     def regenerate_pin(self) -> str:
-        """Génère un nouveau PIN 6 chiffres et révoque immédiatement toutes les sessions."""
+        """Génère un nouveau PIN invité 6 chiffres et révoque UNIQUEMENT les sessions invités."""
         with self._lock:
             self._pin = generate_pin_code()
             self._rate_limits.clear()
-        self.disconnect_all()
+        self.disconnect_guests()
         return self._pin
 
     def check_pin_and_issue_token(self, submitted_pin: str, client_ip: str) -> Dict[str, Any]:
         """
-        Vérifie le PIN en temps constant avec rate-limiting par IP.
-        Retourne {"ok": True, "token": ..., "expires_in": ...}
-        ou {"ok": False, "status_code": 401|429, "detail": ..., "retry_after": ...}.
+        Vérifie le PIN en temps constant avec rate-limiting par IP :
+        1. PIN Propriétaire (si configuré) -> token persistant (SHA-256 sur disque), role="owner".
+        2. PIN Invité 6 chiffres -> token RAM temporaire, role="guest".
         """
         ip = (client_ip or "unknown").strip()
         now = time.monotonic()
@@ -177,14 +366,39 @@ class RemoteControlService:
                 }
 
             clean_pin = str(submitted_pin or "").strip()
-            expected_pin = self._pin
-            if len(clean_pin) == 6 and secrets.compare_digest(clean_pin, expected_pin):
+
+            # 1. Vérification PIN Propriétaire (si configuré)
+            if self._owner_pin_hash and verify_owner_pin(clean_pin, self._owner_pin_hash):
                 self._rate_limits.pop(ip, None)
                 token = secrets.token_urlsafe(32)
-                self._sessions[token] = {"created_at": time.time(), "ip": ip}
+                now_ts = time.time()
+                self._owner_token_hashes.append({
+                    "hash": _hash_owner_token(token),
+                    "created_at": now_ts,
+                    "last_used": now_ts,
+                })
+                if len(self._owner_token_hashes) > MAX_OWNER_TOKENS:
+                    self._owner_token_hashes = self._owner_token_hashes[-MAX_OWNER_TOKENS:]
+                self._save_owner_auth_state()
                 return {
                     "ok": True,
                     "token": token,
+                    "role": "owner",
+                    "persistent": True,
+                    "expires_in": None,
+                }
+
+            # 2. Vérification PIN Invité temporaire (6 chiffres)
+            expected_pin = self._pin
+            if len(clean_pin) == 6 and hmac.compare_digest(clean_pin, expected_pin):
+                self._rate_limits.pop(ip, None)
+                token = secrets.token_urlsafe(32)
+                self._sessions[token] = {"created_at": time.time(), "ip": ip, "role": "guest"}
+                return {
+                    "ok": True,
+                    "token": token,
+                    "role": "guest",
+                    "persistent": False,
                     "expires_in": SESSION_TTL_SECONDS,
                 }
 
@@ -209,21 +423,34 @@ class RemoteControlService:
                 "remaining_attempts": max(0, MAX_PIN_FAILURES - bucket["failures"]),
             }
 
-    def validate_token(self, token: Optional[str]) -> bool:
+    def get_token_role(self, token: Optional[str]) -> Optional[str]:
+        """Retourne 'owner', 'guest', ou None si le jeton est invalide/expiré."""
         if not token or not isinstance(token, str):
-            return False
+            return None
         clean = token.strip()
         if not clean:
-            return False
+            return None
+
         now = time.time()
+        cand_hash = _hash_owner_token(clean)
         with self._lock:
+            # 1. Jetons propriétaires persistants (survivent aux redémarrages)
+            for entry in self._owner_token_hashes:
+                if hmac.compare_digest(cand_hash, str(entry.get("hash") or "")):
+                    entry["last_used"] = now
+                    return "owner"
+
+            # 2. Jetons invités en mémoire
             meta = self._sessions.get(clean)
             if not meta:
-                return False
+                return None
             if now - float(meta.get("created_at", 0.0)) > SESSION_TTL_SECONDS:
                 self._sessions.pop(clean, None)
-                return False
-            return True
+                return None
+            return "guest"
+
+    def validate_token(self, token: Optional[str]) -> bool:
+        return self.get_token_role(token) is not None
 
     def _extract_token(self, authorization: Optional[str], query_token: Optional[str]) -> Optional[str]:
         if authorization and authorization.lower().startswith("bearer "):
@@ -232,33 +459,47 @@ class RemoteControlService:
             return query_token.strip()
         return None
 
-    def disconnect_all(self) -> int:
-        """Révoque tous les jetons et ferme tous les WebSockets mobiles actifs."""
+    def _close_ws_by_role(self, target_role: Optional[str] = None) -> None:
+        """Ferme les WebSockets actifs pour un rôle donné ('guest' | 'owner') ou tous si None."""
         with self._lock:
-            revoked = len(self._sessions)
-            self._sessions.clear()
             loop = self._server_loop
-            ws_list = list(self._ws_clients)
+            ws_list = [
+                ws for ws, r in self._ws_clients.items()
+                if target_role is None or r == target_role
+            ]
+            for ws in ws_list:
+                self._ws_clients.pop(ws, None)
+            remaining = len(self._ws_clients)
 
         if loop and loop.is_running() and ws_list:
-            async def _close_all() -> None:
+            async def _close_selected() -> None:
                 for ws in ws_list:
                     try:
                         await ws.close(code=4401, reason="Disconnected by host")
                     except Exception:
                         pass
-                with self._lock:
-                    self._ws_clients.clear()
 
             try:
-                asyncio.run_coroutine_threadsafe(_close_all(), loop)
+                asyncio.run_coroutine_threadsafe(_close_selected(), loop)
             except Exception:
                 pass
-        else:
-            with self._lock:
-                self._ws_clients.clear()
 
-        dispatch_remote_clients_changed(0)
+        dispatch_remote_clients_changed(remaining)
+
+    def disconnect_guests(self) -> int:
+        """Révoque uniquement les sessions invités (RAM + WS invités) sans déconnecter les propriétaires."""
+        with self._lock:
+            revoked = len(self._sessions)
+            self._sessions.clear()
+        self._close_ws_by_role("guest")
+        return revoked
+
+    def disconnect_all(self) -> int:
+        """Ferme toutes les sessions invitées et connexions WS actives (sans effacer les tokens owner persistés)."""
+        with self._lock:
+            revoked = len(self._sessions)
+            self._sessions.clear()
+        self._close_ws_by_role(None)
         return revoked
 
     # ------------------------------------------------------------------
@@ -391,7 +632,7 @@ class RemoteControlService:
     def _broadcast_ws_message(self, msg: Dict[str, Any]) -> None:
         with self._lock:
             loop = self._server_loop
-            clients = list(self._ws_clients)
+            clients = list(self._ws_clients.keys())
         if not loop or not loop.is_running() or not clients:
             return
 
@@ -405,7 +646,7 @@ class RemoteControlService:
             if dead:
                 with self._lock:
                     for ws in dead:
-                        self._ws_clients.discard(ws)
+                        self._ws_clients.pop(ws, None)
                     remaining = len(self._ws_clients)
                 dispatch_remote_clients_changed(remaining)
 
@@ -417,14 +658,15 @@ class RemoteControlService:
     def _broadcast_state_to_mobiles(self, snapshot: Dict[str, Any]) -> None:
         self._broadcast_ws_message({"type": "state", "state": snapshot})
 
-    def handle_mobile_command(self, cmd: str, payload: Any = None) -> Dict[str, Any]:
-        """Valide et relaie une commande mobile vers le PC via ws_manager."""
+    def handle_mobile_command(self, cmd: str, payload: Any = None, role: str = "guest") -> Dict[str, Any]:
+        """Valide et relaie une commande mobile vers le PC via ws_manager (owner contourne PartyLock)."""
         clean_cmd = str(cmd or "").strip()
+        clean_role = "owner" if str(role or "").lower() == "owner" else "guest"
         if clean_cmd not in ALLOWED_REMOTE_COMMANDS:
             return {"ok": False, "status_code": 400, "detail": f"Commande non autorisée : {clean_cmd}"}
 
         with self._lock:
-            if self._state.get("partyLocked"):
+            if self._state.get("partyLocked") and clean_role != "owner":
                 return {
                     "ok": False,
                     "status_code": 423,
@@ -432,8 +674,8 @@ class RemoteControlService:
                     "detail": "Mode Soirée actif sur le PC : commandes verrouillées.",
                 }
 
-        dispatch_remote_command(clean_cmd, payload)
-        return {"ok": True, "status_code": 200, "cmd": clean_cmd}
+        dispatch_remote_command(clean_cmd, payload, role=clean_role)
+        return {"ok": True, "status_code": 200, "cmd": clean_cmd, "role": clean_role}
 
     # ------------------------------------------------------------------
     # Mini-application FastAPI isolée (LAN uniquement)
@@ -451,6 +693,60 @@ class RemoteControlService:
             return HTMLResponse(
                 content=remote_html.read_text(encoding="utf-8"),
                 headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+            )
+
+        @remote_app.get("/manifest.webmanifest")
+        async def serve_pwa_manifest():
+            manifest = {
+                "name": "SoundStash Remote",
+                "short_name": "SoundStash",
+                "start_url": "/",
+                "scope": "/",
+                "display": "standalone",
+                "orientation": "portrait",
+                "background_color": "#0f1118",
+                "theme_color": "#0f1118",
+                "icons": [
+                    {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                    {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+                ],
+            }
+            return Response(
+                content=json.dumps(manifest, ensure_ascii=False),
+                media_type="application/manifest+json",
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
+
+        @remote_app.get("/icon-192.png")
+        async def serve_icon_192():
+            data = _get_pwa_icon_png_bytes(192)
+            if not data:
+                return Response(status_code=404)
+            return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+        @remote_app.get("/icon-512.png")
+        async def serve_icon_512():
+            data = _get_pwa_icon_png_bytes(512)
+            if not data:
+                return Response(status_code=404)
+            return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+        @remote_app.get("/apple-touch-icon.png")
+        async def serve_apple_touch_icon():
+            data = _get_pwa_icon_png_bytes(180)
+            if not data:
+                return Response(status_code=404)
+            return Response(content=data, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+        @remote_app.get("/favicon.svg")
+        async def serve_favicon_svg():
+            fav = FRONTEND_DIR / "favicon.svg"
+            if not fav.is_file():
+                return Response(status_code=404)
+            return FileResponse(
+                path=str(fav),
+                media_type="image/svg+xml",
+                headers={"Cache-Control": "public, max-age=86400"},
             )
 
         @remote_app.post("/api/remote/auth")
@@ -471,7 +767,29 @@ class RemoteControlService:
                     content={"detail": res.get("detail", "Non autorisé")},
                     headers=headers,
                 )
-            return {"token": res["token"], "expires_in": res["expires_in"]}
+            return {
+                "ok": True,
+                "token": res["token"],
+                "role": res["role"],
+                "persistent": bool(res.get("persistent", False)),
+                "expires_in": res["expires_in"],
+            }
+
+        @remote_app.get("/api/me")
+        @remote_app.get("/api/remote/me")
+        async def remote_me(
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            tok = service._extract_token(authorization, token)
+            role = service.get_token_role(tok)
+            if role is None:
+                raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
+            return {
+                "authenticated": True,
+                "role": role,
+                "persistent": role == "owner",
+            }
 
         @remote_app.get("/api/remote/state")
         async def remote_get_state(
@@ -509,7 +827,8 @@ class RemoteControlService:
             token: Optional[str] = Query(default=None),
         ):
             tok = service._extract_token(authorization, token)
-            if not service.validate_token(tok):
+            role = service.get_token_role(tok)
+            if role is None:
                 raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
             try:
                 body = await request.json()
@@ -517,30 +836,36 @@ class RemoteControlService:
                 raise HTTPException(status_code=400, detail="Corps JSON invalide.")
             cmd = body.get("cmd", "") if isinstance(body, dict) else ""
             payload = body.get("payload") if isinstance(body, dict) else None
-            res = service.handle_mobile_command(cmd, payload)
+            res = service.handle_mobile_command(cmd, payload, role=role)
             if not res.get("ok"):
                 return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
             return res
 
         @remote_app.websocket("/ws/remote")
         async def remote_websocket(websocket: WebSocket, token: Optional[str] = Query(default=None)):
-            if not service.validate_token(token):
+            role = service.get_token_role(token)
+            if role is None:
                 await websocket.close(code=4401, reason="Unauthorized")
                 return
             await websocket.accept()
             with service._lock:
-                service._ws_clients.add(websocket)
+                service._ws_clients[websocket] = role
                 count_now = len(service._ws_clients)
             dispatch_remote_clients_changed(count_now)
             try:
-                await websocket.send_json({"type": "state", "state": service.get_public_state()})
+                await websocket.send_json({
+                    "type": "state",
+                    "state": service.get_public_state(),
+                    "role": role,
+                })
                 while True:
                     msg = await websocket.receive_json()
-                    if not service.validate_token(token):
+                    cur_role = service.get_token_role(token)
+                    if cur_role is None:
                         await websocket.close(code=4401, reason="Session revoked")
                         break
                     if isinstance(msg, dict) and msg.get("cmd"):
-                        res = service.handle_mobile_command(msg.get("cmd", ""), msg.get("payload"))
+                        res = service.handle_mobile_command(msg.get("cmd", ""), msg.get("payload"), role=cur_role)
                         await websocket.send_json({"type": "ack", **res})
             except (WebSocketDisconnect, ConnectionResetError, BrokenPipeError):
                 pass
@@ -548,7 +873,7 @@ class RemoteControlService:
                 pass
             finally:
                 with service._lock:
-                    service._ws_clients.discard(websocket)
+                    service._ws_clients.pop(websocket, None)
                     count_after = len(service._ws_clients)
                 dispatch_remote_clients_changed(count_after)
 
@@ -682,6 +1007,8 @@ class RemoteControlService:
                     qr_svg = generate_qr_svg(pair_url, ec_level="M", size_px=196)
                 except Exception as exc:
                     logger.warning(f"[LanRemote] Erreur génération QR SVG : {exc}")
+            owner_clients = sum(1 for r in self._ws_clients.values() if r == "owner")
+            guest_clients = sum(1 for r in self._ws_clients.values() if r != "owner")
             return {
                 "enabled": bool(self._enabled),
                 "running": bool(self._running),
@@ -692,6 +1019,10 @@ class RemoteControlService:
                 "pin": self._pin,
                 "qr_svg": qr_svg,
                 "connected_clients": len(self._ws_clients),
+                "guest_clients": guest_clients,
+                "owner_clients": owner_clients,
+                "owner_pin_configured": bool(self._owner_pin_hash),
+                "owner_tokens_count": len(self._owner_token_hashes),
                 "last_error": self._last_error,
             }
 

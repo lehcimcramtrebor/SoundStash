@@ -240,6 +240,9 @@ class AppConfig(BaseModel):
     # Télécommande Mobile LAN opt-in v8.0 (strictement désactivée par défaut)
     remote_enabled: bool = False
     remote_port: int = 8766
+    # Accès Propriétaire permanent Télécommande LAN (PBKDF2-HMAC-SHA256 salé + tokens SHA-256, jamais en clair)
+    remote_owner_pin_hash: str = ""
+    remote_owner_token_hashes: List[Dict[str, Any]] = []
     # Auto-mise à jour en tâche de fond de yt-dlp (cooldown 24h)
     auto_update_yt_dlp: bool = True
     # Auto-vérification des mises à jour de SoundStash (GitHub releases)

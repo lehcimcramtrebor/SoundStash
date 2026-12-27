@@ -259,4 +259,76 @@
                     !fwHasEmoji,
                 JSON.stringify({ fwRenderOk, fwMissingFr, fwMissingEn, fwHasEmoji })
             );
+
+            // 43.8 Accès propriétaire permanent (DOM Paramètres, parité FR/EN, PWA remote.html & contournement PartyLock pour owner)
+            const ownerBox = document.getElementById("remote-owner-pin-box");
+            const ownerInput = document.getElementById("cfg-remote-owner-pin");
+            const ownerEye = document.getElementById("btn-remote-owner-pin-eye");
+            const ownerSave = document.getElementById("btn-remote-owner-pin-save");
+            const ownerRevoke = document.getElementById("btn-remote-owner-revoke");
+            const ownerClear = document.getElementById("btn-remote-owner-clear");
+
+            let ownerUiOk = false;
+            if (typeof window.renderRemoteOwnerUI === "function" && ownerBox) {
+                window.renderRemoteOwnerUI({ owner_pin_configured: true, owner_tokens_count: 2 });
+                const shownWhenSet = ownerRevoke && ownerRevoke.style.display !== "none" && ownerClear && ownerClear.style.display !== "none";
+                window.renderRemoteOwnerUI({ owner_pin_configured: false, owner_tokens_count: 0 });
+                const hiddenWhenUnset = ownerRevoke && ownerRevoke.style.display === "none" && ownerClear && ownerClear.style.display === "none";
+                ownerUiOk = Boolean(shownWhenSet && hiddenWhenUnset);
+            }
+
+            const ownerKeys = [
+                "remote.owner.title",
+                "remote.owner.statusUnset",
+                "remote.owner.statusConfigured",
+                "remote.owner.hint",
+                "remote.owner.pinPlaceholder",
+                "remote.owner.toggleVisibility",
+                "remote.owner.saveBtn",
+                "remote.owner.updateBtn",
+                "remote.owner.revokeBtn",
+                "remote.owner.clearBtn",
+                "remote.owner.invalidPin",
+                "remote.owner.saveError",
+                "remote.owner.savedToast",
+                "remote.owner.revokedToast",
+                "remote.owner.clearedToast"
+            ];
+            const ownerMissingFr = ownerKeys.filter(k => typeof frDict[k] !== "string" || !frDict[k].trim());
+            const ownerMissingEn = ownerKeys.filter(k => typeof enDict[k] !== "string" || !enDict[k].trim());
+            const ownerHasEmoji = ownerKeys.some(k => emojiRe.test(String(frDict[k] || "")) || emojiRe.test(String(enDict[k] || "")))
+                || emojiRe.test(ownerBox ? ownerBox.textContent : "");
+
+            // Contournement PartyLock : guest bloqué, owner autorisé
+            const origToggle3 = ap.togglePlayPause;
+            const origParty3 = window.isPartyLockActive;
+            let ownerPartyBypassOk = false;
+            try {
+                let ownerToggled = 0;
+                ap.togglePlayPause = () => { ownerToggled += 1; };
+                window.isPartyLockActive = true;
+                const guestRes = rb.handleCommand("play-pause", null, "guest");
+                const ownerRes = rb.handleCommand("play-pause", null, "owner");
+                ownerPartyBypassOk = (guestRes === false && ownerRes === true && ownerToggled === 1);
+            } finally {
+                ap.togglePlayPause = origToggle3;
+                window.isPartyLockActive = origParty3;
+            }
+
+            const pwaMetaOk = remoteHtmlText.includes("/manifest.webmanifest") &&
+                remoteHtmlText.includes("/apple-touch-icon.png") &&
+                remoteHtmlText.includes("owner-badge");
+
+            assert(
+                "Télécommande LAN — Accès propriétaire permanent (UI SVG, 15 clés FR/EN, 0 emoji, PWA & bypass PartyLock)",
+                Boolean(ownerBox && ownerInput && ownerInput.type === "password" && ownerEye && ownerSave && ownerRevoke && ownerClear) &&
+                    Boolean(ownerBox.querySelector("svg")) &&
+                    ownerUiOk &&
+                    ownerMissingFr.length === 0 &&
+                    ownerMissingEn.length === 0 &&
+                    !ownerHasEmoji &&
+                    ownerPartyBypassOk &&
+                    pwaMetaOk,
+                JSON.stringify({ ownerUiOk, ownerMissingFr, ownerMissingEn, ownerHasEmoji, ownerPartyBypassOk, pwaMetaOk })
+            );
         }

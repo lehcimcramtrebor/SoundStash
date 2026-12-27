@@ -119,12 +119,13 @@ def dispatch_temp_updated():
     _dispatch_ws_payload(payload, "dispatch_temp_updated")
 
 
-def dispatch_remote_command(cmd: str, payload=None):
+def dispatch_remote_command(cmd: str, payload=None, role: str = "guest"):
     """Relaie une commande provenant de la télécommande mobile LAN vers le renderer PC."""
     msg = {
         "type": "remote_command",
         "cmd": str(cmd or ""),
         "payload": payload,
+        "role": "owner" if str(role or "").lower() == "owner" else "guest",
         "timestamp": time.time()
     }
     _dispatch_ws_payload(msg, "dispatch_remote_command")

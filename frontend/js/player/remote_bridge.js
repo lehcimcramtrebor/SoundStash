@@ -274,12 +274,13 @@
             return true;
         },
 
-        handleCommand(cmd, payload = null) {
+        handleCommand(cmd, payload = null, role = "guest") {
             const ap = window.AudioPlayer;
             if (!ap || !cmd) return false;
 
-            // Respect strict du Mode Soirée (PartyLock)
-            if (window.isPartyLockActive) {
+            // Respect strict du Mode Soirée (PartyLock) pour les invités ; le rôle propriétaire garde la main
+            const isOwner = String(role || "").toLowerCase() === "owner";
+            if (window.isPartyLockActive && !isOwner) {
                 return false;
             }
 

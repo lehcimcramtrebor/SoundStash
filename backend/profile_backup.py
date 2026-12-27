@@ -65,6 +65,7 @@ _WIN_RETRY_DELAYS = (0.05, 0.075, 0.1, 0.15, 0.25)
 _SECRET_KEY_SUBSTRINGS = (
     "cookie",
     "token",
+    "pin_hash",
     "secret",
     "password",
     "passwd",

@@ -181,6 +181,10 @@ class RemoteFirewallConfigureRequest(BaseModel):
     action: str  # "allow" | "remove"
     port: Optional[int] = None
 
+
+class RemoteOwnerPinRequest(BaseModel):
+    pin: str
+
 class MatchSearchItem(BaseModel):
     title: str
     artist: Optional[str] = ""
