@@ -848,7 +848,7 @@ function handleWsEvent(data) {
                         searchBadge.style.borderColor = "rgba(245, 158, 11, 0.5)";
                         searchBadge.innerHTML = `
                             <span class="session-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; display: inline-block; box-shadow: 0 0 8px #f59e0b;"></span>
-                            <span class="session-text" style="font-weight: 700;">⚠️ Session expirée</span>
+                            <span class="session-text" style="font-weight: 700;">Session expirée</span>
                         `;
                         searchBadge.title = "Session YouTube expirée ou mot de passe modifié. Cliquez pour importer votre nouveau cookies.txt";
                     }
@@ -856,26 +856,26 @@ function handleWsEvent(data) {
                 if (typeof showModalAlert === "function") {
                     showModalAlert(
                         "Session YouTube Expirée (Cookies révoqués)",
-                        `Le téléchargement de${albumTitle} a été rejeté par YouTube car votre session (cookies.txt) a expiré ou le mot de passe de votre compte a été modifié.\n\n👉 Rendez-vous dans les Paramètres (icône ⚙️) > Section Cookies pour importer votre nouveau fichier cookies.txt en 1 clic.`,
+                        `Le téléchargement de${albumTitle} a été rejeté par YouTube car votre session (cookies.txt) a expiré ou le mot de passe de votre compte a été modifié.\n\nRendez-vous dans les Paramètres > Section Cookies pour importer votre nouveau fichier cookies.txt en 1 clic.`,
                         "warning"
                     );
                 }
                 if (typeof showToast === "function") {
-                    showToast(`⚠️ Session YouTube expirée : veuillez réimporter votre cookies.txt`, "warning");
+                    showToast(`Session YouTube expirée : veuillez réimporter votre cookies.txt`, "warning");
                 }
             } else if (reason === "bot_detected") {
                 if (typeof showModalAlert === "function") {
                     showModalAlert(
                         "Protection Anti-Bot YouTube Détectée",
-                        `Le téléchargement de${albumTitle} a été bloqué par YouTube (défi anti-bot / trop de requêtes consécutives).\n\n💡 Conseil : Patientez 5 à 10 minutes avant de relancer un téléchargement afin que YouTube lève automatiquement la restriction temporaire sur votre adresse IP.`,
+                        `Le téléchargement de${albumTitle} a été bloqué par YouTube (défi anti-bot / trop de requêtes consécutives).\n\nConseil : Patientez 5 à 10 minutes avant de relancer un téléchargement afin que YouTube lève automatiquement la restriction temporaire sur votre adresse IP.`,
                         "warning"
                     );
                 }
                 if (typeof showToast === "function") {
-                    showToast(`🤖 Blocage anti-bot YouTube : patientez quelques minutes avant de relancer`, "warning");
+                    showToast(`Blocage anti-bot YouTube : patientez quelques minutes avant de relancer`, "warning");
                 }
             } else if (typeof showToast === "function") {
-                showToast(`⚠️ Échec du téléchargement : ${msg || "Erreur de récupération"}`, "danger");
+                showToast(`Échec du téléchargement : ${msg || "Erreur de récupération"}`, "danger");
             }
 
             if (remaining === 0) {
@@ -908,7 +908,7 @@ function handleWsEvent(data) {
     } else if (data.type === "cover_extraction_progress") {
         if (data.extracted % 5 === 0 || data.extracted === data.total) {
             if (typeof showToast === "function") {
-                showToast(`🖼️ Normalisation des jaquettes : ${data.extracted} / ${data.total} (${data.album || ''})...`, "info");
+                showToast(`Normalisation des jaquettes : ${data.extracted} / ${data.total} (${data.album || ''})...`, "info");
             }
         }
     } else if (data.type === "cover_extraction_completed") {
@@ -993,7 +993,7 @@ function renderQueue(queue = [], current = null, isDownloading = false) {
         activeDiv.style.background = "rgba(137, 180, 250, 0.08)";
         activeDiv.innerHTML = `
             <div class="queue-item-info">
-                <span class="queue-item-badge" style="background: var(--accent, #89b4fa); color: #11111b; font-weight: 700; border-radius: 4px; padding: 2px 6px;">⚡ En cours</span>
+                <span class="queue-item-badge" style="background: var(--accent, #89b4fa); color: #11111b; font-weight: 700; border-radius: 4px; padding: 2px 6px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("single", 12) : ""} En cours</span>
                 <span class="queue-item-url" title="${esc(currentTitle)}" style="font-weight: 600;">${esc(currentTitle)}</span>
             </div>
             <div class="queue-item-actions">

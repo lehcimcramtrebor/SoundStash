@@ -52,12 +52,12 @@ Object.assign(window.AudioPlayer, {
             if (grid) {
                 grid.innerHTML = `
                     <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
-                        <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">🎬</div>
+                        <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clips", 40) : ""}</div>
                         <h4>Aucun clip vidéo disponible</h4>
                         <p class="text-muted" style="font-size: 0.88rem; max-width: 480px; margin: 0 auto 16px auto;">
                             Configurez un dossier de vidéos dans les Paramètres ou téléchargez des clips en format MP4.
                         </p>
-                        <button type="button" class="btn btn-secondary" onclick="switchTab('tab-settings')">⚙️ Configurer</button>
+                        <button type="button" class="btn btn-secondary" onclick="switchTab('tab-settings')">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("settings", 14) : ""} Configurer</button>
                     </div>
                 `;
             }
@@ -110,7 +110,7 @@ Object.assign(window.AudioPlayer, {
             if (grid) {
                 grid.innerHTML = `
                     <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
-                        <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">🎸</div>
+                        <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("concerts", 40) : ""}</div>
                         <h4>Aucun concert vidéo disponible</h4>
                         <p class="text-muted" style="font-size: 0.88rem; max-width: 480px; margin: 0 auto 16px auto;">
                             Configurez un dossier de vidéos dans les Paramètres ou téléchargez des concerts en format MP4.
@@ -185,7 +185,7 @@ Object.assign(window.AudioPlayer, {
                 artInput.select();
             }
             if (typeof showToast === "function") {
-                showToast("🏷️ Vidéo chargée dans l'Atelier. Renseignez l'artiste puis validez !", "info");
+                showToast("Vidéo chargée dans l'Atelier. Renseignez l'artiste puis validez !", "info");
             }
         }, 350);
     },
@@ -244,7 +244,7 @@ Object.assign(window.AudioPlayer, {
         if (list.length === 0) {
             grid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
-                    <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">🎬</div>
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clips", 40) : ""}</div>
                     <h4>Aucun clip trouvé</h4>
                     <p class="text-muted" style="font-size: 0.88rem; max-width: 480px; margin: 0 auto 16px auto;">
                         ${this.videosSearchFilter ? `Aucun clip ne correspond à « ${escapeHtml(this.videosSearchFilter)} »` : "Votre bibliothèque vidéo est vide pour le moment. Déposez des fichiers .mp4 ou téléchargez un clip."}
@@ -252,10 +252,10 @@ Object.assign(window.AudioPlayer, {
                     ${!this.videosSearchFilter ? `
                         <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
                             <button type="button" class="btn btn-primary" onclick="switchTab('tab-download')">
-                                📥 Télécharger un Clip MP4
+                                ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("import", 14) : ""} Télécharger un Clip MP4
                             </button>
                             <button type="button" class="btn btn-secondary" onclick="AudioPlayer.syncAndReloadVideos()">
-                                ⚡ Vérifier le dossier
+                                ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sync", 14) : ""} Vérifier le dossier
                             </button>
                         </div>
                     ` : ""}
@@ -303,13 +303,13 @@ Object.assign(window.AudioPlayer, {
                         <h4 class="player-video-title" title="${escapeHtml(v.title)}">${escapeHtml(v.title)}</h4>
                         <div class="player-video-artist ${this.isUnknownArtist(v.artist) ? 'artist-unknown' : ''}" title="${escapeHtml(v.artist)}">
                             <span>${escapeHtml(v.artist)}</span>
-                            ${this.isUnknownArtist(v.artist) ? `<button type="button" class="btn-tag-unknown-artist" title="Identifier et taguer cet artiste dans l'Atelier" data-video-idx="${idx}">🏷️ Taguer</button>` : ""}
+                            ${this.isUnknownArtist(v.artist) ? `<button type="button" class="btn-tag-unknown-artist" title="Identifier et taguer cet artiste dans l'Atelier" data-video-idx="${idx}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("genres", 12) : ""} Taguer</button>` : ""}
                         </div>
                         <div class="player-video-footer">
                             <span>${v.size_str || ""}</span>
                             <div class="player-video-actions">
                                 ${this.isUnknownArtist(v.artist) ? `
-                                    <button type="button" class="player-video-action-btn btn-send-to-tagger" title="🏷️ Artiste inconnu : envoyer vers l'Atelier de tag" data-video-idx="${idx}">
+                                    <button type="button" class="player-video-action-btn btn-send-to-tagger" title="Artiste inconnu : envoyer vers l'Atelier de tag" data-video-idx="${idx}">
                                         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg>
                                     </button>
                                 ` : ""}
@@ -325,7 +325,7 @@ Object.assign(window.AudioPlayer, {
                                 <button type="button" class="player-video-action-btn btn-extract-audio" title="Extraire l'audio en M4A dans ma collection" data-video-idx="${idx}">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                                 </button>
-                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-video-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-video-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || "✎"}</button>
+                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-video-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-video-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || ""}</button>
                                 <button type="button" class="player-video-action-btn btn-col-delete-inline btn-video-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-video-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 14)) || "✕"}</button>
                             </div>
                         </div>
@@ -442,7 +442,7 @@ Object.assign(window.AudioPlayer, {
                 const confirmed = await showModalConfirm(
                     "Extraire la piste audio",
                     `Voulez-vous extraire la piste audio de « ${trackTitle} » et l'ajouter à votre collection sous « ${trackArtist} / Singles & Rips » ?`,
-                    "🎵 Extraire l'audio",
+                    "Extraire l'audio",
                     false,
                     "Annuler"
                 );
@@ -544,7 +544,7 @@ Object.assign(window.AudioPlayer, {
         if (list.length === 0) {
             grid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
-                    <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">🎸</div>
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("concerts", 40) : ""}</div>
                     <h4>Aucun concert trouvé</h4>
                     <p class="text-muted" style="font-size: 0.88rem; max-width: 480px; margin: 0 auto 16px auto;">
                         ${this.concertsSearchFilter ? `Aucun concert ne correspond à « ${escapeHtml(this.concertsSearchFilter)} »` : "Votre bibliothèque de concerts est vide pour le moment. Téléchargez des concerts complets en MP4 ou classez vos vidéos dans un sous-dossier Concerts."}
@@ -552,10 +552,10 @@ Object.assign(window.AudioPlayer, {
                     ${!this.concertsSearchFilter ? `
                         <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
                             <button type="button" class="btn btn-primary" onclick="switchTab('tab-download')">
-                                📥 Télécharger un Concert MP4
+                                ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("import", 14) : ""} Télécharger un Concert MP4
                             </button>
                             <button type="button" class="btn btn-secondary" onclick="AudioPlayer.syncAndReloadVideos()">
-                                ⚡ Vérifier le dossier
+                                ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sync", 14) : ""} Vérifier le dossier
                             </button>
                         </div>
                     ` : ""}
@@ -618,13 +618,13 @@ Object.assign(window.AudioPlayer, {
                         <h4 class="player-video-title" title="${escapeHtml(v.title)}">${escapeHtml(v.title)}</h4>
                         <div class="player-video-artist ${this.isUnknownArtist(v.artist) ? 'artist-unknown' : ''}" title="${escapeHtml(v.artist)}">
                             <span>${escapeHtml(v.artist)}</span>
-                            ${this.isUnknownArtist(v.artist) ? `<button type="button" class="btn-tag-unknown-artist" title="Identifier et taguer cet artiste dans l'Atelier" data-concert-idx="${idx}">🏷️ Taguer</button>` : ""}
+                            ${this.isUnknownArtist(v.artist) ? `<button type="button" class="btn-tag-unknown-artist" title="Identifier et taguer cet artiste dans l'Atelier" data-concert-idx="${idx}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("genres", 12) : ""} Taguer</button>` : ""}
                         </div>
                         <div class="player-video-footer">
                             <span>${v.size_str || ""}</span>
                             <div class="player-video-actions">
                                 ${this.isUnknownArtist(v.artist) ? `
-                                    <button type="button" class="player-video-action-btn btn-send-to-tagger" title="🏷️ Artiste inconnu : envoyer vers l'Atelier de tag" data-concert-idx="${idx}">
+                                    <button type="button" class="player-video-action-btn btn-send-to-tagger" title="Artiste inconnu : envoyer vers l'Atelier de tag" data-concert-idx="${idx}">
                                         <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg>
                                     </button>
                                 ` : ""}
@@ -640,7 +640,7 @@ Object.assign(window.AudioPlayer, {
                                 <button type="button" class="player-video-action-btn btn-extract-concert-audio" title="Extraire l'audio du concert en M4A dans ma collection" data-concert-idx="${idx}">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                                 </button>
-                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-concert-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-concert-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || "✎"}</button>
+                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-concert-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-concert-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || ""}</button>
                                 <button type="button" class="player-video-action-btn btn-col-delete-inline btn-concert-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-concert-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 14)) || "✕"}</button>
                             </div>
                         </div>
@@ -756,7 +756,7 @@ Object.assign(window.AudioPlayer, {
                 const confirmed = await showModalConfirm(
                     "Extraire l'audio du concert",
                     `Voulez-vous extraire la piste audio de « ${trackTitle} » et l'ajouter à votre collection sous « ${trackArtist} / Singles & Rips » ?`,
-                    "🎵 Extraire l'audio",
+                    "Extraire l'audio",
                     false,
                     "Annuler"
                 );

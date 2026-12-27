@@ -441,7 +441,7 @@ Object.assign(window.AudioPlayer, {
         if (!query.trim() || !results) {
             container.innerHTML = `
                 <div class="search-empty-state">
-                    <div class="search-empty-icon">🔍</div>
+                    <div class="search-empty-icon ui-icon">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("search", 38) : ""}</div>
                     <div class="search-empty-title">Recherche unifiée dans votre collection</div>
                     <div class="search-empty-hint">Tapez un titre, artiste, album, clip ou genre musical pour afficher instantanément tous les résultats.</div>
                 </div>
@@ -464,7 +464,7 @@ Object.assign(window.AudioPlayer, {
                     <span class="search-results-summary-count">0 résultat pour « ${escapeHtml(query)} »</span>
                 </div>
                 <div class="search-empty-state">
-                    <div class="search-empty-icon">📂</div>
+                    <div class="search-empty-icon ui-icon">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("folder", 38) : ""}</div>
                     <div class="search-empty-title">Aucun résultat trouvé</div>
                     <div class="search-empty-hint">Aucun élément ne correspond à « <strong>${escapeHtml(query)}</strong> ». Vérifiez l'orthographe ou essayez un mot-clé plus court.</div>
                 </div>
@@ -486,22 +486,22 @@ Object.assign(window.AudioPlayer, {
                         Tout <span class="search-pill-count">${totalCount}</span>
                     </button>
                     <button type="button" class="search-pill ${activeChip === "tracks" ? "active" : ""}" data-chip="tracks" ${results.tracks.length === 0 ? "style='display:none;'" : ""}>
-                        🎵 Titres <span class="search-pill-count">${results.tracks.length}</span>
+                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("music", 14) : ""} Titres <span class="search-pill-count">${results.tracks.length}</span>
                     </button>
                     <button type="button" class="search-pill ${activeChip === "albums" ? "active" : ""}" data-chip="albums" ${results.albums.length === 0 ? "style='display:none;'" : ""}>
-                        💿 Albums <span class="search-pill-count">${results.albums.length}</span>
+                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("albums", 14) : ""} Albums <span class="search-pill-count">${results.albums.length}</span>
                     </button>
                     <button type="button" class="search-pill ${activeChip === "videos" ? "active" : ""}" data-chip="videos" ${results.videos.length === 0 ? "style='display:none;'" : ""}>
-                        🎬 Clips & Concerts <span class="search-pill-count">${results.videos.length}</span>
+                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clips", 14) : ""} Clips & Concerts <span class="search-pill-count">${results.videos.length}</span>
                     </button>
                     <button type="button" class="search-pill ${activeChip === "artists" ? "active" : ""}" data-chip="artists" ${results.artists.length === 0 ? "style='display:none;'" : ""}>
-                        🎤 Artistes <span class="search-pill-count">${results.artists.length}</span>
+                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("artists", 14) : ""} Artistes <span class="search-pill-count">${results.artists.length}</span>
                     </button>
                     <button type="button" class="search-pill ${activeChip === "genres" ? "active" : ""}" data-chip="genres" ${results.genres.length === 0 ? "style='display:none;'" : ""}>
-                        🏷️ Genres <span class="search-pill-count">${results.genres.length}</span>
+                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("genres", 14) : ""} Genres <span class="search-pill-count">${results.genres.length}</span>
                     </button>
                     <button type="button" class="search-pill ${activeChip === "playlists" ? "active" : ""}" data-chip="playlists" ${results.playlists.length === 0 ? "style='display:none;'" : ""}>
-                        📑 Playlists <span class="search-pill-count">${results.playlists.length}</span>
+                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("playlists", 14) : ""} Playlists <span class="search-pill-count">${results.playlists.length}</span>
                     </button>
                 </div>
             </div>
@@ -523,7 +523,7 @@ Object.assign(window.AudioPlayer, {
                 <div class="search-section">
                     <div class="search-section-header">
                         <div class="search-section-title">
-                            🎵 Titres
+                            ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("music", 14) : ""} Titres
                             <span class="search-section-badge">${results.tracks.length}</span>
                         </div>
                         ${(activeChip === "all" && results.tracks.length > limit) ? `
@@ -547,7 +547,7 @@ Object.assign(window.AudioPlayer, {
                 <div class="search-section">
                     <div class="search-section-header">
                         <div class="search-section-title">
-                            💿 Albums
+                            ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("albums", 14) : ""} Albums
                             <span class="search-section-badge">${results.albums.length}</span>
                         </div>
                         ${(activeChip === "all" && results.albums.length > limit) ? `
@@ -571,7 +571,7 @@ Object.assign(window.AudioPlayer, {
                 <div class="search-section">
                     <div class="search-section-header">
                         <div class="search-section-title">
-                            🎬 Clips & Concerts
+                            ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clips", 14) : ""} Clips & Concerts
                             <span class="search-section-badge">${results.videos.length}</span>
                         </div>
                         ${(activeChip === "all" && results.videos.length > limit) ? `
@@ -603,7 +603,7 @@ Object.assign(window.AudioPlayer, {
                 <div class="search-section">
                     <div class="search-section-header">
                         <div class="search-section-title">
-                            🎤 Artistes
+                            ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("artists", 14) : ""} Artistes
                             <span class="search-section-badge">${results.artists.length}</span>
                         </div>
                         ${(activeChip === "all" && results.artists.length > limit) ? `
@@ -622,7 +622,7 @@ Object.assign(window.AudioPlayer, {
         if ((activeChip === "all" || activeChip === "genres") && results.genres.length > 0) {
             const chips = results.genres.map(g => `
                 <button type="button" class="search-genre-chip" data-action="open-genre" data-genre="${escapeHtml(g.name)}">
-                    <span>🏷️</span>
+                    <span class="ui-icon">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("genres", 14) : ""}</span>
                     <span>${this.highlightMatch(g.name, query)}</span>
                     <span style="font-size: 0.75rem; opacity: 0.65; margin-left: 2px;">(${g.count})</span>
                 </button>
@@ -631,7 +631,7 @@ Object.assign(window.AudioPlayer, {
                 <div class="search-section">
                     <div class="search-section-header">
                         <div class="search-section-title">
-                            🏷️ Genres
+                            ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("genres", 14) : ""} Genres
                             <span class="search-section-badge">${results.genres.length}</span>
                         </div>
                     </div>
@@ -657,7 +657,7 @@ Object.assign(window.AudioPlayer, {
                 <div class="search-section">
                     <div class="search-section-header">
                         <div class="search-section-title">
-                            📑 Playlists
+                            ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("playlists", 14) : ""} Playlists
                             <span class="search-section-badge">${results.playlists.length}</span>
                         </div>
                     </div>
@@ -693,14 +693,14 @@ Object.assign(window.AudioPlayer, {
         let playAction = "";
 
         if (type === "artist") {
-            badge = "🎤 ARTISTE";
+            badge = "ARTISTE";
             title = data.name;
             subtitle = `${data.albumCount} album${data.albumCount > 1 ? "s" : ""} dans votre discographie`;
             thumbUrl = data.coverUrl || thumbUrl;
             cardAction = `data-action="open-artist" data-artist="${escapeHtml(data.name)}"`;
             playAction = `data-action="play-artist" data-artist="${escapeHtml(data.name)}"`;
         } else if (type === "album") {
-            badge = "💿 ALBUM";
+            badge = "ALBUM";
             title = data.title || "Album";
             subtitle = data.artist || "Artiste inconnu";
             thumbUrl = data.cover_url || `/api/audio/cover?path=${encodeURIComponent(data.path)}`;
@@ -709,14 +709,14 @@ Object.assign(window.AudioPlayer, {
         } else if (type === "track") {
             const trk = data.track;
             const alb = data.album;
-            badge = "🎵 TITRE";
+            badge = "TITRE";
             title = trk.title || trk.filename || "Piste";
             subtitle = `${trk.artist || alb.artist || "Artiste"} • ${alb.title || "Album"}`;
             thumbUrl = alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}`;
             cardAction = `data-action="play-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${data.trackIndex}"`;
             playAction = `data-action="play-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${data.trackIndex}"`;
         } else if (type === "video") {
-            badge = data.is_concert ? "🎸 CONCERT" : "🎬 CLIP VIDÉO";
+            badge = data.is_concert ? "CONCERT" : "CLIP VIDÉO";
             title = data.title;
             subtitle = data.artist || "Artiste";
             thumbUrl = `/api/videos/thumbnail?path=${encodeURIComponent(data.rel_path || data.path)}`;
@@ -728,7 +728,7 @@ Object.assign(window.AudioPlayer, {
             <div class="search-top-match-card" ${cardAction} style="cursor: pointer;">
                 <img class="search-top-match-thumb" src="${thumbUrl}" alt="Cover" onerror="this.src='/static/placeholder-cover.svg';">
                 <div class="search-top-match-info">
-                    <span class="search-top-match-badge">⭐ ${badge}</span>
+                    <span class="search-top-match-badge">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("star", 12) : ""} ${badge}</span>
                     <div class="search-top-match-title">${this.highlightMatch(title, query)}</div>
                     <div class="search-top-match-subtitle">${escapeHtml(subtitle)}</div>
                 </div>
@@ -785,8 +785,8 @@ Object.assign(window.AudioPlayer, {
                         <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                         <span>+ Playlist</span>
                     </button>
-                    <button type="button" class="btn-track-action col-edit-btn col-edit-only" data-action="edit-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}" title="Renommer / déplacer ce titre">✏️</button>
-                    <button type="button" class="btn-track-action col-delete-btn col-edit-only" data-action="delete-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}" title="Supprimer ce titre">🗑️</button>
+                    <button type="button" class="btn-track-action col-edit-btn col-edit-only" data-action="edit-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}" title="Renommer / déplacer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""}</button>
+                    <button type="button" class="btn-track-action col-delete-btn col-edit-only" data-action="delete-track" data-album-path="${escapeHtml(alb.path)}" data-trk-idx="${trkIdx}" title="Supprimer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""}</button>
                 </div>
                 <span class="search-track-dur">${escapeHtml(durStr)}</span>
             </div>
@@ -842,7 +842,7 @@ Object.assign(window.AudioPlayer, {
             <div class="player-video-card" data-action="play-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" style="cursor: pointer;">
                 <div class="player-video-thumb-wrap">
                     <img class="player-video-thumb" src="${thumbUrl}" alt="Thumb" onerror="this.src='/static/placeholder-cover.svg';">
-                    ${isConcert ? `<span class="player-video-badge-concert">🎸 Concert</span>` : ""}
+                    ${isConcert ? `<span class="player-video-badge-concert">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("concerts", 12) : ""} Concert</span>` : ""}
                     ${durStr ? `<span class="player-video-badge-dur">${durStr}</span>` : ""}
                     <div class="player-video-play-overlay">
                         <div class="player-video-play-icon-btn">
@@ -867,8 +867,8 @@ Object.assign(window.AudioPlayer, {
                             <button type="button" class="player-video-action-btn" data-action="add-video-playlist" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Ajouter ce clip à une playlist">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             </button>
-                            <button type="button" class="player-video-action-btn btn-col-edit-inline col-edit-only" data-action="edit-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Éditer les tags dans l'Atelier">✏️</button>
-                            <button type="button" class="player-video-action-btn btn-col-delete-inline col-edit-only" data-action="delete-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Supprimer cette vidéo / ce concert">🗑️</button>
+                            <button type="button" class="player-video-action-btn btn-col-edit-inline col-edit-only" data-action="edit-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Éditer les tags dans l'Atelier">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""}</button>
+                            <button type="button" class="player-video-action-btn btn-col-delete-inline col-edit-only" data-action="delete-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Supprimer cette vidéo / ce concert">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""}</button>
                         </div>
                     </div>
                 </div>

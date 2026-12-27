@@ -385,7 +385,7 @@ const AudioPlayer = {
                     const posStr = posSec > 0 ? ` (${this.formatTime(posSec)})` : "";
                     setTimeout(() => {
                         showToast(
-                            `🎧 Reprise prête : « ${curTrk.title} »${posStr} — Appuyez sur Espace ou cliquez sur ▶ pour reprendre votre écoute`,
+                            `Reprise prête : « ${curTrk.title} »${posStr} — Appuyez sur Espace ou cliquez sur ▶ pour reprendre votre écoute`,
                             "info",
                             6000
                         );
@@ -653,7 +653,7 @@ const AudioPlayer = {
                 const v = btn.getAttribute("data-pview");
                 if (v === "all" && !this.isCatalogReady) {
                     if (typeof showToast === "function") {
-                        showToast("⏳ Préparation du catalogue en cours, disponible dans un instant...", "info");
+                        showToast("Préparation du catalogue en cours, disponible dans un instant...", "info");
                     }
                     return;
                 }
@@ -1304,7 +1304,7 @@ const AudioPlayer = {
     setSource(source) {
         if (window.isPartyLockActive && source === "temp") {
             if (typeof showToast === "function") {
-                showToast("🔒 Accès restreint : Seule 'Ma Collection' est accessible en Mode Soirée.", "info");
+                showToast("Accès restreint : Seule 'Ma Collection' est accessible en Mode Soirée.", "info");
             }
             return;
         }
@@ -1611,12 +1611,12 @@ const AudioPlayer = {
             if (this.currentAlbum && this.currentAlbum.path === "system:all-collection" && list && list.length > 0) {
                 if (this.playbackContext) this.playbackContext.currentIndex = 0;
                 this.playTrackAtIndex(0);
-                showToast("🔁 Répétition de la collection", "info");
+                showToast("Répétition de la collection", "info");
                 return;
             }
             if (this.playbackContext) this.playbackContext.currentIndex = 0;
             this.playTrackAtIndex(0);
-            showToast("🔁 Répétition de l'album", "info");
+            showToast("Répétition de l'album", "info");
             return;
         }
 
@@ -1626,7 +1626,7 @@ const AudioPlayer = {
                 let candidates = this.libraryAlbums.filter(a => a.path !== currentPath);
                 if (candidates.length === 0) candidates = this.libraryAlbums.slice();
                 const randomAlb = candidates[Math.floor(Math.random() * candidates.length)];
-                showToast(`🔀 Enchaînement : Lecture de « ${randomAlb.title} » (${randomAlb.artist})`, "info");
+                showToast(`Enchaînement : Lecture de « ${randomAlb.title} » (${randomAlb.artist})`, "info");
                 this.loadAlbum(randomAlb.path, { autoPlay: true, isCollection: (this.librarySource === "library"), switchView: false, _bypassMixConfirm: true });
                 return;
             }
@@ -1666,7 +1666,7 @@ const AudioPlayer = {
             this.isPlaying = false;
             this.updatePlayStateUI();
         }
-        showToast("⏹️ Fin de l'album.", "info");
+        showToast("Fin de l'album.", "info");
     },
 
     updateShuffleUI() {
@@ -1696,7 +1696,7 @@ const AudioPlayer = {
             this.renderQueueDrawer();
         }
 
-        showToast(this.isShuffle ? "🔀 Lecture aléatoire activée" : "Lecture séquentielle activée", "info");
+        showToast(this.isShuffle ? "Lecture aléatoire activée" : "Lecture séquentielle activée", "info");
     },
 
     async cycleRepeat() {
@@ -1717,8 +1717,8 @@ const AudioPlayer = {
         const isFromAll = (this.currentView === "all" || (this.playbackOrigin && this.playbackOrigin.view === "all") || (this.currentAlbum && (this.currentAlbum.path === "system:all-collection" || this.currentAlbum.path === "system:search-results")));
 
         const msg = this.repeatMode === "all"
-            ? (isFromAll ? "🔁 Répéter toute la collection" : "🔁 Répéter tout l'album")
-            : (this.repeatMode === "one" ? "🔂 Répéter la piste actuelle" : "Répétition désactivée");
+            ? (isFromAll ? "Répéter toute la collection" : "Répéter tout l'album")
+            : (this.repeatMode === "one" ? "Répéter la piste actuelle" : "Répétition désactivée");
         showToast(msg, "info");
     },
 
@@ -1832,7 +1832,7 @@ const AudioPlayer = {
             if (typeof window.getUiIconSvg === "function") {
                 nowPlayingIcon.innerHTML = window.getUiIconSvg(isVideoPlaying ? "clips" : "nowPlaying", 15);
             } else {
-                nowPlayingIcon.textContent = isVideoPlaying ? "🎬" : "🎧";
+                nowPlayingIcon.innerHTML = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(isVideoPlaying ? "clips" : "nowPlaying", 14) : "";
             }
         }
         if (headerPlayerEq) headerPlayerEq.style.display = this.isPlaying ? "inline-flex" : "none";
@@ -1971,10 +1971,10 @@ const AudioPlayer = {
             } else {
                 title = rad.name || "Radio Web";
                 artist = rad.sub_label
-                    ? (rad.sub_label_type === 'location' ? `📍 ${rad.sub_label} • ${rad.country || "Direct"}` : `🏷️ ${rad.sub_label}`)
+                    ? (rad.sub_label_type === 'location' ? `${rad.sub_label} • ${rad.country || "Direct"}` : `${rad.sub_label}`)
                     : (rad.country || rad.tags || "Direct Radio");
             }
-            album = "Contrôle du direct • 📻 Radio Web";
+            album = "Contrôle du direct • Radio Web";
             cover = rad.favicon || "";
             if ((!cover || cover.includes("radio_placeholder") || cover.includes("wikimedia.org") || cover.includes("wikipedia.org")) && window.RadioManager?.getProceduralStationCover) {
                 cover = window.RadioManager.getProceduralStationCover(rad.name, rad.tags, rad.country);
@@ -2291,7 +2291,7 @@ const AudioPlayer = {
                 }
                 this.scrollToActiveTrack(true);
                 if (shuffle) {
-                    showToast(`🔀 Lecture aléatoire : ${this.currentAlbum.title}`, "info");
+                    showToast(`Lecture aléatoire : ${this.currentAlbum.title}`, "info");
                 }
             } else {
                 // Navigation non-disruptive : Si un son joue déjà, ne pas interrompre l'actuel
@@ -2555,7 +2555,7 @@ const AudioPlayer = {
         }
         const stationName = station.name || "Radio Web";
         const metaSubtitle = station.sub_label
-            ? (station.sub_label_type === 'location' ? `📍 ${station.sub_label} • ${station.country || "Direct"}` : `🏷️ ${station.sub_label} • ${station.tags || "Direct"}`)
+            ? (station.sub_label_type === 'location' ? `${station.sub_label} • ${station.country || "Direct"}` : `${station.sub_label} • ${station.tags || "Direct"}`)
             : (station.tags || station.country || "Flux en direct");
 
         const miniThumb = document.getElementById("mini-player-thumb");

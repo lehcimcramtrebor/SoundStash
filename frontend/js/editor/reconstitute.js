@@ -20,7 +20,7 @@ function enqueuePendingMissingAlbum(albumDir, albumName, warning) {
     }
 
     if (isReconstituteModalOpen()) {
-        showToast(`📦 "${albumName}" est terminé avec des pistes manquantes (mis en attente).`, "info");
+        showToast(`"${albumName}" est terminé avec des pistes manquantes (mis en attente).`, "info");
     } else if (!isProcessingMissingPrompt && !isCustomModalOpen()) {
         processNextPendingMissingAlbum();
     }
@@ -47,9 +47,9 @@ async function processNextPendingMissingAlbum() {
         const choice = await showModalChoice3(
             `Pistes manquantes : ${item.albumName}`,
             msgContent,
-            "🔧 Reconstituer maintenant",
-            "⏱️ Traiter plus tard",
-            "🗑️ Supprimer cet album"
+            "Reconstituer maintenant",
+            "Traiter plus tard",
+            "Supprimer cet album"
         );
 
         if (choice === "confirm") {
@@ -258,7 +258,7 @@ function renderReconstituteTrackCards(details, focusTrackNum = null) {
         }
 
         const durationBadge = t.expected_duration ? `
-            <span class="original-duration-badge" title="Durée originale de référence : ${escapeHtml(t.expected_duration)}">⏱ ${escapeHtml(t.expected_duration)}</span>
+            <span class="original-duration-badge" title="Durée originale de référence : ${escapeHtml(t.expected_duration)}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 12) : ""} ${escapeHtml(t.expected_duration)}</span>
         ` : '';
 
         const statusPillClass = savedSub ? "track-status-pill track-status-selected" : "track-status-pill track-status-pending";
@@ -553,7 +553,7 @@ function updateSavedBannerOnCard(trackNum, substituteData) {
             <span class="saved-sub-banner-icon">✓</span>
             <div class="saved-sub-banner-details">
                 <span class="saved-sub-banner-title" title="${escapeHtml(substituteData.title)}">${escapeHtml(substituteData.title)}</span>
-                <span class="saved-sub-banner-sub">${escapeHtml(substituteData.artist || '')} &bull; ⏱ ${escapeHtml(substituteData.duration || '--:--')}</span>
+                <span class="saved-sub-banner-sub">${escapeHtml(substituteData.artist || '')} &bull; ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 12) : ""} ${escapeHtml(substituteData.duration || '--:--')}</span>
             </div>
         </div>
         <div class="saved-sub-banner-actions">

@@ -304,7 +304,7 @@ function setupEditorActions() {
         if (!badgeEl) return;
         const info = (typeof window.getBadgeInfoForType === "function")
             ? window.getBadgeInfoForType(type)
-            : { label: (type || "ALBUM").toUpperCase(), class: "badge-album", emoji: "💿" };
+            : { label: (type || "ALBUM").toUpperCase(), class: "badge-album", emoji: "" };
 
         badgeEl.className = `player-card-type-badge ${info.class}`;
         badgeEl.textContent = info.label;
@@ -824,7 +824,7 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
                 if (!found) {
                     const opt = document.createElement("option");
                     opt.value = albumPath;
-                    const typeIcon = (info.album_type === "concert" || info.is_concert) ? "🎸 [Concert]" : "🎬 [Clip]";
+                    const typeIcon = (info.album_type === "concert" || info.is_concert) ? "[Concert]" : "[Clip]";
                     opt.textContent = `${typeIcon} ${info.album_artist || "Inconnu"} - ${info.album_name || "Média"}`;
                     vSelect.appendChild(opt);
                     vSelect.value = albumPath;

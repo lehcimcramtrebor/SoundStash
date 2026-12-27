@@ -84,7 +84,7 @@ function setupEditorMusicBrainzAndGenre() {
                         ${countBadge}
                         ${discsBadge}
                         ${rel.year ? `<span class="text-muted" style="font-size: 0.8rem;">[${rel.year}]</span>` : ""}
-                        ${rel.country ? `<span class="text-muted" style="font-size: 0.78rem;">🌍 ${rel.country}</span>` : ""}
+                        ${rel.country ? `<span class="text-muted" style="font-size: 0.78rem;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("globe", 12) : ""} ${rel.country}</span>` : ""}
                     </div>
                     <div style="font-size: 0.82rem; color: var(--text-muted);">
                         Artiste : <strong>${escapeHtml(rel.artist)}</strong> ${rel.disambiguation ? `· <em>(${escapeHtml(rel.disambiguation)})</em>` : ""}
@@ -310,7 +310,7 @@ function setupEditorMusicBrainzAndGenre() {
                 : "";
 
             if (modifiedCount > 0) {
-                showToast(`✨ MusicBrainz : ${modifiedCount} champ(s) mis à jour sur ${rows.length} pistes.${discNotice}`, "success");
+                showToast(`MusicBrainz : ${modifiedCount} champ(s) mis à jour sur ${rows.length} pistes.${discNotice}`, "success");
             } else {
                 showToast(`MusicBrainz : Les tags appliqués correspondent déjà à votre saisie.${discNotice}`, "info");
             }
@@ -984,9 +984,9 @@ function setupEditorExportActions() {
             const choice = await showModalChoice3(
                 "Tags non sauvegardés",
                 "Vous avez modifié les métadonnées de cet album sans les sauvegarder.\n\nQue souhaitez-vous faire avant l'exportation ?\n\n• Sauvegarder & Exporter : enregistre vos modifications sur les fichiers puis lance l'export.\n• Exporter les tags d'origine : ignore vos modifications en cours et exporte les anciens tags.\n• Annuler : interrompt l'exportation pour continuer vos modifications.",
-                "💾 Sauvegarder & Exporter",
+                "Sauvegarder & Exporter",
                 "Annuler",
-                "⏩ Exporter l'original",
+                "Exporter l'original",
                 false
             );
             if (choice === "cancel") return;
@@ -1106,9 +1106,9 @@ function setupEditorExportActions() {
                 let successMsg = "";
                 if (isVideoExport) {
                     const isConcert = result.album === "Concerts" || currentAlbumIsConcert;
-                    successMsg = `🎬 ${isConcert ? "Concert" : "Clip Vidéo"} exporté avec succès !\n\nDestination : ${result.export_dir}\nFichiers exportés : ${result.files_count}\n\n✨ Retrouvez votre vidéo dans le Lecteur > Onglet « ${isConcert ? "🎸 Concerts" : "🎬 Clips"} » !${deleteTemp ? "\n\nLe dossier temporaire a été nettoyé." : ""}`;
+                    successMsg = `${isConcert ? "Concert" : "Clip Vidéo"} exporté avec succès !\n\nDestination : ${result.export_dir}\nFichiers exportés : ${result.files_count}\n\nRetrouvez votre vidéo dans le Lecteur > Onglet « ${isConcert ? "Concerts" : "Clips"} » !${deleteTemp ? "\n\nLe dossier temporaire a été nettoyé." : ""}`;
                 } else {
-                    successMsg = `Album exporté avec succès !\n\nDestination : ${result.export_dir}\nFichiers exportés : ${result.files_count}${result.is_smart ? "\n\n✨ Intégré directement dans votre collection musicale !" : ""}${deleteTemp ? "\n\nLe dossier temporaire a été intégralement vidé." : ""}`;
+                    successMsg = `Album exporté avec succès !\n\nDestination : ${result.export_dir}\nFichiers exportés : ${result.files_count}${result.is_smart ? "\n\nIntégré directement dans votre collection musicale !" : ""}${deleteTemp ? "\n\nLe dossier temporaire a été intégralement vidé." : ""}`;
                 }
                 if (result.conflict) {
                     successMsg += `\n\nℹ️ Cet élément existait déjà : fusion effectuée (${result.conflict_policy === 'overwrite' ? 'fichiers remplacés' : 'fichiers existants préservés sans doublon'}).`;
@@ -1201,9 +1201,9 @@ function setupEditorExportActions() {
                 const choice = await showModalChoice3(
                     "Tags non sauvegardés",
                     `${dirtyAlbums.length} album(s) comportent des modifications de tags non sauvegardées.\n\nQue souhaitez-vous faire pour ces albums avant l'exportation groupée ?\n\n• Sauvegarder tout & Exporter : enregistre tous vos brouillons modifiés avant de tout exporter.\n• Exporter les originaux : ignore les modifications non sauvegardées et exporte les anciens tags.\n• Annuler : interrompt l'exportation groupée.`,
-                    "💾 Sauvegarder tout & Exporter",
+                    "Sauvegarder tout & Exporter",
                     "Annuler",
-                    "⏩ Exporter les originaux",
+                    "Exporter les originaux",
                     false
                 );
                 if (choice === "cancel") return;

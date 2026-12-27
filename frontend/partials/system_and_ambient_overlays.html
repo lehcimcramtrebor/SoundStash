@@ -19,15 +19,15 @@
                 </p>
                 <div style="background: var(--bg-hover, #1e2029); border: 1px solid var(--border, #333); border-radius: 10px; padding: 12px 16px; text-align: left; font-size: 0.85rem; line-height: 1.5; color: var(--text); margin-bottom: 16px;">
                     <div style="display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px;">
-                        <span>🎵</span>
+                        <span class="ui-icon" data-ui-icon="music" data-ui-icon-size="18"></span>
                         <span><strong>Musique et téléchargements :</strong> Ils se poursuivent sans coupure.</span>
                     </div>
                     <div style="display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px;">
-                        <span>🖱️</span>
+                        <span class="ui-icon" data-ui-icon="target" data-ui-icon-size="18"></span>
                         <span><strong>Clic gauche sur l'icône :</strong> Affiche ou masque la fenêtre principale.</span>
                     </div>
                     <div style="display: flex; gap: 10px; align-items: flex-start;">
-                        <span>⚙️</span>
+                        <span class="ui-icon" data-ui-icon="settings" data-ui-icon-size="18"></span>
                         <span><strong>Clic droit sur l'icône :</strong> Contrôles audio (play, pause, suivant...), accès rapide et option pour <strong>Quitter</strong> l'application.</span>
                     </div>
                 </div>
@@ -66,7 +66,7 @@
             </div>
             <div style="display: flex; gap: 10px; justify-content: center; margin-top: 10px;">
                 <button type="button" id="btn-party-unlock-submit" class="btn btn-primary" style="flex: 1; padding: 10px; font-weight: 600;">
-                    🔓 Déverrouiller
+                    <span class="ui-icon" data-ui-icon="partyLock" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span>Déverrouiller
                 </button>
                 <button type="button" id="btn-party-unlock-cancel" class="btn btn-secondary" style="padding: 10px 18px;">
                     Annuler
@@ -135,7 +135,7 @@
                 <!-- ALERTE OPÉRATIONS EN COURS (DYNAMIQUE) -->
                 <div id="close-confirm-busy-box" style="display: none; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.5); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px;">
                     <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; color: #ef4444; font-size: 0.92rem; margin-bottom: 5px;">
-                        <span>⚠️ Traitement de fichiers en cours !</span>
+                        <span><span class="ui-icon" data-ui-icon="warning" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span>Traitement de fichiers en cours !</span>
                     </div>
                     <div id="close-confirm-busy-details" style="font-size: 0.84rem; color: var(--text, #cdd6f4); line-height: 1.45; margin-bottom: 6px;"></div>
                     <div id="close-confirm-busy-advice" style="font-size: 0.79rem; color: #f87171; line-height: 1.4;">
@@ -147,7 +147,7 @@
                     Voulez-vous vraiment fermer complètement l'application, ou la réduire en arrière-plan près de l'horloge ?
                 </p>
                 <div style="background: var(--bg-hover, #1e2029); border: 1px solid var(--border-card, #333); border-radius: 8px; padding: 12px 14px; font-size: 0.82rem; color: var(--text-muted); line-height: 1.45;">
-                    💡 <em>En réduisant dans la barre des tâches, votre musique et vos téléchargements continuent sans interruption.</em>
+                    <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="14" style="vertical-align:-2px;margin-right:4px;"></span><em>En réduisant dans la barre des tâches, votre musique et vos téléchargements continuent sans interruption.</em>
                 </div>
             </div>
             <div class="modal-footer close-confirm-footer">
@@ -155,7 +155,7 @@
                     <span id="close-confirm-cancel-text">Annuler</span>
                 </button>
                 <button type="button" id="close-confirm-minimize-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; order: 2;" title="Masquer la fenêtre dans la zone de notification">
-                    <span>🔕</span>
+                    <span class="ui-icon" data-ui-icon="bellOff" data-ui-icon-size="18"></span>
                     <span>Réduire près de l'horloge</span>
                 </button>
                 <button type="button" id="close-confirm-quit-btn" class="btn btn-danger btn-sm" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; order: 3;" title="Arrêter complètement l'application et les serveurs">

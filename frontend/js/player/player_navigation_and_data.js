@@ -213,7 +213,7 @@ Object.assign(window.AudioPlayer, {
         }
         if (view === "all" && !this.isCatalogReady) {
             if (typeof showToast === "function") {
-                showToast("⏳ Préparation du catalogue en cours, disponible dans un instant...", "info");
+                showToast("Préparation du catalogue en cours, disponible dans un instant...", "info");
             }
             view = "albums";
         }
@@ -1407,7 +1407,7 @@ Object.assign(window.AudioPlayer, {
         if (missing.length === 0) return;
 
         this.isExtractingCovers = true;
-        showToast(`🖼️ Normalisation des jaquettes : analyse de ${missing.length} album(s)...`, "info");
+        showToast(`Normalisation des jaquettes : analyse de ${missing.length} album(s)...`, "info");
         fetch(`/api/library/extract-embedded-covers?source=${encodeURIComponent(this.librarySource)}`, {
             method: "POST"
         }).then(r => r.json()).then(data => {

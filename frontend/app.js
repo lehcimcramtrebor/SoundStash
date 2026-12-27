@@ -269,7 +269,7 @@ function setupTheme() {
             window.AmbientThemeManager.updateThemeMode();
         }
         if (showFeedback && typeof showToast === "function") {
-            showToast(next === "light" ? "☀️ Mode Clair activé" : "🌙 Mode Sombre activé", "info", 1500);
+            showToast(next === "light" ? "Mode Clair activé" : "Mode Sombre activé", "info", 1500);
         }
         return next;
     };
@@ -385,7 +385,7 @@ function updateHeaderNowPlayingButton() {
             if (typeof window.getUiIconSvg === "function") {
                 subtabIcon.innerHTML = window.getUiIconSvg(isVideo ? "clips" : (isRadio ? "radios" : "nowPlaying"), 15);
             } else {
-                subtabIcon.textContent = isVideo ? "🎬" : (isRadio ? "📻" : "🎧");
+                subtabIcon.innerHTML = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(isVideo ? "clips" : (isRadio ? "radios" : "nowPlaying"), 14) : "";
             }
         }
         if (subtabLabel) subtabLabel.textContent = isRadio ? "Radio en direct" : "En cours d'écoute";

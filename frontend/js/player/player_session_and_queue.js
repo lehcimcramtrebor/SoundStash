@@ -199,7 +199,7 @@ Object.assign(window.AudioPlayer, {
                 }
                 const stationName = rad.name || "Radio Web";
                 const metaSubtitle = rad.sub_label
-                    ? (rad.sub_label_type === 'location' ? `📍 ${rad.sub_label} • ${rad.country || "Direct"}` : `🏷️ ${rad.sub_label}`)
+                    ? (rad.sub_label_type === 'location' ? `${rad.sub_label} • ${rad.country || "Direct"}` : `${rad.sub_label}`)
                     : (rad.tags || rad.country || "Flux en direct");
 
                 const miniThumb = document.getElementById("mini-player-thumb");
@@ -235,7 +235,7 @@ Object.assign(window.AudioPlayer, {
                     if (this._showResumeNotificationOnLoad && !this._hasPlayedInCurrentRun) {
                         this._showResumeNotificationOnLoad = false;
                         if (typeof showToast === "function") {
-                            showToast(`📻 Session précédente : « ${stationName} » prête. Appuyez sur ▶ ou Espace pour écouter.`, "info", 5000);
+                            showToast(`Session précédente : « ${stationName} » prête. Appuyez sur ▶ ou Espace pour écouter.`, "info", 5000);
                         }
                     }
                 }, 1200);
@@ -526,10 +526,10 @@ Object.assign(window.AudioPlayer, {
 
         if (playNext) {
             this.userQueue.unshift(queueItem);
-            showToast(`⏭️ Clip « ${queueItem.title} » sera lu ensuite`, "info");
+            showToast(`Clip « ${queueItem.title} » sera lu ensuite`, "info");
         } else {
             this.userQueue.push(queueItem);
-            showToast(`➕ Clip « ${queueItem.title} » ajouté à la file d'attente`, "info");
+            showToast(`Clip « ${queueItem.title} » ajouté à la file d'attente`, "info");
         }
 
         this.updateQueueBadges();
@@ -586,7 +586,7 @@ Object.assign(window.AudioPlayer, {
 
         if (playNext) {
             this.userQueue.unshift(queueItem);
-            showToast(`⏭️ « ${queueItem.title} » sera lu ensuite`, "info");
+            showToast(`« ${queueItem.title} » sera lu ensuite`, "info");
         } else {
             const firstAutoIdx = this.userQueue.findIndex(it => Boolean(it && it.autoMix));
             if (firstAutoIdx >= 0) {
@@ -594,7 +594,7 @@ Object.assign(window.AudioPlayer, {
             } else {
                 this.userQueue.push(queueItem);
             }
-            showToast(`➕ « ${queueItem.title} » ajouté à la file d'attente`, "info");
+            showToast(`« ${queueItem.title} » ajouté à la file d'attente`, "info");
         }
 
         this.updateQueueBadges();
@@ -644,10 +644,10 @@ Object.assign(window.AudioPlayer, {
 
             if (playNext) {
                 this.userQueue.unshift(...items);
-                showToast(`⏭️ Album « ${info.album_name || folderName} » (${items.length} titres) sera lu ensuite`, "info");
+                showToast(`Album « ${info.album_name || folderName} » (${items.length} titres) sera lu ensuite`, "info");
             } else {
                 this.userQueue.push(...items);
-                showToast(`➕ Album « ${info.album_name || folderName} » (${items.length} titres) ajouté à la file`, "info");
+                showToast(`Album « ${info.album_name || folderName} » (${items.length} titres) ajouté à la file`, "info");
             }
 
             this.updateQueueBadges();
@@ -687,7 +687,7 @@ Object.assign(window.AudioPlayer, {
         this.updateQueueBadges();
         this.renderQueueDrawer();
         if (window.LocalMixManager) window.LocalMixManager.onQueueMutated();
-        showToast("🗑️ File d'attente vidée", "info");
+        showToast("File d'attente vidée", "info");
     },
 
     updateQueueBadges() {
@@ -770,7 +770,7 @@ Object.assign(window.AudioPlayer, {
                 const st = this.currentRadio;
                 const np = window.RadioManager?.state?.nowPlaying;
                 const title = (np && (np.title || np.raw)) ? (np.title || np.raw) : (st.name || "Radio Web");
-                const artist = (np && np.artist) ? np.artist : (st.sub_label ? `📍 ${st.sub_label} • ${st.name}` : (st.country || "Radio en direct"));
+                const artist = (np && np.artist) ? np.artist : (st.sub_label ? `${st.sub_label} • ${st.name}` : (st.country || "Radio en direct"));
                 let cover = st.favicon;
                 if (!cover || cover.includes("radio_placeholder") || cover.includes("wikimedia.org") || cover.includes("wikipedia.org")) {
                     if (window.RadioManager && typeof window.RadioManager.getProceduralStationCover === "function") {
@@ -779,7 +779,7 @@ Object.assign(window.AudioPlayer, {
                         cover = "/static/assets/radio_placeholder.svg";
                     }
                 }
-                const originLabel = "🔴 EN DIRECT • Flux Web" + (st.codec ? ` • ${st.codec.toUpperCase()} ${st.bitrate ? st.bitrate + 'k' : ''}` : "");
+                const originLabel = "EN DIRECT • Flux Web" + (st.codec ? ` • ${st.codec.toUpperCase()} ${st.bitrate ? st.bitrate + 'k' : ''}` : "");
 
                 curCard.classList.remove("is-empty");
                 curCard.classList.add("clickable");
@@ -845,7 +845,7 @@ Object.assign(window.AudioPlayer, {
                             <div class="queue-item-title">${escapeHtml(currentTrack.title || "Titre inconnu")}</div>
                             <div class="queue-item-artist">${escapeHtml(currentTrack.artist || "Artiste inconnu")}</div>
                             <div class="queue-item-origin">
-                                ${isQueueTrack ? "★ Titre intercalé en priorité" : `💿 Album : ${escapeHtml(albumTitle)}`}
+                                ${isQueueTrack ? "★ Titre intercalé en priorité" : `Album : ${escapeHtml(albumTitle)}`}
                             </div>
                         </div>
                         ${(window.LocalMixManager && window.LocalMixManager.isLocalAudioTrack(currentTrack)) ? `<button type="button" class="btn-queue-order btn-queue-current-mix btn-track-start-mix" data-i18n-title="localMix.action.startFromTrack" data-i18n-aria-label="localMix.action.startFromTrack" title="${escapeHtml(window.LocalMixManager.getStartMixTitle())}" aria-label="${escapeHtml(window.LocalMixManager.getStartMixTitle())}">${window.LocalMixManager.getStartMixIconSvg(13)}</button>` : ""}
@@ -930,14 +930,14 @@ Object.assign(window.AudioPlayer, {
                             <div class="queue-item-info">
                                 <div class="queue-item-title-row">
                                     <div class="queue-item-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</div>
-                                    ${isAuto ? `<span class="queue-automix-badge" title="${escapeHtml(reasonText || autoBadgeLabel)}">✨ ${escapeHtml(autoBadgeLabel)}</span>` : ""}
+                                    ${isAuto ? `<span class="queue-automix-badge" title="${escapeHtml(reasonText || autoBadgeLabel)}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sparkles", 11) : ""} ${escapeHtml(autoBadgeLabel)}</span>` : ""}
                                 </div>
                                 <div class="queue-item-artist">${escapeHtml(item.artist)}</div>
                                 <div class="queue-item-origin">↳ ${escapeHtml(item.album || "Album")}</div>
                                 ${isAuto && reasonText ? `<div class="queue-item-mix-reason" title="${escapeHtml(reasonText)}">${escapeHtml(reasonText)}</div>` : ""}
                             </div>
                             <div class="queue-item-actions">
-                                ${isAuto ? `<button type="button" class="btn-queue-order btn-queue-keep" data-action="keep" data-qidx="${idx}" title="${escapeHtml(keepTitle)}">📌</button>` : ""}
+                                ${isAuto ? `<button type="button" class="btn-queue-order btn-queue-keep" data-action="keep" data-qidx="${idx}" title="${escapeHtml(keepTitle)}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("pin", 12) : ""}</button>` : ""}
                                 <button type="button" class="btn-queue-order" data-action="up" data-qidx="${idx}" title="Monter" ${isFirst ? "disabled" : ""}>▲</button>
                                 <button type="button" class="btn-queue-order" data-action="down" data-qidx="${idx}" title="Descendre" ${isLast ? "disabled" : ""}>▼</button>
                                 <button type="button" class="btn-queue-remove" data-action="remove" data-qidx="${idx}" title="Retirer de la file">&times;</button>
@@ -1012,7 +1012,7 @@ Object.assign(window.AudioPlayer, {
             if (this.isRadioPlaying) {
                 upList.innerHTML = `
                     <div class="text-muted" style="font-size: 0.82rem; padding: 12px 14px; font-style: italic; display: flex; align-items: flex-start; gap: 10px; line-height: 1.4; background: rgba(255, 255, 255, 0.02); border-radius: 8px;">
-                        <span style="font-size: 1.15rem; flex-shrink: 0;">📻</span>
+                        <span class="ui-icon" style="flex-shrink: 0;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("radios", 16) : ""}</span>
                         <div>
                             <strong>Flux direct ininterrompu.</strong><br>
                             Les radios web n'ont pas de liste d'attente automatique. Vous pouvez ajouter des morceaux prioritaires dans <em>"À suivre"</em> ci-dessus à tout moment.

@@ -148,7 +148,7 @@ Object.assign(window.AudioPlayer, {
                 if (container && !hasExistingBlocks) {
                     container.innerHTML = `
                         <div class="empty-state" style="padding: 40px 20px; text-align: center;">
-                            <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">⚠️</div>
+                            <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 40) : ""}</div>
                             <h4>Impossible de charger le catalogue</h4>
                             <p class="text-muted" style="font-size: 0.88rem; max-width: 480px; margin: 0 auto 16px auto;">${escapeHtml(err.message)}</p>
                             <button type="button" class="btn btn-secondary" onclick="AudioPlayer.loadAndRenderAllCatalog(true)">Réessayer</button>
@@ -304,7 +304,7 @@ Object.assign(window.AudioPlayer, {
     _buildCatalogAlbumBlockHtml(alb, albIdx) {
         const isPlayingThisAlbum = this.isAlbumCurrentlyActive(alb.path);
         const coverUrl = alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}`;
-        const yearStr = alb.year ? `📅 ${escapeHtml(String(alb.year))} • ` : "";
+        const yearStr = alb.year ? `${escapeHtml(String(alb.year))} • ` : "";
         const tracksCountStr = `${alb.tracks_count || (alb.tracks ? alb.tracks.length : 0)} titre(s)`;
 
         let tracksHtml = "";
@@ -349,8 +349,8 @@ Object.assign(window.AudioPlayer, {
                         </button>
                         <button type="button" class="btn-track-action col-order-btn btn-cat-track-up col-edit-only" title="Monter cette piste" ${trkIdx === 0 ? "disabled" : ""}>▲</button>
                         <button type="button" class="btn-track-action col-order-btn btn-cat-track-down col-edit-only" title="Descendre cette piste" ${trkIdx === (alb.tracks ? alb.tracks.length - 1 : 0) ? "disabled" : ""}>▼</button>
-                        <button type="button" class="btn-track-action col-edit-btn btn-cat-track-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
-                        <button type="button" class="btn-track-action col-delete-btn btn-cat-track-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
+                        <button type="button" class="btn-track-action col-edit-btn btn-cat-track-edit col-edit-only" title="Renommer / déplacer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""}</button>
+                        <button type="button" class="btn-track-action col-delete-btn btn-cat-track-delete col-edit-only" title="Supprimer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""}</button>
                     </div>
                     <span class="dense-track-format">${escapeHtml(this.formatTrackBadge(trk))}</span>
                     <span class="player-track-item-dur">${escapeHtml(trk.duration || "--:--")}</span>
@@ -404,10 +404,10 @@ Object.assign(window.AudioPlayer, {
                             <span>+ Playlist</span>
                         </button>
                         <button type="button" class="btn-all-action is-col-edit btn-cat-alb-edit col-edit-only" title="Éditer / Réorganiser cet album">
-                            <span>✏️ Éditer</span>
+                            <span>${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""} Éditer</span>
                         </button>
                         <button type="button" class="btn-all-action is-col-delete btn-cat-alb-delete col-edit-only" title="Supprimer cet album">
-                            <span>🗑️ Supprimer</span>
+                            <span>${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""} Supprimer</span>
                         </button>
                     </div>
                 </div>
@@ -474,8 +474,8 @@ Object.assign(window.AudioPlayer, {
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
                         </button>
-                        <button type="button" class="btn-track-action col-edit-btn btn-dense-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
-                        <button type="button" class="btn-track-action col-delete-btn btn-dense-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
+                        <button type="button" class="btn-track-action col-edit-btn btn-dense-edit col-edit-only" title="Renommer / déplacer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""}</button>
+                        <button type="button" class="btn-track-action col-delete-btn btn-dense-delete col-edit-only" title="Supprimer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""}</button>
                     </div>
                     <span class="dense-track-format">${escapeHtml(this.formatTrackBadge(trk))}</span>
                     <span class="dense-track-dur">${escapeHtml(trk.duration || "--:--")}</span>
@@ -604,7 +604,7 @@ Object.assign(window.AudioPlayer, {
         // Conserver STRICTEMENT les options de lecture de l'utilisateur (isShuffle et repeatMode)
         const currentTargetTrack = allTracks[targetIdx];
         this.currentAlbum = {
-            title: "🌍 Toute la Collection",
+            title: "Toute la Collection",
             artist: `${catalogAlbums.length} albums • ${allTracks.length} pistes`,
             year: "",
             genre: "Collection",
@@ -959,7 +959,7 @@ Object.assign(window.AudioPlayer, {
         if (albums.length === 0) {
             container.innerHTML = `
                 <div class="empty-state" style="padding: 40px 20px; text-align: center;">
-                    <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">💿</div>
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("albums", 40) : ""}</div>
                     <h4>Aucun album trouvé</h4>
                     <p class="text-muted" style="font-size: 0.88rem;">Aucun morceau disponible dans cette source.</p>
                 </div>
@@ -972,7 +972,7 @@ Object.assign(window.AudioPlayer, {
         const bannerHtml = `
             <div class="player-all-catalog-banner">
                 <div class="player-all-catalog-info">
-                    <span class="player-all-catalog-icon">🌐</span>
+                    <span class="player-all-catalog-icon ui-icon">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("globe", 18) : ""}</span>
                     <div class="player-all-catalog-texts">
                         <span class="player-all-catalog-title">Catalogue Intégral</span>
                         <span class="player-all-catalog-sub">${totalTracks} titres • ${albums.length} album${albums.length > 1 ? "s" : ""}</span>
@@ -1066,7 +1066,7 @@ Object.assign(window.AudioPlayer, {
         if (matches.length === 0) {
             container.innerHTML = `
                 <div class="empty-state" style="padding: 40px 20px; text-align: center;">
-                    <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">🔍</div>
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("search", 40) : ""}</div>
                     <h4>Aucun titre trouvé</h4>
                     <p class="text-muted" style="font-size: 0.88rem;">Aucun morceau ne correspond à « <strong>${escapeHtml(query)}</strong> ».</p>
                 </div>
@@ -1143,7 +1143,7 @@ Object.assign(window.AudioPlayer, {
         const searchBannerHtml = `
             <div class="player-all-catalog-banner">
                 <div class="player-all-catalog-info">
-                    <span class="player-all-catalog-icon">🔍</span>
+                    <span class="player-all-catalog-icon ui-icon">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("search", 18) : ""}</span>
                     <div class="player-all-catalog-texts">
                         <span class="player-all-catalog-title">${matches.length} titre${matches.length > 1 ? "s" : ""} trouvé${matches.length > 1 ? "s" : ""}</span>
                         <span class="player-all-catalog-sub">Recherche : « ${escapeHtml(query)} »</span>

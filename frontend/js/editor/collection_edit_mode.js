@@ -92,7 +92,7 @@ const CollectionEditMode = {
         document.body.classList.add("collection-edit-mode-active");
         this.updateUI();
         if (notify && typeof showToast === "function") {
-            showToast("✏️ Mode Édition activé : vous pouvez renommer, réorganiser ou supprimer.", "warning", 3500);
+            showToast("Mode Édition activé : vous pouvez renommer, réorganiser ou supprimer.", "warning", 3500);
         }
         return true;
     },
@@ -298,7 +298,7 @@ const CollectionEditMode = {
 
             const label = permanent ? "supprimé définitivement" : "déplacé dans la Corbeille Windows";
             if (typeof showToast === "function") {
-                showToast(`🗑️ « ${name || info.name} » ${label}.`, "success");
+                showToast(`« ${name || info.name} » ${label}.`, "success");
             }
             return true;
         } catch (err) {
@@ -327,14 +327,14 @@ const CollectionEditMode = {
             const btnConfirm = document.getElementById("col-del-confirm-btn");
 
             const typeMap = {
-                album: { label: "Album", icon: "💿", title: "Supprimer cet album" },
-                track: { label: "Titre audio", icon: "🎵", title: "Supprimer ce titre" },
-                artist: { label: "Artiste complet", icon: "🎤", title: "Supprimer cet artiste" },
-                video: { label: "Vidéo / Concert", icon: "🎬", title: "Supprimer cette vidéo" }
+                album: { label: "Album", icon: "albums", title: "Supprimer cet album" },
+                track: { label: "Titre audio", icon: "music", title: "Supprimer ce titre" },
+                artist: { label: "Artiste complet", icon: "artists", title: "Supprimer cet artiste" },
+                video: { label: "Vidéo / Concert", icon: "clips", title: "Supprimer cette vidéo" }
             };
             const meta = typeMap[info.type] || typeMap.album;
             if (titleEl) titleEl.textContent = meta.title;
-            if (iconEl) iconEl.textContent = meta.icon;
+            if (iconEl) iconEl.innerHTML = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(meta.icon, 18) : "";
             if (nameEl) nameEl.textContent = displayName || info.name || "Élément";
             if (typeBadge) typeBadge.textContent = meta.label;
             if (pathEl) pathEl.textContent = info.path || "—";
@@ -359,7 +359,7 @@ const CollectionEditMode = {
             if (cascadeEl) {
                 if (warnings.length > 0) {
                     cascadeEl.style.display = "block";
-                    cascadeEl.textContent = "⚠️ " + warnings.join(" ");
+                    cascadeEl.textContent = warnings.join(" ");
                 } else {
                     cascadeEl.style.display = "none";
                 }
@@ -509,7 +509,7 @@ const CollectionEditMode = {
         const libRoot = this._getLibraryRootDisplay();
 
         this._showEditModal({
-            title: `✏️ Renommer l'artiste « ${artistName} »`,
+            title: `Renommer l'artiste « ${artistName} »`,
             compact: true,
             formHtml: `
                 <div class="col-edit-field full-width">
@@ -524,7 +524,7 @@ const CollectionEditMode = {
                     const v = this._sanitizePreviewSegment(inp.value);
                     previewEl.style.display = "block";
                     previewEl.classList.toggle("is-moving", v !== artistName);
-                    previewEl.textContent = `📁 Dossier cible : ${libRoot}\\${v}\\<Albums>`;
+                    previewEl.textContent = `Dossier cible : ${libRoot}\\${v}\\<Albums>`;
                 };
                 if (inp) {
                     inp.addEventListener("input", updatePrev);
@@ -589,7 +589,7 @@ const CollectionEditMode = {
         const isUnclassified = genreName.toLowerCase() === "non classé" || genreName.toLowerCase() === "unclassified";
 
         this._showEditModal({
-            title: isUnclassified ? "🏷️ Attribuer un genre aux albums non classés" : `🏷️ Renommer le genre « ${genreName} »`,
+            title: isUnclassified ? "Attribuer un genre aux albums non classés" : `Renommer le genre « ${genreName} »`,
             compact: true,
             formHtml: `
                 <div class="col-edit-field full-width">
@@ -661,14 +661,14 @@ const CollectionEditMode = {
             if (!listEl) return;
             listEl.innerHTML = workingTracks.map((t, i) => `
                 <div class="col-edit-track-row" draggable="true" data-idx="${i}">
-                    <span class="col-edit-drag-handle" title="Glisser pour réorganiser">☰</span>
+                    <span class="col-edit-drag-handle" title="Glisser pour réorganiser">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("queue", 13) : ""}</span>
                     <input type="text" class="col-edit-trk-num" value="${String(i + 1).padStart(2, "0")}" readonly title="Position de piste">
                     <input type="text" class="col-edit-trk-title" data-idx="${i}" value="${escapeHtml(t.title)}" placeholder="Titre">
                     <input type="text" class="col-edit-trk-artist" data-idx="${i}" list="col-edit-artists-datalist" value="${escapeHtml(t.artist)}" placeholder="Artiste">
                     <div class="col-edit-row-btns">
                         <button type="button" class="btn-row-up" data-idx="${i}" title="Monter" ${i === 0 ? "disabled" : ""}>▲</button>
                         <button type="button" class="btn-row-down" data-idx="${i}" title="Descendre" ${i === workingTracks.length - 1 ? "disabled" : ""}>▼</button>
-                        <button type="button" class="btn-row-del is-del" data-idx="${i}" title="Supprimer ce titre">🗑</button>
+                        <button type="button" class="btn-row-del is-del" data-idx="${i}" title="Supprimer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""}</button>
                     </div>
                 </div>
             `).join("");
@@ -762,7 +762,7 @@ const CollectionEditMode = {
         };
 
         this._showEditModal({
-            title: `✏️ Éditer & Réorganiser « ${info.album_name || "Album"} »`,
+            title: `Éditer & Réorganiser « ${info.album_name || "Album"} »`,
             compact: false,
             tracksSectionVisible: true,
             formHtml: `
@@ -785,11 +785,11 @@ const CollectionEditMode = {
                 <div class="col-edit-field full-width">
                     <label for="col-edit-alb-type">Type de dossier</label>
                     <select id="col-edit-alb-type">
-                        <option value="album" ${curType === "album" ? "selected" : ""}>💿 Album Studio</option>
-                        <option value="single" ${curType === "single" ? "selected" : ""}>🎵 Single / EP</option>
-                        <option value="rip" ${curType === "rip" ? "selected" : ""}>📻 Rip / Divers</option>
-                        <option value="playlist" ${curType === "playlist" ? "selected" : ""}>📑 Playlist (suffixe [Playlist] conservé)</option>
-                        <option value="auto" ${!info.manual_type ? "selected" : ""}>✨ Automatique</option>
+                        <option value="album" ${curType === "album" ? "selected" : ""}>Album Studio</option>
+                        <option value="single" ${curType === "single" ? "selected" : ""}>Single / EP</option>
+                        <option value="rip" ${curType === "rip" ? "selected" : ""}>Rip / Divers</option>
+                        <option value="playlist" ${curType === "playlist" ? "selected" : ""}>Playlist (suffixe [Playlist] conservé)</option>
+                        <option value="auto" ${!info.manual_type ? "selected" : ""}>Automatique</option>
                     </select>
                 </div>
             `,
@@ -813,8 +813,8 @@ const CollectionEditMode = {
                     previewEl.style.display = "block";
                     previewEl.classList.toggle("is-moving", moving);
                     previewEl.textContent = moving
-                        ? `📦 Déplacement / Renommage : ${nextPath}`
-                        : `📁 Dossier : ${nextPath}`;
+                        ? `Déplacement / Renommage : ${nextPath}`
+                        : `Dossier : ${nextPath}`;
                 };
 
                 if (tInp) tInp.addEventListener("input", updatePrev);
@@ -929,7 +929,7 @@ const CollectionEditMode = {
         const curGenre = trackObj.genre || (albumObj && albumObj.genre) || "";
 
         this._showEditModal({
-            title: `✏️ Éditer / Déplacer le titre « ${curTitle} »`,
+            title: `Éditer / Déplacer le titre « ${curTitle} »`,
             compact: true,
             tracksSectionVisible: false,
             formHtml: `
@@ -984,8 +984,8 @@ const CollectionEditMode = {
                     previewEl.style.display = "block";
                     previewEl.classList.toggle("is-moving", movingAlbum);
                     previewEl.textContent = movingAlbum
-                        ? `📦 Déplacement vers : ${target}`
-                        : `🎵 Fichier cible : ${target}`;
+                        ? `Déplacement vers : ${target}`
+                        : `Fichier cible : ${target}`;
                 };
 
                 [tInp, aaInp, albInp, numInp].forEach(el => {

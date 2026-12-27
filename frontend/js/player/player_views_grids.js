@@ -42,16 +42,16 @@ Object.assign(window.AudioPlayer, {
     getAlbumTypeBadgeInfo(type) {
         switch (type) {
             case "single":
-                return { label: "SINGLE", class: "badge-single", emoji: "⚡", title: "Singles & EPs" };
+                return { label: "SINGLE", class: "badge-single", emoji: "", title: "Singles & EPs" };
             case "rip":
-                return { label: "RIP AUDIO", class: "badge-rip", emoji: "🎙️", title: "Rips Audio vidéo" };
+                return { label: "RIP AUDIO", class: "badge-rip", emoji: "", title: "Rips Audio vidéo" };
             case "playlist":
-                return { label: "LISTE", class: "badge-playlist", emoji: "📑", title: "Listes de lecture importées" };
+                return { label: "LISTE", class: "badge-playlist", emoji: "", title: "Listes de lecture importées" };
             case "concert":
-                return { label: "CONCERT", class: "badge-concert", emoji: "🎸", title: "Concerts & Lives" };
+                return { label: "CONCERT", class: "badge-concert", emoji: "", title: "Concerts & Lives" };
             case "album":
             default:
-                return { label: "ALBUM", class: "badge-album", emoji: "💿", title: "Albums officiels" };
+                return { label: "ALBUM", class: "badge-album", emoji: "", title: "Albums officiels" };
         }
     },
 
@@ -89,10 +89,10 @@ Object.assign(window.AudioPlayer, {
 
         const iconFor = (name, fallback) => (typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(name, 13) : fallback);
         const typesConfig = [
-            { type: "album", label: "Albums", icon: iconFor("albums", "💿"), count: counts.album },
-            { type: "single", label: "Singles", icon: iconFor("single", "⚡"), count: counts.single },
-            { type: "rip", label: "Rips", icon: iconFor("rip", "🎙️"), count: counts.rip },
-            { type: "playlist", label: "Listes", icon: iconFor("playlists", "📑"), count: counts.playlist }
+            { type: "album", label: "Albums", icon: iconFor("albums", ""), count: counts.album },
+            { type: "single", label: "Singles", icon: iconFor("single", ""), count: counts.single },
+            { type: "rip", label: "Rips", icon: iconFor("rip", ""), count: counts.rip },
+            { type: "playlist", label: "Listes", icon: iconFor("playlists", ""), count: counts.playlist }
         ];
 
         let html = `
@@ -457,7 +457,7 @@ Object.assign(window.AudioPlayer, {
 
             grid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
-                    <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">💿</div>
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("albums", 40) : ""}</div>
                     <h4 style="margin-bottom: 6px;">Aucun album trouvé</h4>
                     <p class="text-muted" style="font-size: 0.88rem; max-width: 520px; margin: 0 auto 16px auto;">
                         ${this.searchFilter ? `Aucun album ne correspond à « ${escapeHtml(this.searchFilter)} »` : (isFreshNoLib ? "Votre collection musicale n'est pas encore configurée dans les Paramètres et votre dossier temporaire ne contient aucun téléchargement pour le moment." : "Aucun album disponible dans cette source.")}
@@ -466,11 +466,11 @@ Object.assign(window.AudioPlayer, {
                         <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;">
                             <button type="button" class="btn btn-primary" onclick="switchTab('tab-settings')">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="vertical-align: middle; margin-right: 4px;"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
-                                ⚙️ Configurer ma Collection
+                                ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("settings", 14) : ""} Configurer ma Collection
                             </button>
                             <button type="button" class="btn btn-secondary" onclick="switchTab('tab-search')">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" style="vertical-align: middle; margin-right: 4px;"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
-                                🔍 Rechercher & Télécharger
+                                ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("search", 14) : ""} Rechercher & Télécharger
                             </button>
                         </div>
                     ` : ""}
@@ -777,7 +777,7 @@ Object.assign(window.AudioPlayer, {
         this.updateDetailContextBar();
 
         const firstFormat = (rawTracks[0] && (rawTracks[0].format || (rawTracks[0].filepath && rawTracks[0].filepath.split('.').pop()))) || "M4A";
-        const yearStr = effectiveYear ? `📅 ${escapeHtml(String(effectiveYear))} • ` : "";
+        const yearStr = effectiveYear ? `${escapeHtml(String(effectiveYear))} • ` : "";
         const tracksCountStr = `${rawTracks.length} titre${rawTracks.length > 1 ? "s" : ""}`;
         const isPlayingThisAlbum = this.isAlbumCurrentlyActive(albumPath);
 
@@ -832,8 +832,8 @@ Object.assign(window.AudioPlayer, {
                         </button>
                         <button type="button" class="btn-track-action col-order-btn btn-detail-trk-up col-edit-only" title="Monter cette piste" ${trkIdx === 0 ? "disabled" : ""}>▲</button>
                         <button type="button" class="btn-track-action col-order-btn btn-detail-trk-down col-edit-only" title="Descendre cette piste" ${trkIdx === rawTracks.length - 1 ? "disabled" : ""}>▼</button>
-                        <button type="button" class="btn-track-action col-edit-btn btn-detail-trk-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
-                        <button type="button" class="btn-track-action col-delete-btn btn-detail-trk-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
+                        <button type="button" class="btn-track-action col-edit-btn btn-detail-trk-edit col-edit-only" title="Renommer / déplacer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""}</button>
+                        <button type="button" class="btn-track-action col-delete-btn btn-detail-trk-delete col-edit-only" title="Supprimer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""}</button>
                     </div>
                     <span class="dense-track-format">${escapeHtml(this.formatTrackBadge(trk))}</span>
                     <span class="player-track-item-dur">${escapeHtml(trk.duration || "--:--")}</span>
@@ -891,13 +891,13 @@ Object.assign(window.AudioPlayer, {
                             </button>
                             <button type="button" class="btn-all-action btn-detail-alb-playlist" title="Ajouter tout cet album à une playlist">
                                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
-                                <span>➕ Playlist</span>
+                                <span>${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("plus", 13) : ""} Playlist</span>
                             </button>
                             <button type="button" class="btn-all-action is-col-edit btn-detail-alb-edit col-edit-only" title="Éditer et réorganiser cet album">
-                                <span>✏️ Éditer / Réorganiser</span>
+                                <span>${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""} Éditer / Réorganiser</span>
                             </button>
                             <button type="button" class="btn-all-action is-col-delete btn-detail-alb-delete col-edit-only" title="Supprimer cet album du disque">
-                                <span>🗑️ Supprimer</span>
+                                <span>${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""} Supprimer</span>
                             </button>
                         </div>
                     </div>
@@ -1193,7 +1193,7 @@ Object.assign(window.AudioPlayer, {
         if (artists.length === 0) {
             grid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
-                    <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">🎤</div>
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("artists", 40) : ""}</div>
                     <h4 style="margin-bottom: 6px;">Aucun artiste trouvé</h4>
                     <p class="text-muted" style="font-size: 0.85rem;">Aucun artiste ne correspond aux critères.</p>
                 </div>
@@ -1201,7 +1201,7 @@ Object.assign(window.AudioPlayer, {
             return;
         }
 
-        const editIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 13)) || "✎";
+        const editIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 13)) || "";
         const trashIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 13)) || "✕";
 
         const htmlParts = [];
@@ -1354,7 +1354,7 @@ Object.assign(window.AudioPlayer, {
         if (genres.length === 0) {
             grid.innerHTML = `
                 <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
-                    <div style="font-size: 2.5rem; opacity: 0.5; margin-bottom: 8px;">🏷️</div>
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("genres", 40) : ""}</div>
                     <h4 style="margin-bottom: 6px;">Aucun genre trouvé</h4>
                     <p class="text-muted" style="font-size: 0.85rem;">Aucun genre disponible.</p>
                 </div>
@@ -1364,7 +1364,7 @@ Object.assign(window.AudioPlayer, {
 
         const genreFallbackIcon = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("genres", 20))
             || `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L3 13V4a1 1 0 0 1 1-1h9l7.59 7.59a2 2 0 0 1 0 2.82z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg>`;
-        const editIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 13)) || "✎";
+        const editIconSvg = (typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 13)) || "";
 
         const htmlParts = [];
         genres.forEach(g => {

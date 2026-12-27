@@ -314,7 +314,7 @@ function renderGenreBatchTable() {
             <td>
                 <div style="font-weight: 600; color: var(--text-main); display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
                     <span>${escapeHtml(alb.title || "Sans titre")}</span>
-                    ${alb.album_type === "playlist" ? `<span class="badge badge-secondary" style="font-size: 0.70rem; padding: 1px 5px;">📋 Playlist</span>` : ""}
+                    ${alb.album_type === "playlist" ? `<span class="badge badge-secondary" style="font-size: 0.70rem; padding: 1px 5px;">Playlist</span>` : ""}
                 </div>
                 <div style="font-size: 0.75rem; color: var(--text-muted); font-family: var(--font-mono);">${alb.tracks_count ? `${alb.tracks_count} pistes` : ""}</div>
             </td>
@@ -324,7 +324,7 @@ function renderGenreBatchTable() {
             <td class="col-year" style="text-align: center; white-space: nowrap;">
                 <div class="year-quick-unit-wrap">
                     <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" class="year-quick-input" placeholder="AAAA" value="${escapeHtml(curYear)}" data-album-path="${escapeHtml(alb.path)}" title="Corriger l'année de sortie (Appuyez sur Entrée ou cliquez ✓ pour valider)">
-                    <button type="button" class="btn-year-magic-detect" data-album-path="${escapeHtml(alb.path)}" title="⚡ Détecter l'année officielle (MusicBrainz / iTunes)">⚡</button>
+                    <button type="button" class="btn-year-magic-detect" data-album-path="${escapeHtml(alb.path)}" title="Détecter l'année officielle (MusicBrainz / iTunes)">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("single", 13) : ""}</button>
                     <button type="button" class="btn-year-quick-save" title="Enregistrer l'année">✓</button>
                 </div>
             </td>
@@ -389,7 +389,7 @@ function renderGenreBatchTable() {
                     setTimeout(() => quickYearInput.classList.remove("updated-highlight"), 1500);
                 }
                 if (isMagic) {
-                    showToast(`⚡ Année officielle ${cleanY} détectée et enregistrée pour "${alb.title || 'album'}" !`, "success");
+                    showToast(`Année officielle ${cleanY} détectée et enregistrée pour "${alb.title || 'album'}" !`, "success");
                 } else {
                     showToast(`Année ${cleanY} enregistrée pour "${alb.title || 'album'}"`, "success");
                 }
@@ -422,7 +422,7 @@ function renderGenreBatchTable() {
             magicYearBtn.addEventListener("click", async (e) => {
                 e.stopPropagation();
                 magicYearBtn.disabled = true;
-                magicYearBtn.textContent = "⏳";
+                magicYearBtn.innerHTML = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : "...";
                 try {
                     const res = await fetch("/api/album/detect-year", {
                         method: "POST",
@@ -442,7 +442,7 @@ function renderGenreBatchTable() {
                     showToast(`Détection : ${err.message}`, "warning");
                 } finally {
                     magicYearBtn.disabled = false;
-                    magicYearBtn.textContent = "⚡";
+                    magicYearBtn.innerHTML = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("single", 13) : "";
                 }
             });
         }
@@ -640,7 +640,7 @@ async function batchDetectOfficialYears() {
     const detectBtn = document.getElementById("batch-detect-years-btn");
     if (detectBtn) {
         detectBtn.disabled = true;
-        detectBtn.textContent = `⚡ Détection (0/${paths.length})...`;
+        detectBtn.textContent = `Détection (0/${paths.length})...`;
     }
 
     let successCount = 0;
@@ -651,7 +651,7 @@ async function batchDetectOfficialYears() {
             if (!alb) continue;
 
             if (detectBtn) {
-                detectBtn.textContent = `⚡ Détection (${i + 1}/${paths.length})...`;
+                detectBtn.textContent = `Détection (${i + 1}/${paths.length})...`;
             }
 
             try {
@@ -679,7 +679,7 @@ async function batchDetectOfficialYears() {
             if (window.AudioPlayer && typeof window.AudioPlayer.invalidateAlbumCache === "function") {
                 window.AudioPlayer.invalidateAlbumCache();
             }
-            showToast(`⚡ Années officielles détectées et appliquées avec succès pour ${successCount}/${paths.length} album(s) !`, "success");
+            showToast(`Années officielles détectées et appliquées avec succès pour ${successCount}/${paths.length} album(s) !`, "success");
             renderGenreBatchTable();
         } else {
             showToast("Aucune année officielle n'a pu être détectée pour la sélection.", "info");
@@ -689,7 +689,7 @@ async function batchDetectOfficialYears() {
     } finally {
         if (detectBtn) {
             detectBtn.disabled = false;
-            detectBtn.textContent = `⚡ Années officielles (${window.genreBatchSelectedPaths.size})`;
+            detectBtn.textContent = `Années officielles (${window.genreBatchSelectedPaths.size})`;
         }
         updateGenreBatchSelectionUI();
     }

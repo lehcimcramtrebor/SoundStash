@@ -621,7 +621,7 @@ function setupSearch() {
                 btnEl.dataset.confirmOverride = "true";
                 btnEl.dataset.savedHtml = btnEl.innerHTML;
                 btnEl.classList.add("btn-confirm-override");
-                btnEl.innerHTML = `⚠️ Télécharger quand même ?`;
+                btnEl.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 13) : ""} Télécharger quand même ?`;
 
                 if (btnEl._overrideTimer) clearTimeout(btnEl._overrideTimer);
                 btnEl._overrideTimer = setTimeout(() => {
@@ -705,13 +705,13 @@ function setupSearch() {
                 btn.disabled = true;
                 btn.classList.add("btn-dl-state-disabled");
                 btn.title = "Déjà en cours de téléchargement";
-                btn.innerHTML = `<span class="spinner-border spinner-border-sm" role="status" style="width: 12px; height: 12px; border-width: 2px; margin-right: 4px; display: inline-block;"></span>⚡ En cours`;
+                btn.innerHTML = `<span class="spinner-border spinner-border-sm" role="status" style="width: 12px; height: 12px; border-width: 2px; margin-right: 4px; display: inline-block;"></span>En cours`;
             } else if (item.status === "queued") {
                 resetConfirmOverrideState(btn);
                 btn.disabled = true;
                 btn.classList.add("btn-dl-state-disabled");
                 btn.title = "Déjà présent dans la file d'attente";
-                btn.innerHTML = `⏳ En file`;
+                btn.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : ""} En file`;
             } else {
                 btn.disabled = false;
                 btn.classList.remove("btn-dl-state-disabled");
@@ -1598,7 +1598,7 @@ function setupSearch() {
             } else {
                 reason = `aux filtres actifs`;
             }
-            emptyMsg.innerHTML = `⚠️ Aucun résultat ne correspond ${reason} parmi les résultats actuellement chargés.<br><span style="font-size: 0.82rem; opacity: 0.8;">Vous pouvez cliquer sur « ➕ Voir plus de résultats » ci-dessous pour en charger davantage, ou sélectionner « Tous ».</span>`;
+            emptyMsg.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 14) : ""} Aucun résultat ne correspond ${reason} parmi les résultats actuellement chargés.<br><span style="font-size: 0.82rem; opacity: 0.8;">Vous pouvez cliquer sur « Voir plus de résultats » ci-dessous pour en charger davantage, ou sélectionner « Tous ».</span>`;
             resultsGrid.appendChild(emptyMsg);
         }
     }
@@ -2062,7 +2062,7 @@ function setupAlbumPreview() {
                 downloadAllBtn.dataset.confirmOverride = "true";
                 downloadAllBtn.dataset.savedHtml = downloadAllBtn.innerHTML;
                 downloadAllBtn.classList.add("btn-confirm-override");
-                downloadAllBtn.innerHTML = `⚠️ Télécharger quand même ?`;
+                downloadAllBtn.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 13) : ""} Télécharger quand même ?`;
                 if (downloadAllBtn._overrideTimer) clearTimeout(downloadAllBtn._overrideTimer);
                 downloadAllBtn._overrideTimer = setTimeout(() => {
                     resetConfirmOverrideState(downloadAllBtn);
@@ -2074,7 +2074,7 @@ function setupAlbumPreview() {
         }
 
         downloadAllBtn.disabled = true;
-        downloadAllBtn.innerHTML = `⏳ Ajout...`;
+        downloadAllBtn.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : ""} Ajout...`;
 
         try {
             const defaultFormat = currentConfig.default_format || "m4a";
@@ -2112,7 +2112,7 @@ function setupAlbumPreview() {
             if (data.success) {
                 const startedImmediately = (data.queue_count === 0);
                 currentPreviewAlbum.status = startedImmediately ? "downloading" : "queued";
-                currentPreviewAlbum.statusLabel = startedImmediately ? "⚡ En cours" : "⏳ En file";
+                currentPreviewAlbum.statusLabel = startedImmediately ? "En cours" : "En file";
                 currentPreviewAlbum.statusBadgeClass = startedImmediately ? "badge-status-downloading" : "badge-status-queued";
                 if (typeof window.updateCardStatusBadge === "function") {
                     window.updateCardStatusBadge(currentPreviewAlbum);
@@ -2206,12 +2206,12 @@ async function openAlbumPreview(album) {
         if (album.status === "downloading") {
             downloadAllBtn.disabled = true;
             downloadAllBtn.classList.add("btn-dl-state-disabled");
-            btnLabel = "⚡ En cours de téléchargement";
+            btnLabel = "En cours de téléchargement";
             downloadAllBtn.title = "Déjà en cours de téléchargement";
         } else if (album.status === "queued") {
             downloadAllBtn.disabled = true;
             downloadAllBtn.classList.add("btn-dl-state-disabled");
-            btnLabel = "⏳ Déjà dans la file d'attente";
+            btnLabel = "Déjà dans la file d'attente";
             downloadAllBtn.title = "Déjà présent dans la file d'attente";
         } else {
             downloadAllBtn.disabled = false;
@@ -2235,7 +2235,7 @@ async function openAlbumPreview(album) {
     typeBadge.className = `search-type-badge ${badgeClass}`;
 
     availBadge.className = "availability-badge";
-    availBadge.textContent = "⏳ Analyse des pistes en cours...";
+    availBadge.textContent = "Analyse des pistes en cours...";
     tracksList.innerHTML = "";
     tracksLoading.style.display = "flex";
 
@@ -2251,7 +2251,7 @@ async function openAlbumPreview(album) {
 
         if (!data.success || !data.tracks) {
             availBadge.className = "availability-badge badge-has-missing";
-            availBadge.textContent = "⚠️ Impossible d'analyser la liste des pistes";
+            availBadge.textContent = "Impossible d'analyser la liste des pistes";
             tracksList.innerHTML = `<div class="text-muted text-center" style="padding: 20px;">Détails non disponibles pour cette source.</div>`;
             return;
         }
@@ -2318,16 +2318,16 @@ async function openAlbumPreview(album) {
             matchBadges.push(`<span style="color: #10b981; font-weight: 600;">✓ ${data.owned_tracks_count} possédée${data.owned_tracks_count > 1 ? 's' : ''}</span>`);
         }
         if (data.diff_duration_tracks_count && data.diff_duration_tracks_count > 0) {
-            matchBadges.push(`<span style="color: #f59e0b; font-weight: 600;">⏱️ ${data.diff_duration_tracks_count} autre${data.diff_duration_tracks_count > 1 ? 's' : ''} durée${data.diff_duration_tracks_count > 1 ? 's' : ''}</span>`);
+            matchBadges.push(`<span style="color: #f59e0b; font-weight: 600;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 12) : ""} ${data.diff_duration_tracks_count} autre${data.diff_duration_tracks_count > 1 ? 's' : ''} durée${data.diff_duration_tracks_count > 1 ? 's' : ''}</span>`);
         }
         if (data.diff_version_tracks_count && data.diff_version_tracks_count > 0) {
-            matchBadges.push(`<span style="color: #a855f7; font-weight: 600;">🔀 ${data.diff_version_tracks_count} autre${data.diff_version_tracks_count > 1 ? 's' : ''} version${data.diff_version_tracks_count > 1 ? 's' : ''}</span>`);
+            matchBadges.push(`<span style="color: #a855f7; font-weight: 600;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("shuffle", 12) : ""} ${data.diff_version_tracks_count} autre${data.diff_version_tracks_count > 1 ? 's' : ''} version${data.diff_version_tracks_count > 1 ? 's' : ''}</span>`);
         }
         if (data.suspicious_artist_tracks_count && data.suspicious_artist_tracks_count > 0) {
-            matchBadges.push(`<span style="color: #06b6d4; font-weight: 600;">🔍 ${data.suspicious_artist_tracks_count} autre${data.suspicious_artist_tracks_count > 1 ? 's' : ''} artiste${data.suspicious_artist_tracks_count > 1 ? 's' : ''} ?</span>`);
+            matchBadges.push(`<span style="color: #06b6d4; font-weight: 600;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("search", 12) : ""} ${data.suspicious_artist_tracks_count} autre${data.suspicious_artist_tracks_count > 1 ? 's' : ''} artiste${data.suspicious_artist_tracks_count > 1 ? 's' : ''} ?</span>`);
         }
         if (data.missing_for_album_count && data.missing_for_album_count > 0 && data.matched_album_name) {
-            matchBadges.push(`<span style="color: #fbbf24; font-weight: 600;">⭐ Complète "${escapeHtml(data.matched_album_name)}" (${data.missing_for_album_count} manquante${data.missing_for_album_count > 1 ? 's' : ''})</span>`);
+            matchBadges.push(`<span style="color: #fbbf24; font-weight: 600;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("star", 12) : ""} Complète "${escapeHtml(data.matched_album_name)}" (${data.missing_for_album_count} manquante${data.missing_for_album_count > 1 ? 's' : ''})</span>`);
         }
         const ownedBadgeStr = matchBadges.length > 0 ? ` • ${matchBadges.join(" • ")}` : "";
 
@@ -2337,7 +2337,7 @@ async function openAlbumPreview(album) {
         } else {
             availBadge.className = "availability-badge badge-has-missing";
             const missingText = data.missing_count > 1 ? `${data.missing_count} grisées/retirées` : `${data.missing_count} grisée/retirée`;
-            availBadge.innerHTML = `⚠️ ${data.available_tracks} / ${data.total_tracks} pistes disponibles (${missingText})${ownedBadgeStr}`;
+            availBadge.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 13) : ""} ${data.available_tracks} / ${data.total_tracks} pistes disponibles (${missingText})${ownedBadgeStr}`;
         }
 
         // Bouton 'Télécharger les pistes manquantes' si album partiellement possédé
@@ -2468,7 +2468,7 @@ async function openAlbumPreview(album) {
                 const missTooltip = `Cette piste manque à votre album "${escapeHtml(t.missing_album_name || '')}" dans votre collection. Cliquer pour compléter l'album.`;
                 badgeHtml = `
                     <span class="badge-track-completes-album" title="${missTooltip}">
-                        ⭐ Complète votre album
+                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("star", 12) : ""} Complète votre album
                     </span>
                 `;
                 dlTooltip = `Compléter l'album "${escapeHtml(t.missing_album_name || '')}" avec cette piste manquante`;
@@ -2518,7 +2518,7 @@ async function openAlbumPreview(album) {
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                         </button>
                     ` : `
-                        <span class="track-unavailable-badge">⚠️ Grisée</span>
+                        <span class="track-unavailable-badge">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 12) : ""} Grisée</span>
                     `}
                 </div>
             `;
@@ -2587,7 +2587,7 @@ async function openAlbumPreview(album) {
                         if (!confirmed) return;
 
                         dlTrackBtn.disabled = true;
-                        dlTrackBtn.innerHTML = `⏳`;
+                        dlTrackBtn.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : ""}`;
 
                         try {
                             const defaultFormat = currentConfig.default_format || "m4a";

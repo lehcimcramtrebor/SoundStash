@@ -295,7 +295,7 @@ function setupSettings() {
                 showToast(`Indexation vidéo terminée : ${count} clip(s) répertorié(s).`, "success");
                 const vidStatusEl = document.getElementById("video-library-status-text");
                 if (vidStatusEl) {
-                    vidStatusEl.innerHTML = `✅ <strong>${count}</strong> clip(s) vidéo et <strong>${data.total_artists || 0}</strong> artiste(s) actuellement indexés dans le Hub.`;
+                    vidStatusEl.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 14) : ""} <strong>${count}</strong> clip(s) vidéo et <strong>${data.total_artists || 0}</strong> artiste(s) actuellement indexés dans le Hub.`;
                 }
                 if (window.AudioPlayer && typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") {
                     window.AudioPlayer.loadAndRenderVideosCatalog(true);
@@ -432,7 +432,7 @@ function setupAppReset() {
 
         // Confirmation Étape 2/2 (Ultime confirmation)
         const finalConfirm = await showModalConfirm(
-            "⚠️ CONFIRMATION FINALE (Étape 2/2)",
+            "CONFIRMATION FINALE (Étape 2/2)",
             "ACTION DÉFINITIVE ET IRRÉVERSIBLE !\n\nÊtes-vous absolument certain(e) de vouloir tout réinitialiser ? Toutes vos préférences et données de travail non exportées seront immédiatement effacées.\n\nConfirmez-vous la réinitialisation totale ?",
             "RÉINITIALISER TOUT",
             true
@@ -556,7 +556,7 @@ function setupQuickDestButtons() {
                         updateResultAlert.style.background = "rgba(16, 185, 129, 0.2)";
                         updateResultAlert.style.border = "1px solid #10b981";
                         updateResultAlert.style.color = "#6ee7b7";
-                        updateResultAlert.innerHTML = `🎉 <strong>Succès :</strong> yt-dlp a été mis à jour vers <strong>${escapeHtml(data.new_version)}</strong> !`;
+                        updateResultAlert.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 14) : ""} <strong>Succès :</strong> yt-dlp a été mis à jour vers <strong>${escapeHtml(data.new_version)}</strong> !`;
                         showToast(`yt-dlp mis à jour : ${data.new_version}`, "success");
                     } else if (data.success && data.is_up_to_date) {
                         updateResultAlert.style.background = "rgba(59, 130, 246, 0.15)";
@@ -573,7 +573,7 @@ function setupQuickDestButtons() {
                         updateResultAlert.style.background = "rgba(239, 68, 68, 0.2)";
                         updateResultAlert.style.border = "1px solid #ef4444";
                         updateResultAlert.style.color = "#fca5a5";
-                        updateResultAlert.innerHTML = `❌ <strong>Erreur :</strong> ${escapeHtml(data.message || data.output || "Échec de vérification")}`;
+                        updateResultAlert.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 14) : ""} <strong>Erreur :</strong> ${escapeHtml(data.message || data.output || "Échec de vérification")}`;
                         showToast(`Erreur mise à jour yt-dlp`, "error");
                     }
                 }
@@ -800,7 +800,7 @@ function setupQuickDestButtons() {
         _autoRefreshPromise = (async () => {
             if (!isStartup && typeof showToast === "function") {
                 showToast(
-                    ytTk("ytAuth.toastAutoRefreshStart", null, "⏳ Session YouTube expirée : renouvellement automatique en cours..."),
+                    ytTk("ytAuth.toastAutoRefreshStart", null, "Session YouTube expirée : renouvellement automatique en cours..."),
                     "info",
                     3500
                 );
@@ -844,7 +844,7 @@ function setupQuickDestButtons() {
                     await notifyBackendCookieRefreshResult(false, "still_expired");
                     if (typeof showToast === "function") {
                         showToast(
-                            ytTk("ytAuth.toastAutoRefreshFailed", null, "⚠️ Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
+                            ytTk("ytAuth.toastAutoRefreshFailed", null, "Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
                             "warning",
                             6000
                         );
@@ -860,7 +860,7 @@ function setupQuickDestButtons() {
                 await notifyBackendCookieRefreshResult(false, failReason);
                 if (typeof showToast === "function") {
                     showToast(
-                        ytTk("ytAuth.toastAutoRefreshFailed", null, "⚠️ Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
+                        ytTk("ytAuth.toastAutoRefreshFailed", null, "Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
                         "warning",
                         6000
                     );
@@ -873,7 +873,7 @@ function setupQuickDestButtons() {
                 await notifyBackendCookieRefreshResult(false, (err && err.message) || "refresh_error");
                 if (typeof showToast === "function") {
                     showToast(
-                        ytTk("ytAuth.toastAutoRefreshFailed", null, "⚠️ Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
+                        ytTk("ytAuth.toastAutoRefreshFailed", null, "Renouvellement automatique impossible : cliquez sur « Se connecter à YouTube » dans Paramètres → Système."),
                         "warning",
                         6000
                     );
@@ -1079,11 +1079,11 @@ function updateSessionBadgesUI(status, data = {}) {
             badge.style.background = "rgba(245, 158, 11, 0.15)";
             badge.style.color = "#f59e0b";
             badge.style.borderColor = "rgba(245, 158, 11, 0.4)";
-            badge.textContent = "⏳ Vérification session...";
+            badge.textContent = "Vérification session...";
             badge.title = "Vérification en direct de la validité de la session auprès des serveurs YouTube...";
         }
         if (details) {
-            details.innerHTML = `⏳ Vérification de la session auprès des serveurs YouTube en cours...`;
+            details.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 14) : ""} Vérification de la session auprès des serveurs YouTube en cours...`;
         }
         if (searchBadge) {
             searchBadge.className = "badge badge-idle";
@@ -1105,7 +1105,7 @@ function updateSessionBadgesUI(status, data = {}) {
             badge.style.background = "";
             badge.style.color = "";
             badge.style.borderColor = "";
-            badge.innerHTML = `🟢 Session YouTube active & connectée`;
+            badge.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 14) : ""} Session YouTube active & connectée`;
             badge.title = `Fichier : ${data.path || "cookies.txt"}`;
         }
         if (details) {
@@ -1113,7 +1113,7 @@ function updateSessionBadgesUI(status, data = {}) {
             const checkedText = (data.verification && data.verification.checked_at)
                 ? ` • Vérifié en direct le ${data.verification.checked_at}`
                 : "";
-            details.innerHTML = `✅ Fichier <code>cookies.txt</code> actif (${data.formatted_size || ""})${modText}${checkedText}. Vos identifiants Google/YouTube sont acceptés en direct par YouTube. Vos téléchargements sont signés et protégés.`;
+            details.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 14) : ""} Fichier <code>cookies.txt</code> actif (${data.formatted_size || ""})${modText}${checkedText}. Vos identifiants Google/YouTube sont acceptés en direct par YouTube. Vos téléchargements sont signés et protégés.`;
         }
         if (searchBadge) {
             searchBadge.className = "badge badge-success";
@@ -1135,14 +1135,14 @@ function updateSessionBadgesUI(status, data = {}) {
             badge.style.background = "rgba(245, 158, 11, 0.20)";
             badge.style.color = "#f59e0b";
             badge.style.borderColor = "rgba(245, 158, 11, 0.5)";
-            badge.innerHTML = `⚠️ Session expirée (À renouveler)`;
+            badge.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 14) : ""} Session expirée (À renouveler)`;
             badge.title = "La session a été révoquée par Google ou a expiré.";
         }
         if (details) {
             const checkedText = (data.verification && data.verification.checked_at)
                 ? ` (testé en direct le ${data.verification.checked_at})`
                 : "";
-            details.innerHTML = `⚠️ <strong style="color: #f59e0b;">Session expirée ou révoquée par Google</strong>${checkedText} : vos cookies ne sont plus acceptés par YouTube (suite à un changement de mot de passe ou à expiration). Vos téléchargements risquent d'échouer. Veuillez réimporter un nouveau fichier <code>cookies.txt</code> ci-dessus.`;
+            details.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 14) : ""} <strong style="color: #f59e0b;">Session expirée ou révoquée par Google</strong>${checkedText} : vos cookies ne sont plus acceptés par YouTube (suite à un changement de mot de passe ou à expiration). Vos téléchargements risquent d'échouer. Veuillez réimporter un nouveau fichier <code>cookies.txt</code> ci-dessus.`;
         }
         if (searchBadge) {
             searchBadge.className = "badge badge-warning";
@@ -1151,7 +1151,7 @@ function updateSessionBadgesUI(status, data = {}) {
             searchBadge.style.borderColor = "rgba(245, 158, 11, 0.5)";
             searchBadge.innerHTML = `
                 <span class="session-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #f59e0b; display: inline-block; box-shadow: 0 0 8px #f59e0b;"></span>
-                <span class="session-text" style="font-weight: 700;">⚠️ Session expirée</span>
+                <span class="session-text" style="font-weight: 700;">Session expirée</span>
             `;
             searchBadge.title = `Session YouTube expirée ou mot de passe changé ! Cliquez pour importer votre nouveau cookies.txt dans les Paramètres.`;
         }
@@ -1305,7 +1305,7 @@ async function verifyCookiesSession(isManual = false, showModalOnExpired = false
             localStorage.setItem("soundstash_yt_session_status", "valid");
             updateSessionBadgesUI("valid", statusData);
             if (isManual && typeof showToast === "function") {
-                showToast("✅ Session YouTube 100% valide et connectée !", "success");
+                showToast("Session YouTube 100% valide et connectée !", "success");
             }
         } else if (data.status === "expired") {
             if (!suppressModal) {
@@ -1319,7 +1319,7 @@ async function verifyCookiesSession(isManual = false, showModalOnExpired = false
             if (!suppressModal && (showModalOnExpired || (window.isWorkshopDrawerOpen && !isManual && !window._hasShownExpiredCookiesModal))) {
                 await promptExpiredCookiesModal();
             } else if (!suppressModal && isManual && typeof showToast === "function") {
-                showToast("⚠️ Votre session YouTube (cookies.txt) a expiré. Pensez à la réimporter dans les Paramètres.", "warning");
+                showToast("Votre session YouTube (cookies.txt) a expiré. Pensez à la réimporter dans les Paramètres.", "warning");
             }
         } else if (data.status === "no_cookies" || data.status === "anonymous") {
             window._hasShownExpiredCookiesModal = false;
@@ -1618,7 +1618,7 @@ async function loadConfiguration() {
             const libData = await libRes.json();
             const statusEl = document.getElementById("library-status-text");
             if (statusEl && libData.albums_count > 0) {
-                statusEl.innerHTML = `✅ <strong>${libData.albums_count}</strong> album(s) et <strong>${libData.artists_count}</strong> artiste(s) actuellement indexés.`;
+                statusEl.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 14) : ""} <strong>${libData.albums_count}</strong> album(s) et <strong>${libData.artists_count}</strong> artiste(s) actuellement indexés.`;
             }
         } catch (e) {}
 
@@ -1628,7 +1628,7 @@ async function loadConfiguration() {
             const vidData = await vidRes.json();
             const vidStatusEl = document.getElementById("video-library-status-text");
             if (vidStatusEl && vidData.videos && vidData.videos.length > 0) {
-                vidStatusEl.innerHTML = `✅ <strong>${vidData.total_videos}</strong> clip(s) vidéo et <strong>${vidData.total_artists || 0}</strong> artiste(s) actuellement indexés dans le Hub.`;
+                vidStatusEl.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 14) : ""} <strong>${vidData.total_videos}</strong> clip(s) vidéo et <strong>${vidData.total_artists || 0}</strong> artiste(s) actuellement indexés dans le Hub.`;
             }
         } catch (e) {}
 
@@ -1820,7 +1820,7 @@ async function openGapFinderModal(artistName, browseId = null) {
             dlAllBtn.style.display = "none";
             grid.innerHTML = `
                 <div style="grid-column: 1 / -1; text-align: center; padding: 40px; background: var(--bg-surface-elevated); border-radius: 12px; border: 1px solid var(--border-color);">
-                    <div style="font-size: 2.2rem; margin-bottom: 8px;">🎉</div>
+                    <div class="ui-icon" style="margin-bottom: 8px; color: var(--accent);">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sparkles", 34) : ""}</div>
                     <h4 style="margin: 0 0 6px 0; color: #10b981;">Discographie complète !</h4>
                     <p class="text-muted" style="margin: 0; font-size: 0.88rem;">Tous les albums et singles officiels répertoriés de <strong>${escapeHtml(artistName)}</strong> sont déjà présents dans votre collection ou en cours de traitement.</p>
                 </div>
@@ -1843,7 +1843,7 @@ async function openGapFinderModal(artistName, browseId = null) {
                 </div>
                 <div class="gap-album-action">
                     <button type="button" class="btn btn-sm btn-primary btn-gap-dl" title="Télécharger cet album dans la file d'attente">
-                        📥 Télécharger
+                        Télécharger
                     </button>
                 </div>
             `;
@@ -1851,7 +1851,7 @@ async function openGapFinderModal(artistName, browseId = null) {
             const dlBtn = card.querySelector(".btn-gap-dl");
             dlBtn.addEventListener("click", async () => {
                 dlBtn.disabled = true;
-                dlBtn.textContent = "⏳ Ajout...";
+                dlBtn.textContent = "Ajout...";
                 try {
                     await sendDirectDownload(album.url || album.id, album.title, album.type || "album");
                     dlBtn.textContent = "✓ En file";
@@ -1860,7 +1860,7 @@ async function openGapFinderModal(artistName, browseId = null) {
                     showToast(`« ${album.title} » ajouté à la file !`, "success");
                 } catch (e) {
                     dlBtn.disabled = false;
-                    dlBtn.textContent = "📥 Télécharger";
+                    dlBtn.textContent = "Télécharger";
                     showToast(`Erreur : ${e.message}`, "danger");
                 }
             });
@@ -1940,7 +1940,7 @@ async function openAuditModal() {
             tbody.innerHTML = `
                 <tr>
                     <td colspan="5" style="text-align: center; padding: 30px; color: #10b981;">
-                        🎉 Aucune anomalie détectée ! Votre collection est propre et harmonisée.
+                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 15) : ""} Aucune anomalie détectée ! Votre collection est propre et harmonisée.
                     </td>
                 </tr>
             `;
@@ -2208,14 +2208,14 @@ function handleLocalCoverFile(file, sourceLabel = "Fichier local") {
             track_count: null,
             thumbnail: dataUrl,
             source: isClipboard ? "Presse-papier" : "Fichier local",
-            badge: isClipboard ? "📋 Presse-papier" : "📁 Fichier local",
+            badge: isClipboard ? "Presse-papier" : "Fichier local",
             isLocal: true,
             base64: dataUrl
         };
 
         const localFilterBtn = document.getElementById("cover-filter-local");
         if (localFilterBtn) {
-            localFilterBtn.textContent = isClipboard ? "📋 Presse-papier" : "📁 Fichier local";
+            localFilterBtn.textContent = isClipboard ? "Presse-papier" : "Fichier local";
             localFilterBtn.setAttribute("data-filter", isClipboard ? "Presse-papier" : "Fichier local");
             localFilterBtn.style.display = "inline-block";
         }
@@ -2263,19 +2263,19 @@ function renderCoverCandidates(candidates) {
         let srcLabel = cand.badge || cand.source || "Officiel";
         if (cand.source === "Presse-papier" || (cand.badge && cand.badge.includes("Presse-papier"))) {
             tagClass = "clipboard";
-            srcLabel = "📋 Presse-papier";
+            srcLabel = "Presse-papier";
         } else if (cand.isLocal) {
             tagClass = "local";
-            srcLabel = "📁 Fichier local";
+            srcLabel = "Fichier local";
         } else if (cand.source === "Deezer") {
             tagClass = "deezer";
-            srcLabel = "🎵 Deezer HD";
+            srcLabel = "Deezer HD";
         } else if (cand.source === "YouTube Music") {
             tagClass = "youtube";
             srcLabel = "▶ YouTube Music";
         } else if (cand.source === "Apple Music") {
             tagClass = "apple";
-            srcLabel = "🍎 Apple Music";
+            srcLabel = "Apple Music";
         }
 
         const isCurrentlySelected = (cand.isLocal && selectedCandidateCoverBase64 === cand.base64) ||
@@ -2781,7 +2781,7 @@ function setupCloseConfirmModal() {
                         quitBtn.style.marginRight = "auto";
                         quitBtn.title = "Termine le fichier actuel et quitte proprement sans corruption";
                     }
-                    if (quitText) quitText.textContent = "🛑 Interrompre & Quitter";
+                    if (quitText) quitText.textContent = "Interrompre & Quitter";
                     if (quitIcon) quitIcon.style.display = "none";
 
                     // Réduire près de l'horloge : au centre (order: 2)
@@ -2796,7 +2796,7 @@ function setupCloseConfirmModal() {
                         cancelBtn.style.order = "3";
                         cancelBtn.style.marginRight = "0";
                     }
-                    if (cancelText) cancelText.innerHTML = "🛡️ Patienter (Annuler)";
+                    if (cancelText) cancelText.innerHTML = "Patienter (Annuler)";
                 } else {
                     if (busyBox) busyBox.style.display = "none";
 
@@ -2848,7 +2848,7 @@ function setupCloseConfirmModal() {
                 if (minimizeBtn) minimizeBtn.disabled = true;
                 if (cancelBtn) cancelBtn.disabled = true;
                 if (closeIconBtn) closeIconBtn.disabled = true;
-                if (quitText) quitText.innerHTML = "⏳ Sécurisation...";
+                if (quitText) quitText.innerHTML = "Sécurisation...";
                 try {
                     const res = await fetch("/api/system/graceful-shutdown", {
                         method: "POST",

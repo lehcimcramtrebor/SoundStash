@@ -140,7 +140,7 @@ window.AppUpdater = {
                     alertCard.style.background = "rgba(16, 185, 129, 0.15)";
                     alertCard.style.border = "1px solid #10b981";
                     alertCard.style.color = "#6ee7b7";
-                    alertCard.innerHTML = `🎉 <strong>Nouvelle version disponible :</strong> v${escapeHtml(data.latest_version)} ! <button type="button" class="btn btn-sm btn-primary" style="margin-left: 8px; padding: 2px 10px; font-size: 0.8rem; font-weight: 600;" onclick="window.AppUpdater.openModal(window.AppUpdater.latestRelease)">Voir les détails</button>`;
+                    alertCard.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sparkles", 15) : ""} <strong>Nouvelle version disponible :</strong> v${escapeHtml(data.latest_version)} ! <button type="button" class="btn btn-sm btn-primary" style="margin-left: 8px; padding: 2px 10px; font-size: 0.8rem; font-weight: 600;" onclick="window.AppUpdater.openModal(window.AppUpdater.latestRelease)">Voir les détails</button>`;
                 }
 
                 if (isManual) {
@@ -176,7 +176,7 @@ window.AppUpdater = {
                     alertCard.style.background = "rgba(239, 68, 68, 0.2)";
                     alertCard.style.border = "1px solid #ef4444";
                     alertCard.style.color = "#fca5a5";
-                    alertCard.innerHTML = `⚠️ <strong>Erreur :</strong> ${escapeHtml(err.message || "Échec de connexion aux serveurs GitHub")}`;
+                    alertCard.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 15) : ""} <strong>Erreur :</strong> ${escapeHtml(err.message || "Échec de connexion aux serveurs GitHub")}`;
                 }
                 if (typeof showToast === "function") {
                     showToast("Impossible de vérifier les mises à jour SoundStash", "danger");

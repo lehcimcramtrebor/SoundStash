@@ -9,7 +9,7 @@
 async function downloadItemFromSearch(url, title, formatParam, btnEl = null, originalHtml = null, item = null) {
     if (btnEl) {
         btnEl.disabled = true;
-        btnEl.innerHTML = `⏳ Ajout...`;
+        btnEl.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : ""} Ajout...`;
     }
     try {
         const defaultQuality = currentConfig.default_quality || (document.getElementById("quality-select") ? document.getElementById("quality-select").value : "auto");
@@ -66,7 +66,7 @@ async function downloadItemFromSearch(url, title, formatParam, btnEl = null, ori
 
             if (item) {
                 item.status = startedImmediately ? "downloading" : "queued";
-                item.statusLabel = startedImmediately ? "⚡ En cours" : "⏳ En file";
+                item.statusLabel = startedImmediately ? "En cours" : "En file";
                 item.statusBadgeClass = startedImmediately ? "badge-status-downloading" : "badge-status-queued";
                 if (typeof window.updateCardStatusBadge === "function") {
                     window.updateCardStatusBadge(item);
@@ -160,7 +160,7 @@ function setupDownloadForm() {
             badge.textContent = "Flux Web";
         } else {
             badge.className = "badge-source-ext";
-            badge.textContent = "🌐 Source Externe";
+            badge.textContent = "Source Externe";
         }
     }
 

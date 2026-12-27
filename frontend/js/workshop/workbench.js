@@ -94,7 +94,7 @@ function closeWorkshopDrawer() {
             let confirmed = true;
             if (confirmFn) {
                 confirmed = await confirmFn(
-                    "🖼️ Jaquettes modifiées",
+                    "Jaquettes modifiées",
                     `Vous venez de modifier ${countLabel} dans l'Atelier.\n\nSouhaitez-vous recharger l'application (Ctrl+F5) pour actualiser immédiatement tous les visuels du Lecteur ?`,
                     "Rafraîchir (Ctrl+F5)",
                     false,

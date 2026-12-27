@@ -280,19 +280,19 @@ window.isPlaylistUrlOrItem = isPlaylistUrlOrItem;
 function getBadgeInfoForType(type) {
     switch (type) {
         case "single":
-            return { label: "SINGLE", class: "badge-single", emoji: "⚡", title: "Singles & EPs" };
+            return { label: "SINGLE", class: "badge-single", emoji: "", title: "Singles & EPs" };
         case "rip":
-            return { label: "RIP AUDIO", class: "badge-rip", emoji: "🎙️", title: "Rips Audio vidéo" };
+            return { label: "RIP AUDIO", class: "badge-rip", emoji: "", title: "Rips Audio vidéo" };
         case "video":
         case "clip":
-            return { label: "CLIP VIDÉO", class: "badge-video", emoji: "🎬", title: "Clips et vidéos musicales" };
+            return { label: "CLIP VIDÉO", class: "badge-video", emoji: "", title: "Clips et vidéos musicales" };
         case "playlist":
-            return { label: "LISTE", class: "badge-playlist", emoji: "📑", title: "Listes de lecture importées" };
+            return { label: "LISTE", class: "badge-playlist", emoji: "", title: "Listes de lecture importées" };
         case "concert":
-            return { label: "CONCERT", class: "badge-concert", emoji: "🎸", title: "Concerts & Lives" };
+            return { label: "CONCERT", class: "badge-concert", emoji: "", title: "Concerts & Lives" };
         case "album":
         default:
-            return { label: "ALBUM", class: "badge-album", emoji: "💿", title: "Albums officiels" };
+            return { label: "ALBUM", class: "badge-album", emoji: "", title: "Albums officiels" };
     }
 }
 window.getBadgeInfoForType = getBadgeInfoForType;

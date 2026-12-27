@@ -553,7 +553,7 @@ Object.assign(window.AudioPlayer, {
             }
             if (artistEl) {
                 const subText = st.sub_label
-                    ? (st.sub_label_type === 'location' ? `📍 ${st.sub_label} • ${st.country || "France"}` : `🏷️ ${st.sub_label} • ${st.country || "Direct"}`)
+                    ? (st.sub_label_type === 'location' ? `${st.sub_label} • ${st.country || "France"}` : `${st.sub_label} • ${st.country || "Direct"}`)
                     : (st.tags || st.country || "Flux direct");
                 artistEl.textContent = subText;
                 artistEl.title = subText;
@@ -568,10 +568,10 @@ Object.assign(window.AudioPlayer, {
             if (badge) {
                 badge.style.display = "inline-flex";
                 badge.className = "badge badge-sm badge-danger pulse-badge";
-                badge.textContent = "🔴 EN DIRECT";
+                badge.innerHTML = '<span class="radio-live-dot"></span> EN DIRECT';
             }
             if (meta) {
-                meta.textContent = "📻 Contrôle du Direct & Déclinaisons";
+                meta.textContent = "Contrôle du Direct & Déclinaisons";
             }
 
             // Gestion des boutons du volet latéral gauche
@@ -608,7 +608,7 @@ Object.assign(window.AudioPlayer, {
                     const vId = v.id || v.stationuuid || v.url;
                     const isThisStation = (vId === curId || (v.url && v.url === st.url));
                     const vSub = v.sub_label
-                        ? (v.sub_label_type === "location" ? `📍 ${v.sub_label}` : `🏷️ ${v.sub_label}`)
+                        ? (v.sub_label_type === "location" ? `${v.sub_label}` : `${v.sub_label}`)
                         : (v.sub_label_type === "parent" ? "🇫🇷 Direct National" : v.name);
                     const fmt = v.bitrate ? `${v.bitrate}k` : (v.codec || "MP3");
 
@@ -698,11 +698,11 @@ Object.assign(window.AudioPlayer, {
                                         <span class="radio-live-red-dot"></span> EN DIRECT
                                     </span>
                                     <span class="radio-hero-station-tag">${escapeHtml(st.name || "Station")}</span>
-                                    ${st.sub_label ? `<span class="radio-hero-sub-pill">${st.sub_label_type === 'location' ? '📍' : '🏷️'} ${escapeHtml(st.sub_label)}</span>` : ''}
+                                    ${st.sub_label ? `<span class="radio-hero-sub-pill">${typeof window.getUiIconSvg === 'function' ? window.getUiIconSvg(st.sub_label_type === 'location' ? 'pin' : 'genres', 12) : ''} ${escapeHtml(st.sub_label)}</span>` : ''}
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 8px;">
                                     <button type="button" class="btn btn-secondary btn-sm" id="btn-grand-ecran-ambient" title="Ouvrir le Mode Soirée avec visualiseur plein écran">
-                                        ✨ Mode Soirée
+                                        ${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sparkles", 14) : ""} Mode Soirée
                                     </button>
                                     <button type="button" class="btn btn-secondary btn-sm" id="btn-grand-ecran-goto-catalog" title="Voir la station dans l'annuaire des radios">
                                         <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H8V4h12v12z"/></svg>
@@ -729,11 +729,11 @@ Object.assign(window.AudioPlayer, {
                         <div class="radio-timeshift-console-card">
                             <div class="radio-timeshift-console-header">
                                 <div style="display: flex; align-items: center; gap: 8px;">
-                                    <span style="font-weight: 700; font-size: 0.88rem; color: #fff;">⏱️ Contrôle du Direct (Timeshifting)</span>
+                                    <span style="font-weight: 700; font-size: 0.88rem; color: #fff;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 14) : ""} Contrôle du Direct (Timeshifting)</span>
                                     <span class="text-muted" style="font-size: 0.78rem;">• Tampon de 30 minutes</span>
                                 </div>
                                 <span id="player-now-playing-radio-live-status" class="radio-live-pill ${isLive ? 'is-live' : 'is-behind'}">
-                                    ${isLive ? '🔴 EN DIRECT' : '⚡ ' + curTimeStr}
+                                    ${isLive ? '<span class="radio-live-dot"></span> EN DIRECT' : escapeHtml(curTimeStr)}
                                 </span>
                             </div>
 
@@ -747,10 +747,10 @@ Object.assign(window.AudioPlayer, {
                             </div>
 
                             <div class="radio-timeshift-buttons-row">
-                                <button type="button" class="btn btn-secondary btn-sm" id="btn-grand-ecran-seek-15" title="Reculer de 15 secondes">⏮️ -15s</button>
-                                <button type="button" class="btn btn-secondary btn-sm" id="btn-grand-ecran-seek-60" title="Reculer d'une minute">⏮️ -1 min</button>
-                                <button type="button" class="btn btn-secondary btn-sm" id="btn-grand-ecran-seek-300" title="Reculer de 5 minutes">⏮️ -5 min</button>
-                                <button type="button" class="btn btn-danger btn-sm" id="btn-grand-ecran-jump-live" style="margin-left: auto;">🔴 Sauter au Direct</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-grand-ecran-seek-15" title="Reculer de 15 secondes">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("rewind", 12) : ""} -15s</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-grand-ecran-seek-60" title="Reculer d'une minute">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("rewind", 12) : ""} -1 min</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="btn-grand-ecran-seek-300" title="Reculer de 5 minutes">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("rewind", 12) : ""} -5 min</button>
+                                <button type="button" class="btn btn-danger btn-sm" id="btn-grand-ecran-jump-live" style="margin-left: auto;"><span class="radio-live-dot"></span> Sauter au Direct</button>
                             </div>
                         </div>
                 `;
@@ -762,7 +762,7 @@ Object.assign(window.AudioPlayer, {
                         <div class="radio-declinations-section">
                             <div class="radio-declinations-header">
                                 <div style="display: flex; align-items: center; gap: 8px;">
-                                    <span style="font-size: 1.1rem;">✨</span>
+                                    <span class="ui-icon">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sparkles", 15) : ""}</span>
                                     <h4 style="margin: 0; font-size: 0.96rem; font-weight: 700;">Déclinaisons du réseau ${escapeHtml(bouquetName || st.parent_brand || st.name)}</h4>
                                     <span class="badge-tab-count count-positive">${bouquetVariants.length} stations</span>
                                 </div>
@@ -774,7 +774,7 @@ Object.assign(window.AudioPlayer, {
                                     const vId = v.id || v.stationuuid || v.url;
                                     const isThisStation = (vId === curId);
                                     const vSub = v.sub_label || v.name;
-                                    const subIcon = (v.sub_label_type === "location") ? "📍" : "🏷️";
+                                    const subIcon = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(v.sub_label_type === "location" ? "pin" : "genres", 12) : "";
                                     const fmt = v.bitrate ? `${v.codec || "MP3"} ${v.bitrate}k` : (v.codec || "MP3");
 
                                     return `
@@ -793,7 +793,7 @@ Object.assign(window.AudioPlayer, {
                                                 <div class="radio-declination-meta">
                                                     ${v.sub_label ? `<span class="radio-declination-badge">${subIcon} ${escapeHtml(v.sub_label)}</span>` : ''}
                                                     <span class="radio-declination-badge">${escapeHtml(fmt)}</span>
-                                                    ${v.votes ? `<span class="radio-declination-votes">⭐ ${v.votes}</span>` : ''}
+                                                    ${v.votes ? `<span class="radio-declination-votes">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("star", 12) : ""} ${v.votes}</span>` : ''}
                                                 </div>
                                             </div>
                                             <button type="button" class="radio-declination-play-btn" title="Écouter ${escapeHtml(v.name)}">
@@ -813,7 +813,7 @@ Object.assign(window.AudioPlayer, {
                 const cleanHost = (st.url && st.url.includes("://")) ? st.url.split("://")[1].split("/")[0] : "icecast.soundstash.local";
                 html += `
                     <div class="radio-tech-specs-card">
-                        <div style="font-weight: 700; font-size: 0.85rem; color: #fff; margin-bottom: 10px;">📊 Fiche Technique du Flux Audio</div>
+                        <div style="font-weight: 700; font-size: 0.85rem; color: #fff; margin-bottom: 10px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("activity", 14) : ""} Fiche Technique du Flux Audio</div>
                         <div class="radio-tech-specs-grid">
                             <div class="radio-tech-spec-item">
                                 <span class="radio-tech-spec-label">Format de diffusion</span>
@@ -829,7 +829,7 @@ Object.assign(window.AudioPlayer, {
                             </div>
                             <div class="radio-tech-spec-item">
                                 <span class="radio-tech-spec-label">Protection déconnexion</span>
-                                <span class="radio-tech-spec-val" style="color: #10b981;">🟢 Auto-reconnexion active</span>
+                                <span class="radio-tech-spec-val" style="color: #10b981;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 13) : ""} Auto-reconnexion active</span>
                             </div>
                         </div>
                     </div>
@@ -926,16 +926,16 @@ Object.assign(window.AudioPlayer, {
             badge.style.display = "inline-flex";
             if (dispAlbum && dispAlbum.is_collection) {
                 badge.className = "badge badge-sm badge-info";
-                badge.textContent = "💿 Collection";
+                badge.textContent = "Collection";
             } else if (dispAlbum && dispAlbum.is_playlist) {
                 badge.className = "badge badge-sm badge-secondary";
-                badge.textContent = "📑 Playlist";
+                badge.textContent = "Playlist";
             } else if (dispAlbum && dispAlbum.is_online) {
                 badge.className = "badge badge-sm badge-warning";
-                badge.textContent = dispAlbum.is_single_track ? "🌐 Titre en ligne" : "🌐 Album en ligne";
+                badge.textContent = dispAlbum.is_single_track ? "Titre en ligne" : "Album en ligne";
             } else {
                 badge.className = "badge badge-sm badge-warning";
-                badge.textContent = "📁 Temporaire";
+                badge.textContent = "Temporaire";
             }
         }
         if (meta) meta.textContent = `${dispTracks.length} piste(s)`;
@@ -998,8 +998,8 @@ Object.assign(window.AudioPlayer, {
                     </button>
                     ` : ""}
                     ${(dispAlbum && dispAlbum.is_collection && !trk.is_online && !trk.video_id) ? `
-                    <button type="button" class="btn-track-action col-edit-btn btn-track-edit col-edit-only" title="Renommer / déplacer ce titre">✏️</button>
-                    <button type="button" class="btn-track-action col-delete-btn btn-track-delete col-edit-only" title="Supprimer ce titre">🗑️</button>
+                    <button type="button" class="btn-track-action col-edit-btn btn-track-edit col-edit-only" title="Renommer / déplacer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""}</button>
+                    <button type="button" class="btn-track-action col-delete-btn btn-track-delete col-edit-only" title="Supprimer ce titre">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""}</button>
                     ` : ""}
                     ${(trk.is_online || trk.video_id) ? `
                     <button type="button" class="btn-track-action btn-track-download-single" title="Télécharger ce morceau seul">
@@ -1186,13 +1186,13 @@ Object.assign(window.AudioPlayer, {
                 onlineBtn.disabled = true;
                 onlineBtn.classList.add("btn-dl-state-disabled");
                 onlineBtn.title = "Cet album est actuellement en cours de téléchargement";
-                onlineBtn.innerHTML = `<span style="display:inline-block; animation: spin 1.2s linear infinite; margin-right: 5px;">⚡</span><span id="player-btn-download-online-label">En cours de téléchargement</span>`;
+                onlineBtn.innerHTML = `<span style="display:inline-block; animation: spin 1.2s linear infinite; margin-right: 5px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("single", 13) : ""}</span><span id="player-btn-download-online-label">En cours de téléchargement</span>`;
             }
             if (headerBtn) {
                 headerBtn.disabled = true;
                 headerBtn.classList.add("btn-dl-state-disabled");
                 headerBtn.title = "Cet album est actuellement en cours de téléchargement";
-                headerBtn.innerHTML = `<span style="display:inline-block; animation: spin 1.2s linear infinite; margin-right: 5px;">⚡</span><span id="player-download-header-label">En cours...</span>`;
+                headerBtn.innerHTML = `<span style="display:inline-block; animation: spin 1.2s linear infinite; margin-right: 5px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("single", 13) : ""}</span><span id="player-download-header-label">En cours...</span>`;
             }
             if (miniBtn) {
                 miniBtn.disabled = true;
@@ -1264,11 +1264,11 @@ Object.assign(window.AudioPlayer, {
 
         if (onlineBtn) {
             onlineBtn.disabled = true;
-            onlineBtn.innerHTML = `⏳ Ajout...`;
+            onlineBtn.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : ""} Ajout...`;
         }
         if (headerBtn) {
             headerBtn.disabled = true;
-            headerBtn.innerHTML = `⏳ Ajout...`;
+            headerBtn.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : ""} Ajout...`;
         }
         if (miniBtn) miniBtn.disabled = true;
 
@@ -1308,7 +1308,7 @@ Object.assign(window.AudioPlayer, {
         const fmt = currentConfig.default_format || "m4a";
         if (btnEl) {
             btnEl.disabled = true;
-            btnEl.innerHTML = `⏳`;
+            btnEl.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : ""}`;
         }
         try {
             await downloadItemFromSearch(
@@ -1921,7 +1921,7 @@ Object.assign(window.AudioPlayer, {
             this.updateShuffleUI();
             this.isUserPlaylistActive = true;
             this.currentAlbum = {
-                title: "🌍 Toute la Collection",
+                title: "Toute la Collection",
                 artist: `${totalAlbumsCount} albums • ${playListTracks.length} pistes`,
                 year: "",
                 genre: "Collection",
@@ -1953,7 +1953,7 @@ Object.assign(window.AudioPlayer, {
             this.switchToNowPlayingIfNotInAllView();
             setTimeout(() => this.scrollToActiveTrack(true), 120);
 
-            showToast(`▶ Lecture ${shouldShuffle ? "aléatoire " : ""}démarrée : 🌍 Toute la Collection (${playListTracks.length} pistes)`, "success", 3000);
+            showToast(`▶ Lecture ${shouldShuffle ? "aléatoire " : ""}démarrée : Toute la Collection (${playListTracks.length} pistes)`, "success", 3000);
         } catch (err) {
             console.error("Erreur playEntireCollection:", err);
             showToast("Impossible de lancer toute la collection : " + err.message, "danger");
@@ -2001,7 +2001,7 @@ Object.assign(window.AudioPlayer, {
         this.updateShuffleUI();
         this.isUserPlaylistActive = true;
         this.currentAlbum = {
-            title: "🔍 Résultats de recherche",
+            title: "Résultats de recherche",
             artist: `${playListTracks.length} piste${playListTracks.length > 1 ? "s" : ""}`,
             year: "",
             genre: "Recherche",
@@ -2031,7 +2031,7 @@ Object.assign(window.AudioPlayer, {
         this.playTrackAtIndex(0);
         this.switchToNowPlayingIfNotInAllView();
         setTimeout(() => this.scrollToActiveTrack(true), 120);
-        showToast(`▶ Lecture ${shuffle ? "aléatoire " : ""}démarrée : 🔍 ${playListTracks.length} pistes`, "success", 3000);
+        showToast(`▶ Lecture ${shuffle ? "aléatoire " : ""}démarrée : ${playListTracks.length} pistes`, "success", 3000);
     },
 
     async playUserPlaylist(playlistObj, startIndex = 0, shuffle = false) {

@@ -294,7 +294,7 @@ function setupVideoModal() {
             }
 
             if (typeof showToast === "function") {
-                showToast(`🎵 Reprise de la musique : ${trk.title || "Titre"}`, "info", 3000);
+                showToast(`Reprise de la musique : ${trk.title || "Titre"}`, "info", 3000);
             }
             return true;
         }
@@ -338,7 +338,7 @@ function setupVideoModal() {
             // Aucun autre clip différent disponible : fermer proprement la vidéo
             closeVideoModal(true);
             if (typeof showToast === "function") {
-                showToast("⏹️ Fin de la lecture vidéo.", "info");
+                showToast("Fin de la lecture vidéo.", "info");
             }
             return;
         }
@@ -348,7 +348,7 @@ function setupVideoModal() {
 
         window._isPlayingRandomClipChain = true;
         if (typeof showToast === "function") {
-            showToast(`🎬 Enchaînement aléatoire : ${nextClip.title || "Clip"} (${nextClip.artist || ""})`, "info", 3000);
+            showToast(`Enchaînement aléatoire : ${nextClip.title || "Clip"} (${nextClip.artist || ""})`, "info", 3000);
         }
         openLocalVideoModal(nextClip);
     }
@@ -611,7 +611,7 @@ function setupVideoModal() {
 
             if (bar) bar.style.display = "flex";
             if (miniTitle) miniTitle.textContent = currentModalVideoItem ? currentModalVideoItem.title : "Clip vidéo";
-            if (miniArtist) miniArtist.textContent = `${(currentModalVideoItem && currentModalVideoItem.artist) || "Artiste"} • 🎬 Clip Vidéo`;
+            if (miniArtist) miniArtist.textContent = `${(currentModalVideoItem && currentModalVideoItem.artist) || "Artiste"} • Clip Vidéo`;
             if (miniThumb) {
                 miniThumb.src = (currentModalVideoItem && (currentModalVideoItem.cover_url || currentModalVideoItem.thumbnail_url || currentModalVideoItem.thumbnail)) || "/static/placeholder-cover.svg";
             }
@@ -732,7 +732,7 @@ function setupVideoModal() {
                 spinner.style.display = "flex";
                 const spinnerText = document.getElementById("video-modal-spinner-text");
                 if (spinnerText) {
-                    spinnerText.innerHTML = `⚠️ Impossible de charger le flux vidéo.<br><small style="opacity: 0.8;">Vérifiez que le format du fichier est compatible ou essayez à nouveau.</small>`;
+                    spinnerText.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("warning", 16) : ""} Impossible de charger le flux vidéo.<br><small style="opacity: 0.8;">Vérifiez que le format du fichier est compatible ou essayez à nouveau.</small>`;
                 }
             }
         });

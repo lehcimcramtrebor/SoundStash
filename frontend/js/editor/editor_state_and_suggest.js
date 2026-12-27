@@ -44,7 +44,7 @@ async function loadVideoLibraryForEditor(force = false) {
             vids.forEach(v => {
                 const opt = document.createElement("option");
                 opt.value = v.filepath;
-                const typeIcon = (v.video_type === "concert" || v.is_concert) ? "🎸 [Concert]" : "🎬 [Clip]";
+                const typeIcon = (v.video_type === "concert" || v.is_concert) ? "[Concert]" : "[Clip]";
                 const durStr = v.duration_str ? ` (${v.duration_str})` : "";
                 opt.textContent = `${typeIcon} ${v.artist || "Inconnu"} - ${v.title || v.filename}${durStr}`;
                 select.appendChild(opt);

@@ -381,8 +381,8 @@ async function promptAndConfigureLibrary(targetDir) {
     isPromptingLibrary = true;
     try {
         const confirmed = await showModalConfirm(
-            "⚡ Surveillance & Auto-organisation (Tag-First Truth)",
-            `Vous êtes sur le point de configurer ce dossier comme Collection Musicale Maître :\n\n📁 ${cleanDir}\n\n⚠️ AVERTISSEMENT IMPORTANT :\nDès son activation, ce dossier fait l'objet d'une surveillance continue en tâche de fond (Tag-First Truth) :\n\n• Rangement en vrac : Tout fichier audio déposé à la racine sera automatiquement rangé dans « Artiste / Album / XX Titre.ext » selon ses tags.\n• Réalignement : Les albums mal rangés seront automatiquement replacés sous leur artiste réel.\n• Harmonisation : Les répertoires seront harmonisés d'après les tags officiels des pistes.\n• Export Intelligent : Vos futurs téléchargements seront intégrés directement dans cette arborescence.\n\nSouhaitez-vous activer ce dossier avec la surveillance permanente ?`,
+            "Surveillance & Auto-organisation (Tag-First Truth)",
+            `Vous êtes sur le point de configurer ce dossier comme Collection Musicale Maître :\n\n${cleanDir}\n\nAVERTISSEMENT IMPORTANT :\nDès son activation, ce dossier fait l'objet d'une surveillance continue en tâche de fond (Tag-First Truth) :\n\n• Rangement en vrac : Tout fichier audio déposé à la racine sera automatiquement rangé dans « Artiste / Album / XX Titre.ext » selon ses tags.\n• Réalignement : Les albums mal rangés seront automatiquement replacés sous leur artiste réel.\n• Harmonisation : Les répertoires seront harmonisés d'après les tags officiels des pistes.\n• Export Intelligent : Vos futurs téléchargements seront intégrés directement dans cette arborescence.\n\nSouhaitez-vous activer ce dossier avec la surveillance permanente ?`,
             "Activer la surveillance & Indexer",
             false,
             "Annuler"
@@ -408,7 +408,7 @@ async function autoConfigureAndScanLibrary(dirPath) {
 
     if (!cleanDir) {
         if (statusEl) {
-            statusEl.innerHTML = "Permet de marquer les albums déjà possédés avec le badge vert <code>💿 Dans ma collection</code> et de détecter les albums manquants dans la discographie officielle de vos artistes.";
+            statusEl.innerHTML = "Permet de marquer les albums déjà possédés avec le badge vert <code>Dans ma collection</code> et de détecter les albums manquants dans la discographie officielle de vos artistes.";
         }
         if (currentConfig) currentConfig.library_dir = null;
         updateSmartExportUIState();
@@ -424,10 +424,10 @@ async function autoConfigureAndScanLibrary(dirPath) {
     const origScanHtml = scanBtn ? scanBtn.innerHTML : "Indexer";
     if (scanBtn) {
         scanBtn.disabled = true;
-        scanBtn.innerHTML = `⏳ Indexation...`;
+        scanBtn.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("clock", 13) : ""} Indexation...`;
     }
     if (statusEl) {
-        statusEl.innerHTML = `<span style="color: var(--accent, #89b4fa); font-weight: 500;">🔄 Indexation automatique en cours pour : <code>${escapeHtml(cleanDir)}</code>...</span>`;
+        statusEl.innerHTML = `<span style="color: var(--accent, #89b4fa); font-weight: 500;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("sync", 14) : ""} Indexation automatique en cours pour : <code>${escapeHtml(cleanDir)}</code>...</span>`;
     }
 
     try {
@@ -444,7 +444,7 @@ async function autoConfigureAndScanLibrary(dirPath) {
                 input.value = cleanDir;
             }
             if (statusEl) {
-                statusEl.innerHTML = `✅ <strong>${data.albums_count}</strong> album(s) et <strong>${data.artists_count}</strong> artiste(s) indexés en <strong>${data.duration_seconds}s</strong>.`;
+                statusEl.innerHTML = `${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("check", 14) : ""} <strong>${data.albums_count}</strong> album(s) et <strong>${data.artists_count}</strong> artiste(s) indexés en <strong>${data.duration_seconds}s</strong>.`;
             }
             showToast(`Collection indexée : ${data.albums_count} album(s) et ${data.artists_count} artiste(s) trouvés !`, "success");
             updateSmartExportUIState();
@@ -468,14 +468,14 @@ async function autoConfigureAndScanLibrary(dirPath) {
             }
         } else {
             if (statusEl) {
-                statusEl.innerHTML = `<span style="color: var(--danger, #f38ba8);">❌ Erreur : ${escapeHtml(data.error || "Impossible d'indexer le dossier")}</span>`;
+                statusEl.innerHTML = `<span style="color: var(--danger, #f38ba8);">${escapeHtml(data.error || "Impossible d'indexer le dossier")}</span>`;
             }
             showToast(data.error || "Erreur durant l'indexation de la collection.", "danger");
             updateSmartExportUIState();
         }
     } catch (err) {
         if (statusEl) {
-            statusEl.innerHTML = `<span style="color: var(--danger, #f38ba8);">❌ Erreur : ${escapeHtml(err.message)}</span>`;
+            statusEl.innerHTML = `<span style="color: var(--danger, #f38ba8);">${escapeHtml(err.message)}</span>`;
         }
         showToast(`Erreur : ${err.message}`, "danger");
         updateSmartExportUIState();
@@ -515,7 +515,7 @@ function updateSmartExportUIState() {
     const syncStatusBadge = document.getElementById("library-sync-status-badge");
     if (syncStatusBadge) {
         if (hasMasterLib) {
-            syncStatusBadge.textContent = "🟢 Surveillance active en continu";
+            syncStatusBadge.textContent = "Surveillance active en continu";
             syncStatusBadge.classList.add("active");
         } else {
             syncStatusBadge.textContent = "Actif dès configuration";
@@ -643,17 +643,17 @@ async function confirmDeleteCollectionItem(targetPath, itemType = "album", itemN
     }
 
     let typeLabel = "l'album";
-    let icon = "💿";
+    let icon = "";
     if (itemType === "video" || info.type === "video") {
         typeLabel = "le clip vidéo";
-        icon = "🎬";
+        icon = "";
     } else if (itemType === "track" || info.type === "track") {
         typeLabel = "la piste audio";
-        icon = "🎵";
+        icon = "";
     }
 
     const title = `Mettre ${typeLabel} à la Corbeille`;
-    const details = `${icon} ${itemName || info.path.split(/[\\/]/).pop()}\n\n📂 Emplacement : ${info.path}\n💾 Taille : ${info.size_str}${info.files_count > 1 ? ` (${info.files_count} fichiers)` : ""}\n\n♻️ Cet élément sera déplacé en toute sécurité vers la Corbeille Windows. Vous pourrez le restaurer à tout moment.`;
+    const details = `${itemName || info.path.split(/[\\/]/).pop()}\n\nEmplacement : ${info.path}\nTaille : ${info.size_str}${info.files_count > 1 ? ` (${info.files_count} fichiers)` : ""}\n\nCet élément sera déplacé en toute sécurité vers la Corbeille Windows. Vous pourrez le restaurer à tout moment.`;
 
     const confirmed = await showModalConfirm(
         title,
