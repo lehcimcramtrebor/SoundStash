@@ -1147,13 +1147,25 @@
                 actLogCount && actLogCount.textContent === "0"
             );
 
+            // D. Pseudo personnalisé owner ("Michel") vs repli vide ("Hôte"/"Host") avec style admin préservé
+            const fmtOwnerCustom = typeof window.formatRemoteActivityEntry === "function"
+                ? window.formatRemoteActivityEntry({ actor_role: "owner", actor_name: "Michel", category: "playback", action: "pause", detail: {} })
+                : null;
+            const fmtOwnerEmpty = typeof window.formatRemoteActivityEntry === "function"
+                ? window.formatRemoteActivityEntry({ actor_role: "owner", actor_name: "", category: "playback", action: "pause", detail: {} })
+                : null;
+            const ownerNickFormatOk = Boolean(
+                fmtOwnerCustom && fmtOwnerCustom.actorLabel === "Michel" && fmtOwnerCustom.isOwner === true &&
+                fmtOwnerEmpty && (fmtOwnerEmpty.actorLabel === "Hôte" || fmtOwnerEmpty.actorLabel === "Host") && fmtOwnerEmpty.isOwner === true
+            );
+
             // Nettoyage toasts & restauration flag
             if (window.RemoteActivityToast) window.RemoteActivityToast.clearAll();
             window.remoteActivityNotificationsEnabled = prevNotifFlag;
 
             assert(
-                "Télécommande LAN — Notifications PC au-dessus du Mode Ambiance, coalescence, plafond 3 toasts & journal RAM Paramètres",
-                zOrderAboveAmbientOk && volCoalesceOk && cap3Ok && settingsLogRenderedOk && settingsLogClearOk,
-                JSON.stringify({ zOrderAboveAmbientOk, zToast, zAmb, zQr, volCoalesceOk, cap3Ok, settingsLogRenderedOk, settingsLogClearOk })
+                "Télécommande LAN — Notifications PC au-dessus du Mode Ambiance, coalescence, plafond 3 toasts, pseudo owner & journal RAM",
+                zOrderAboveAmbientOk && volCoalesceOk && cap3Ok && settingsLogRenderedOk && settingsLogClearOk && ownerNickFormatOk,
+                JSON.stringify({ zOrderAboveAmbientOk, zToast, zAmb, zQr, volCoalesceOk, cap3Ok, settingsLogRenderedOk, settingsLogClearOk, ownerNickFormatOk })
             );
         }

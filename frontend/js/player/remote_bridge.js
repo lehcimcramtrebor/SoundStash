@@ -1094,9 +1094,12 @@
         const act = String(e.action || "");
         const det = (e.detail && typeof e.detail === "object") ? e.detail : {};
         const isOwner = String(e.actor_role || "").toLowerCase() === "owner";
-        const actorLabel = isOwner
-            ? _actTr("remote.activity.hostLabel", "Hôte")
-            : String(e.actor_name || _actTr("remote.activity.guestLabel", "Invité"));
+        const rawActor = String(e.actor_name || "").trim();
+        const actorLabel = rawActor
+            ? rawActor
+            : (isOwner
+                ? _actTr("remote.activity.hostLabel", "Hôte")
+                : _actTr("remote.activity.guestLabel", "Invité"));
 
         const iconMap = {
             volume: "volume",

@@ -2181,7 +2181,8 @@
                     ownerBadge.classList.toggle("visible", isOwner);
                 }
                 if (ownerBadgeText) {
-                    ownerBadgeText.textContent = isEnLang() ? "Host" : "Hôte";
+                    const customNick = String(clientNickname || "").trim();
+                    ownerBadgeText.textContent = customNick || (isEnLang() ? "Host" : "Hôte");
                 }
                 if (btnOwnerGuests) {
                     btnOwnerGuests.classList.toggle("visible", isOwner);

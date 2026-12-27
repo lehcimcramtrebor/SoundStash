@@ -502,7 +502,7 @@ class RemoteControlService:
                 "created_at": float(entry.get("created_at") or now_ts),
                 "last_used": float(entry.get("last_used") or now_ts),
                 "session_id": str(entry.get("session_id") or h[:16]),
-                "nickname": str(entry.get("nickname") or "Hôte")[:_NICKNAME_MAX_LEN],
+                "nickname": str(entry.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN],
             }
             out.append(entry_out)
         return out[-MAX_OWNER_TOKENS:]
@@ -683,7 +683,8 @@ class RemoteControlService:
         Ne jamais appeler sur une commande refusée (401/403/423/429).
         """
         clean_role = "owner" if str(actor_role or "").lower() == "owner" else "guest"
-        clean_actor = str(actor_name or ("Hôte" if clean_role == "owner" else "Invité")).strip()[:32]
+        raw_actor = str(actor_name or "").strip()[:32]
+        clean_actor = raw_actor if raw_actor else ("" if clean_role == "owner" else "Invité")
         clean_sid = str(session_id or "")[:32]
         clean_cat = str(category or "other").strip()[:24]
         clean_act = str(action or "").strip()[:36]
@@ -969,8 +970,7 @@ class RemoteControlService:
                 session_id = secrets.token_hex(8)
                 now_ts = time.time()
                 valid_nick, _ = validate_guest_nickname(nickname)
-                default_host = "Host" if self._state.get("lang") == "en" else "Hôte"
-                owner_nick = valid_nick or default_host
+                owner_nick = valid_nick or ""
                 self._owner_token_hashes.append({
                     "hash": _hash_owner_token(token),
                     "created_at": now_ts,
@@ -1109,11 +1109,10 @@ class RemoteControlService:
             for entry in self._owner_token_hashes:
                 if hmac.compare_digest(cand_hash, str(entry.get("hash") or "")):
                     entry["last_used"] = now
-                    default_host = "Host" if self._state.get("lang") == "en" else "Hôte"
                     return {
                         "role": "owner",
                         "persistent": True,
-                        "nickname": str(entry.get("nickname") or default_host),
+                        "nickname": str(entry.get("nickname") or "").strip(),
                         "session_id": str(entry.get("session_id") or cand_hash[:16]),
                         "permissions": {k: True for k in GUEST_PERMISSION_KEYS},
                         "expires_at": None,
@@ -2033,7 +2032,9 @@ class RemoteControlService:
     ) -> Dict[str, Any]:
         """Ajoute une piste (audio ou vidéo) dans la file Jukebox FIFO nominative avec anti-doublon et quota invité."""
         role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
-        nickname = str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité"))[:_NICKNAME_MAX_LEN]
+        raw_nick = str(session.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
+        default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
+        nickname = raw_nick or (default_owner_lbl if role == "owner" else "Invité")
         session_id = str(session.get("session_id") or "")
         tid = resolved["id"]
         media_type = "video" if str(resolved.get("media_type") or "").lower() == "video" else "audio"
@@ -2133,7 +2134,7 @@ class RemoteControlService:
         self._broadcast_state_to_mobiles(snapshot)
         self._notify_guests_updated()
         self._emit_remote_activity(
-            actor_name=nickname,
+            actor_name=raw_nick if role == "owner" else nickname,
             actor_role=role,
             session_id=session_id,
             category="queue",
@@ -2205,7 +2206,7 @@ class RemoteControlService:
             self._notify_guests_updated()
             if session_id != "pc":
                 self._emit_remote_activity(
-                    actor_name=str(sess.get("nickname") or "Hôte"),
+                    actor_name=str(sess.get("nickname") or "").strip(),
                     actor_role="owner",
                     session_id=session_id,
                     category="queue",
@@ -2236,7 +2237,7 @@ class RemoteControlService:
         self._notify_guests_updated()
         if session_id != "pc":
             self._emit_remote_activity(
-                actor_name=str(sess.get("nickname") or ("Hôte" if role == "owner" else "Invité")),
+                actor_name=str(sess.get("nickname") or "").strip(),
                 actor_role=role,
                 session_id=session_id,
                 category="queue",
@@ -2290,7 +2291,7 @@ class RemoteControlService:
             self._broadcast_state_to_mobiles(snapshot)
             sess = session or {}
             self._emit_remote_activity(
-                actor_name=str(sess.get("nickname") or "Hôte"),
+                actor_name=str(sess.get("nickname") or "").strip(),
                 actor_role="owner",
                 session_id=str(sess.get("session_id") or ""),
                 category="queue",
@@ -2313,7 +2314,7 @@ class RemoteControlService:
         self._notify_guests_updated()
         sess = session or {}
         self._emit_remote_activity(
-            actor_name=str(sess.get("nickname") or "Hôte"),
+            actor_name=str(sess.get("nickname") or "").strip(),
             actor_role="owner",
             session_id=str(sess.get("session_id") or ""),
             category="queue",
@@ -2339,7 +2340,9 @@ class RemoteControlService:
         Guest : crée une demande 'Jouer maintenant' valable 30 s avec 1 demande max en cours + cooldown 120 s après refus.
         """
         role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
-        nickname = str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité"))[:_NICKNAME_MAX_LEN]
+        raw_nick = str(session.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
+        default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
+        nickname = raw_nick or (default_owner_lbl if role == "owner" else "Invité")
         session_id = str(session.get("session_id") or "")
 
         with self._lock:
@@ -2393,7 +2396,7 @@ class RemoteControlService:
             }
             dispatch_remote_command("play-track", pc_payload, role="owner")
             self._emit_remote_activity(
-                actor_name=nickname,
+                actor_name=raw_nick,
                 actor_role="owner",
                 session_id=session_id,
                 category="queue",
@@ -2738,7 +2741,9 @@ class RemoteControlService:
                 return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Piste introuvable dans la bibliothèque."}
             tid = resolved["id"]
             media_type = "video" if str(resolved.get("media_type") or "").lower() == "video" else "audio"
-            nick = str(sess.get("nickname") or ("Hôte" if clean_role == "owner" else ""))[:_NICKNAME_MAX_LEN]
+            raw_nick = str(sess.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
+            default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
+            nick = raw_nick or (default_owner_lbl if clean_role == "owner" else "")
             with self._lock:
                 self._jukebox_queue = [it for it in self._jukebox_queue if str(it.get("track_id", "")) != str(tid)]
                 self._state["currentTrackId"] = tid
@@ -2762,7 +2767,7 @@ class RemoteControlService:
             }
             dispatch_remote_command("play-track", pc_payload, role=clean_role)
             self._emit_remote_activity(
-                actor_name=nick or ("Hôte" if clean_role == "owner" else "Invité"),
+                actor_name=raw_nick,
                 actor_role=clean_role,
                 session_id=str(sess.get("session_id") or ""),
                 category="queue",
@@ -2784,7 +2789,7 @@ class RemoteControlService:
             }
 
         dispatch_remote_command(clean_cmd, payload, role=clean_role)
-        act_actor = str(sess.get("nickname") or ("Hôte" if clean_role == "owner" else "Invité"))
+        act_actor = str(sess.get("nickname") or "").strip()
         act_sid = str(sess.get("session_id") or "")
         if clean_cmd == "volume":
             try:
@@ -3340,7 +3345,7 @@ class RemoteControlService:
                 "download_url": f"/api/library/download/file/{ticket}",
                 "owner_session_id": session_id,
                 "owner_role": role,
-                "owner_actor_name": str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité")),
+                "owner_actor_name": str(session.get("nickname") or "").strip(),
                 "owner_token": str(owner_token or ""),
                 "created_at": now_ts,
                 "expires_at": now_ts + DOWNLOAD_TICKET_TTL_SECONDS,
@@ -3386,7 +3391,7 @@ class RemoteControlService:
                 and any(Path(r["_resolved_path"]).suffix.lower() != ".mp3" for r in resolved_records)
             )
 
-        actor_nm = str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité"))
+        actor_nm = str(session.get("nickname") or "").strip()
         temp_dir = Path(tempfile.mkdtemp(prefix="ss_dl_"))
         job_rec = {
             "job_id": job_id,
@@ -3505,7 +3510,7 @@ class RemoteControlService:
                 pass
         self._cleanup_temp_dir_safe(td_to_clean)
         self._emit_remote_activity(
-            actor_name=str(session.get("nickname") or ("Hôte" if role == "owner" else "Invité")),
+            actor_name=str(session.get("nickname") or "").strip(),
             actor_role=role,
             session_id=session_id,
             category="download",
@@ -3595,7 +3600,7 @@ class RemoteControlService:
                 "media_type": str(job.get("media_type") or _guess_audio_media_type(Path(fpath))),
                 "temp_dir": job.get("temp_dir"),
             }
-            dl_act_actor = str(job.get("owner_actor_name") or live_sess.get("nickname") or ("Hôte" if live_sess.get("role") == "owner" else "Invité"))
+            dl_act_actor = str(job.get("owner_actor_name") or live_sess.get("nickname") or "").strip()
             dl_act_role = str(live_sess.get("role") or "guest")
             dl_act_sid = str(live_sess.get("session_id") or "")
             dl_act_detail = {

@@ -492,11 +492,11 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             self.assertEqual(r_ok["nickname"], "Jean-Luc d'Été")
             self.assertTrue(len(r_ok["session_id"]) >= 8)
 
-            # 6B. Owner sans pseudo accepté avec défaut "Hôte"
+            # 6B. Owner sans pseudo accepté avec nickname vide (repli Hôte/Host côté frontend)
             r_owner = svc.check_pin_and_issue_token("778899", "192.168.1.100", nickname="")
             self.assertTrue(r_owner["ok"])
             self.assertEqual(r_owner["role"], "owner")
-            self.assertEqual(r_owner["nickname"], "Hôte")
+            self.assertEqual(r_owner["nickname"], "")
 
             # 6C. get_status() expose guests: [{session_id, nickname, connected_at}]
             st = svc.get_status()
@@ -1776,6 +1776,34 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     # Un redémarrage repart toujours avec un journal vide
                     svc_fresh = rc_mod.RemoteControlService(port=_find_free_port(), owner_store_path=store_path, db=db)
                     self.assertEqual(svc_fresh.get_activity_log(), [])
+
+                    # 19J. Pseudo personnalisé owner ("Michel") vs owner sans pseudo ("") : /api/me, persistance & remote_activity
+                    o_michel = svc.check_pin_and_issue_token("445566", "10.0.15.3", nickname="Michel")
+                    o_blank = svc.check_pin_and_issue_token("445566", "10.0.15.4", nickname="")
+                    self.assertEqual(o_michel["nickname"], "Michel")
+                    self.assertEqual(o_blank["nickname"], "")
+                    me_m = json.loads(_http_req(f"{base}/api/me", headers={"Authorization": f"Bearer {o_michel['token']}"})[1])
+                    me_b = json.loads(_http_req(f"{base}/api/me", headers={"Authorization": f"Bearer {o_blank['token']}"})[1])
+                    self.assertEqual(me_m["nickname"], "Michel")
+                    self.assertEqual(me_b["nickname"], "")
+
+                    # Persistance après redémarrage
+                    svc_reloaded = rc_mod.RemoteControlService(port=_find_free_port(), owner_store_path=store_path, db=db)
+                    self.assertEqual(svc_reloaded.get_token_session(o_michel["token"])["nickname"], "Michel")
+                    self.assertEqual(svc_reloaded.get_token_session(o_blank["token"])["nickname"], "")
+
+                    emitted.clear()
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "pause"}, headers={"Authorization": f"Bearer {o_michel['token']}"})[0], 200)
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "play"}, headers={"Authorization": f"Bearer {o_blank['token']}"})[0], 200)
+                    act_ev_after = [d for ev, d in emitted if ev == "remote_activity"]
+                    ev_michel = next((e for e in act_ev_after if e["action"] == "pause"), None)
+                    ev_blank = next((e for e in act_ev_after if e["action"] == "play"), None)
+                    self.assertIsNotNone(ev_michel)
+                    self.assertEqual(ev_michel["actor_name"], "Michel")
+                    self.assertEqual(ev_michel["actor_role"], "owner")
+                    self.assertIsNotNone(ev_blank)
+                    self.assertEqual(ev_blank["actor_name"], "")
+                    self.assertEqual(ev_blank["actor_role"], "owner")
             finally:
                 svc.stop(timeout=3.0)
                 db.close_all_connections()
