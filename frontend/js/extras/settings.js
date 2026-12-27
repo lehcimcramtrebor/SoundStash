@@ -4,52 +4,228 @@
  */
 
 window.currentConfig = window.currentConfig || {};
-function openSettingsModal(defaultSubtab = "subtab-music") {
+const SETTINGS_SUBTAB_ALIASES = Object.freeze({
+    "libraries": "subtab-libraries",
+    "subtab-libraries": "subtab-libraries",
+    "music": "subtab-libraries",
+    "subtab-music": "subtab-libraries",
+    "video": "subtab-libraries",
+    "subtab-video": "subtab-libraries",
+    "files": "subtab-libraries",
+    "audio": "subtab-audio",
+    "subtab-audio": "subtab-audio",
+    "playback": "subtab-audio",
+    "downloads": "subtab-downloads",
+    "subtab-downloads": "subtab-downloads",
+    "youtube": "subtab-downloads",
+    "cookies": "subtab-downloads",
+    "remote": "subtab-remote",
+    "subtab-remote": "subtab-remote",
+    "lan": "subtab-remote",
+    "appearance": "subtab-appearance",
+    "subtab-appearance": "subtab-appearance",
+    "system": "subtab-appearance",
+    "subtab-system": "subtab-appearance",
+    "window": "subtab-appearance",
+    "security": "subtab-appearance",
+    "maintenance": "subtab-maintenance",
+    "subtab-maintenance": "subtab-maintenance",
+    "diagnostic": "subtab-maintenance",
+    "doctor": "subtab-maintenance",
+    "backup": "subtab-maintenance"
+});
+
+function resolveSettingsSubtabId(rawId) {
+    const key = String(rawId || "").trim().toLowerCase();
+    return SETTINGS_SUBTAB_ALIASES[key] || "subtab-libraries";
+}
+
+// Verrouillage strict anti-scroll & anti-scroll-chaining en arrière-plan tant que #settings-modal est ouvert
+let _settingsScrollLockActive = false;
+let _settingsLastTouchX = 0;
+let _settingsLastTouchY = 0;
+
+function _findActiveTopModalDialogForTarget(targetEl, settingsBackdrop) {
+    if (!(targetEl instanceof Element)) return null;
+    const hitOverlay = targetEl.closest(".modal-backdrop, .remote-qr-overlay");
+    if (hitOverlay && hitOverlay !== settingsBackdrop) {
+        const st = window.getComputedStyle(hitOverlay);
+        if (st.display !== "none" && st.visibility !== "hidden") {
+            return {
+                isSubModal: true,
+                dialog: hitOverlay.querySelector(".modal-dialog, .modal-content, .remote-qr-card")
+            };
+        }
+    }
+    return {
+        isSubModal: false,
+        dialog: document.getElementById("settings-modal") || settingsBackdrop.querySelector(".settings-modal-dialog")
+    };
+}
+
+function _canScrollWithinContainer(targetEl, boundaryContainer, deltaX, deltaY) {
+    if (!(targetEl instanceof Element) || !boundaryContainer || !boundaryContainer.contains(targetEl)) {
+        return false;
+    }
+    // Laisser les <select> natifs gérer leur propre molette si ouverts/ciblés uniquement s'ils défilent, sinon vérifier les ancêtres
+    const isHorizontal = Math.abs(deltaX) > Math.abs(deltaY) && deltaX !== 0;
+    let node = targetEl;
+    while (node && boundaryContainer.contains(node)) {
+        const style = window.getComputedStyle(node);
+        if (isHorizontal) {
+            const ox = style.overflowX;
+            if ((ox === "auto" || ox === "scroll") && node.scrollWidth > node.clientWidth + 1) {
+                if (deltaX < 0 && node.scrollLeft > 0) return true;
+                if (deltaX > 0 && node.scrollLeft + node.clientWidth < node.scrollWidth - 1) return true;
+            }
+        } else if (deltaY !== 0) {
+            const oy = style.overflowY;
+            if ((oy === "auto" || oy === "scroll") && node.scrollHeight > node.clientHeight + 1) {
+                if (deltaY < 0 && node.scrollTop > 0) return true;
+                if (deltaY > 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 1) return true;
+            }
+        }
+        if (node === boundaryContainer) break;
+        node = node.parentElement;
+    }
+    return false;
+}
+
+function _onSettingsWheelLock(e) {
+    const settingsBackdrop = document.getElementById("settings-modal-backdrop");
+    if (!settingsBackdrop || !settingsBackdrop.classList.contains("active") || settingsBackdrop.style.display === "none") {
+        disableSettingsBackgroundScrollLock();
+        return;
+    }
+    const targetNode = e.target instanceof Element ? e.target : (e.target && e.target.parentElement ? e.target.parentElement : null);
+    const ctx = _findActiveTopModalDialogForTarget(targetNode, settingsBackdrop);
+    if (!ctx || !ctx.dialog || !targetNode || !ctx.dialog.contains(targetNode)) {
+        e.preventDefault();
+        return;
+    }
+    if (!_canScrollWithinContainer(targetNode, ctx.dialog, e.deltaX || 0, e.deltaY || 0)) {
+        e.preventDefault();
+    }
+}
+
+function _onSettingsTouchStartLock(e) {
+    if (e.touches && e.touches.length > 0) {
+        _settingsLastTouchX = e.touches[0].clientX;
+        _settingsLastTouchY = e.touches[0].clientY;
+    }
+}
+
+function _onSettingsTouchMoveLock(e) {
+    const settingsBackdrop = document.getElementById("settings-modal-backdrop");
+    if (!settingsBackdrop || !settingsBackdrop.classList.contains("active") || settingsBackdrop.style.display === "none") {
+        disableSettingsBackgroundScrollLock();
+        return;
+    }
+    if (!e.touches || e.touches.length === 0) return;
+    const curX = e.touches[0].clientX;
+    const curY = e.touches[0].clientY;
+    const deltaX = _settingsLastTouchX - curX;
+    const deltaY = _settingsLastTouchY - curY;
+    _settingsLastTouchX = curX;
+    _settingsLastTouchY = curY;
+
+    const targetNode = e.target instanceof Element ? e.target : (e.target && e.target.parentElement ? e.target.parentElement : null);
+    const ctx = _findActiveTopModalDialogForTarget(targetNode, settingsBackdrop);
+    if (!ctx || !ctx.dialog || !targetNode || !ctx.dialog.contains(targetNode)) {
+        e.preventDefault();
+        return;
+    }
+    if (!_canScrollWithinContainer(targetNode, ctx.dialog, deltaX, deltaY)) {
+        e.preventDefault();
+    }
+}
+
+function enableSettingsBackgroundScrollLock() {
+    document.documentElement.classList.add("settings-modal-open");
+    document.body.classList.add("settings-modal-open");
+    if (!_settingsScrollLockActive) {
+        _settingsScrollLockActive = true;
+        window.addEventListener("wheel", _onSettingsWheelLock, { passive: false, capture: true });
+        window.addEventListener("touchstart", _onSettingsTouchStartLock, { passive: true, capture: true });
+        window.addEventListener("touchmove", _onSettingsTouchMoveLock, { passive: false, capture: true });
+    }
+}
+
+function disableSettingsBackgroundScrollLock() {
+    document.documentElement.classList.remove("settings-modal-open");
+    document.body.classList.remove("settings-modal-open");
+    if (_settingsScrollLockActive) {
+        _settingsScrollLockActive = false;
+        window.removeEventListener("wheel", _onSettingsWheelLock, { capture: true });
+        window.removeEventListener("touchstart", _onSettingsTouchStartLock, { capture: true });
+        window.removeEventListener("touchmove", _onSettingsTouchMoveLock, { capture: true });
+    }
+}
+
+function openSettingsModal(defaultSubtab = "subtab-libraries") {
     if (window.isPartyLockActive) {
         if (window.PartyLock) window.PartyLock.requestUnlock("Veuillez saisir votre code PIN pour accéder aux Paramètres.");
         return;
     }
     const modal = document.getElementById("settings-modal-backdrop");
     if (!modal) return;
+    if (typeof window.hydrateUiIcons === "function") {
+        window.hydrateUiIcons(modal);
+    }
     loadConfiguration();
     if (typeof refreshLogsInfo === "function") refreshLogsInfo();
     if (window.PartyLock) window.PartyLock.updateSettingsUI();
     switchSettingsSubtab(defaultSubtab);
     modal.style.display = "flex";
     modal.classList.add("active");
+    enableSettingsBackgroundScrollLock();
 }
 
 function closeSettingsModal() {
     if (typeof stopLoudnessStatusPolling === "function") stopLoudnessStatusPolling();
+    disableSettingsBackgroundScrollLock();
     const modal = document.getElementById("settings-modal-backdrop");
     if (!modal) return;
     modal.classList.remove("active");
     setTimeout(() => {
-        modal.style.display = "none";
+        if (!modal.classList.contains("active")) {
+            modal.style.display = "none";
+        }
     }, 200);
 }
 
 function switchSettingsSubtab(subtabId) {
+    const resolvedId = resolveSettingsSubtabId(subtabId);
     const navBtns = document.querySelectorAll(".settings-subtab-btn");
     const panes = document.querySelectorAll(".settings-subtab-pane");
 
     navBtns.forEach(btn => {
-        btn.classList.toggle("active", btn.getAttribute("data-subtab") === subtabId);
+        const isActive = btn.getAttribute("data-subtab") === resolvedId;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-selected", isActive ? "true" : "false");
     });
     panes.forEach(pane => {
-        pane.classList.toggle("active", pane.id === `pane-${subtabId}`);
+        pane.classList.toggle("active", pane.id === `pane-${resolvedId}`);
     });
-    if (subtabId === "subtab-remote") {
+    const bodyEl = document.getElementById("settings-modal-body");
+    if (bodyEl) {
+        bodyEl.scrollTop = 0;
+    }
+    if (resolvedId === "subtab-audio") {
+        if (typeof refreshLoudnessStatus === "function") refreshLoudnessStatus().catch(() => {});
+    }
+    if (resolvedId === "subtab-remote") {
         if (typeof refreshRemoteLanStatus === "function") refreshRemoteLanStatus().catch(() => {});
         if (typeof refreshRemoteFirewallStatus === "function") refreshRemoteFirewallStatus().catch(() => {});
         if (typeof refreshRemoteActivityLog === "function") refreshRemoteActivityLog().catch(() => {});
     }
-    if (subtabId === "subtab-maintenance") {
+    if (resolvedId === "subtab-maintenance") {
         if (typeof refreshLogsInfo === "function") refreshLogsInfo();
         if (window.DoctorAndBackupUI && typeof window.DoctorAndBackupUI.init === "function") {
             window.DoctorAndBackupUI.init();
         }
     }
+    return resolvedId;
 }
 
 let migrationResolveCallback = null;
@@ -339,7 +515,6 @@ function setupSettings() {
         const smartConflictPolicy = document.getElementById("cfg-smart-conflict-policy") ? document.getElementById("cfg-smart-conflict-policy").value : "merge";
         const pattern = document.getElementById("cfg-naming-pattern").value;
         const delTemp = document.getElementById("cfg-delete-temp").checked;
-        const minToTray = document.getElementById("cfg-minimize-to-tray") ? document.getElementById("cfg-minimize-to-tray").checked : true;
         const minToTrayDirect = document.getElementById("cfg-minimize-to-tray-direct") ? document.getElementById("cfg-minimize-to-tray-direct").checked : false;
         const minOnMin = document.getElementById("cfg-minimize-on-minimize") ? document.getElementById("cfg-minimize-on-minimize").checked : true;
         const startFullscreen = document.getElementById("cfg-start-fullscreen") ? document.getElementById("cfg-start-fullscreen").checked : true;
@@ -386,7 +561,6 @@ function setupSettings() {
                     naming_pattern: pattern,
                     delete_temp_after_export: delTemp,
                     minimize_to_tray: minToTrayDirect,
-                    minimize_to_tray_on_close: minToTray,
                     minimize_to_tray_on_minimize: minOnMin,
                     start_in_fullscreen: startFullscreen,
                     audio_fader_enabled: audioFaderEnabled,
@@ -430,6 +604,15 @@ function setupSettings() {
         cfgLangSelect.addEventListener("change", () => {
             if (window.I18n && typeof window.I18n.setLanguage === "function") {
                 window.I18n.setLanguage(cfgLangSelect.value, true);
+            }
+        });
+    }
+
+    const cfgTrayDirect = document.getElementById("cfg-minimize-to-tray-direct");
+    if (cfgTrayDirect) {
+        cfgTrayDirect.addEventListener("change", () => {
+            if (window.electronAPI && typeof window.electronAPI.setTraySettings === "function") {
+                window.electronAPI.setTraySettings({ minimizeToTray: cfgTrayDirect.checked }).catch(() => {});
             }
         });
     }
@@ -1095,7 +1278,7 @@ function updateSessionBadgesUI(status, data = {}) {
         searchBadge._hasClickListener = true;
         searchBadge.addEventListener("click", () => {
             if (typeof openSettingsModal === "function") {
-                openSettingsModal("subtab-system");
+                openSettingsModal("subtab-downloads");
             }
         });
     }
@@ -1295,7 +1478,7 @@ async function promptExpiredCookiesModal() {
                 "Ignorer"
             );
             if (goToSettings && typeof openSettingsModal === "function") {
-                openSettingsModal("subtab-system");
+                openSettingsModal("subtab-downloads");
             }
         } else if (typeof showModalAlert === "function") {
             await showModalAlert(
@@ -1594,8 +1777,6 @@ async function loadConfiguration() {
         document.getElementById("cfg-naming-pattern").value = data.naming_pattern || "{track:02d} {title}";
         document.getElementById("cfg-delete-temp").checked = data.delete_temp_after_export !== false;
 
-        const minToTrayEl = document.getElementById("cfg-minimize-to-tray");
-        if (minToTrayEl) minToTrayEl.checked = data.minimize_to_tray_on_close !== false;
         const minToTrayDirectEl = document.getElementById("cfg-minimize-to-tray-direct");
         const isMinToTrayDirect = Boolean(data.minimize_to_tray === true);
         if (minToTrayDirectEl) minToTrayDirectEl.checked = isMinToTrayDirect;
@@ -3193,6 +3374,8 @@ function setupAudioLufsAndGaplessControls() {
 window.openSettingsModal = openSettingsModal;
 window.closeSettingsModal = closeSettingsModal;
 window.switchSettingsSubtab = switchSettingsSubtab;
+window.switchSettingsTab = switchSettingsSubtab;
+window.resolveSettingsSubtabId = resolveSettingsSubtabId;
 window.showMigrationModal = showMigrationModal;
 window.closeMigrationModal = closeMigrationModal;
 window.setupSettings = setupSettings;

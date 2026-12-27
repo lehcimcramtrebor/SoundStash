@@ -554,6 +554,14 @@
     "remote.activity.action.downloadPrepare": "prépare « {label} » ({format})",
     "remote.activity.action.downloadStart": "télécharge « {label} » ({format})",
     "remote.activity.action.downloadCancel": "a annulé le téléchargement de « {label} »",
-    "remote.activity.action.guestConnected": "a rejoint la télécommande"
+    "remote.activity.action.guestConnected": "a rejoint la télécommande",
+    "settings.modal.title": "Paramètres de l'Application",
+    "settings.modal.subtitle": "Bibliothèques, audio, téléchargements, télécommande LAN, apparence et maintenance",
+    "settings.tabs.libraries": "Bibliothèques & Fichiers",
+    "settings.tabs.audio": "Audio & Lecture",
+    "settings.tabs.downloads": "Téléchargements & YouTube",
+    "settings.tabs.remote": "Télécommande LAN",
+    "settings.tabs.appearance": "Apparence, Fenêtre & Sécurité",
+    "settings.tabs.maintenance": "Diagnostic & Maintenance"
   }
 }

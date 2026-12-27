@@ -450,6 +450,76 @@ app.whenReady().then(async () => {
                 pass: stacked1024,
                 details: stacked1024 ? '' : JSON.stringify({ left1024: m1024.leftRect, right1024: m1024.rightRect })
             });
+
+            // Mesures géométriques multi-résolutions de la modale Paramètres (#settings-modal : 1024×768, 1440×900, 2560×1080 et <=820px)
+            const measureSettingsModalAtViewport = async (w, h) => {
+                await win.webContents.executeJavaScript(`if (typeof window.closeWorkshopDrawer === 'function') window.closeWorkshopDrawer();`).catch(() => {});
+                await setViewportForTest(w, h);
+                return await win.webContents.executeJavaScript(`(async () => {
+                    if (typeof window.openSettingsModal === 'function') window.openSettingsModal('libraries');
+                    await new Promise(r => setTimeout(r, 60));
+
+                    const modal = document.getElementById('settings-modal');
+                    const nav = document.getElementById('settings-subtabs-nav');
+                    const body = document.getElementById('settings-modal-body');
+                    const footer = modal ? modal.querySelector('.settings-modal-footer') : null;
+                    const btns = nav ? Array.from(nav.querySelectorAll('.settings-subtab-btn')) : [];
+
+                    const sections = ['subtab-libraries', 'subtab-audio', 'subtab-downloads', 'subtab-remote', 'subtab-appearance', 'subtab-maintenance'];
+                    let anyHorizontalOverflow = false;
+                    for (const sec of sections) {
+                        window.switchSettingsSubtab(sec);
+                        await new Promise(r => setTimeout(r, 20));
+                        if (document.documentElement.scrollWidth > window.innerWidth + 1) anyHorizontalOverflow = true;
+                        if (body && body.scrollWidth > body.clientWidth + 2) anyHorizontalOverflow = true;
+                    }
+                    window.switchSettingsSubtab('subtab-libraries');
+
+                    const mR = modal ? modal.getBoundingClientRect() : null;
+                    const nR = nav ? nav.getBoundingClientRect() : null;
+                    const bR = body ? body.getBoundingClientRect() : null;
+                    const fR = footer ? footer.getBoundingClientRect() : null;
+                    const maxBtnHeight = btns.reduce((acc, b) => Math.max(acc, Math.round(b.getBoundingClientRect().height)), 0);
+
+                    window.closeSettingsModal();
+                    return {
+                        innerW: window.innerWidth,
+                        innerH: window.innerHeight,
+                        anyHorizontalOverflow,
+                        maxBtnHeight,
+                        modalRect: mR ? { left: Math.round(mR.left), right: Math.round(mR.right), width: Math.round(mR.width), bottom: Math.round(mR.bottom) } : null,
+                        navRect: nR ? { left: Math.round(nR.left), right: Math.round(nR.right), top: Math.round(nR.top), bottom: Math.round(nR.bottom), width: Math.round(nR.width) } : null,
+                        bodyRect: bR ? { left: Math.round(bR.left), right: Math.round(bR.right), top: Math.round(bR.top), bottom: Math.round(bR.bottom), width: Math.round(bR.width) } : null,
+                        footerRect: fR ? { top: Math.round(fR.top), bottom: Math.round(fR.bottom) } : null
+                    };
+                })()`);
+            };
+
+            const s1024 = await measureSettingsModalAtViewport(1024, 768);
+            const s1440 = await measureSettingsModalAtViewport(1440, 900);
+            const s2560 = await measureSettingsModalAtViewport(2560, 1080);
+            const s760 = await measureSettingsModalAtViewport(760, 768);
+
+            const desktopSettingsOk = [s1024, s1440, s2560].every(s =>
+                s.modalRect &&
+                s.modalRect.width <= 1100 &&
+                Math.abs(s.modalRect.left - (s.innerW - s.modalRect.right)) <= 30 &&
+                s.navRect && s.bodyRect &&
+                s.bodyRect.left >= s.navRect.right - 2 &&
+                s.maxBtnHeight > 0 && s.maxBtnHeight <= 48 &&
+                s.footerRect && s.footerRect.bottom <= s.innerH &&
+                !s.anyHorizontalOverflow
+            );
+            const compactSettingsOk = Boolean(
+                s760.navRect && s760.bodyRect &&
+                s760.bodyRect.top >= s760.navRect.bottom - 2 &&
+                !s760.anyHorizontalOverflow
+            );
+            testResults.push({
+                name: 'Paramètres Responsive (760, 1024, 1440, 2560) — Barre latérale 232px côte à côte, <=1100px centré, footer visible, 0 overflow & empilé <=820px',
+                pass: desktopSettingsOk && compactSettingsOk,
+                details: (desktopSettingsOk && compactSettingsOk) ? '' : JSON.stringify({ s1024, s1440, s2560, s760 })
+            });
         } finally {
             await restoreViewportAfterTest();
         }

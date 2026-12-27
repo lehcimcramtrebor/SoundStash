@@ -180,7 +180,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }, 250);
     }
     if (urlParams.get("modal") === "settings" || urlParams.get("tab") === "tab-settings") {
-        const subtab = urlParams.get("subtab") || "subtab-music";
+        const subtab = urlParams.get("subtab") || "subtab-libraries";
         openSettingsModal(subtab);
     }
     if (urlParams.get("ambient") === "true" || urlParams.get("mode") === "ambient") {

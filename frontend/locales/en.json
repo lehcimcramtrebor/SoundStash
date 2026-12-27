@@ -4109,6 +4109,14 @@
     "remote.activity.action.downloadPrepare": "is preparing '{label}' ({format})",
     "remote.activity.action.downloadStart": "is downloading '{label}' ({format})",
     "remote.activity.action.downloadCancel": "cancelled downloading '{label}'",
-    "remote.activity.action.guestConnected": "joined the remote"
+    "remote.activity.action.guestConnected": "joined the remote",
+    "settings.modal.title": "Application Settings",
+    "settings.modal.subtitle": "Libraries, audio, downloads, LAN remote, appearance, and maintenance",
+    "settings.tabs.libraries": "Libraries & Files",
+    "settings.tabs.audio": "Audio & Playback",
+    "settings.tabs.downloads": "Downloads & YouTube",
+    "settings.tabs.remote": "LAN Remote",
+    "settings.tabs.appearance": "Appearance, Window & Security",
+    "settings.tabs.maintenance": "Diagnostics & Maintenance"
   }
 }

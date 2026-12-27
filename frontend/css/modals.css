@@ -818,10 +818,29 @@
     color: var(--text-main);
 }
 
+/* Verrouillage strict du scroll en arrière-plan lorsque les Paramètres sont ouverts */
+html.settings-modal-open,
+body.settings-modal-open {
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+}
+
+body.settings-modal-open .workshop-drawer-body,
+body.settings-modal-open .app-container,
+body.settings-modal-open .player-tracklist-wrapper,
+body.settings-modal-open .queue-drawer-body {
+    overscroll-behavior: none !important;
+}
+
+.settings-modal-backdrop {
+    overscroll-behavior: contain;
+}
+
 .settings-modal-dialog {
-    max-width: 900px;
-    width: 92vw;
-    max-height: 88vh;
+    width: min(94vw, 1080px);
+    max-width: 1080px;
+    height: min(86vh, 800px);
+    max-height: 90vh;
     display: flex;
     flex-direction: column;
     padding: 0;
@@ -830,13 +849,15 @@
     border: 1px solid var(--border-card);
     border-radius: var(--radius);
     box-shadow: var(--modal-shadow);
+    box-sizing: border-box;
 }
 
 .settings-modal-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 16px 24px 14px 24px;
+    gap: 12px;
+    padding: 15px 24px 13px 24px;
     border-bottom: 1px solid var(--border-color);
     background: var(--bg-surface-elevated);
     flex-shrink: 0;
@@ -846,6 +867,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    min-width: 0;
 }
 
 .settings-modal-icon-badge {
@@ -863,47 +885,93 @@
 
 .settings-modal-title {
     font-family: var(--font-display);
-    font-size: 1.25rem;
+    font-size: 1.22rem;
     font-weight: 700;
     margin: 0;
     line-height: 1.2;
 }
 
 .settings-modal-subtitle {
-    font-size: 0.8rem;
+    font-size: 0.79rem;
     color: var(--text-muted);
     margin: 3px 0 0 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-/* Barre de navigation des 5 Sous-Onglets */
+/* Formulaire englobant & espace 2 colonnes (Barre latérale fixe 232px + Contenu droit) */
+.settings-modal-form {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.settings-modal-workspace {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 232px minmax(0, 1fr);
+    overflow: hidden;
+}
+
+/* Barre latérale gauche fixe des 6 rubriques */
 .settings-subtabs-nav {
     display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px 20px;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 5px;
+    padding: 14px 8px;
     background: var(--bg-surface-sticky);
-    border-bottom: 1px solid var(--border-color);
-    overflow-x: auto;
+    border-right: 1px solid var(--border-color);
+    border-bottom: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
     scrollbar-width: thin;
-    flex-shrink: 0;
+    min-height: 0;
+    box-sizing: border-box;
 }
 
 .settings-subtab-btn {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 8px 13px;
+    justify-content: flex-start;
+    width: 100%;
+    gap: 8px;
+    padding: 10px 9px;
     background: transparent;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 9px;
     color: var(--text-muted);
     font-family: var(--font-main);
-    font-size: 0.85rem;
+    font-size: 0.785rem;
+    letter-spacing: -0.01em;
     font-weight: 600;
+    line-height: 1.2;
     cursor: pointer;
     transition: var(--transition);
     white-space: nowrap;
     flex-shrink: 0;
+    text-align: left;
+    box-sizing: border-box;
+}
+
+.settings-subtab-btn > .ui-icon,
+.settings-subtab-btn > svg {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.settings-subtab-btn > span:not(.ui-icon) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .settings-subtab-btn:hover {
@@ -914,37 +982,35 @@
 
 .settings-subtab-btn.active {
     color: var(--text-main);
-    background: var(--bg-surface-elevated);
+    background: var(--accent-soft, rgba(255, 42, 75, 0.14));
     border-color: var(--accent);
-    box-shadow: 0 0 10px var(--accent-glow);
+    box-shadow: 0 2px 10px var(--accent-subtle, rgba(255, 42, 75, 0.18));
 }
 
-.settings-subtab-btn.active svg {
+.settings-subtab-btn.active svg,
+.settings-subtab-btn.active .ui-icon {
     color: var(--accent);
 }
 
-/* Formulaire et corps scrollable */
-.settings-modal-form {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    overflow: hidden;
-}
-
+/* Panneau de contenu droit scrollable */
 .settings-modal-body {
-    flex: 1;
+    min-width: 0;
+    min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
     padding: 20px 24px;
     display: flex;
     flex-direction: column;
     gap: 16px;
+    box-sizing: border-box;
 }
 
 .settings-subtab-pane {
     display: none;
     flex-direction: column;
     gap: 16px;
+    min-width: 0;
 }
 
 .settings-subtab-pane.active {
@@ -955,6 +1021,54 @@
 @keyframes settingsFadeIn {
     from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
+}
+
+/* Adaptation petits écrans (<= 820px) : 1 colonne, navigation horizontale compacte en haut */
+@media (max-width: 820px) {
+    .settings-modal-dialog {
+        width: min(96vw, 820px);
+        height: min(90vh, 820px);
+    }
+
+    .settings-modal-header {
+        padding: 12px 16px;
+    }
+
+    .settings-modal-subtitle {
+        display: none;
+    }
+
+    .settings-modal-workspace {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .settings-subtabs-nav {
+        flex-direction: row;
+        align-items: center;
+        gap: 6px;
+        padding: 9px 14px;
+        border-right: none;
+        border-bottom: 1px solid var(--border-color);
+        overflow-x: auto;
+        overflow-y: hidden;
+        white-space: nowrap;
+    }
+
+    .settings-subtab-btn {
+        width: auto;
+        flex-shrink: 0;
+        padding: 8px 12px;
+        font-size: 0.81rem;
+    }
+
+    .settings-modal-body {
+        padding: 16px;
+    }
+
+    .settings-modal-footer {
+        padding: 12px 16px;
+    }
 }
 
 /* Overlay QR Code Télécommande LAN (raccourci Q, toujours au-dessus du Mode Ambiance) */
