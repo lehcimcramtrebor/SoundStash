@@ -5,7 +5,7 @@
 [![Electron](https://img.shields.io/badge/Electron-33.2.1-47848F.svg)](https://www.electronjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![Python](https://python.org/)](https://python.org/)
-[![Tests](https://img.shields.io/badge/Tests-408%2F408%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-409%2F409%20passed-brightgreen.svg)]()
 [![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20LUFS%20%7C%20Gapless%20%7C%2010--Band%20EQ-orange.svg)]()
 
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
@@ -482,7 +482,7 @@ SoundStash/
 │   └── js/                   # 20 modules JS (audio_player, tagger, ambient, video, playlists...)
 ├── scripts/                  # Outils d'automatisation, tests unitaires et bootstrap
 │   ├── bootstrap_dependencies.py # Script de récupération 1-clic des binaires requis
-│   └── test_core_modules.js      # Suite d'assurance qualité Electron (408 tests E2E & unitaires)
+│   └── test_core_modules.js      # Suite d'assurance qualité Electron (409 tests E2E & unitaires)
 ├── build/                    # Icônes et métadonnées d'empaquetage Windows
 ├── bin/                      # (Local) Exécutables d'exécution : yt-dlp, ffmpeg, ffprobe, kid3
 ├── python_runtime/           # (Local) Environnement Python 3.11 embarqué

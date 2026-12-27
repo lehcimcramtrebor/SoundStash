@@ -70,6 +70,30 @@
             return this.enabled;
         },
 
+        _getRadioPool(rm) {
+            if (!rm) return [];
+            const st = (rm.state && typeof rm.state === "object") ? rm.state : null;
+            const rawPool = []
+                .concat(st && Array.isArray(st.favorites) ? st.favorites : [])
+                .concat(st && Array.isArray(st.custom) ? st.custom : [])
+                .concat(st && Array.isArray(st.browseResults) ? st.browseResults : [])
+                .concat(Array.isArray(rm.favorites) ? rm.favorites : [])
+                .concat(Array.isArray(rm.stations) ? rm.stations : []);
+            const seenIds = new Set();
+            const seenUrls = new Set();
+            const deduped = [];
+            for (const item of rawPool) {
+                if (!item || typeof item !== "object") continue;
+                const sid = String(item.stationuuid || item.id || item.url || item.name || "").trim();
+                const url = String(item.url || item.url_resolved || "").trim();
+                if (!sid || seenIds.has(sid) || (url && seenUrls.has(url))) continue;
+                seenIds.add(sid);
+                if (url) seenUrls.add(url);
+                deduped.push(item);
+            }
+            return deduped;
+        },
+
         _extractCoverPathFromUrl(urlStr) {
             if (!urlStr || typeof urlStr !== "string") return "";
             const m = urlStr.match(/[?&]path=([^&]+)/);
@@ -198,26 +222,37 @@
                 }
             }
 
-            // Liste des stations Radio Web connues (favoris en priorité)
+            // Liste des stations Radio Web connues (favoris, personnalisées puis résultats)
             const radiosSummary = [];
             if (window.RadioManager) {
                 const rm = window.RadioManager;
-                const seen = new Set();
-                const activeStationId = (isRadio && ap.currentRadio) ? String(ap.currentRadio.stationuuid || ap.currentRadio.id || ap.currentRadio.name || "") : "";
-                const pool = []
-                    .concat(Array.isArray(rm.favorites) ? rm.favorites : [])
-                    .concat(Array.isArray(rm.stations) ? rm.stations : []);
+                const activeStationObj = isRadio
+                    ? (ap.currentRadio || (rm.state ? rm.state.currentStation : null))
+                    : null;
+                const activeStationId = activeStationObj
+                    ? String(activeStationObj.stationuuid || activeStationObj.id || activeStationObj.url || activeStationObj.name || "").trim()
+                    : "";
+                const activeStationUrl = activeStationObj
+                    ? String(activeStationObj.url || activeStationObj.url_resolved || "").trim()
+                    : "";
+                const pool = this._getRadioPool(rm);
                 for (const st of pool) {
-                    if (!st || radiosSummary.length >= 30) break;
-                    const sid = String(st.stationuuid || st.id || st.name || "").trim();
-                    if (!sid || seen.has(sid)) continue;
-                    seen.add(sid);
+                    if (radiosSummary.length >= 30) break;
+                    const sid = String(st.stationuuid || st.id || st.url || st.name || "").trim();
+                    const sUrl = String(st.url || st.url_resolved || "").trim();
+                    if (!sid) continue;
+                    const isActiveStation = Boolean(
+                        isRadio && (
+                            (activeStationId && sid === activeStationId) ||
+                            (activeStationUrl && sUrl && sUrl === activeStationUrl)
+                        )
+                    );
                     radiosSummary.push({
                         id: sid,
                         name: st.name || sid,
                         country: st.country || "",
                         tags: st.tags || "",
-                        isActive: Boolean(isRadio && activeStationId && sid === activeStationId)
+                        isActive: isActiveStation
                     });
                 }
             }
@@ -401,12 +436,16 @@
                 : (Array.isArray(ap.playlist) ? ap.playlist.length : 0);
             const curIdx = typeof ap.currentIndex === "number" ? ap.currentIndex : -1;
             const rm = window.RadioManager;
-            const rLen = rm ? ((Array.isArray(rm.favorites) ? rm.favorites.length : 0) + (Array.isArray(rm.stations) ? rm.stations.length : 0)) : 0;
+            const rPool = rm ? this._getRadioPool(rm) : [];
+            const rLen = rPool.length;
+            const rSig = rPool.slice(0, 30).map((s) => String(s.stationuuid || s.id || s.url || s.name || "")).join(",");
+            const activeRadObj = isRadio ? (ap.currentRadio || (rm && rm.state ? rm.state.currentStation : null)) : null;
+            const activeRadId = activeRadObj ? String(activeRadObj.stationuuid || activeRadObj.id || activeRadObj.url || activeRadObj.name || "") : "";
             const curReqBy = (!isRadio && trk && trk.requested_by) ? String(trk.requested_by) : "";
             const jbSig = Array.isArray(ap.userQueue)
                 ? ap.userQueue.map((it) => (it && it.request_id) ? it.request_id : "").join(",")
                 : "";
-            return `${title}|${artist}|${Boolean(ap.isPlaying)}|${isRadio}|${ap.volume}|${Boolean(ap.isMuted)}|${ambientActive}|${partyLocked}|${qLen}|${pLen}|${curIdx}|${Boolean(ap.currentTrackIsFromQueue)}|${rLen}|${lang}|${curReqBy}|${jbSig}`;
+            return `${title}|${artist}|${Boolean(ap.isPlaying)}|${isRadio}|${ap.volume}|${Boolean(ap.isMuted)}|${ambientActive}|${partyLocked}|${qLen}|${pLen}|${curIdx}|${Boolean(ap.currentTrackIsFromQueue)}|${rLen}|${rSig}|${activeRadId}|${lang}|${curReqBy}|${jbSig}`;
         },
 
         pushState(force = false) {
@@ -598,14 +637,20 @@
                 this.pushState(true);
                 return true;
             }
-            if (cmd === "play-radio") {
+            if (cmd === "play-radio" || cmd === "radio") {
                 const rm = window.RadioManager;
                 if (!rm || typeof rm.playStation !== "function") return false;
-                const wantedId = (payload && typeof payload === "object") ? String(payload.id || payload.name || "") : String(payload || "");
-                const pool = []
-                    .concat(Array.isArray(rm.favorites) ? rm.favorites : [])
-                    .concat(Array.isArray(rm.stations) ? rm.stations : []);
-                const match = pool.find((s) => s && (String(s.stationuuid || s.id || "") === wantedId || String(s.name || "") === wantedId));
+                const wantedId = (payload && typeof payload === "object") ? String(payload.id || payload.stationuuid || "").trim() : String(payload || "").trim();
+                const wantedName = (payload && typeof payload === "object") ? String(payload.name || "").trim() : wantedId;
+                const pool = this._getRadioPool(rm);
+                const match = pool.find((s) => s && (
+                    (wantedId && (
+                        String(s.stationuuid || "") === wantedId ||
+                        String(s.id || "") === wantedId ||
+                        String(s.url || "") === wantedId
+                    )) ||
+                    (wantedName && String(s.name || "") === wantedName)
+                ));
                 if (!match) return false;
                 rm.playStation(match);
                 this._refreshPcNowPlayingUI({ radioChanged: true, queueChanged: true });
@@ -617,8 +662,14 @@
                     ap.isRadioPlaying = false;
                     ap.currentRadio = null;
                     fetch("/api/radio/stop", { method: "POST" }).catch(() => {});
-                    if (window.RadioManager && typeof window.RadioManager.stopStatusPolling === "function") {
-                        window.RadioManager.stopStatusPolling();
+                    if (window.RadioManager) {
+                        if (window.RadioManager.state) {
+                            window.RadioManager.state.isPlaying = false;
+                            window.RadioManager.state.currentStation = null;
+                        }
+                        if (typeof window.RadioManager.stopStatusPolling === "function") {
+                            window.RadioManager.stopStatusPolling();
+                        }
                     }
                 }
                 this._refreshPcNowPlayingUI({ radioChanged: true, queueChanged: true });

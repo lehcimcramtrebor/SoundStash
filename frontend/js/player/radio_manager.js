@@ -134,6 +134,9 @@ const RadioManager = {
                 if (this.state.activeFilter === "favorites") {
                     this.renderGrid();
                 }
+                if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                    window.RemoteBridge.pushState(true);
+                }
             }
         } catch (err) {
             console.warn("[RadioManager] Erreur chargement radios locales:", err);
@@ -969,6 +972,9 @@ const RadioManager = {
                 }
                 this.updateRadiosBadge();
                 this.renderGrid();
+                if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                    window.RemoteBridge.pushState(true);
+                }
             }
         } catch (err) {
             console.warn("[RadioManager] Erreur toggle favorite:", err);
@@ -1162,6 +1168,9 @@ const RadioManager = {
             // Rafraîchir immédiatement la page dédiée Grand Écran
             if (window.AudioPlayer && typeof window.AudioPlayer.renderPlayerTab === "function") {
                 window.AudioPlayer.renderPlayerTab();
+            }
+            if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                window.RemoteBridge.pushState(true);
             }
 
             // Rafraîchir immédiatement le Mode Ambiance
@@ -1808,6 +1817,9 @@ const RadioManager = {
                 this.closeCustomRadioModal();
                 await this.loadLocalRadios();
                 this.setFilter("favorites");
+                if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                    window.RemoteBridge.pushState(true);
+                }
             }
         } catch (err) {
             console.error("[RadioManager] Erreur ajout radio:", err);
@@ -1835,6 +1847,9 @@ const RadioManager = {
                 if (typeof showToast === "function") showToast(`Radio "${station.name}" supprimée.`, "info");
                 await this.loadLocalRadios();
                 this.renderGrid();
+                if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                    window.RemoteBridge.pushState(true);
+                }
             }
         } catch (e) {
             console.error("[RadioManager] Erreur suppression radio:", e);

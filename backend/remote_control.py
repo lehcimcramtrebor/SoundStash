@@ -1516,9 +1516,51 @@ class RemoteControlService:
             self._notify_guests_updated()
         return snapshot
 
+    def _load_fallback_radios(self) -> List[Dict[str, Any]]:
+        """Charge en secours les stations locales (favoris + custom dédupliquées) si le PC n'a pas encore poussé de radios."""
+        try:
+            from backend.radio_manager import radio_manager
+            data = radio_manager.load_radios()
+        except Exception as exc:
+            logger.debug(f"[LanRemote] Fallback radios indisponible : {exc}")
+            return []
+        if not isinstance(data, dict):
+            return []
+        raw_pool: List[Any] = []
+        if isinstance(data.get("favorites"), list):
+            raw_pool.extend(data["favorites"])
+        if isinstance(data.get("custom"), list):
+            raw_pool.extend(data["custom"])
+        seen_ids: Set[str] = set()
+        seen_urls: Set[str] = set()
+        out: List[Dict[str, Any]] = []
+        for item in raw_pool:
+            if len(out) >= 50:
+                break
+            if not isinstance(item, dict):
+                continue
+            sid = str(item.get("stationuuid") or item.get("id") or item.get("url") or item.get("name") or "").strip()
+            url = str(item.get("url") or item.get("url_resolved") or "").strip()
+            if not sid or sid in seen_ids or (url and url in seen_urls):
+                continue
+            seen_ids.add(sid)
+            if url:
+                seen_urls.add(url)
+            out.append({
+                "id": sid[:120],
+                "name": str(item.get("name") or sid)[:120],
+                "country": str(item.get("country") or "")[:40],
+                "tags": str(item.get("tags") or "")[:80],
+                "isActive": False,
+            })
+        return out
+
     def get_public_state(self) -> Dict[str, Any]:
         with self._lock:
-            return dict(self._state)
+            snap = dict(self._state)
+        if not snap.get("radios"):
+            snap["radios"] = self._load_fallback_radios()
+        return snap
 
     def _broadcast_ws_message(self, msg: Dict[str, Any]) -> None:
         with self._lock:

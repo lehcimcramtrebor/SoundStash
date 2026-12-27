@@ -1830,6 +1830,76 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 svc.stop(timeout=3.0)
                 db.close_all_connections()
 
+    # ------------------------------------------------------------------
+    # 20. Radios Web dans /api/remote/state (fallback disque + push PC) & commande play-radio
+    # ------------------------------------------------------------------
+    def test_20_radios_state_disk_fallback_pc_push_and_play_command(self):
+        from backend import radio_manager as rm_mod
+
+        with tempfile.TemporaryDirectory(prefix="ss_lan_radios_") as tmp:
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=Path(tmp) / "owner.json")
+            base = f"http://127.0.0.1:{port}"
+            fake_disk_radios = {
+                "version": "8.0.0",
+                "favorites": [
+                    {"id": "fip_paris", "name": "FIP", "url": "http://icecast.radiofrance.fr/fip-midfi.mp3", "country": "France", "tags": "eclectic, jazz"},
+                    {"id": "radio_nova", "name": "Radio Nova", "url": "http://novazz.ice.infomaniak.ch/novazz-128.mp3", "country": "France", "tags": "groove, soul"},
+                ],
+                "custom": [
+                    {"id": "dup_url", "name": "FIP Doublon", "url": "http://icecast.radiofrance.fr/fip-midfi.mp3", "country": "France", "tags": "dup"},
+                    {"id": "custom_1", "name": "Ma Radio Perso", "url": "https://stream.example.org/perso.mp3", "country": "Personnalisé", "tags": "electro"},
+                ],
+            }
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.20.1", nickname="Milo")
+                hdr = {"Authorization": f"Bearer {g_res['token']}"}
+
+                # 20A. Avant tout push PC (state["radios"] vide) -> fallback disque dédupliqué
+                with mock.patch.object(rm_mod.radio_manager, "load_radios", return_value=fake_disk_radios):
+                    c_fb, b_fb, _ = _http_req(f"{base}/api/remote/state", headers=hdr)
+                self.assertEqual(c_fb, 200)
+                fb_radios = json.loads(b_fb)["radios"]
+                self.assertEqual(len(fb_radios), 3)
+                self.assertEqual([r["id"] for r in fb_radios], ["fip_paris", "radio_nova", "custom_1"])
+                self.assertEqual(fb_radios[0]["name"], "FIP")
+                self.assertEqual(fb_radios[0]["country"], "France")
+                self.assertEqual(fb_radios[0]["tags"], "eclectic, jazz")
+                self.assertFalse(fb_radios[0]["isActive"])
+
+                # 20B. Après push PC explicite -> priorité aux radios poussées par le PC (avec isActive)
+                svc.update_state_from_pc({
+                    "title": "FIP",
+                    "artist": "France",
+                    "isPlaying": True,
+                    "isRadio": True,
+                    "radios": [
+                        {"id": "fip_paris", "name": "FIP", "country": "France", "tags": "eclectic", "isActive": True},
+                        {"id": "tsf_jazz", "name": "TSF Jazz", "country": "France", "tags": "jazz", "isActive": False},
+                    ],
+                })
+                c_pc, b_pc, _ = _http_req(f"{base}/api/remote/state", headers=hdr)
+                self.assertEqual(c_pc, 200)
+                pc_radios = json.loads(b_pc)["radios"]
+                self.assertEqual([r["id"] for r in pc_radios], ["fip_paris", "tsf_jazz"])
+                self.assertTrue(pc_radios[0]["isActive"])
+                self.assertFalse(pc_radios[1]["isActive"])
+
+                # 20C. Commande play-radio -> relaie exactement {id, name}
+                dispatched = []
+                with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+                    c_play, _, _ = _http_req(
+                        f"{base}/api/remote/command",
+                        method="POST",
+                        payload={"cmd": "play-radio", "payload": {"id": "fip_paris", "name": "FIP"}},
+                        headers=hdr,
+                    )
+                self.assertEqual(c_play, 200)
+                self.assertEqual(dispatched, [("play-radio", {"id": "fip_paris", "name": "FIP"}, "guest")])
+            finally:
+                svc.stop(timeout=3.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

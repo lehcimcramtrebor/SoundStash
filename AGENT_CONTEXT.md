@@ -93,7 +93,7 @@ SoundStash/
 | Commande | Portée |
 | :--- | :--- |
 | `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=8.0.0`, parité i18n, verrous imbriqués, déréférencements DOM. |
-| `npx electron scripts/test_core_modules.js` | Suite E2E Electron (`scripts/tests_electron/00_setup_helpers.js` à `17_manual_v8_and_startup_guide.js` + `99_teardown_report.js`, **408 assertions**, 0 erreur console, bac à sable isolé + géométrie responsive 760–2560 px). |
+| `npx electron scripts/test_core_modules.js` | Suite E2E Electron (`scripts/tests_electron/00_setup_helpers.js` à `17_manual_v8_and_startup_guide.js` + `99_teardown_report.js`, **409 assertions**, 0 erreur console, bac à sable isolé + géométrie responsive 760–2560 px). |
 | `npx electron scripts/test_usb_export_e2e.js` | Test E2E Electron dédié à l'onglet Export USB / Externe (détection clés, 2 passes incrémentales, dark/light). |
 | `python scripts/test_sqlite_index.py` | SQLite WAL, schema v1, upsert/recherche, préservation v8, quarantaine `.corrupt.bak`, multi-threads, fermeture Windows. |
 | `python scripts/test_loudness_analyzer.py` | Parsing `loudnorm`, gain dB + True Peak, bornes `[-12, +12]`, persistance SQLite, arrêt worker. |
@@ -113,4 +113,4 @@ SoundStash/
 
 | `python scripts/test_complete_matrix.py` | Matrice d'intégration transversale complète backend/API. |
 
-> **Règle de validation** : avant tout commit, vérifier `node -c` / `py_compile`, `audit_codebase.py` (`exit 0`), les tests Python ciblés (**16 suites**) et la suite Electron (**408/408 PASS**, 0 erreur console, 0 pollution des données utilisateur).
+> **Règle de validation** : avant tout commit, vérifier `node -c` / `py_compile`, `audit_codebase.py` (`exit 0`), les tests Python ciblés (**16 suites**) et la suite Electron (**409/409 PASS**, 0 erreur console, 0 pollution des données utilisateur).

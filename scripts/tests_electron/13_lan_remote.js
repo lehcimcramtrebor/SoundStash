@@ -1169,3 +1169,89 @@
                 JSON.stringify({ zOrderAboveAmbientOk, zToast, zAmb, zQr, volCoalesceOk, cap3Ok, settingsLogRenderedOk, settingsLogClearOk, ownerNickFormatOk })
             );
         }
+
+        // 4.3.14 Synchronisation RadioManager.state <-> RemoteBridge (favoris, custom, browseResults, clé rapide & play-radio)
+        {
+            const rm = window.RadioManager;
+            const ap = window.AudioPlayer;
+            const rb = window.RemoteBridge;
+            const origFavs = rm && rm.state ? rm.state.favorites : [];
+            const origCustom = rm && rm.state ? rm.state.custom : [];
+            const origBrowse = rm && rm.state ? rm.state.browseResults : [];
+            const origCurStation = rm && rm.state ? rm.state.currentStation : null;
+            const origPlayStation = rm ? rm.playStation : null;
+            const origIsRadio = ap ? ap.isRadioPlaying : false;
+            const origCurRadio = ap ? ap.currentRadio : null;
+            const origParty = window.isPartyLockActive;
+
+            let radiosSnapOk = false;
+            let radiosDedupOk = false;
+            let radiosKeyChangedOk = false;
+            let radiosActiveFlagOk = false;
+            let playRadioDispatchedOk = false;
+
+            try {
+                if (rm && rm.state && ap && rb) {
+                    window.isPartyLockActive = false;
+                    rm.state.favorites = [];
+                    rm.state.custom = [];
+                    rm.state.browseResults = [];
+                    ap.isRadioPlaying = false;
+                    ap.currentRadio = null;
+                    const keyBefore = rb._computeFastStateKey();
+
+                    const stFav1 = { id: "fip_paris", name: "FIP", url: "http://icecast.radiofrance.fr/fip-midfi.mp3", country: "France", tags: "eclectic, jazz" };
+                    const stCustomDup = { id: "custom_dup", name: "FIP Doublon", url: "http://icecast.radiofrance.fr/fip-midfi.mp3", country: "France", tags: "dup" };
+                    const stCustomOk = { id: "custom_synth", name: "Synth FM", url: "https://stream.example.org/synth.mp3", country: "Personnalisé", tags: "synthwave" };
+                    const stBrowse = { stationuuid: "uuid_kexp", name: "KEXP", url: "https://kexp.example.org/live.mp3", country: "United States", tags: "indie" };
+
+                    rm.state.favorites = [stFav1];
+                    rm.state.custom = [stCustomDup, stCustomOk];
+                    rm.state.browseResults = [stBrowse];
+                    ap.isRadioPlaying = true;
+                    ap.currentRadio = stFav1;
+                    rm.state.currentStation = stFav1;
+
+                    const keyAfter = rb._computeFastStateKey();
+                    radiosKeyChangedOk = keyBefore !== keyAfter;
+
+                    const snap = rb.buildStateSnapshot();
+                    const list = Array.isArray(snap.radios) ? snap.radios : [];
+                    radiosSnapOk = Boolean(
+                        list.length === 3 &&
+                        list[0].id === "fip_paris" &&
+                        list[0].name === "FIP" &&
+                        list[0].country === "France" &&
+                        list[0].tags === "eclectic, jazz" &&
+                        list[1].id === "custom_synth" &&
+                        list[2].id === "uuid_kexp"
+                    );
+                    radiosDedupOk = !list.some((r) => r.id === "custom_dup");
+                    radiosActiveFlagOk = Boolean(list[0] && list[0].isActive === true && list[1] && list[1].isActive === false);
+
+                    let playedStation = null;
+                    rm.playStation = (station) => { playedStation = station; };
+                    const handled = rb.handleCommand("play-radio", { id: "fip_paris", name: "FIP" }, "owner");
+                    playRadioDispatchedOk = Boolean(handled && playedStation && playedStation.id === "fip_paris");
+                }
+            } finally {
+                if (rm && rm.state) {
+                    rm.state.favorites = origFavs;
+                    rm.state.custom = origCustom;
+                    rm.state.browseResults = origBrowse;
+                    rm.state.currentStation = origCurStation;
+                }
+                if (rm && origPlayStation) rm.playStation = origPlayStation;
+                if (ap) {
+                    ap.isRadioPlaying = origIsRadio;
+                    ap.currentRadio = origCurRadio;
+                }
+                window.isPartyLockActive = origParty;
+            }
+
+            assert(
+                "Télécommande LAN — Radios Web (RadioManager.state -> snapshot dédupliqué, clé rapide, isActive & play-radio)",
+                radiosSnapOk && radiosDedupOk && radiosKeyChangedOk && radiosActiveFlagOk && playRadioDispatchedOk,
+                JSON.stringify({ radiosSnapOk, radiosDedupOk, radiosKeyChangedOk, radiosActiveFlagOk, playRadioDispatchedOk })
+            );
+        }
