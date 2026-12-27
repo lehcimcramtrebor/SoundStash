@@ -3873,6 +3873,21 @@
     "ambient.hideVideoScreen": "Hide video display (keep audio playing) [Shortcut: V]",
     "ambient.showVideoScreen": "Show video display [Shortcut: V]",
     "ambient.videoToastHidden": "Video thumbnail hidden (audio active)",
-    "ambient.videoToastShown": "Video thumbnail shown"
+    "ambient.videoToastShown": "Video thumbnail shown",
+    "audio.settings.cardTitle": "Audio Experience & Smooth Transitions",
+    "audio.gapless.label": "Gapless playback",
+    "audio.gapless.hint": "Preloads the next local track to play continuous albums and live concerts without micro-gaps.",
+    "audio.lufs.label": "Volume normalization (ReplayGain / LUFS)",
+    "audio.lufs.hint": "Balances perceived loudness across local albums and tracks without clipping via smooth Web Audio gain.",
+    "audio.lufs.targetLabel": "Target loudness",
+    "audio.lufs.target14": "-14 LUFS (Streaming / Modern)",
+    "audio.lufs.target16": "-16 LUFS (Balanced / Standard)",
+    "audio.lufs.target18": "-18 LUFS (Hi-Fi / ReplayGain)",
+    "audio.lufs.scanStart": "Start analysis",
+    "audio.lufs.scanStop": "Stop analysis",
+    "audio.lufs.progressIdle": "0 / 0 tracks analyzed",
+    "audio.lufs.progressPattern": "{analyzed} / {total} tracks analyzed",
+    "audio.lufs.scanStartedToast": "Background ReplayGain / LUFS analysis started.",
+    "audio.lufs.scanStoppedToast": "ReplayGain / LUFS analysis stopped."
   }
 }

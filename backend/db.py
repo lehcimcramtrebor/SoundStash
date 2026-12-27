@@ -726,6 +726,100 @@ class SoundStashDB:
         return [_row_to_track_dict(r) for r in rows]
 
     # ------------------------------------------------------------------
+    # Opérations Loudness / ReplayGain (v8.0)
+    # ------------------------------------------------------------------
+
+    def update_track_loudness(
+        self,
+        path: Path | str,
+        lufs: Optional[float],
+        gain_db: Optional[float],
+    ) -> bool:
+        """Met à jour les mesures LUFS et gain_db d'une piste existante dans SQLite."""
+        norm_path = normalize_db_path(path)
+        if not norm_path:
+            return False
+        lufs_val = _safe_float(lufs)
+        gain_val = _safe_float(gain_db)
+
+        def _op(conn: sqlite3.Connection) -> bool:
+            cur = conn.execute(
+                "UPDATE tracks SET lufs = ?, gain_db = ? WHERE path = ?",
+                (lufs_val, gain_val, norm_path),
+            )
+            if cur.rowcount and cur.rowcount > 0:
+                return True
+            cur2 = conn.execute(
+                "UPDATE tracks SET lufs = ?, gain_db = ? WHERE path = ? COLLATE NOCASE",
+                (lufs_val, gain_val, norm_path),
+            )
+            return bool(cur2.rowcount and cur2.rowcount > 0)
+
+        return bool(self._run_write_tx(_op))
+
+    def get_track_loudness(self, path: Path | str) -> Optional[Dict[str, Any]]:
+        """Retourne {path, lufs, gain_db} pour une piste depuis SQLite, ou None si absente."""
+        norm_path = normalize_db_path(path)
+        if not norm_path:
+            return None
+        conn = self.get_connection()
+        row = conn.execute(
+            "SELECT path, lufs, gain_db FROM tracks WHERE path = ?",
+            (norm_path,),
+        ).fetchone()
+        if row is None:
+            row = conn.execute(
+                "SELECT path, lufs, gain_db FROM tracks WHERE path = ? COLLATE NOCASE",
+                (norm_path,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "path": row["path"],
+            "lufs": row["lufs"],
+            "gain_db": row["gain_db"],
+        }
+
+    def get_tracks_missing_loudness(
+        self,
+        limit: Optional[int] = None,
+        force: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """Retourne les pistes sans mesure LUFS (ou toutes les pistes si force=True)."""
+        conn = self.get_connection()
+        params: List[Any] = []
+        if force:
+            sql = (
+                "SELECT path, title, artist, album, folder_path, lufs, gain_db "
+                "FROM tracks ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, path"
+            )
+        else:
+            sql = (
+                "SELECT path, title, artist, album, folder_path, lufs, gain_db "
+                "FROM tracks WHERE lufs IS NULL "
+                "ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, path"
+            )
+        if limit is not None:
+            sql += " LIMIT ?"
+            params.append(int(limit))
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_loudness_stats(self) -> Dict[str, int]:
+        """Retourne les compteurs d'analyse LUFS (total, analyzed, pending)."""
+        conn = self.get_connection()
+        row = conn.execute(
+            "SELECT COUNT(*) AS total, SUM(CASE WHEN lufs IS NOT NULL THEN 1 ELSE 0 END) AS analyzed FROM tracks"
+        ).fetchone()
+        total = int(row["total"] or 0) if row else 0
+        analyzed = int(row["analyzed"] or 0) if row else 0
+        return {
+            "total": total,
+            "analyzed": analyzed,
+            "pending": max(0, total - analyzed),
+        }
+
+    # ------------------------------------------------------------------
     # Opérations Albums & Synchronisation atomique Bibliothèque
     # ------------------------------------------------------------------
 
@@ -1158,6 +1252,34 @@ def search_tracks_sql(
 
 def get_db_stats(db: Optional[SoundStashDB] = None) -> Dict[str, Any]:
     return (db or get_db()).get_db_stats()
+
+
+def update_track_loudness(
+    path: Path | str,
+    lufs: Optional[float],
+    gain_db: Optional[float],
+    db: Optional[SoundStashDB] = None,
+) -> bool:
+    return (db or get_db()).update_track_loudness(path, lufs, gain_db)
+
+
+def get_track_loudness(
+    path: Path | str,
+    db: Optional[SoundStashDB] = None,
+) -> Optional[Dict[str, Any]]:
+    return (db or get_db()).get_track_loudness(path)
+
+
+def get_tracks_missing_loudness(
+    limit: Optional[int] = None,
+    force: bool = False,
+    db: Optional[SoundStashDB] = None,
+) -> List[Dict[str, Any]]:
+    return (db or get_db()).get_tracks_missing_loudness(limit=limit, force=force)
+
+
+def get_loudness_stats(db: Optional[SoundStashDB] = None) -> Dict[str, int]:
+    return (db or get_db()).get_loudness_stats()
 
 
 def reset_db(db: Optional[SoundStashDB] = None) -> None:

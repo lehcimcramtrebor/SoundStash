@@ -1208,6 +1208,10 @@ function openLocalVideoModal(item) {
 
     // Pause audio et arrêt propre de la Radio Web (zéro double lecture simultanée)
     cleanupVideoTransientListeners(videoPlayer);
+    if (window.AudioGapless) window.AudioGapless.cancel("video");
+    if (window.AudioPlayer && typeof window.AudioPlayer.applyLufsForTrack === "function") {
+        window.AudioPlayer.applyLufsForTrack(null);
+    }
     stopRadioAndAudioForVideo();
 
     syncAudioPlayerWithVideo(item);

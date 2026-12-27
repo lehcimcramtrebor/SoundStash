@@ -273,10 +273,12 @@ const AudioPlayer = {
         this.onTabActivated();
     },
 
-    bindEvents() {
-        const a = this.audio;
+    _bindAudioElementEvents(a) {
+        if (!a || a._soundstashEventsBound) return;
+        a._soundstashEventsBound = true;
 
         a.addEventListener("play", () => {
+            if (a !== this.audio) return;
             this._radioReconnectAttempts = 0;
             this.setupAudioContext();
             this.isPlaying = true;
@@ -289,6 +291,7 @@ const AudioPlayer = {
         });
 
         a.addEventListener("playing", () => {
+            if (a !== this.audio) return;
             clearOnlinePlayBtnLoading();
             this.isPlaying = true;
             if (typeof this._prefetchNextOnlineTrack === "function") {
@@ -300,10 +303,12 @@ const AudioPlayer = {
         });
 
         a.addEventListener("canplay", () => {
+            if (a !== this.audio) return;
             clearOnlinePlayBtnLoading();
         });
 
         a.addEventListener("pause", () => {
+            if (a !== this.audio) return;
             this.isPlaying = false;
             this.updatePlayStateUI();
             this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
@@ -313,6 +318,7 @@ const AudioPlayer = {
         });
 
         a.addEventListener("ended", () => {
+            if (a !== this.audio) return;
             if (this.isRadioPlaying) {
                 console.log("[AudioPlayer] Flux radio terminé côté serveur, reprise automatique en direct...");
                 if (this.isPlaying) {
@@ -336,6 +342,7 @@ const AudioPlayer = {
         });
 
         a.addEventListener("timeupdate", () => {
+            if (a !== this.audio) return;
             if (!this.currentTrackPlayLogged && this.audio && !this.audio.paused && (this.audio.currentTime >= 10 || (this.audio.duration > 0 && this.audio.currentTime / this.audio.duration >= 0.5))) {
                 this.recordCurrentTrackPlay();
             }
@@ -345,12 +352,16 @@ const AudioPlayer = {
                     this._lastSessionSaveMs = nowMs;
                     this.savePlaybackSession(true);
                 }
+                if (window.AudioGapless && typeof window.AudioGapless.maybePreloadNext === "function") {
+                    window.AudioGapless.maybePreloadNext(this);
+                }
             }
             if (this.isSeeking) return;
             this.updateProgressUI();
         });
 
         a.addEventListener("loadedmetadata", () => {
+            if (a !== this.audio) return;
             const wasRestoring = this._isRestoringSavedSession;
             this._isRestoringSavedSession = false;
 
@@ -394,14 +405,8 @@ const AudioPlayer = {
             }
         });
 
-        window.addEventListener("beforeunload", () => {
-            this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
-        });
-        window.addEventListener("pagehide", () => {
-            this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
-        });
-
         a.addEventListener("error", (e) => {
+            if (a !== this.audio) return;
             clearOnlinePlayBtnLoading();
             if (!a.getAttribute("src") || !a.src || a.src === window.location.href || a.src.endsWith("/") || a.src === "") {
                 return;
@@ -444,6 +449,17 @@ const AudioPlayer = {
             if (typeof window.syncPreviewPlayingState === "function") {
                 window.syncPreviewPlayingState("paused");
             }
+        });
+    },
+
+    bindEvents() {
+        this._bindAudioElementEvents(this.audio);
+
+        window.addEventListener("beforeunload", () => {
+            this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
+        });
+        window.addEventListener("pagehide", () => {
+            this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
         });
 
         // 1. Contrôles Mini-Player Flottant (Persistant global)
@@ -1400,6 +1416,7 @@ const AudioPlayer = {
     },
 
     async pause() {
+        if (window.AudioGapless) window.AudioGapless.cancel("pause");
         if (this.audio && !this.audio.paused) {
             if (AudioFader.enabled) {
                 const completed = await AudioFader.fadeOut(this.audio, 400);
@@ -1562,6 +1579,7 @@ const AudioPlayer = {
     },
 
     playPrev() {
+        if (window.AudioGapless) window.AudioGapless.cancel("prev");
         if (this.isRadioPlaying && window.RadioManager) {
             window.RadioManager.seekRelative(-15);
             return;
@@ -1593,15 +1611,20 @@ const AudioPlayer = {
 
     handleTrackEnded() {
         if (this.repeatMode === "one") {
+            if (window.AudioGapless) window.AudioGapless.cancel("repeat_one");
             this.audio.currentTime = 0;
             AudioFader.fadeIn(this.audio, this.isMuted ? 0 : this.volume, 500);
             this.audio.play().catch(e => console.warn(e));
+            return;
+        }
+        if (window.AudioGapless && window.AudioGapless.tryConsumeTransition(this)) {
             return;
         }
         this.playNext();
     },
 
     handleEndOfAlbum() {
+        if (window.AudioGapless) window.AudioGapless.cancel("end_of_album");
         if (window.SleepTimer && window.SleepTimer.onAlbumEnded()) {
             return;
         }
@@ -2361,6 +2384,7 @@ const AudioPlayer = {
     },
 
     playTrackAtIndex(index, seekTime = 0) {
+        if (window.AudioGapless) window.AudioGapless.cancel("manual_track_change");
         if (!this.playlist || index < 0 || index >= this.playlist.length) return;
         if (this.isRadioPlaying) {
             this.isRadioPlaying = false;
@@ -2458,6 +2482,9 @@ const AudioPlayer = {
             } else {
                 clearOnlinePlayBtnLoading();
             }
+            if (typeof this.applyLufsForTrack === "function") {
+                this.applyLufsForTrack(trk);
+            }
             this.audio.src = streamUrl;
             this.audio.load();
             if (seekTime > 0) {
@@ -2518,6 +2545,8 @@ const AudioPlayer = {
 
     playRadioStream(station, opts = {}) {
         if (!station) return;
+        if (window.AudioGapless) window.AudioGapless.cancel("radio");
+        if (typeof this.applyLufsForTrack === "function") this.applyLufsForTrack(null);
         this.isRadioPlaying = true;
         this.currentRadio = station;
         this.currentAlbum = null;

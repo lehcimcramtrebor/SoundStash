@@ -451,6 +451,10 @@ Object.assign(window.AudioPlayer, {
         }
 
         const startPlayback = () => {
+            if (window.AudioGapless) window.AudioGapless.cancel("queue_track");
+            if (typeof this.applyLufsForTrack === "function") {
+                this.applyLufsForTrack(track);
+            }
             this.audio.src = track.stream_url;
             this.audio.load();
             AudioFader.fadeIn(this.audio, this.isMuted ? 0 : this.volume, 500);

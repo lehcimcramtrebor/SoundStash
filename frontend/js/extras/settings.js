@@ -20,6 +20,7 @@ function openSettingsModal(defaultSubtab = "subtab-music") {
 }
 
 function closeSettingsModal() {
+    if (typeof stopLoudnessStatusPolling === "function") stopLoudnessStatusPolling();
     const modal = document.getElementById("settings-modal-backdrop");
     if (!modal) return;
     modal.classList.remove("active");
@@ -336,6 +337,16 @@ function setupSettings() {
         const audioFaderEnabled = document.getElementById("cfg-audio-crossfade") ? document.getElementById("cfg-audio-crossfade").checked : true;
         AudioFader.enabled = audioFaderEnabled;
         try { localStorage.setItem("ytm_audio_fader_enabled", audioFaderEnabled ? "true" : "false"); } catch (e) {}
+        const audioLufsEnabled = document.getElementById("cfg-audio-lufs-enabled") ? document.getElementById("cfg-audio-lufs-enabled").checked : false;
+        const audioLufsTarget = parseFloat(document.getElementById("cfg-audio-lufs-target")?.value || "-14");
+        const safeLufsTarget = [-14, -16, -18].includes(audioLufsTarget) ? audioLufsTarget : -14;
+        const audioGaplessEnabled = document.getElementById("cfg-audio-gapless") ? document.getElementById("cfg-audio-gapless").checked : true;
+        if (window.AudioPlayer && typeof window.AudioPlayer.setLufsSettings === "function") {
+            window.AudioPlayer.setLufsSettings({ enabled: audioLufsEnabled, targetLufs: safeLufsTarget });
+        }
+        if (window.AudioGapless && typeof window.AudioGapless.setEnabled === "function") {
+            window.AudioGapless.setEnabled(audioGaplessEnabled);
+        }
         const cooldownAlbum = parseInt(document.getElementById("cfg-cooldown-album")?.value || "30", 10);
         const cooldownSingle = parseInt(document.getElementById("cfg-cooldown-single")?.value || "10", 10);
 
@@ -369,6 +380,9 @@ function setupSettings() {
                     minimize_to_tray_on_minimize: minOnMin,
                     start_in_fullscreen: startFullscreen,
                     audio_fader_enabled: audioFaderEnabled,
+                    audio_lufs_enabled: audioLufsEnabled,
+                    audio_lufs_target: safeLufsTarget,
+                    audio_gapless_enabled: audioGaplessEnabled,
                     cooldown_album: cooldownAlbum,
                     cooldown_single: cooldownSingle,
                     auto_update_yt_dlp: document.getElementById("cfg-auto-update-yt-dlp") ? document.getElementById("cfg-auto-update-yt-dlp").checked : true,
@@ -409,6 +423,8 @@ function setupSettings() {
             }
         });
     }
+
+    setupAudioLufsAndGaplessControls();
 
     setupAppReset();
 }
@@ -1581,6 +1597,33 @@ async function loadConfiguration() {
             localStorage.setItem("ytm_audio_fader_enabled", String(isFaderActive));
             faderEl.checked = isFaderActive;
             AudioFader.enabled = isFaderActive;
+        }
+        const gaplessEl = document.getElementById("cfg-audio-gapless");
+        if (gaplessEl) {
+            const isGaplessActive = typeof data.audio_gapless_enabled === "boolean"
+                ? data.audio_gapless_enabled
+                : (localStorage.getItem("soundstash_gapless_enabled") !== "false");
+            gaplessEl.checked = isGaplessActive;
+            if (window.AudioGapless && typeof window.AudioGapless.setEnabled === "function") {
+                window.AudioGapless.setEnabled(isGaplessActive);
+            }
+        }
+        const lufsEnabledEl = document.getElementById("cfg-audio-lufs-enabled");
+        const lufsTargetEl = document.getElementById("cfg-audio-lufs-target");
+        const isLufsActive = typeof data.audio_lufs_enabled === "boolean"
+            ? data.audio_lufs_enabled
+            : (localStorage.getItem("soundstash_lufs_enabled") === "true");
+        const rawTarget = (typeof data.audio_lufs_target === "number" && Number.isFinite(data.audio_lufs_target))
+            ? data.audio_lufs_target
+            : parseFloat(localStorage.getItem("soundstash_lufs_target") || "-14");
+        const effectiveTarget = [-14, -16, -18].includes(rawTarget) ? rawTarget : -14;
+        if (lufsEnabledEl) lufsEnabledEl.checked = isLufsActive;
+        if (lufsTargetEl) lufsTargetEl.value = String(effectiveTarget);
+        if (window.AudioPlayer && typeof window.AudioPlayer.setLufsSettings === "function") {
+            window.AudioPlayer.setLufsSettings({ enabled: isLufsActive, targetLufs: effectiveTarget });
+        }
+        if (typeof refreshLoudnessStatus === "function") {
+            refreshLoudnessStatus();
         }
         if (window.LocalMixManager && typeof window.LocalMixManager.syncFromConfig === "function") {
             window.LocalMixManager.syncFromConfig(data);
@@ -2964,6 +3007,150 @@ function setupFloatingFullscreen() {
 }
 
 
+let _lufsStatusPollTimer = null;
+let _lufsIsRunning = false;
+
+function stopLoudnessStatusPolling() {
+    if (_lufsStatusPollTimer !== null) {
+        clearInterval(_lufsStatusPollTimer);
+        _lufsStatusPollTimer = null;
+    }
+}
+
+function renderLoudnessStatusUI(status) {
+    if (!status || typeof status !== "object") return;
+    _lufsIsRunning = Boolean(status.running);
+
+    const total = Number(status.total || 0);
+    const analyzed = Number(status.analyzed || 0);
+    const pct = total > 0 ? Math.min(100, Math.round((analyzed / total) * 100)) : 0;
+
+    const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+    const pattern = tk ? tk("audio.lufs.progressPattern") : "{analyzed} / {total} pistes analysées";
+    const progressLabel = (pattern && pattern !== "audio.lufs.progressPattern")
+        ? pattern.replace("{analyzed}", String(analyzed)).replace("{total}", String(total))
+        : `${analyzed} / ${total} pistes analysées`;
+
+    const progressEl = document.getElementById("lufs-scan-progress-text");
+    if (progressEl) progressEl.textContent = progressLabel;
+
+    const pctEl = document.getElementById("lufs-scan-percent");
+    if (pctEl) pctEl.textContent = `${pct} %`;
+
+    const fillEl = document.getElementById("lufs-scan-progress-fill");
+    if (fillEl) fillEl.style.width = `${pct}%`;
+
+    const btnLabelEl = document.getElementById("btn-lufs-scan-label");
+    const btnIconEl = document.getElementById("btn-lufs-scan-icon");
+    if (btnLabelEl) {
+        const key = _lufsIsRunning ? "audio.lufs.scanStop" : "audio.lufs.scanStart";
+        const fallback = _lufsIsRunning ? "Arrêter l'analyse" : "Lancer l'analyse";
+        const tr = tk ? tk(key) : fallback;
+        btnLabelEl.textContent = (tr && tr !== key) ? tr : fallback;
+    }
+    if (btnIconEl && typeof window.getUiIconSvg === "function") {
+        btnIconEl.innerHTML = window.getUiIconSvg(_lufsIsRunning ? "stop" : "activity", 15);
+    }
+
+    if (!_lufsIsRunning) {
+        stopLoudnessStatusPolling();
+    }
+}
+
+async function refreshLoudnessStatus() {
+    try {
+        const res = await fetch("/api/audio/loudness/status");
+        if (!res.ok) return null;
+        const data = await res.json();
+        renderLoudnessStatusUI(data);
+        if (data && data.running && _lufsStatusPollTimer === null) {
+            _lufsStatusPollTimer = setInterval(() => {
+                refreshLoudnessStatus().catch(() => {});
+            }, 1200);
+        }
+        return data;
+    } catch (e) {
+        return null;
+    }
+}
+
+function setupAudioLufsAndGaplessControls() {
+    const lufsToggle = document.getElementById("cfg-audio-lufs-enabled");
+    const lufsTarget = document.getElementById("cfg-audio-lufs-target");
+    const gaplessToggle = document.getElementById("cfg-audio-gapless");
+    const scanBtn = document.getElementById("btn-lufs-scan-toggle");
+
+    if (lufsToggle && !lufsToggle._soundstashBound) {
+        lufsToggle._soundstashBound = true;
+        lufsToggle.addEventListener("change", () => {
+            if (window.AudioPlayer && typeof window.AudioPlayer.setLufsSettings === "function") {
+                window.AudioPlayer.setLufsSettings({ enabled: lufsToggle.checked });
+            }
+        });
+    }
+
+    if (lufsTarget && !lufsTarget._soundstashBound) {
+        lufsTarget._soundstashBound = true;
+        lufsTarget.addEventListener("change", () => {
+            const val = parseFloat(lufsTarget.value);
+            if (window.AudioPlayer && typeof window.AudioPlayer.setLufsSettings === "function") {
+                window.AudioPlayer.setLufsSettings({ targetLufs: val });
+            }
+        });
+    }
+
+    if (gaplessToggle && !gaplessToggle._soundstashBound) {
+        gaplessToggle._soundstashBound = true;
+        gaplessToggle.addEventListener("change", () => {
+            if (window.AudioGapless && typeof window.AudioGapless.setEnabled === "function") {
+                window.AudioGapless.setEnabled(gaplessToggle.checked);
+            }
+        });
+    }
+
+    if (scanBtn && !scanBtn._soundstashBound) {
+        scanBtn._soundstashBound = true;
+        scanBtn.addEventListener("click", async () => {
+            const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+            try {
+                if (_lufsIsRunning) {
+                    const res = await fetch("/api/audio/loudness/stop", { method: "POST" });
+                    if (res.ok) {
+                        const data = await res.json();
+                        renderLoudnessStatusUI(data);
+                        const msg = tk ? tk("audio.lufs.scanStoppedToast") : "Analyse ReplayGain / LUFS arrêtée.";
+                        if (typeof showToast === "function") showToast(msg, "info");
+                    }
+                } else {
+                    const targetVal = parseFloat(lufsTarget ? lufsTarget.value : "-14");
+                    const res = await fetch("/api/audio/loudness/scan", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            force: false,
+                            target_lufs: [-14, -16, -18].includes(targetVal) ? targetVal : -14
+                        })
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        renderLoudnessStatusUI(data);
+                        if (_lufsStatusPollTimer === null && data && data.running) {
+                            _lufsStatusPollTimer = setInterval(() => {
+                                refreshLoudnessStatus().catch(() => {});
+                            }, 1200);
+                        }
+                        const msg = tk ? tk("audio.lufs.scanStartedToast") : "Analyse ReplayGain / LUFS lancée en arrière-plan.";
+                        if (typeof showToast === "function") showToast(msg, "info");
+                    }
+                }
+            } catch (err) {
+                console.warn("[LoudnessUI] Erreur contrôle scan LUFS:", err);
+            }
+        });
+    }
+}
+
+
 window.openSettingsModal = openSettingsModal;
 window.closeSettingsModal = closeSettingsModal;
 window.switchSettingsSubtab = switchSettingsSubtab;
@@ -2977,3 +3164,5 @@ window.loadConfiguration = loadConfiguration;
 window.setupTrayNoticeModal = setupTrayNoticeModal;
 window.setupCloseConfirmModal = setupCloseConfirmModal;
 window.setupFloatingFullscreen = setupFloatingFullscreen;
+window.refreshLoudnessStatus = refreshLoudnessStatus;
+window.stopLoudnessStatusPolling = stopLoudnessStatusPolling;

@@ -13,8 +13,9 @@ from fastapi import HTTPException
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from backend.config import config, AppConfig, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, DESKTOP_EXPORT_DIR, DOWNLOADS_EXPORT_DIR, MUSIC_EXPORT_DIR, PREVIEW_CACHE_DIR, DESKTOP_VIDEO_EXPORT_DIR, DOWNLOADS_VIDEO_EXPORT_DIR, VIDEOS_SYSTEM_EXPORT_DIR, COOKIES_FILE, COOKIES_STATUS_FILE, get_effective_cookies_file, get_effective_video_dir, get_portable_storage_dir, save_cached_cookies_verification, load_cached_cookies_verification, save_config, APP_VERSION
-from backend.deps import sync_portable_storage_managers
+from backend.deps import _is_safe_audio_path, sync_portable_storage_managers
 from backend.downloader import download_manager
+from backend.loudness_analyzer import loudness_analyzer
 from backend.tagger import open_in_explorer, safe_rmtree
 from backend.logger import get_log_info, clear_log_file, get_logger
 from backend.library_indexer import library_indexer
@@ -24,7 +25,7 @@ from backend.app_updater import check_app_update, start_download_update, get_dow
 from backend.exporter import export_manager
 from backend.cover_restorer import get_restoration_status
 from backend.ws_manager import dispatch_library_updated
-from backend.schemas import BrowseFolderRequest, CookieRefreshResultRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, OpenBrowserRequest, UpdateConfigRequest
+from backend.schemas import BrowseFolderRequest, CookieRefreshResultRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, LoudnessScanRequest, OpenBrowserRequest, UpdateConfigRequest
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -76,6 +77,9 @@ async def get_configuration():
         "start_in_fullscreen": getattr(config, "start_in_fullscreen", True),
         "audio_fader_enabled": getattr(config, "audio_fader_enabled", True),
         "audio_fader_duration": getattr(config, "audio_fader_duration", 0.5),
+        "audio_lufs_enabled": getattr(config, "audio_lufs_enabled", False),
+        "audio_lufs_target": getattr(config, "audio_lufs_target", -14.0),
+        "audio_gapless_enabled": getattr(config, "audio_gapless_enabled", True),
         "language": getattr(config, "language", "auto"),
         "radio_country_codes": getattr(config, "radio_country_codes", ["FR", "BE", "CH", "CA", "GB", "US"]),
         "local_mix_default_profile": getattr(config, "local_mix_default_profile", "balanced"),
@@ -135,6 +139,17 @@ async def update_configuration(req: UpdateConfigRequest):
         config.audio_fader_enabled = req.audio_fader_enabled
     if req.audio_fader_duration is not None:
         config.audio_fader_duration = max(0.0, min(10.0, float(req.audio_fader_duration)))
+    if req.audio_lufs_enabled is not None:
+        config.audio_lufs_enabled = bool(req.audio_lufs_enabled)
+    if req.audio_lufs_target is not None:
+        try:
+            t_val = float(req.audio_lufs_target)
+            if t_val in (-14.0, -16.0, -18.0) or (-24.0 <= t_val <= -8.0):
+                config.audio_lufs_target = round(t_val, 1)
+        except (ValueError, TypeError):
+            pass
+    if req.audio_gapless_enabled is not None:
+        config.audio_gapless_enabled = bool(req.audio_gapless_enabled)
     if req.language is not None and req.language.strip().lower() in ("auto", "fr", "en"):
         config.language = req.language.strip().lower()
     if req.radio_country_codes is not None:
@@ -641,6 +656,10 @@ async def graceful_shutdown_endpoint():
         radio_manager.stream_manager.stop()
     except Exception:
         pass
+    try:
+        loudness_analyzer.stop(wait=False)
+    except Exception:
+        pass
 
     # Attente asynchrone sécurisée que les opérations actives terminent leur micro-opération unitaire (fichier en cours)
     start_time = time.time()
@@ -658,3 +677,41 @@ async def graceful_shutdown_endpoint():
         "clean": not still_busy,
         "elapsed_seconds": round(elapsed, 2)
     }
+
+
+@router.get("/api/audio/loudness/status")
+async def get_audio_loudness_status():
+    """Retourne l'état du worker d'analyse ReplayGain / LUFS et la progression SQLite."""
+    return loudness_analyzer.get_status()
+
+
+@router.post("/api/audio/loudness/scan")
+async def start_audio_loudness_scan(req: LoudnessScanRequest = LoudnessScanRequest()):
+    """Démarre ou reprend l'analyse ReplayGain / LUFS en tâche de fond."""
+    return loudness_analyzer.start_scan(force=req.force, target_lufs=req.target_lufs)
+
+
+@router.post("/api/audio/loudness/stop")
+async def stop_audio_loudness_scan():
+    """Arrête proprement le worker d'analyse ReplayGain / LUFS."""
+    return await asyncio.to_thread(loudness_analyzer.stop, True, 2.0)
+
+
+@router.get("/api/audio/loudness/track")
+async def get_audio_loudness_track(path: str, analyze_if_missing: bool = False):
+    """Retourne les valeurs LUFS et gain_db d'une piste depuis SQLite (avec analyse à la volée optionnelle)."""
+    clean_path = (path or "").strip()
+    if not clean_path:
+        raise HTTPException(status_code=400, detail="Chemin audio manquant.")
+    allow_analyze = False
+    if analyze_if_missing:
+        p = Path(clean_path)
+        if not _is_safe_audio_path(p, include_video=False):
+            raise HTTPException(status_code=403, detail="Chemin audio hors des dossiers autorisés.")
+        allow_analyze = True
+    return await asyncio.to_thread(
+        loudness_analyzer.get_track_loudness_info,
+        clean_path,
+        allow_analyze,
+        getattr(config, "audio_lufs_target", -14.0),
+    )

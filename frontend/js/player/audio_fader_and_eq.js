@@ -212,10 +212,22 @@ Object.assign(window.AudioPlayer, {
                 this.eqSourceNode = this.eqAudioCtx.createMediaElementSource(this.audio);
             }
 
+            // Bus d'entrée partagé (deck principal + deck Gapless) -> nœud de normalisation LUFS
+            this.eqInputNode = this.eqAudioCtx.createGain();
+            this.eqInputNode.gain.value = 1.0;
+
+            this.lufsGainNode = this.eqAudioCtx.createGain();
+            this.lufsGainNode.gain.value = (typeof this._currentLufsLinearGain === "number" && Number.isFinite(this._currentLufsLinearGain))
+                ? this._currentLufsLinearGain
+                : 1.0;
+
+            this.eqSourceNode.connect(this.eqInputNode);
+            this.eqInputNode.connect(this.lufsGainNode);
+
             const frequencies = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
             this.eqFilters = [];
 
-            let lastNode = this.eqSourceNode;
+            let lastNode = this.lufsGainNode;
 
             for (let i = 0; i < frequencies.length; i++) {
                 const filter = this.eqAudioCtx.createBiquadFilter();
@@ -279,6 +291,8 @@ Object.assign(window.AudioPlayer, {
 
             this.applyEqualizerGains(false);
             this.applyLoudnessGains(false);
+            this._connectPendingSecondaryDecks();
+            this.applyLufsGain(this._currentLufsLinearGain || 1.0, 0);
 
             if (this.eqAudioCtx.state === "suspended") {
                 this.eqAudioCtx.resume().catch(() => {});
@@ -586,5 +600,227 @@ Object.assign(window.AudioPlayer, {
         line.setAttribute("d", d);
         const areaD = `${d} L 600 78 L 0 78 Z`;
         area.setAttribute("d", areaD);
+    },
+
+    // =========================================================
+    // NORMALISATION DU VOLUME (REPLAYGAIN / LUFS v8.0)
+    // =========================================================
+
+    lufsEnabled: (() => {
+        try {
+            return localStorage.getItem("soundstash_lufs_enabled") === "true";
+        } catch (e) {
+            return false;
+        }
+    })(),
+    lufsTarget: (() => {
+        try {
+            const raw = parseFloat(localStorage.getItem("soundstash_lufs_target") || "-14");
+            return [-14, -16, -18].includes(raw) ? raw : -14;
+        } catch (e) {
+            return -14;
+        }
+    })(),
+    _lufsCache: new Map(),
+    _lufsReqSeq: 0,
+    _currentTrackLufs: null,
+    _currentLufsLinearGain: 1.0,
+    _secondaryAudioNodes: new WeakMap(),
+    _pendingSecondaryDecks: new Set(),
+
+    connectSecondaryAudioElement(audioEl) {
+        if (!audioEl) return false;
+        if (!this.eqAudioCtx || !this.eqInputNode) {
+            this._pendingSecondaryDecks.add(audioEl);
+            return false;
+        }
+        if (this._secondaryAudioNodes.has(audioEl)) {
+            return true;
+        }
+        try {
+            audioEl.crossOrigin = "anonymous";
+            const srcNode = this.eqAudioCtx.createMediaElementSource(audioEl);
+            srcNode.connect(this.eqInputNode);
+            this._secondaryAudioNodes.set(audioEl, srcNode);
+            this._pendingSecondaryDecks.delete(audioEl);
+            return true;
+        } catch (err) {
+            console.warn("[AudioPlayer] Connexion deck secondaire Web Audio ignorée:", err);
+            return false;
+        }
+    },
+
+    _connectPendingSecondaryDecks() {
+        if (!this._pendingSecondaryDecks || this._pendingSecondaryDecks.size === 0) return;
+        for (const el of Array.from(this._pendingSecondaryDecks)) {
+            this.connectSecondaryAudioElement(el);
+        }
+    },
+
+    computeLufsLinearGain(lufs, fallbackGainDb = null, targetLufs = this.lufsTarget) {
+        if (!this.lufsEnabled) return 1.0;
+
+        let gainDb = null;
+        if (typeof lufs === "number" && Number.isFinite(lufs)) {
+            const effTarget = (typeof targetLufs === "number" && Number.isFinite(targetLufs)) ? targetLufs : -14;
+            gainDb = effTarget - lufs;
+        } else if (typeof fallbackGainDb === "number" && Number.isFinite(fallbackGainDb)) {
+            gainDb = fallbackGainDb;
+        }
+
+        if (gainDb === null || !Number.isFinite(gainDb)) {
+            return 1.0;
+        }
+
+        // Borne stricte [-12 dB, +12 dB] + garde anti-saturation linéaire
+        const clampedDb = Math.max(-12.0, Math.min(12.0, gainDb));
+        const linear = Math.pow(10, clampedDb / 20);
+        return Math.max(0.251188, Math.min(3.981072, linear));
+    },
+
+    applyLufsGain(linearGain = 1.0, rampSec = 0.08) {
+        const safeGain = (typeof linearGain === "number" && Number.isFinite(linearGain))
+            ? Math.max(0.251188, Math.min(3.981072, linearGain))
+            : 1.0;
+        this._currentLufsLinearGain = safeGain;
+
+        if (!this.lufsGainNode || !this.eqAudioCtx) {
+            return safeGain;
+        }
+
+        try {
+            const param = this.lufsGainNode.gain;
+            const now = this.eqAudioCtx.currentTime;
+            param.cancelScheduledValues(now);
+            if (rampSec && rampSec > 0) {
+                const cur = Number.isFinite(param.value) ? param.value : 1.0;
+                param.setValueAtTime(cur, now);
+                param.linearRampToValueAtTime(safeGain, now + rampSec);
+            } else {
+                param.setValueAtTime(safeGain, now);
+            }
+        } catch (err) {
+            console.warn("[AudioPlayer] Erreur rampe GainNode LUFS:", err);
+        }
+        return safeGain;
+    },
+
+    _isLocalTrackForLufs(track) {
+        if (!track || this.isRadioPlaying) return false;
+        const rawPath = (track.filepath || track.path || "").trim();
+        if (!rawPath) return false;
+        if (track.type === "video" || track.is_video || /\.(mp4|mkv|webm|avi|mov)$/i.test(rawPath)) {
+            return false;
+        }
+        const url = String(track.stream_url || "");
+        if (url && !url.includes("/api/audio/stream-local") && /^https?:\/\/|^\/api\/stream\b/i.test(url)) {
+            return false;
+        }
+        return true;
+    },
+
+    prefetchTrackLufs(trackPath) {
+        if (!this.lufsEnabled || !trackPath) return;
+        const cleanPath = String(trackPath).trim();
+        if (!cleanPath || this._lufsCache.has(cleanPath)) return;
+        fetch(`/api/audio/loudness/track?path=${encodeURIComponent(cleanPath)}`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (data && (typeof data.lufs === "number" || typeof data.gain_db === "number")) {
+                    this._lufsCache.set(cleanPath, {
+                        lufs: typeof data.lufs === "number" ? data.lufs : null,
+                        gain_db: typeof data.gain_db === "number" ? data.gain_db : null
+                    });
+                }
+            })
+            .catch(() => {});
+    },
+
+    applyLufsForTrack(track) {
+        this._lufsReqSeq = (this._lufsReqSeq || 0) + 1;
+        const reqSeq = this._lufsReqSeq;
+
+        if (!this._isLocalTrackForLufs(track)) {
+            this._currentTrackLufs = null;
+            this.applyLufsGain(1.0, 0.08);
+            return;
+        }
+
+        const trackPath = String(track.filepath || track.path || "").trim();
+        const directLufs = (typeof track.lufs === "number" && Number.isFinite(track.lufs)) ? track.lufs : null;
+        const directGain = (typeof track.gain_db === "number" && Number.isFinite(track.gain_db)) ? track.gain_db : null;
+
+        if (directLufs !== null || directGain !== null) {
+            this._lufsCache.set(trackPath, { lufs: directLufs, gain_db: directGain });
+            this._currentTrackLufs = { path: trackPath, lufs: directLufs, gain_db: directGain };
+            const gain = this.computeLufsLinearGain(directLufs, directGain, this.lufsTarget);
+            this.applyLufsGain(gain, 0.08);
+            return;
+        }
+
+        if (this._lufsCache.has(trackPath)) {
+            const cached = this._lufsCache.get(trackPath);
+            this._currentTrackLufs = { path: trackPath, lufs: cached.lufs, gain_db: cached.gain_db };
+            const gain = this.computeLufsLinearGain(cached.lufs, cached.gain_db, this.lufsTarget);
+            this.applyLufsGain(gain, 0.08);
+            return;
+        }
+
+        // Pas encore en cache : neutre en attendant la réponse SQLite (0 clic)
+        this._currentTrackLufs = { path: trackPath, lufs: null, gain_db: null };
+        this.applyLufsGain(1.0, 0.08);
+
+        if (!this.lufsEnabled) return;
+
+        fetch(`/api/audio/loudness/track?path=${encodeURIComponent(trackPath)}`)
+            .then(r => (r.ok ? r.json() : null))
+            .then(data => {
+                if (reqSeq !== this._lufsReqSeq) return;
+                if (!data) return;
+                const lufs = (typeof data.lufs === "number" && Number.isFinite(data.lufs)) ? data.lufs : null;
+                const gainDb = (typeof data.gain_db === "number" && Number.isFinite(data.gain_db)) ? data.gain_db : null;
+                if (lufs !== null || gainDb !== null) {
+                    this._lufsCache.set(trackPath, { lufs, gain_db: gainDb });
+                    this._currentTrackLufs = { path: trackPath, lufs, gain_db: gainDb };
+                    const linear = this.computeLufsLinearGain(lufs, gainDb, this.lufsTarget);
+                    this.applyLufsGain(linear, 0.08);
+                }
+            })
+            .catch(() => {});
+    },
+
+    setLufsSettings({ enabled, targetLufs } = {}) {
+        if (typeof enabled === "boolean") {
+            this.lufsEnabled = enabled;
+            try { localStorage.setItem("soundstash_lufs_enabled", String(enabled)); } catch (e) {}
+        }
+        if (targetLufs !== undefined && targetLufs !== null) {
+            const parsed = parseFloat(targetLufs);
+            if (Number.isFinite(parsed) && parsed >= -24 && parsed <= -8) {
+                this.lufsTarget = parsed;
+                try { localStorage.setItem("soundstash_lufs_target", String(parsed)); } catch (e) {}
+            }
+        }
+
+        if (!this.lufsEnabled) {
+            this.applyLufsGain(1.0, 0.08);
+            return;
+        }
+
+        if (this._currentTrackLufs && (this._currentTrackLufs.lufs !== null || this._currentTrackLufs.gain_db !== null)) {
+            const linear = this.computeLufsLinearGain(
+                this._currentTrackLufs.lufs,
+                this._currentTrackLufs.gain_db,
+                this.lufsTarget
+            );
+            this.applyLufsGain(linear, 0.08);
+        } else {
+            const activeTrk = (typeof this.getEffectiveCurrentTrack === "function")
+                ? this.getEffectiveCurrentTrack()
+                : this.currentTrack;
+            if (activeTrk) {
+                this.applyLufsForTrack(activeTrk);
+            }
+        }
     },
 });

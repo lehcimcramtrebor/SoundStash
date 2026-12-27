@@ -551,6 +551,8 @@ class IndexedTrack(BaseModel):
     duration_str: str = ""
     bitrate_kbps: Optional[int] = None
     filename: str = ""
+    lufs: Optional[float] = None
+    gain_db: Optional[float] = None
 
 class IndexedAlbum(BaseModel):
     path: str
@@ -767,6 +769,8 @@ class LibraryIndexer:
                 "mtime": alb.mtime,
                 "folder_path": alb.path,
                 "cover_path": alb.cover_file,
+                "lufs": getattr(tr, "lufs", None),
+                "gain_db": getattr(tr, "gain_db", None),
                 "extra_json": {
                     "norm_title": tr.norm_title or "",
                     "base_title": tr.base_title or "",
@@ -828,6 +832,8 @@ class LibraryIndexer:
                 duration_str=str(extra.get("duration_str") or ""),
                 bitrate_kbps=br_kbps,
                 filename=str(extra.get("filename") or Path(tr_row.get("path") or "").name),
+                lufs=tr_row.get("lufs"),
+                gain_db=tr_row.get("gain_db"),
             )
             tracks_by_folder.setdefault(folder_k, []).append((order_idx, indexed_tr))
 

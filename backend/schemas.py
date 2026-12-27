@@ -145,6 +145,9 @@ class UpdateConfigRequest(BaseModel):
     start_in_fullscreen: Optional[bool] = None
     audio_fader_enabled: Optional[bool] = None
     audio_fader_duration: Optional[float] = None
+    audio_lufs_enabled: Optional[bool] = None
+    audio_lufs_target: Optional[float] = None
+    audio_gapless_enabled: Optional[bool] = None
     language: Optional[str] = None
     radio_country_codes: Optional[List[str]] = None
     local_mix_default_profile: Optional[str] = None
@@ -159,6 +162,11 @@ class CookiesUploadRequest(BaseModel):
 class CookieRefreshResultRequest(BaseModel):
     refreshed: bool
     reason: Optional[str] = ""
+
+
+class LoudnessScanRequest(BaseModel):
+    force: bool = False
+    target_lufs: Optional[float] = None
 
 class MatchSearchItem(BaseModel):
     title: str

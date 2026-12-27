@@ -317,6 +317,21 @@
     "ambient.hideVideoScreen": "Masquer l'affichage vidéo (continuer l'écoute sonore) [Raccourci: V]",
     "ambient.showVideoScreen": "Afficher l'écran vidéo [Raccourci: V]",
     "ambient.videoToastHidden": "Vignette vidéo masquée (audio actif)",
-    "ambient.videoToastShown": "Vignette vidéo affichée"
+    "ambient.videoToastShown": "Vignette vidéo affichée",
+    "audio.settings.cardTitle": "Expérience Audio & Transitions Douces",
+    "audio.gapless.label": "Lecture sans blanc (Gapless)",
+    "audio.gapless.hint": "Pré-charge la piste locale suivante pour enchaîner les albums continus et concerts sans micro-coupure.",
+    "audio.lufs.label": "Normalisation du volume (ReplayGain / LUFS)",
+    "audio.lufs.hint": "Harmonise le niveau sonore entre vos albums et pistes locales sans saturation grâce au gain Web Audio doux.",
+    "audio.lufs.targetLabel": "Cible de volume",
+    "audio.lufs.target14": "-14 LUFS (Streaming / Moderne)",
+    "audio.lufs.target16": "-16 LUFS (Équilibré / Standard)",
+    "audio.lufs.target18": "-18 LUFS (Hi-Fi / ReplayGain)",
+    "audio.lufs.scanStart": "Lancer l'analyse",
+    "audio.lufs.scanStop": "Arrêter l'analyse",
+    "audio.lufs.progressIdle": "0 / 0 pistes analysées",
+    "audio.lufs.progressPattern": "{analyzed} / {total} pistes analysées",
+    "audio.lufs.scanStartedToast": "Analyse ReplayGain / LUFS lancée en arrière-plan.",
+    "audio.lufs.scanStoppedToast": "Analyse ReplayGain / LUFS arrêtée."
   }
 }

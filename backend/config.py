@@ -232,6 +232,10 @@ class AppConfig(BaseModel):
     start_in_fullscreen: bool = True
     audio_fader_enabled: bool = True
     audio_fader_duration: float = 0.5
+    # Normalisation ReplayGain / LUFS & Lecture sans blanc (Gapless) v8.0
+    audio_lufs_enabled: bool = False
+    audio_lufs_target: float = -14.0
+    audio_gapless_enabled: bool = True
     # Auto-mise à jour en tâche de fond de yt-dlp (cooldown 24h)
     auto_update_yt_dlp: bool = True
     # Auto-vérification des mises à jour de SoundStash (GitHub releases)

@@ -15,6 +15,7 @@ from backend.downloader import cleanup_orphan_staging_dirs, download_manager
 from backend.library_indexer import library_indexer
 from backend.library_sync import heal_album_covers, library_watcher
 from backend.logger import get_logger
+from backend.loudness_analyzer import loudness_analyzer
 from backend.radio_manager import init_stations_cache_worker, radio_manager
 from backend.routers import (
     exporter_router,
@@ -97,6 +98,10 @@ async def app_shutdown_sync_watcher():
         pass
     try:
         await close_stream_http_client()
+    except Exception:
+        pass
+    try:
+        loudness_analyzer.stop(wait=False)
     except Exception:
         pass
     try:
