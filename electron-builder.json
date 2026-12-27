@@ -17,7 +17,11 @@
     "build/icon.png",
     "!scripts/**",
     "!docs/**",
-    "!AGENT_CONTEXT.md"
+    "!AGENT_CONTEXT.md",
+    "!*.db",
+    "!*.db-wal",
+    "!*.db-shm",
+    "!soundstash.db*"
   ],
   "extraResources": [
     {
@@ -28,7 +32,7 @@
     {
       "from": "backend",
       "to": "backend",
-      "filter": ["**/*", "!**/__pycache__/**"]
+      "filter": ["**/*", "!**/__pycache__/**", "!**/soundstash.db*", "!**/*.db", "!**/*.db-wal", "!**/*.db-shm"]
     },
     {
       "from": "frontend",

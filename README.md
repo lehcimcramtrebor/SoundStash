@@ -1,16 +1,28 @@
-# 🎵 SoundStash v7.6.0
+# 🎵 SoundStash v8.0.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
 [![Electron](https://img.shields.io/badge/Electron-33.2.1-47848F.svg)](https://www.electronjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![Python](https://python.org/)](https://python.org/)
-[![Tests](https://img.shields.io/badge/Tests-339%2F339%20passed-brightgreen.svg)]()
-[![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20Lossless%20%7C%2010--Band%20EQ-orange.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-380%2F380%20passed-brightgreen.svg)]()
+[![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20LUFS%20%7C%20Gapless%20%7C%2010--Band%20EQ-orange.svg)]()
 
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v8.0.0
+
+- **Fondation SQLite WAL (`backend/db.py`)** : Indexation locale accélérée (`PRAGMA journal_mode=WAL`), migration transparente du cache JSON existant, quarantaine automatique `.corrupt.bak` et fermeture propre des verrous Windows.
+- **Audio — Normalisation LUFS & Lecture Gapless** : Analyse ReplayGain/LUFS en tâche de fond via `ffmpeg` (garde anti-écrêtage True Peak, cibles `-14 / -16 / -18 LUFS`), bus Web Audio `GainNode` dédié et enchaînement sans blanc sur les pistes locales (`audio_gapless.js`).
+- **Paroles locales 100 % hors-ligne** : Support des fichiers `.lrc` multi-encodages (`[offset:±ms]`, multi-timestamps) et des tags embarqués (`SYLT`, `USLT`, FLAC, OGG, MP4), affichés dans un tiroir synchronisé cliquable.
+- **Intégration Windows native** : Icône System Tray avec option « Réduire dans la zone de notification à la fermeture », boutons barre des tâches en bitmaps RGBA (`setThumbarButtons`) et Mini-lecteur flottant compact synchronisé.
+- **Télécommande mobile LAN (opt-in)** : Mini-serveur FastAPI isolé (`0.0.0.0:8766`, désactivé par défaut), authentification par PIN 6 chiffres avec anti-brute-force, QR code SVG généré 100 % hors-ligne, interface mobile autonome et respect strict du Mode Soirée (`PartyLock`).
+- **Export USB v2** : Profils USB nommés stockés en SQLite, synchronisation incrémentale avec prévisualisation Diff (`+ / ~ / = / -`) et garde-fou manifeste `.soundstash_usb_manifest.json` protégeant les fichiers personnels tiers.
+- **Docteur de bibliothèque & Sauvegarde `.zip` portable** : Détection non destructive des doublons exacts (SHA-256 mis en cache), doublons probables, faible bitrate (formats lossless exclus) et fichiers corrompus avec mise en quarantaine sécurisée ; export/restauration `.zip` portable du profil complet (anti Zip-Slip, anti zip-bomb, contrôle SHA-256, exclusion des cookies/tokens et instantané pré-restauration).
 
 ---
 
