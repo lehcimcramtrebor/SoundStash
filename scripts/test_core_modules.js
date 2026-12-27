@@ -121,6 +121,23 @@ app.whenReady().then(async () => {
             thumbarCheck.error = tbErr.message;
         }
 
+        // Vérification directe côté Main de l'absence de références orphelines dans main.js (Lot 4 -> electron_tray_mini.js)
+        let mainOrphanCheck = { ok: false, found: [], parseOk: false };
+        try {
+            const mainSrc = fs.readFileSync(path.join(projectRoot, 'main.js'), 'utf-8');
+            new Function('require', 'module', 'exports', '__dirname', '__filename', mainSrc);
+            mainOrphanCheck.parseOk = true;
+            const strippedMain = mainSrc
+                .replace(/\/\*[\s\S]*?\*\//g, '')
+                .replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+            const removedSymbols = ['currentMediaState', 'THUMBAR_ICONS', 'toggleWindow', 'trackIcon', 'trackLabel', 'menuItems', 'contextMenu'];
+            const found = removedSymbols.filter(sym => new RegExp(`\\b${sym}\\b`).test(strippedMain));
+            mainOrphanCheck.found = found;
+            mainOrphanCheck.ok = found.length === 0;
+        } catch (mErr) {
+            mainOrphanCheck.error = mErr.message;
+        }
+
         const win = new BrowserWindow({
             width: 1280,
             height: 800,
@@ -141,7 +158,7 @@ app.whenReady().then(async () => {
         });
 
         await win.loadURL(`http://127.0.0.1:${PORT}/`);
-        await win.webContents.executeJavaScript(`window.__TEST_THUMBAR_CHECK__ = ${JSON.stringify(thumbarCheck)};`);
+        await win.webContents.executeJavaScript(`window.__TEST_THUMBAR_CHECK__ = ${JSON.stringify(thumbarCheck)}; window.__TEST_MAIN_ORPHAN_CHECK__ = ${JSON.stringify(mainOrphanCheck)};`);
         // Attendre l'initialisation du DOM et des composants
         const testsDir = path.join(__dirname, 'tests_electron');
         const testFiles = fs.readdirSync(testsDir)

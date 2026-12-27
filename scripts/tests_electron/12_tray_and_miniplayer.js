@@ -133,4 +133,12 @@
                 missingFr.length === 0 && missingEn.length === 0 && !hasEmoji,
                 JSON.stringify({ missingFr, missingEn, hasEmoji })
             );
+
+            // 42.7 Garde anti-régression main.js : aucune référence orpheline vers les anciens symboles extraits au Lot 4
+            const orphanCheck = window.__TEST_MAIN_ORPHAN_CHECK__ || {};
+            assert(
+                "main.js — Aucune référence orpheline (currentMediaState, THUMBAR_ICONS, etc.) après extraction Lot 4",
+                Boolean(orphanCheck.parseOk && orphanCheck.ok && Array.isArray(orphanCheck.found) && orphanCheck.found.length === 0),
+                JSON.stringify(orphanCheck)
+            );
         }

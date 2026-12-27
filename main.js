@@ -1123,7 +1123,7 @@ app.whenReady().then(async () => {
             mainWindow.loadURL(`http://127.0.0.1:${serverPort}`, {
                 extraHeaders: 'pragma: no-cache\ncache-control: no-cache'
             });
-            updateThumbarButtons(currentMediaState.isPlaying);
+            updateThumbarButtons();
         }
     } catch (err) {
         console.error('[Electron] Erreur critique au démarrage :', err);
