@@ -364,6 +364,9 @@
             if (typeof ap.applyLufsForTrack === "function") {
                 ap.applyLufsForTrack(trk);
             }
+            if (window.LyricsViewer && typeof window.LyricsViewer.loadForTrack === "function") {
+                window.LyricsViewer.loadForTrack(trk);
+            }
             nextDeck.muted = Boolean(ap.isMuted);
             nextDeck.volume = ap.isMuted ? 0 : (typeof ap.volume === "number" ? ap.volume : 1);
             try {

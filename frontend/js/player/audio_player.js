@@ -356,6 +356,9 @@ const AudioPlayer = {
                     window.AudioGapless.maybePreloadNext(this);
                 }
             }
+            if (window.LyricsViewer && typeof window.LyricsViewer.syncTime === "function" && this.audio) {
+                window.LyricsViewer.syncTime(this.audio.currentTime);
+            }
             if (this.isSeeking) return;
             this.updateProgressUI();
         });
@@ -2485,6 +2488,9 @@ const AudioPlayer = {
             if (typeof this.applyLufsForTrack === "function") {
                 this.applyLufsForTrack(trk);
             }
+            if (window.LyricsViewer && typeof window.LyricsViewer.loadForTrack === "function") {
+                window.LyricsViewer.loadForTrack(trk);
+            }
             this.audio.src = streamUrl;
             this.audio.load();
             if (seekTime > 0) {
@@ -2547,6 +2553,7 @@ const AudioPlayer = {
         if (!station) return;
         if (window.AudioGapless) window.AudioGapless.cancel("radio");
         if (typeof this.applyLufsForTrack === "function") this.applyLufsForTrack(null);
+        if (window.LyricsViewer && typeof window.LyricsViewer.reset === "function") window.LyricsViewer.reset();
         this.isRadioPlaying = true;
         this.currentRadio = station;
         this.currentAlbum = null;

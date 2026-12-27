@@ -1,0 +1,265 @@
+/* =========================================================
+   SoundStash v8.0 - Panneau Paroles Locales (Lecteur principal)
+   Strictement isolé du Mode Ambiance, contraste Dark & Light vérifié.
+   ========================================================= */
+
+.lyrics-drawer-panel {
+    position: fixed;
+    right: 18px;
+    bottom: 92px;
+    width: min(400px, calc(100vw - 36px));
+    height: min(560px, calc(100vh - 150px));
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-card, #181a24);
+    color: var(--text-primary, #f1f5f9);
+    border: 1px solid var(--border, rgba(148, 163, 184, 0.24));
+    border-radius: 16px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    z-index: 4200;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(14px) scale(0.98);
+    transition: opacity 0.2s ease, transform 0.22s ease, visibility 0.2s ease;
+    overflow: hidden;
+}
+
+.lyrics-drawer-panel.open {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0) scale(1);
+}
+
+.lyrics-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.18));
+    background: var(--bg-secondary, rgba(148, 163, 184, 0.06));
+}
+
+.lyrics-drawer-heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+}
+
+.lyrics-drawer-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: rgba(99, 102, 241, 0.16);
+    color: var(--accent-primary, #6366f1);
+    flex-shrink: 0;
+}
+
+.lyrics-drawer-titles {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.lyrics-drawer-title {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: var(--text-primary, #f1f5f9);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lyrics-drawer-subtitle {
+    font-size: 0.78rem;
+    color: var(--text-secondary, #94a3b8);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lyrics-drawer-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.lyrics-source-badge {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border, rgba(148, 163, 184, 0.28));
+    color: var(--text-secondary, #94a3b8);
+    background: var(--bg-hover, rgba(148, 163, 184, 0.1));
+    display: none;
+}
+
+.lyrics-source-badge.visible {
+    display: inline-flex;
+    align-items: center;
+}
+
+.lyrics-source-badge.synced {
+    color: var(--accent-primary, #6366f1);
+    border-color: rgba(99, 102, 241, 0.4);
+    background: rgba(99, 102, 241, 0.14);
+}
+
+.lyrics-drawer-close-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary, #94a3b8);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.lyrics-drawer-close-btn:hover {
+    background: var(--bg-hover, rgba(148, 163, 184, 0.16));
+    color: var(--text-primary, #f1f5f9);
+}
+
+.lyrics-drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px 16px 26px;
+    scroll-behavior: smooth;
+}
+
+.lyrics-lines-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.lyrics-line {
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary, #94a3b8);
+    font-family: inherit;
+    font-size: 0.96rem;
+    line-height: 1.5;
+    padding: 7px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: color 0.18s ease, background 0.18s ease, transform 0.18s ease, opacity 0.18s ease;
+}
+
+.lyrics-line:hover {
+    background: var(--bg-hover, rgba(148, 163, 184, 0.14));
+    color: var(--text-primary, #f1f5f9);
+}
+
+.lyrics-line.past {
+    opacity: 0.58;
+}
+
+.lyrics-line.active {
+    color: var(--text-primary, #ffffff);
+    background: rgba(99, 102, 241, 0.18);
+    font-weight: 700;
+    opacity: 1;
+    transform: translateX(4px);
+    box-shadow: inset 3px 0 0 var(--accent-primary, #6366f1);
+}
+
+.lyrics-plain-text {
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 0.94rem;
+    line-height: 1.65;
+    color: var(--text-primary, #f1f5f9);
+    padding: 4px 6px;
+}
+
+.lyrics-empty-state {
+    height: 100%;
+    min-height: 220px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    padding: 20px;
+    color: var(--text-secondary, #94a3b8);
+}
+
+.lyrics-empty-icon {
+    opacity: 0.55;
+    color: var(--text-secondary, #94a3b8);
+}
+
+.lyrics-empty-title {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--text-primary, #f1f5f9);
+}
+
+.lyrics-empty-hint {
+    font-size: 0.8rem;
+    line-height: 1.45;
+    max-width: 290px;
+    color: var(--text-secondary, #94a3b8);
+}
+
+.lyrics-active-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent-primary, #6366f1);
+}
+
+/* Contraste renforcé en thème clair */
+:root[data-theme="light"] .lyrics-drawer-panel {
+    background: rgba(255, 255, 255, 0.96);
+    color: #0f172a;
+    border-color: rgba(15, 23, 42, 0.14);
+    box-shadow: 0 18px 42px rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] .lyrics-drawer-header {
+    background: rgba(15, 23, 42, 0.03);
+    border-bottom-color: rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .lyrics-drawer-title,
+:root[data-theme="light"] .lyrics-plain-text,
+:root[data-theme="light"] .lyrics-empty-title {
+    color: #0f172a;
+}
+
+:root[data-theme="light"] .lyrics-line {
+    color: #475569;
+}
+
+:root[data-theme="light"] .lyrics-line:hover {
+    background: rgba(15, 23, 42, 0.06);
+    color: #0f172a;
+}
+
+:root[data-theme="light"] .lyrics-line.active {
+    color: #1e1b4b;
+    background: rgba(99, 102, 241, 0.14);
+}

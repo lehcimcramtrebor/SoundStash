@@ -455,6 +455,9 @@ Object.assign(window.AudioPlayer, {
             if (typeof this.applyLufsForTrack === "function") {
                 this.applyLufsForTrack(track);
             }
+            if (window.LyricsViewer && typeof window.LyricsViewer.loadForTrack === "function") {
+                window.LyricsViewer.loadForTrack(track);
+            }
             this.audio.src = track.stream_url;
             this.audio.load();
             AudioFader.fadeIn(this.audio, this.isMuted ? 0 : this.volume, 500);

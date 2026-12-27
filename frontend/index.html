@@ -12,6 +12,7 @@
         })();
     </script>
     <link rel="stylesheet" href="/static/style.css?v=7.6.0">
+    <link rel="stylesheet" href="/static/css/lyrics.css?v=7.6.0">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -1122,6 +1123,10 @@
                 <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="15" aria-hidden="true"></span>
                 <span class="mix-active-dot" id="mini-player-mix-dot" style="display: none;"></span>
             </button>
+            <button type="button" id="mini-player-lyrics-btn" class="mini-btn" data-i18n-title="lyrics.toggleBtnTitle" data-i18n-aria-label="lyrics.toggleBtnTitle" title="Paroles locales" aria-label="Paroles locales" aria-pressed="false" style="position: relative;">
+                <span class="ui-icon" data-ui-icon="lyrics" data-ui-icon-size="16" aria-hidden="true"></span>
+                <span class="lyrics-active-dot" id="mini-player-lyrics-dot" style="display: none;"></span>
+            </button>
             <button type="button" id="mini-player-queue-btn" class="mini-btn" title="File d'attente de lecture (Raccourci: L)" style="position: relative;">
                 <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
                 <span class="queue-badge-pill mini-queue-badge-pill" id="bar-queue-badge" style="display: none;">0</span>
@@ -1142,6 +1147,26 @@
         </div>
         <audio id="global-audio-engine" preload="metadata"></audio>
     </div>
+
+    <!-- Panneau Paroles Locales (Lecteur Principal v8.0) -->
+    <aside id="lyrics-drawer-panel" class="lyrics-drawer-panel" aria-hidden="true" role="region" data-i18n-aria-label="lyrics.panelTitle" aria-label="Paroles">
+        <div class="lyrics-drawer-header">
+            <div class="lyrics-drawer-heading">
+                <span class="lyrics-drawer-icon ui-icon" data-ui-icon="lyrics" data-ui-icon-size="17" aria-hidden="true"></span>
+                <div class="lyrics-drawer-titles">
+                    <div id="lyrics-drawer-title" class="lyrics-drawer-title" data-i18n="lyrics.panelTitle">Paroles</div>
+                    <div id="lyrics-drawer-subtitle" class="lyrics-drawer-subtitle" data-i18n="lyrics.localSubtitle">Paroles locales hors-ligne</div>
+                </div>
+            </div>
+            <div class="lyrics-drawer-header-actions">
+                <span id="lyrics-source-badge" class="lyrics-source-badge"></span>
+                <button type="button" id="lyrics-drawer-close-btn" class="lyrics-drawer-close-btn" data-i18n-title="lyrics.closeBtnTitle" data-i18n-aria-label="lyrics.closeBtnTitle" title="Fermer les paroles" aria-label="Fermer les paroles">
+                    <span class="ui-icon" data-ui-icon="x" data-ui-icon-size="16" aria-hidden="true"></span>
+                </button>
+            </div>
+        </div>
+        <div id="lyrics-drawer-body" class="lyrics-drawer-body"></div>
+    </aside>
 
     <!-- @include partials/library_queue_playlist_eq_modals.html -->
 
@@ -1198,6 +1223,7 @@
     <script src="/static/js/player/audio_player.js?v=7.6.0"></script>
     <script src="/static/js/player/audio_fader_and_eq.js?v=7.6.0"></script>
     <script src="/static/js/player/audio_gapless.js?v=7.6.0"></script>
+    <script src="/static/js/player/lyrics_viewer.js?v=7.6.0"></script>
     <script src="/static/js/player/audio_output_devices.js?v=7.6.0"></script>
     <script src="/static/js/player/player_session_and_queue.js?v=7.6.0"></script>
     <script src="/static/js/player/player_navigation_and_data.js?v=7.6.0"></script>

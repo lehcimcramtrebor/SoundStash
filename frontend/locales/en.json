@@ -3888,6 +3888,14 @@
     "audio.lufs.progressIdle": "0 / 0 tracks analyzed",
     "audio.lufs.progressPattern": "{analyzed} / {total} tracks analyzed",
     "audio.lufs.scanStartedToast": "Background ReplayGain / LUFS analysis started.",
-    "audio.lufs.scanStoppedToast": "ReplayGain / LUFS analysis stopped."
+    "audio.lufs.scanStoppedToast": "ReplayGain / LUFS analysis stopped.",
+    "lyrics.panelTitle": "Lyrics",
+    "lyrics.localSubtitle": "Offline local lyrics",
+    "lyrics.toggleBtnTitle": "Show / hide local lyrics",
+    "lyrics.closeBtnTitle": "Close lyrics",
+    "lyrics.badgeSynced": "Synced",
+    "lyrics.badgeStatic": "Static",
+    "lyrics.emptyTitle": "No local lyrics available",
+    "lyrics.emptyHint": "Place a matching .lrc file next to the track or embed lyrics tags (ID3, FLAC, M4A)."
   }
 }

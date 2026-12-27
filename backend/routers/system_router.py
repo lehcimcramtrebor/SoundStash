@@ -16,6 +16,7 @@ from backend.config import config, AppConfig, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI
 from backend.deps import _is_safe_audio_path, sync_portable_storage_managers
 from backend.downloader import download_manager
 from backend.loudness_analyzer import loudness_analyzer
+from backend.lyrics_service import get_track_lyrics
 from backend.tagger import open_in_explorer, safe_rmtree
 from backend.logger import get_log_info, clear_log_file, get_logger
 from backend.library_indexer import library_indexer
@@ -715,3 +716,15 @@ async def get_audio_loudness_track(path: str, analyze_if_missing: bool = False):
         allow_analyze,
         getattr(config, "audio_lufs_target", -14.0),
     )
+
+
+@router.get("/api/audio/lyrics")
+async def get_audio_lyrics_endpoint(path: str):
+    """Retourne les paroles locales (.lrc sidecar ou tags embarqués) d'une piste audio confinée."""
+    clean_path = (path or "").strip()
+    if not clean_path:
+        raise HTTPException(status_code=400, detail="Chemin audio manquant.")
+    p = Path(clean_path)
+    if not _is_safe_audio_path(p, include_video=False):
+        raise HTTPException(status_code=403, detail="Chemin audio hors des dossiers autorisés.")
+    return await asyncio.to_thread(get_track_lyrics, p)
