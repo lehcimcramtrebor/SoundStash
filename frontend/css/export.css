@@ -1168,24 +1168,31 @@ body.light-mode .export-radio-label {
     }
 }
 
-/* Barre Profils USB : select borné + boutons alignés en flex-wrap */
+/* Barre Profils USB : select pleine largeur sur sa ligne + boutons groupés juste dessous */
 .usb-profiles-controls-row {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
+    flex-direction: column;
+    gap: 10px;
     margin-top: 6px;
 }
 
 .usb-profile-select {
-    flex: 1 1 200px;
-    min-width: 180px;
-    max-width: 380px;
-    padding: 7px 10px;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
     border-radius: 8px;
     border: 1px solid var(--border, rgba(148, 163, 184, 0.28));
     background: var(--bg-primary, transparent);
     color: var(--text-main, inherit);
+    box-sizing: border-box;
+}
+
+.usb-profiles-actions-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
 }
 
 /* Container Query sur les 3 cartes de profil d'exportation (colonne droite ou pleine largeur) */

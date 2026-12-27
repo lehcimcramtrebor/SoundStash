@@ -43,18 +43,17 @@ body.workshop-drawer-open .workshop-drawer-backdrop {
     right: 0;
     margin-inline: auto;
     transform: translateY(-100%);
-    width: min(96vw, 1460px);
+    width: min(96vw, 1440px);
     height: calc(100vh - 120px);
     max-height: 84vh;
     overscroll-behavior: contain;
     background: var(--bg-surface);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-    border: 1px solid var(--border-color);
+    border: 1px solid rgba(255, 255, 255, 0.10);
     border-top: none;
-    border-bottom: 1px solid var(--border-color);
-    border-radius: 0 0 20px 20px;
-    box-shadow: var(--modal-shadow);
+    border-radius: 0 0 14px 14px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.06);
     z-index: 200100;
     display: flex;
     flex-direction: column;
@@ -64,52 +63,19 @@ body.workshop-drawer-open .workshop-drawer-backdrop {
     pointer-events: none;
 }
 
-@media (max-width: 1366px) {
+@media (max-width: 1199px) {
     .workshop-drawer {
-        width: min(98vw, 1460px);
+        width: min(98vw, 1440px);
+        border-radius: 0 0 14px 14px;
     }
     .workshop-drawer-body {
-        padding: 16px 16px 50px 16px;
-    }
-}
-
-@media (max-width: 1150px) {
-    .workshop-drawer {
-        width: calc(100vw - 16px);
-        border-radius: 0 0 16px 16px;
-    }
-    .workshop-drawer-body {
-        padding: 12px 12px 40px 12px;
-    }
-}
-
-@media (min-width: 1400px) {
-    .workshop-drawer {
-        width: min(96vw, 1560px);
-    }
-}
-
-@media (min-width: 1700px) {
-    .workshop-drawer {
-        width: min(96vw, 1840px);
-    }
-}
-
-@media (min-width: 2000px) {
-    .workshop-drawer {
-        width: min(97vw, 2300px);
-    }
-}
-
-@media (min-width: 2500px) {
-    .workshop-drawer {
-        width: min(98vw, 2840px);
+        padding: 14px 0 44px 0;
     }
 }
 
 body.workshop-drawer-open .workshop-drawer {
     transform: translateY(0);
-    box-shadow: var(--modal-shadow);
+    box-shadow: 0 28px 72px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.08);
     visibility: visible;
     pointer-events: auto;
 }
@@ -118,7 +84,7 @@ body.workshop-drawer-open .workshop-drawer {
     background: var(--bg-surface);
     border-color: var(--border-color);
     border-bottom-color: var(--border-color);
-    box-shadow: var(--modal-shadow);
+    box-shadow: 0 22px 56px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
 }
 
 .workshop-drawer-header {
@@ -3499,6 +3465,34 @@ body.light-mode .btn-preview-play-all:hover {
 #workshop-drawer #tab-download #local-import-card .card-header-flex {
     flex-wrap: wrap;
     gap: 10px;
+}
+
+/* En-tête Nouveau Téléchargement : titre non écrasé + chemin temporaire en sous-ligne tronquée proprement */
+.download-card-header {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    min-width: 0;
+}
+
+.download-temp-dir-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    min-width: 0;
+    font-size: 0.79rem;
+    color: var(--text-muted);
+}
+
+.download-temp-dir-row code {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
 }
 
 /* --- ONGLET 3 : SAS & ÉDITEUR (#tab-editor) --- */

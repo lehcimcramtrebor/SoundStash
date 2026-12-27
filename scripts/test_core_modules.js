@@ -362,12 +362,14 @@ app.whenReady().then(async () => {
                 if (typeof window.switchWorkflowTab === 'function') window.switchWorkflowTab('tab-export');
                 await new Promise(r => setTimeout(r, 60));
 
+                const drawerEl = document.getElementById('workshop-drawer');
                 const shell = document.querySelector('#tab-export .usb-export-shell');
                 const leftCol = document.getElementById('usb-export-col-left');
                 const rightCol = document.getElementById('usb-export-col-right');
                 const launchBtn = document.getElementById('export-launch-btn');
                 const headerInner = document.querySelector('.workshop-drawer-header-inner');
 
+                const drawerR = drawerEl ? drawerEl.getBoundingClientRect() : null;
                 const shellR = shell ? shell.getBoundingClientRect() : null;
                 const leftR = leftCol ? leftCol.getBoundingClientRect() : null;
                 const rightR = rightCol ? rightCol.getBoundingClientRect() : null;
@@ -379,6 +381,7 @@ app.whenReady().then(async () => {
                     innerHeight: window.innerHeight,
                     tabOverflow,
                     tabBounds,
+                    drawerRect: drawerR ? { left: Math.round(drawerR.left), right: Math.round(drawerR.right), width: Math.round(drawerR.width) } : null,
                     shellRect: shellR ? { left: Math.round(shellR.left), right: Math.round(shellR.right), width: Math.round(shellR.width) } : null,
                     leftRect: leftR ? { left: Math.round(leftR.left), right: Math.round(leftR.right), top: Math.round(leftR.top), bottom: Math.round(leftR.bottom), width: Math.round(leftR.width) } : null,
                     rightRect: rightR ? { left: Math.round(rightR.left), right: Math.round(rightR.right), top: Math.round(rightR.top), bottom: Math.round(rightR.bottom), width: Math.round(rightR.width) } : null,
@@ -404,7 +407,15 @@ app.whenReady().then(async () => {
 
             const leftMargin2560 = m2560.shellRect ? m2560.shellRect.left : -1;
             const rightMargin2560 = m2560.shellRect ? (m2560.innerWidth - m2560.shellRect.right) : -1;
+            const drawerLeft2560 = m2560.drawerRect ? m2560.drawerRect.left : -1;
+            const drawerRight2560 = m2560.drawerRect ? (m2560.innerWidth - m2560.drawerRect.right) : -1;
+            const drawerCapped2560 = Boolean(
+                m2560.drawerRect &&
+                m2560.drawerRect.width <= 1460 &&
+                Math.abs(drawerLeft2560 - drawerRight2560) <= 30
+            );
             const centered2560 = Boolean(
+                drawerCapped2560 &&
                 m2560.shellRect &&
                 m2560.shellRect.width <= 1460 &&
                 Math.abs(leftMargin2560 - rightMargin2560) <= 30 &&
@@ -420,10 +431,11 @@ app.whenReady().then(async () => {
                 m1440.rightRect.left >= m1440.leftRect.right - 2
             );
             testResults.push({
-                name: 'Atelier Responsive (2560×1080 & 1440×900) — Export USB centré (<=1460px), 2 colonnes côte à côte & CTA borné (<=650px)',
+                name: 'Atelier Responsive (2560×1080 & 1440×900) — Panneau #workshop-drawer plafonné & centré (<=1460px), Export USB 2 colonnes & CTA borné',
                 pass: centered2560 && twoCols2560 && twoCols1440,
                 details: (centered2560 && twoCols2560 && twoCols1440) ? '' : JSON.stringify({
-                    centered2560, twoCols2560, twoCols1440,
+                    drawerCapped2560, centered2560, twoCols2560, twoCols1440,
+                    drawer2560: m2560.drawerRect, drawerLeft2560, drawerRight2560,
                     leftMargin2560, rightMargin2560,
                     shell2560: m2560.shellRect, left2560: m2560.leftRect, right2560: m2560.rightRect, btnWidth2560: m2560.btnWidth, hdr2560: m2560.headerInnerWidth
                 })

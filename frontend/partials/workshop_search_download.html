@@ -272,9 +272,12 @@
                 <div class="download-workshop-layout" id="download-workshop-layout">
                 <div class="download-col-primary">
                 <div class="card form-card">
-                    <div class="card-header-flex">
+                    <div class="download-card-header">
                         <h2 class="card-title" style="margin-bottom: 0;">Nouveau Téléchargement</h2>
-                        <span class="text-muted" style="font-size: 0.8rem;">Dossier temporaire : <code id="temp-dir-display" style="cursor: pointer;" title="Cliquer pour ouvrir le dossier dans l'explorateur">temp_downloads/</code></span>
+                        <div class="download-temp-dir-row">
+                            <span style="flex-shrink: 0;">Dossier temporaire :</span>
+                            <code id="temp-dir-display" style="cursor: pointer;" title="Cliquer pour ouvrir le dossier dans l'explorateur">temp_downloads/</code>
+                        </div>
                     </div>
                     <form id="download-form" style="margin-top: 14px;" novalidate>
                         <div class="form-group">

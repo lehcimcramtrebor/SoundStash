@@ -618,21 +618,23 @@
                             <select id="usb-profile-select" class="settings-select usb-profile-select">
                                 <option value="">— Choisir ou créer un profil USB —</option>
                             </select>
-                            <button type="button" id="usb-profile-save-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
-                                <span class="ui-icon" data-ui-icon="save" data-ui-icon-size="14"></span>
-                                <span data-i18n="usbProfiles.saveBtn">Enregistrer / Mettre à jour</span>
-                            </button>
-                            <button type="button" id="usb-profile-diff-btn" class="btn btn-secondary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 6px;">
-                                <span class="ui-icon" data-ui-icon="search" data-ui-icon-size="14"></span>
-                                <span data-i18n="usbProfiles.diffBtn">Analyser (Diff)</span>
-                            </button>
-                            <button type="button" id="usb-profile-sync-btn" class="btn btn-primary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 6px;">
-                                <span class="ui-icon" data-ui-icon="sync" data-ui-icon-size="14"></span>
-                                <span data-i18n="usbProfiles.syncBtn">Synchroniser</span>
-                            </button>
-                            <button type="button" id="usb-profile-delete-btn" class="btn btn-secondary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 5px;" data-i18n-title="usbProfiles.deleteBtn" title="Supprimer le profil">
-                                <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14"></span>
-                            </button>
+                            <div class="usb-profiles-actions-row">
+                                <button type="button" id="usb-profile-save-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <span class="ui-icon" data-ui-icon="save" data-ui-icon-size="14"></span>
+                                    <span data-i18n="usbProfiles.saveBtn">Enregistrer / Mettre à jour</span>
+                                </button>
+                                <button type="button" id="usb-profile-diff-btn" class="btn btn-secondary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <span class="ui-icon" data-ui-icon="search" data-ui-icon-size="14"></span>
+                                    <span data-i18n="usbProfiles.diffBtn">Analyser (Diff)</span>
+                                </button>
+                                <button type="button" id="usb-profile-sync-btn" class="btn btn-primary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <span class="ui-icon" data-ui-icon="sync" data-ui-icon-size="14"></span>
+                                    <span data-i18n="usbProfiles.syncBtn">Synchroniser</span>
+                                </button>
+                                <button type="button" id="usb-profile-delete-btn" class="btn btn-secondary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 5px;" data-i18n-title="usbProfiles.deleteBtn" title="Supprimer le profil">
+                                    <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14"></span>
+                                </button>
+                            </div>
                         </div>
 
                         <label class="checkbox-label" style="margin-top: 10px; font-size: 0.84rem;">
