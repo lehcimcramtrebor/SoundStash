@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
 from backend.config import APP_VERSION, FRONTEND_DIR, config
+from backend.db import close_all_connections as close_sqlite_connections
 from backend.deps import sync_portable_storage_managers
 from backend.downloader import cleanup_orphan_staging_dirs, download_manager
 from backend.library_indexer import library_indexer
@@ -96,6 +97,10 @@ async def app_shutdown_sync_watcher():
         pass
     try:
         await close_stream_http_client()
+    except Exception:
+        pass
+    try:
+        close_sqlite_connections()
     except Exception:
         pass
 

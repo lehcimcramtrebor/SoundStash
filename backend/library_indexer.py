@@ -11,6 +11,7 @@ from typing import Optional, List, Dict, Any, Tuple, Union
 from pydantic import BaseModel
 
 from backend.config import config, TEMP_DOWNLOAD_DIR, CONFIG_DIR, atomic_write_json
+from backend.db import SoundStashDB, get_db, normalize_db_path
 from backend.logger import get_logger
 
 logger = get_logger(__name__)
@@ -644,11 +645,13 @@ def extract_album_tracks_fast(folder: Path | str) -> List[IndexedTrack]:
 class LibraryIndexer:
     """
     Moteur d'indexation ultra-rapide et non-bloquant de la collection musicale.
-    Maintient un cache mémoire et disque pour un temps de réponse de 0ms.
+    Adossé à SQLite (backend/db.py) avec cache mémoire et compatibilité JSON.
     """
-    def __init__(self):
-        self.cache_file = CONFIG_DIR / ".library_cache.json"
+    def __init__(self, cache_file: Optional[Path | str] = None, db_path: Optional[Path | str] = None):
+        self._cache_file = Path(cache_file) if cache_file is not None else (CONFIG_DIR / ".library_cache.json")
+        self._explicit_db_path = Path(db_path) if db_path is not None else None
         self._cache_lock = threading.RLock()
+        self._db: SoundStashDB = self._create_or_bind_db(auto_init=False)
         self.albums: List[IndexedAlbum] = []
         self.artists_map: Dict[str, List[IndexedAlbum]] = {}
         self._tracks_by_title: Dict[str, List[Tuple[IndexedAlbum, IndexedTrack]]] = {}
@@ -657,12 +660,250 @@ class LibraryIndexer:
         self.last_scanned_at: Optional[float] = None
         self._load_from_cache()
 
+    def _is_temp_storage(self) -> bool:
+        import tempfile
+        try:
+            sys_temp = Path(tempfile.gettempdir()).resolve()
+            target = (self._explicit_db_path or self._cache_file).resolve()
+            return target.is_relative_to(sys_temp)
+        except Exception:
+            return False
+
+    def _is_default_config_dir(self, path: Path) -> bool:
+        try:
+            return path.parent.resolve() == CONFIG_DIR.resolve()
+        except Exception:
+            return False
+
+    def _create_or_bind_db(self, auto_init: bool = False) -> SoundStashDB:
+        if self._explicit_db_path is not None:
+            return SoundStashDB(self._explicit_db_path, auto_init=auto_init)
+        if self._is_default_config_dir(self._cache_file):
+            return get_db()
+        return SoundStashDB(self._cache_file.parent / "soundstash.db", auto_init=auto_init)
+
+    @property
+    def cache_file(self) -> Path:
+        return self._cache_file
+
+    @cache_file.setter
+    def cache_file(self, value: Path | str) -> None:
+        new_path = Path(value)
+        with self._cache_lock:
+            old_db = getattr(self, "_db", None)
+            self._cache_file = new_path
+            if self._explicit_db_path is None:
+                target_is_default = self._is_default_config_dir(new_path)
+                expected_db_path = get_db().db_path if target_is_default else (new_path.parent / "soundstash.db")
+                need_switch = old_db is None
+                if old_db is not None:
+                    try:
+                        need_switch = old_db.db_path.resolve() != expected_db_path.resolve()
+                    except Exception:
+                        need_switch = str(old_db.db_path) != str(expected_db_path)
+                if need_switch:
+                    if old_db is not None and old_db is not get_db():
+                        try:
+                            old_db.close_all_connections()
+                        except Exception:
+                            pass
+                    self._db = self._create_or_bind_db(auto_init=False)
+
+    def _album_to_db_records(self, alb: IndexedAlbum) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+        """Convertit un IndexedAlbum et ses pistes en dictionnaires SQLite sans perte."""
+        tracks_list = list(getattr(alb, "tracks", []) or [])
+        total_dur = float(sum((t.duration_sec or 0) for t in tracks_list))
+        alb_row: Dict[str, Any] = {
+            "album_key": normalize_db_path(alb.path),
+            "name": alb.album,
+            "artist": alb.artist,
+            "year": alb.year,
+            "genre": alb.genre,
+            "folder_path": alb.path,
+            "cover_path": alb.cover_file,
+            "track_count": alb.track_count,
+            "total_duration": total_dur,
+            "extra_json": {
+                "orig_path": alb.path,
+                "folder_name": alb.folder_name,
+                "mtime": alb.mtime,
+                "norm_artist": alb.norm_artist,
+                "norm_album": alb.norm_album,
+                "source": alb.source,
+            },
+        }
+
+        track_rows: List[Dict[str, Any]] = []
+        seen_paths = set()
+        for idx, tr in enumerate(tracks_list):
+            fname = tr.filename or f"{idx + 1:02d}_{tr.title or 'track'}"
+            cand_path = normalize_db_path(Path(alb.path) / fname)
+            if cand_path in seen_paths:
+                cand_path = f"{cand_path}#{idx}"
+            seen_paths.add(cand_path)
+
+            tr_num: Optional[int] = None
+            m_num = re.match(r"^(\d{1,3})[\s.\-_]", fname)
+            if m_num:
+                try:
+                    tr_num = int(m_num.group(1))
+                except ValueError:
+                    tr_num = None
+
+            track_rows.append({
+                "path": cand_path,
+                "title": tr.title or "",
+                "artist": alb.artist or "",
+                "album": alb.album or "",
+                "album_artist": alb.artist or "",
+                "genre": alb.genre,
+                "year": alb.year,
+                "track_number": tr_num,
+                "disc_number": None,
+                "duration": tr.duration_sec,
+                "bitrate": tr.bitrate_kbps,
+                "sample_rate": None,
+                "file_size": None,
+                "mtime": alb.mtime,
+                "folder_path": alb.path,
+                "cover_path": alb.cover_file,
+                "extra_json": {
+                    "norm_title": tr.norm_title or "",
+                    "base_title": tr.base_title or "",
+                    "duration_sec": tr.duration_sec,
+                    "duration_str": tr.duration_str or "",
+                    "bitrate_kbps": tr.bitrate_kbps,
+                    "filename": tr.filename or "",
+                    "order_index": idx,
+                },
+            })
+
+        return alb_row, track_rows
+
+    def _sync_to_sqlite(self, albums_snapshot: List[IndexedAlbum]) -> None:
+        """Persiste l'instantané complet des albums et pistes dans SQLite en une transaction batch."""
+        try:
+            album_rows: List[Dict[str, Any]] = []
+            track_rows: List[Dict[str, Any]] = []
+            for alb in albums_snapshot:
+                a_row, t_rows = self._album_to_db_records(alb)
+                album_rows.append(a_row)
+                track_rows.extend(t_rows)
+            self._db.sync_library_snapshot(album_rows, track_rows, scanned_at=self.last_scanned_at)
+        except Exception as e:
+            logger.warning(f"Erreur synchronisation SQLite de l'indexothèque : {e}")
+
+    def _load_albums_from_sqlite(self) -> Tuple[List[IndexedAlbum], Optional[float], bool]:
+        """Recharge les albums et pistes depuis SQLite en préservant 100 % des champs IndexedAlbum."""
+        raw_albums = self._db.get_all_albums()
+        if not raw_albums:
+            return [], None, False
+
+        raw_tracks = self._db.get_all_tracks()
+        tracks_by_folder: Dict[str, List[Tuple[int, IndexedTrack]]] = {}
+        for tr_row in raw_tracks:
+            extra = tr_row.get("extra") if isinstance(tr_row.get("extra"), dict) else {}
+            folder_k = normalize_db_path(tr_row.get("folder_path"))
+            dur_sec = extra.get("duration_sec")
+            if dur_sec is None and tr_row.get("duration") is not None:
+                try:
+                    dur_sec = int(round(float(tr_row["duration"])))
+                except (ValueError, TypeError):
+                    dur_sec = None
+            br_kbps = extra.get("bitrate_kbps")
+            if br_kbps is None and tr_row.get("bitrate") is not None:
+                try:
+                    br_kbps = int(tr_row["bitrate"])
+                except (ValueError, TypeError):
+                    br_kbps = None
+            order_idx = extra.get("order_index")
+            if not isinstance(order_idx, int):
+                order_idx = tr_row.get("track_number") if isinstance(tr_row.get("track_number"), int) else 999999
+
+            indexed_tr = IndexedTrack(
+                title=str(tr_row.get("title") or ""),
+                norm_title=str(extra.get("norm_title") or normalize_text(tr_row.get("title") or "")),
+                base_title=str(extra.get("base_title") or extract_base_title(tr_row.get("title") or "")),
+                duration_sec=dur_sec,
+                duration_str=str(extra.get("duration_str") or ""),
+                bitrate_kbps=br_kbps,
+                filename=str(extra.get("filename") or Path(tr_row.get("path") or "").name),
+            )
+            tracks_by_folder.setdefault(folder_k, []).append((order_idx, indexed_tr))
+
+        import tempfile
+        sys_temp = str(Path(tempfile.gettempdir()).resolve()).lower()
+        is_isolated_temp = self._is_temp_storage()
+
+        valid_albums: List[IndexedAlbum] = []
+        had_stale = False
+        for row in raw_albums:
+            extra = row.get("extra") if isinstance(row.get("extra"), dict) else {}
+            p_str = str(extra.get("orig_path") or row.get("folder_path") or "")
+            if not p_str or not os.path.isdir(p_str):
+                had_stale = True
+                continue
+            if not is_isolated_temp:
+                p_norm = str(Path(p_str).resolve()).lower()
+                if p_norm.startswith(sys_temp) or "test_ytm" in p_norm:
+                    had_stale = True
+                    continue
+
+            folder_k = normalize_db_path(row.get("folder_path") or p_str)
+            ordered_tracks = [t for _, t in sorted(tracks_by_folder.get(folder_k, []), key=lambda x: x[0])]
+            artist_val = str(row.get("artist") or "")
+            album_val = str(row.get("name") or "")
+
+            valid_albums.append(IndexedAlbum(
+                path=p_str,
+                folder_name=str(extra.get("folder_name") or Path(p_str).name),
+                artist=artist_val,
+                album=album_val,
+                year=row.get("year"),
+                genre=row.get("genre"),
+                track_count=int(row.get("track_count") or len(ordered_tracks)),
+                cover_file=row.get("cover_path"),
+                mtime=float(extra.get("mtime") or 0.0),
+                norm_artist=str(extra.get("norm_artist") or normalize_text(artist_val)),
+                norm_album=str(extra.get("norm_album") or normalize_text(album_val)),
+                source=str(extra.get("source") or "library"),
+                tracks=ordered_tracks,
+            ))
+
+        scanned_raw = self._db.get_meta("last_scanned_at")
+        scanned_at: Optional[float] = None
+        if scanned_raw is not None:
+            try:
+                scanned_at = float(scanned_raw)
+            except ValueError:
+                scanned_at = None
+
+        return valid_albums, scanned_at, had_stale
+
     def _load_from_cache(self):
-        """Charge le cache disque si disponible."""
-        # Migration automatique de l'ancien emplacement si présent dans TEMP_DOWNLOAD_DIR
+        """Charge l'index depuis SQLite en priorité, sinon migre proprement l'ancien cache JSON."""
+        # 1. Chargement prioritaire depuis SQLite si la base existe et contient déjà des albums
+        try:
+            if self._db.db_path.is_file() and self._db.db_path.stat().st_size > 0:
+                sql_albums, sql_scanned_at, had_stale = self._load_albums_from_sqlite()
+                if sql_albums:
+                    self.albums = sql_albums
+                    self.last_scanned_at = sql_scanned_at
+                    self._rebuild_index()
+                    if had_stale:
+                        logger.info(
+                            f"Indexothèque SQLite : Nettoyage proactif de dossiers fantômes ({len(self.albums)} albums actifs)."
+                        )
+                        self._sync_to_sqlite(list(self.albums))
+                    logger.info(f"Indexothèque : {len(self.albums)} albums rechargés depuis SQLite.")
+                    return
+        except Exception as e:
+            logger.warning(f"Erreur chargement indexothèque SQLite (repli JSON) : {e}")
+
+        # 2. Migration automatique de l'ancien emplacement JSON si présent dans TEMP_DOWNLOAD_DIR
         if not self.cache_file.exists():
             legacy_cache = TEMP_DOWNLOAD_DIR / ".library_cache.json"
-            if legacy_cache.exists():
+            if legacy_cache.exists() and not self._is_temp_storage():
                 try:
                     self.cache_file.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(legacy_cache, self.cache_file)
@@ -679,6 +920,7 @@ class LibraryIndexer:
             raw_albums = data.get("albums", [])
             import tempfile
             sys_temp = str(Path(tempfile.gettempdir()).resolve()).lower()
+            is_isolated_temp = self._is_temp_storage()
             valid_albums = []
             had_stale = False
 
@@ -687,56 +929,91 @@ class LibraryIndexer:
                 if not p_str or not os.path.isdir(p_str):
                     had_stale = True
                     continue
-                p_norm = str(Path(p_str).resolve()).lower()
-                if p_norm.startswith(sys_temp) or "test_ytm" in p_norm:
-                    had_stale = True
-                    continue
+                if not is_isolated_temp:
+                    p_norm = str(Path(p_str).resolve()).lower()
+                    if p_norm.startswith(sys_temp) or "test_ytm" in p_norm:
+                        had_stale = True
+                        continue
                 valid_albums.append(IndexedAlbum(**item))
 
             self.albums = valid_albums
+            self._rebuild_index()
+
+            # Importer automatiquement l'ancien cache JSON dans SQLite sans rien perdre
+            if self.albums:
+                self._sync_to_sqlite(list(self.albums))
+                logger.info(
+                    f"Indexothèque : {len(self.albums)} albums importés depuis le cache JSON vers SQLite."
+                )
+
             if had_stale:
                 logger.info(f"Indexothèque : Nettoyage proactif de dossiers fantômes ou temporaires du cache ({len(raw_albums)} -> {len(self.albums)} albums).")
-                self._save_to_cache()
-
-            # Note : l'enrichissement automatique des genres au démarrage a été supprimé (Phase 125)
-            # pour éviter les lectures disque à chaque lancement. Les genres sont désormais extraits
-            # uniquement lors d'un scan explicite (quand le mtime d'un dossier a changé).
-
-            self._rebuild_index()
-            logger.info(f"Indexothèque : {len(self.albums)} albums rechargés depuis le cache (0ms).")
+                self._write_json_cache(list(self.albums))
         except Exception as e:
             logger.warning(f"Erreur chargement cache bibliothèque : {e}")
             self.albums = []
             self._rebuild_index()
 
-    def _save_to_cache(self):
-        """Sauvegarde atomique et thread-safe des albums indexés dans le fichier cache (.library_cache.json)."""
-        with self._cache_lock:
-            try:
-                self.cache_file.parent.mkdir(parents=True, exist_ok=True)
-                albums_snapshot = list(self.albums)
-                data = {
-                    "scanned_at": self.last_scanned_at,
-                    "albums": [a.dict() for a in albums_snapshot]
-                }
-                atomic_write_json(self.cache_file, data, indent=2)
-                logger.info(f"Cache de la collection persisté dans {self.cache_file} ({len(albums_snapshot)} albums).")
+    def _write_json_cache(self, albums_snapshot: List[IndexedAlbum]) -> None:
+        """Écrit le miroir JSON atomique (.library_cache.json) pour rétrocompatibilité."""
+        try:
+            self.cache_file.parent.mkdir(parents=True, exist_ok=True)
+            data = {
+                "scanned_at": self.last_scanned_at,
+                "albums": [a.dict() for a in albums_snapshot]
+            }
+            atomic_write_json(self.cache_file, data, indent=2)
+            logger.info(f"Cache de la collection persisté dans {self.cache_file} ({len(albums_snapshot)} albums).")
 
-                # Maintenir également synchronisé le cache AppData uniquement pour le cache officiel
-                import tempfile
-                try:
-                    is_temp_cache = self.cache_file.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
-                except Exception:
-                    is_temp_cache = False
-                if self.cache_file.name == ".library_cache.json" and not is_temp_cache:
-                    appdata_cache = Path.home() / "AppData/Roaming/SoundStash/.library_cache.json"
-                    if self.cache_file.resolve() != appdata_cache.resolve() and appdata_cache.parent.exists():
-                        try:
-                            atomic_write_json(appdata_cache, data, indent=2)
-                        except Exception:
-                            pass
-            except Exception as e:
-                logger.warning(f"Erreur écriture cache bibliothèque : {e}")
+            # Maintenir également synchronisé le cache AppData uniquement pour le cache officiel
+            import tempfile
+            try:
+                is_temp_cache = self.cache_file.resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+            except Exception:
+                is_temp_cache = False
+            if self.cache_file.name == ".library_cache.json" and not is_temp_cache:
+                appdata_cache = Path.home() / "AppData/Roaming/SoundStash/.library_cache.json"
+                if self.cache_file.resolve() != appdata_cache.resolve() and appdata_cache.parent.exists():
+                    try:
+                        atomic_write_json(appdata_cache, data, indent=2)
+                    except Exception:
+                        pass
+        except Exception as e:
+            logger.warning(f"Erreur écriture cache bibliothèque : {e}")
+
+    def _save_to_cache(self):
+        """Persiste de manière atomique et thread-safe l'index dans SQLite (batch) et le miroir JSON."""
+        with self._cache_lock:
+            albums_snapshot = list(self.albums)
+            self._sync_to_sqlite(albums_snapshot)
+            self._write_json_cache(albums_snapshot)
+
+    def search_tracks(
+        self,
+        query: str = "",
+        artist: Optional[str] = None,
+        album: Optional[str] = None,
+        genre: Optional[str] = None,
+        title: Optional[str] = None,
+        limit: int = 200,
+    ) -> List[Dict[str, Any]]:
+        """Recherche rapide de pistes via l'index SQLite."""
+        return self._db.search_tracks_sql(
+            query=query,
+            artist=artist,
+            album=album,
+            genre=genre,
+            title=title,
+            limit=limit,
+        )
+
+    def get_db_stats(self) -> Dict[str, Any]:
+        """Retourne les métriques de la base SQLite adossée à l'indexeur."""
+        return self._db.get_db_stats()
+
+    def close_db(self) -> None:
+        """Ferme proprement les connexions SQLite de l'indexeur."""
+        self._db.close_all_connections()
 
     def save_cache(self) -> None:
         """Persiste explicitement l'état courant de l'indexothèque sur disque."""
@@ -958,7 +1235,11 @@ class LibraryIndexer:
             self._rebuild_index()
 
             # Ne jamais ecraser le cache disque principal si c'est un scan temporaire / test
-            can_save = save_cache and (not is_temp_scan or self.cache_file.name != ".library_cache.json")
+            can_save = save_cache and (
+                not is_temp_scan
+                or self._is_temp_storage()
+                or self.cache_file.name != ".library_cache.json"
+            )
             if can_save:
                 self._save_to_cache()
 
@@ -1374,17 +1655,27 @@ class LibraryIndexer:
             self.albums.append(indexed)
             self._rebuild_index()
             if not defer_cache_save:
-                self._save_to_cache()
+                try:
+                    a_row, t_rows = self._album_to_db_records(indexed)
+                    self._db.upsert_single_album_with_tracks(a_row, t_rows)
+                except Exception as db_exc:
+                    logger.warning(f"Erreur mise à jour incrémentale SQLite ({album_name}): {db_exc}")
+                self._write_json_cache(list(self.albums))
         logger.info(f"Indexothèque : Album mis à jour instantanément dans le cache -> {album_name} ({len(audio_files)} pistes, defer={defer_cache_save})")
         return indexed
 
     def remove_album_by_path(self, album_path: Path | str):
         """Retire un album de l'index en mémoire et met à jour le cache disque."""
         try:
-            target_str = str(Path(album_path).resolve())
-            self.albums = [a for a in self.albums if str(Path(a.path).resolve()) != target_str]
-            self._rebuild_index()
-            self._save_to_cache()
+            with self._cache_lock:
+                target_str = str(Path(album_path).resolve())
+                self.albums = [a for a in self.albums if str(Path(a.path).resolve()) != target_str]
+                self._rebuild_index()
+                try:
+                    self._db.delete_album_and_tracks(target_str)
+                except Exception as db_exc:
+                    logger.warning(f"Erreur suppression SQLite album {album_path}: {db_exc}")
+                self._write_json_cache(list(self.albums))
             logger.info(f"Indexothèque : Ancien chemin d'album retiré du cache -> {album_path}")
         except Exception as e:
             logger.warning(f"Erreur suppression album du cache {album_path}: {e}")
@@ -1397,38 +1688,54 @@ class LibraryIndexer:
         """Met à jour les tags communs d'un album (artiste, genre, année) en mémoire et dans le cache sans réindexation lourde."""
         try:
             norm_p = str(Path(album_path).resolve()).lower()
-            updated = False
-            for alb in self.albums:
-                if str(Path(alb.path).resolve()).lower() == norm_p:
-                    if genre is not None and str(genre).strip():
-                        alb.genre = str(genre).strip()
+            updated_alb: Optional[IndexedAlbum] = None
+            with self._cache_lock:
+                for alb in self.albums:
+                    if str(Path(alb.path).resolve()).lower() == norm_p:
+                        if genre is not None and str(genre).strip():
+                            alb.genre = str(genre).strip()
+                        if artist is not None and str(artist).strip():
+                            alb.artist = str(artist).strip()
+                            alb.norm_artist = normalize_text(alb.artist)
+                        if year is not None and str(year).strip():
+                            alb.year = str(year).strip()
+                        try:
+                            alb.mtime = Path(alb.path).stat().st_mtime
+                        except Exception:
+                            pass
+                        updated_alb = alb
+                        break
+                if updated_alb is not None:
                     if artist is not None and str(artist).strip():
-                        alb.artist = str(artist).strip()
-                        alb.norm_artist = normalize_text(alb.artist)
-                    if year is not None and str(year).strip():
-                        alb.year = str(year).strip()
+                        self._rebuild_index()
                     try:
-                        alb.mtime = Path(alb.path).stat().st_mtime
-                    except Exception:
-                        pass
-                    updated = True
-                    break
-            if updated:
-                self._save_to_cache()
-                logger.info(f"Indexothèque : Tags mis à jour pour '{album_path}' (artiste={artist}, genre={genre}, annee={year})")
+                        a_row, t_rows = self._album_to_db_records(updated_alb)
+                        self._db.upsert_single_album_with_tracks(a_row, t_rows)
+                    except Exception as db_exc:
+                        logger.warning(f"Erreur mise à jour SQLite tags album {album_path}: {db_exc}")
+                    self._write_json_cache(list(self.albums))
+                    logger.info(f"Indexothèque : Tags mis à jour pour '{album_path}' (artiste={artist}, genre={genre}, annee={year})")
         except Exception as e:
             logger.warning(f"Erreur mise à jour tags album {album_path}: {e}")
 
     def invalidate_cache(self):
-        """Invalide le cache de la bibliothèque et force un re-scan."""
-        try:
-            if self.cache_file.exists():
-                self.cache_file.unlink()
-        except Exception:
-            pass
-        self.albums.clear()
-        self.artists_map.clear()
-        self.last_scanned_at = None
+        """Invalide le cache de la bibliothèque (SQLite + JSON) et force un re-scan."""
+        with self._cache_lock:
+            try:
+                if self._db.db_path.exists():
+                    self._db.reset_db()
+            except Exception as db_exc:
+                logger.warning(f"Erreur réinitialisation SQLite lors de l'invalidation du cache : {db_exc}")
+            try:
+                if self.cache_file.exists():
+                    self.cache_file.unlink()
+            except Exception:
+                pass
+            self.albums.clear()
+            self.artists_map.clear()
+            self._tracks_by_title.clear()
+            self._tracks_by_base.clear()
+            self.last_scanned_at = None
 
 
 class SmartMatcher:

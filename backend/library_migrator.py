@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 
 from backend.config import config, DEFAULT_EXPORT_DIR, DEFAULT_VIDEO_EXPORT_DIR
+from backend.db import close_all_connections as close_sqlite_connections
 from backend.logger import get_logger
 from backend.tagger import (
     AUDIO_EXTENSIONS, clean_artist_name, get_track_metadata,
@@ -325,6 +326,10 @@ def execute_migration(migration_type: str, source_path: str, target_path: str) -
             else contextlib.nullcontext()
         )
         try:
+            try:
+                close_sqlite_connections()
+            except Exception as e:
+                logger.debug(f"Fermeture préventive SQLite avant migration ignorée : {e}")
             with watcher_ctx:
                 return _do_execute_migration(migration_type, source_path, target_path)
         finally:

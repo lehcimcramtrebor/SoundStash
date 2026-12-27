@@ -33,6 +33,10 @@ t.jpg
 
 # Fichiers de cache et brouillons locaux
 .library_cache.json
+soundstash.db
+soundstash.db-wal
+soundstash.db-shm
+soundstash.db-journal
 .sync_fingerprint.json
 yt_dlp_update_state.json
 .editor_draft.json
