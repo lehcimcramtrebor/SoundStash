@@ -4161,6 +4161,6 @@
     "startupGuide.card6.badge": "Care & Backup",
     "startupGuide.card6.title": "Your collection in safe hands",
     "startupGuide.card6.desc": "Library Doctor spots duplicates and damaged files without ever deleting anything on its own, one-click .zip backup protects your profile, and Party Mode locks the interface.",
-    "startupGuide.card6.tip": "Activate Party Mode lock (key P) when hosting friends: the music keeps playing while your settings stay safe."
+    "startupGuide.card6.tip": "Toggle Party Mode (key P) when hosting friends: the music keeps playing, your settings stay locked."
   }
 }

@@ -2360,9 +2360,11 @@ body.startup-guide-modal-open {
 
 .startup-guide-tip {
     display: inline-flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 7px;
+    align-items: flex-start;
+    flex-wrap: nowrap;
+    gap: 8px;
+    max-width: 100%;
+    box-sizing: border-box;
     margin-top: 4px;
     padding: 8px 13px;
     border-radius: 10px;
@@ -2378,6 +2380,11 @@ body.startup-guide-modal-open {
     color: #fbbf24;
     display: inline-flex;
     flex-shrink: 0;
+    margin-top: 2px;
+}
+
+.startup-guide-tip-text {
+    min-width: 0;
 }
 
 .startup-guide-steps {

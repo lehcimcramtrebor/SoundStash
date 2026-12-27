@@ -575,10 +575,22 @@ app.whenReady().then(async () => {
                     const sgBody = document.getElementById('startup-guide-body');
                     const sgFooter = sg ? sg.querySelector('.startup-guide-footer') : null;
                     let sgOverflow = false;
+                    const sgTipHeights = [];
+                    let sgTipInlineOk = true;
                     for (let i = 0; i < 6; i++) {
                         window.goToStartupGuideSlide(i);
                         if (document.documentElement.scrollWidth > window.innerWidth + 1) sgOverflow = true;
                         if (sgBody && sgBody.scrollWidth > sgBody.clientWidth + 2) sgOverflow = true;
+                        const activeSlide = document.querySelector('#startup-guide-slides .startup-guide-slide.active');
+                        const tipEl = activeSlide ? activeSlide.querySelector('.startup-guide-tip') : null;
+                        const tipStrong = tipEl ? tipEl.querySelector('strong') : null;
+                        const tipTextSpan = tipEl ? tipEl.querySelector('.startup-guide-tip-text > span') : null;
+                        if (tipEl) sgTipHeights.push(Math.round(tipEl.getBoundingClientRect().height));
+                        if (tipStrong && tipTextSpan) {
+                            const sR = tipStrong.getBoundingClientRect();
+                            const tR = tipTextSpan.getBoundingClientRect();
+                            if (Math.abs(tR.top - sR.top) > 6) sgTipInlineOk = false;
+                        }
                     }
                     const sgR = sg ? sg.getBoundingClientRect() : null;
                     const sgFooterR = sgFooter ? sgFooter.getBoundingClientRect() : null;
@@ -594,6 +606,8 @@ app.whenReady().then(async () => {
                         ugBodyRect: ugBodyR ? { left: Math.round(ugBodyR.left), top: Math.round(ugBodyR.top) } : null,
                         ugFooterBottom: ugFooterR ? Math.round(ugFooterR.bottom) : 0,
                         sgOverflow,
+                        sgTipHeights,
+                        sgTipInlineOk,
                         sgRect: sgR ? { left: Math.round(sgR.left), right: Math.round(sgR.right), width: Math.round(sgR.width) } : null,
                         sgFooterBottom: sgFooterR ? Math.round(sgFooterR.bottom) : 0
                     };
@@ -605,6 +619,13 @@ app.whenReady().then(async () => {
             const d2560 = await measureDocsModalsAtViewport(2560, 1080);
             const d760 = await measureDocsModalsAtViewport(760, 768);
 
+            const sgTipsConsistentDesktop = [d1440, d2560].every(d =>
+                d.sgTipInlineOk &&
+                Array.isArray(d.sgTipHeights) && d.sgTipHeights.length === 6 &&
+                Math.max(...d.sgTipHeights) <= 44 &&
+                Math.abs(d.sgTipHeights[5] - d.sgTipHeights[0]) <= 6
+            );
+
             const docsDesktopOk = [d1024, d1440, d2560].every(d =>
                 d.ugRect && d.ugRect.width <= 1100 &&
                 Math.abs(d.ugRect.left - (d.innerW - d.ugRect.right)) <= 30 &&
@@ -612,8 +633,8 @@ app.whenReady().then(async () => {
                 d.ugTrunc === 0 && !d.ugOverflow && d.ugFooterBottom <= d.innerH &&
                 d.sgRect && d.sgRect.width <= 900 &&
                 Math.abs(d.sgRect.left - (d.innerW - d.sgRect.right)) <= 30 &&
-                !d.sgOverflow && d.sgFooterBottom <= d.innerH
-            );
+                d.sgTipInlineOk && !d.sgOverflow && d.sgFooterBottom <= d.innerH
+            ) && sgTipsConsistentDesktop;
             const docsCompactOk = Boolean(
                 d760.ugNavRect && d760.ugBodyRect &&
                 d760.ugBodyRect.top >= d760.ugNavRect.bottom - 2 &&

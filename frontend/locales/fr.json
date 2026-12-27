@@ -606,6 +606,6 @@
     "startupGuide.card6.badge": "Sérénité & Sauvegarde",
     "startupGuide.card6.title": "Votre collection entre de bonnes mains",
     "startupGuide.card6.desc": "Le Docteur de bibliothèque traque doublons et fichiers abîmés sans jamais rien supprimer tout seul, la sauvegarde .zip protège votre profil en un clic, et le Mode Soirée verrouille l'interface.",
-    "startupGuide.card6.tip": "Activez le cadenas Mode Soirée (touche P) quand vous recevez : la musique continue, vos réglages restent protégés."
+    "startupGuide.card6.tip": "Activez le Mode Soirée (touche P) quand vous recevez : la musique continue, vos réglages restent verrouillés."
   }
 }
