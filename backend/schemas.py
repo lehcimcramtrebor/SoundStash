@@ -374,6 +374,22 @@ class ExportStartRequest(BaseModel):
 class ExportOpenFolderRequest(BaseModel):
     folder_path: str
 
+
+class UsbProfileUpsertRequest(BaseModel):
+    id: Optional[str] = None
+    name: str
+    config: dict = {}
+
+
+class UsbProfileDiffRequest(BaseModel):
+    target_path: Optional[str] = None
+    delete_orphans: Optional[bool] = None
+
+
+class UsbProfileSyncRequest(BaseModel):
+    target_path: Optional[str] = None
+    delete_orphans: Optional[bool] = None
+
 class LocalMixNextRequest(BaseModel):
     seed_track: Optional[dict] = None
     seed_path: Optional[str] = ""

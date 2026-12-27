@@ -1554,6 +1554,66 @@
     window.refreshExportEstimate = refreshEstimate;
     window.openExportItemPicker = openExportItemPicker;
     window.addPlaylistToExport = addPlaylistToExport;
+    function applySavedProfileConfig(cfg, profileName = "") {
+        if (!cfg || typeof cfg !== "object") return;
+        const profMode = ["autoradio", "original", "custom"].includes(cfg.profile) ? cfg.profile : "custom";
+        applyExportProfile(profMode, { expandCustom: false, triggerEstimate: false });
+
+        const destInput = document.getElementById("export-dest-input");
+        const nameInput = document.getElementById("export-name-input");
+        const segCopy = document.getElementById("export-audio-mode-copy");
+        const segConvert = document.getElementById("export-audio-mode-convert");
+        const formatSelect = document.getElementById("export-audio-format-select");
+        const bitrateSelect = document.getElementById("export-audio-bitrate-select");
+        const videoExtractRadio = document.getElementById("export-video-mode-extract");
+        const videoCopyRadio = document.getElementById("export-video-mode-copy");
+        const carSafeCheck = document.getElementById("export-car-safe-checkbox");
+        const coverCheck = document.getElementById("export-copy-cover-checkbox");
+        const playlistCheck = document.getElementById("export-generate-playlist-checkbox");
+        const incrementalCheck = document.getElementById("export-incremental-checkbox");
+        const normalizeCheck = document.getElementById("export-normalize-volume-checkbox");
+        const allLibCheck = document.getElementById("export-all-library-checkbox");
+
+        if (destInput && (cfg.target_path || cfg.destination_dir)) {
+            destInput.value = cfg.target_path || cfg.destination_dir || "";
+        }
+        if (nameInput && (profileName || cfg.export_name)) {
+            nameInput.value = profileName || cfg.export_name;
+        }
+        if (segCopy && segConvert) {
+            const isConv = cfg.audio_mode !== "copy";
+            segConvert.classList.toggle("active", isConv);
+            segCopy.classList.toggle("active", !isConv);
+        }
+        if (formatSelect && cfg.audio_format) formatSelect.value = cfg.audio_format;
+        if (bitrateSelect && cfg.audio_bitrate) bitrateSelect.value = cfg.audio_bitrate;
+        if (videoExtractRadio && videoCopyRadio) {
+            const isExt = cfg.video_mode !== "copy";
+            videoExtractRadio.checked = isExt;
+            videoCopyRadio.checked = !isExt;
+        }
+        if (cfg.folder_structure) {
+            const radio = document.querySelector(`input[name="export_folder_structure"][value="${cfg.folder_structure}"]`);
+            if (radio) radio.checked = true;
+        }
+        if (carSafeCheck && typeof cfg.car_safe === "boolean") carSafeCheck.checked = cfg.car_safe;
+        if (coverCheck && typeof cfg.copy_cover_art === "boolean") coverCheck.checked = cfg.copy_cover_art;
+        if (playlistCheck && typeof cfg.generate_playlist === "boolean") playlistCheck.checked = cfg.generate_playlist;
+        if (incrementalCheck && typeof cfg.incremental === "boolean") incrementalCheck.checked = cfg.incremental;
+        if (normalizeCheck && typeof cfg.normalize_volume === "boolean") normalizeCheck.checked = cfg.normalize_volume;
+        if (allLibCheck && typeof cfg.export_all_library === "boolean") {
+            allLibCheck.checked = cfg.export_all_library;
+            syncScopeUI(cfg.export_all_library);
+        }
+        if (Array.isArray(cfg.items)) {
+            exportCart = cfg.items.slice();
+            saveCart();
+            renderCartUI();
+        }
+        updateAdvancedSummaryChip();
+        refreshEstimate();
+    }
+
     window.Exporter = {
         addPlaylistToExport,
         addToExportCart,
@@ -1561,6 +1621,12 @@
         removePathFromExportCart,
         clearExportCart,
         getCart: () => exportCart.slice(),
+        getSettings: () => readFormExportSettings(),
+        applySavedProfileConfig,
+        attachProgressMonitor: () => {
+            showProgressUI(true);
+            ensureFallbackPollingIfNeeded();
+        },
         getProfile: () => currentProfile,
         applyProfile: applyExportProfile,
         refreshRemovableDrives,

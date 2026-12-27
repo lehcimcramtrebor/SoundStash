@@ -600,6 +600,56 @@
                         </div>
                     </div>
 
+                    <!-- Barre Profils USB nommés & Sync Incrémentale avec Diff (v8.0) -->
+                    <div class="export-section-card" id="usb-profiles-section-card">
+                        <div class="export-section-title" style="flex-wrap: wrap; gap: 10px;">
+                            <span style="display: inline-flex; align-items: center; gap: 8px;">
+                                <span class="ui-icon" data-ui-icon="usb" data-ui-icon-size="16" style="color: var(--accent);"></span>
+                                <span data-i18n="usbProfiles.barTitle">Profils USB &amp; Synchronisation incrémentale</span>
+                            </span>
+                            <span id="usb-profile-last-sync" class="text-muted" style="font-size: 0.78rem;"></span>
+                        </div>
+
+                        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;">
+                            <select id="usb-profile-select" class="settings-select" style="flex: 1; min-width: 210px; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border, rgba(148,163,184,0.28)); background: var(--bg-primary, transparent); color: var(--text-main, inherit);">
+                                <option value="">— Choisir ou créer un profil USB —</option>
+                            </select>
+                            <button type="button" id="usb-profile-save-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+                                <span class="ui-icon" data-ui-icon="save" data-ui-icon-size="14"></span>
+                                <span data-i18n="usbProfiles.saveBtn">Enregistrer / Mettre à jour</span>
+                            </button>
+                            <button type="button" id="usb-profile-diff-btn" class="btn btn-secondary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 6px;">
+                                <span class="ui-icon" data-ui-icon="search" data-ui-icon-size="14"></span>
+                                <span data-i18n="usbProfiles.diffBtn">Analyser (Diff)</span>
+                            </button>
+                            <button type="button" id="usb-profile-sync-btn" class="btn btn-primary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 6px;">
+                                <span class="ui-icon" data-ui-icon="sync" data-ui-icon-size="14"></span>
+                                <span data-i18n="usbProfiles.syncBtn">Synchroniser</span>
+                            </button>
+                            <button type="button" id="usb-profile-delete-btn" class="btn btn-secondary btn-sm" disabled style="display: inline-flex; align-items: center; gap: 5px;" data-i18n-title="usbProfiles.deleteBtn" title="Supprimer le profil">
+                                <span class="ui-icon" data-ui-icon="trash" data-ui-icon-size="14"></span>
+                            </button>
+                        </div>
+
+                        <label class="checkbox-label" style="margin-top: 10px; font-size: 0.84rem;">
+                            <input type="checkbox" id="usb-profile-delete-orphans">
+                            <span data-i18n="usbProfiles.deleteOrphansLabel">Supprimer sur la clé les pistes retirées du profil (gérées par SoundStash uniquement)</span>
+                        </label>
+
+                        <!-- Encart de prévisualisation Diff -->
+                        <div id="usb-diff-preview-box" style="display: none; margin-top: 12px; padding: 12px 14px; border-radius: 10px; border: 1px solid var(--border, rgba(148,163,184,0.28)); background: var(--bg-secondary, rgba(148,163,184,0.06));">
+                            <div id="usb-diff-badges" style="display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;"></div>
+                            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
+                                <span id="usb-diff-storage-info" class="text-muted" style="font-size: 0.8rem;"></span>
+                                <button type="button" id="usb-diff-launch-sync-btn" class="btn btn-primary btn-sm" style="display: inline-flex; align-items: center; gap: 6px;">
+                                    <span class="ui-icon" data-ui-icon="sync" data-ui-icon-size="14"></span>
+                                    <span data-i18n="usbProfiles.launchSyncBtn">Lancer la sync incrémentale</span>
+                                </button>
+                            </div>
+                            <div id="usb-diff-warning" style="display: none; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35); color: var(--text-main, inherit); font-size: 0.8rem; font-weight: 500;"></div>
+                        </div>
+                    </div>
+
                     <!-- Zone Panier d'Exportation -->
                     <div class="export-section-card" id="export-cart-section-card">
                         <div class="export-section-title">

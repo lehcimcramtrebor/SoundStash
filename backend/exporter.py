@@ -1731,10 +1731,37 @@ class ExportManager:
             return
 
         if self.cancel_requested:
+            # Préserver atomiquement le manifeste partiel des pistes déjà copiées avant annulation
+            if new_manifest_files:
+                try:
+                    merged_partial = dict(old_manifest_files)
+                    merged_partial.update(new_manifest_files)
+                    atomic_write_json(
+                        dest_root / USB_MANIFEST_FILENAME,
+                        {
+                            "version": 1,
+                            "profile_id": config_payload.get("profile_id"),
+                            "updated_at": int(time.time()),
+                            "profile": profile,
+                            "car_safe": car_safe,
+                            "files": merged_partial,
+                            "playlists": old_manifest.get("playlists") or [],
+                            "covers": list(set((old_manifest.get("covers") or []) + new_manifest_covers)),
+                        },
+                        indent=2,
+                    )
+                except Exception as mf_err:
+                    logger.debug(f"Impossible d'écrire le manifeste partiel post-annulation : {mf_err}")
             with self.lock:
                 self.status = "cancelled"
                 self.is_running = False
                 self.elapsed_sec = time.time() - self.start_time
+            on_complete_cb = config_payload.get("_on_complete_cb")
+            if callable(on_complete_cb):
+                try:
+                    on_complete_cb("cancelled")
+                except Exception:
+                    pass
             self._notify_progress()
             return
 
@@ -1826,8 +1853,13 @@ class ExportManager:
                     new_manifest_playlists.append(written_rel)
 
         # Purge sécurisée des anciennes entrées du manifeste devenues obsolètes (uniquement si aucune erreur de fichier)
+        delete_orphans_opt = config_payload.get("delete_orphans")
+        should_purge_obsolete = incremental if delete_orphans_opt is None else bool(delete_orphans_opt)
+        profile_id_opt = config_payload.get("profile_id")
+        on_complete_cb = config_payload.get("_on_complete_cb")
+
         removed_obsolete = 0
-        if incremental and len(self.errors) == 0:
+        if should_purge_obsolete and len(self.errors) == 0 and not self.cancel_requested:
             removed_obsolete = self._cleanup_obsolete_manifest_entries(
                 dest_root=dest_root,
                 old_manifest=old_manifest,
@@ -1840,13 +1872,14 @@ class ExportManager:
         if new_manifest_files or new_manifest_playlists:
             try:
                 merged_files = dict(new_manifest_files)
-                # Si quelques pistes ont échoué ponctuellement, préserver les anciennes entrées non remplacées
-                if len(self.errors) > 0:
+                # Préserver les anciennes entrées encore sur disque si erreurs, annulation ou delete_orphans=False
+                if len(self.errors) > 0 or self.cancel_requested or not should_purge_obsolete:
                     for k, v in old_manifest_files.items():
                         if k not in merged_files and (dest_root / Path(k)).is_file():
                             merged_files[k] = v
                 manifest_payload = {
                     "version": 1,
+                    "profile_id": profile_id_opt,
                     "updated_at": int(time.time()),
                     "profile": profile,
                     "car_safe": car_safe,
@@ -1866,6 +1899,12 @@ class ExportManager:
             self.is_running = False
             self.status = "completed" if len(self.errors) < self.total_items else "error"
             self.elapsed_sec = time.time() - self.start_time
+
+        if callable(on_complete_cb):
+            try:
+                on_complete_cb(self.status)
+            except Exception:
+                pass
 
         logger.info(
             f"Exportation terminée en {round(self.elapsed_sec, 1)}s ({self.max_workers} threads). "

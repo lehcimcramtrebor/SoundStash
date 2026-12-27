@@ -4,8 +4,22 @@ import sys
 import subprocess
 from pathlib import Path
 from fastapi import HTTPException
+from backend.db import delete_usb_profile, get_usb_profile, list_usb_profiles, upsert_usb_profile
 from backend.exporter import export_manager, get_default_desktop_export_dir, list_removable_drives
-from backend.schemas import ExportEstimateRequest, ExportOpenFolderRequest, ExportStartRequest
+from backend.schemas import (
+    ExportEstimateRequest,
+    ExportOpenFolderRequest,
+    ExportStartRequest,
+    UsbProfileDiffRequest,
+    UsbProfileSyncRequest,
+    UsbProfileUpsertRequest,
+)
+from backend.usb_profiles import (
+    compute_usb_sync_diff,
+    execute_usb_profile_sync,
+    normalize_profile_config,
+    sanitize_profile_name,
+)
 
 router = APIRouter()
 
@@ -86,3 +100,55 @@ def open_export_folder(req: ExportOpenFolderRequest):
         return {"success": True}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Erreur d'ouverture du dossier : {e}")
+
+
+# ------------------------------------------------------------------
+# Export USB v2 : Profils nommés (SQLite) & Sync Incrémentale + Diff
+# ------------------------------------------------------------------
+
+@router.get("/api/export/profiles")
+def get_usb_profiles_list():
+    return {"profiles": list_usb_profiles()}
+
+
+@router.post("/api/export/profiles")
+def save_usb_profile_endpoint(req: UsbProfileUpsertRequest):
+    try:
+        clean_name = sanitize_profile_name(req.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    normalized_cfg = normalize_profile_config(req.config)
+    saved = upsert_usb_profile(req.id, clean_name, normalized_cfg)
+    return {"success": True, "profile": saved}
+
+
+@router.delete("/api/export/profiles/{profile_id}")
+def delete_usb_profile_endpoint(profile_id: str):
+    deleted = delete_usb_profile(profile_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Profil USB introuvable.")
+    return {"success": True, "deleted_id": profile_id}
+
+
+@router.post("/api/export/profiles/{profile_id}/diff")
+def diff_usb_profile_endpoint(profile_id: str, req: UsbProfileDiffRequest = UsbProfileDiffRequest()):
+    profile = get_usb_profile(profile_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="Profil USB introuvable.")
+    return compute_usb_sync_diff(
+        profile,
+        target_path_override=req.target_path,
+        delete_orphans_override=req.delete_orphans,
+    )
+
+
+@router.post("/api/export/profiles/{profile_id}/sync")
+def sync_usb_profile_endpoint(profile_id: str, req: UsbProfileSyncRequest = UsbProfileSyncRequest()):
+    res = execute_usb_profile_sync(
+        profile_id=profile_id,
+        target_path_override=req.target_path,
+        delete_orphans_override=req.delete_orphans,
+    )
+    if not res.get("success"):
+        raise HTTPException(status_code=int(res.get("status_code", 400)), detail=res.get("detail", "Erreur synchronisation USB."))
+    return res

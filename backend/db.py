@@ -820,6 +820,119 @@ class SoundStashDB:
         }
 
     # ------------------------------------------------------------------
+    # Opérations Profils USB (usb_profiles — v8.0)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _row_to_usb_profile_dict(row: sqlite3.Row) -> Dict[str, Any]:
+        raw_cfg = row["config_json"]
+        parsed_cfg: Dict[str, Any] = {}
+        if isinstance(raw_cfg, str) and raw_cfg.strip():
+            try:
+                loaded = json.loads(raw_cfg)
+                if isinstance(loaded, dict):
+                    parsed_cfg = loaded
+            except Exception:
+                parsed_cfg = {}
+        return {
+            "id": str(row["id"]),
+            "name": str(row["name"]),
+            "config": parsed_cfg,
+            "last_sync_at": row["last_sync_at"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_usb_profiles(self) -> List[Dict[str, Any]]:
+        """Retourne tous les profils USB triés par dernière modification décroissante."""
+        conn = self.get_connection()
+        rows = conn.execute(
+            "SELECT id, name, config_json, last_sync_at, created_at, updated_at "
+            "FROM usb_profiles ORDER BY updated_at DESC, name COLLATE NOCASE"
+        ).fetchall()
+        return [self._row_to_usb_profile_dict(r) for r in rows]
+
+    def get_usb_profile(self, profile_id: str) -> Optional[Dict[str, Any]]:
+        """Retourne un profil USB par son identifiant, ou None s'il n'existe pas."""
+        pid = str(profile_id or "").strip()
+        if not pid:
+            return None
+        conn = self.get_connection()
+        row = conn.execute(
+            "SELECT id, name, config_json, last_sync_at, created_at, updated_at "
+            "FROM usb_profiles WHERE id = ?",
+            (pid,),
+        ).fetchone()
+        return self._row_to_usb_profile_dict(row) if row is not None else None
+
+    def upsert_usb_profile(
+        self,
+        profile_id: Optional[str],
+        name: str,
+        config_dict: Dict[str, Any],
+        last_sync_at: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Crée ou met à jour un profil USB nommé dans SQLite."""
+        import uuid
+
+        clean_name = str(name or "").strip()[:120]
+        if not clean_name:
+            raise ValueError("Le nom du profil USB ne peut pas être vide.")
+        pid = str(profile_id or "").strip() or f"usb_{uuid.uuid4().hex[:12]}"
+        cfg_json = json.dumps(config_dict if isinstance(config_dict, dict) else {}, ensure_ascii=False)
+        now_ts = time.time()
+
+        def _op(conn: sqlite3.Connection) -> None:
+            conn.execute(
+                """
+                INSERT INTO usb_profiles (id, name, config_json, last_sync_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    config_json = excluded.config_json,
+                    last_sync_at = COALESCE(excluded.last_sync_at, usb_profiles.last_sync_at),
+                    updated_at = excluded.updated_at
+                """,
+                (pid, clean_name, cfg_json, last_sync_at, now_ts, now_ts),
+            )
+
+        self._run_write_tx(_op)
+        saved = self.get_usb_profile(pid)
+        assert saved is not None
+        return saved
+
+    def update_usb_profile_sync_time(self, profile_id: str, iso_timestamp: Optional[str] = None) -> bool:
+        """Met à jour l'horodatage de dernière synchronisation d'un profil USB."""
+        from datetime import datetime, timezone
+
+        pid = str(profile_id or "").strip()
+        if not pid:
+            return False
+        ts_val = iso_timestamp or datetime.now(timezone.utc).isoformat(timespec="seconds")
+        now_ts = time.time()
+
+        def _op(conn: sqlite3.Connection) -> bool:
+            cur = conn.execute(
+                "UPDATE usb_profiles SET last_sync_at = ?, updated_at = ? WHERE id = ?",
+                (ts_val, now_ts, pid),
+            )
+            return bool(cur.rowcount and cur.rowcount > 0)
+
+        return bool(self._run_write_tx(_op))
+
+    def delete_usb_profile(self, profile_id: str) -> bool:
+        """Supprime un profil USB de SQLite."""
+        pid = str(profile_id or "").strip()
+        if not pid:
+            return False
+
+        def _op(conn: sqlite3.Connection) -> bool:
+            cur = conn.execute("DELETE FROM usb_profiles WHERE id = ?", (pid,))
+            return bool(cur.rowcount and cur.rowcount > 0)
+
+        return bool(self._run_write_tx(_op))
+
+    # ------------------------------------------------------------------
     # Opérations Albums & Synchronisation atomique Bibliothèque
     # ------------------------------------------------------------------
 
@@ -1280,6 +1393,41 @@ def get_tracks_missing_loudness(
 
 def get_loudness_stats(db: Optional[SoundStashDB] = None) -> Dict[str, int]:
     return (db or get_db()).get_loudness_stats()
+
+
+def list_usb_profiles(db: Optional[SoundStashDB] = None) -> List[Dict[str, Any]]:
+    return (db or get_db()).list_usb_profiles()
+
+
+def get_usb_profile(profile_id: str, db: Optional[SoundStashDB] = None) -> Optional[Dict[str, Any]]:
+    return (db or get_db()).get_usb_profile(profile_id)
+
+
+def upsert_usb_profile(
+    profile_id: Optional[str],
+    name: str,
+    config_dict: Dict[str, Any],
+    last_sync_at: Optional[Any] = None,
+    db: Optional[SoundStashDB] = None,
+) -> Dict[str, Any]:
+    return (db or get_db()).upsert_usb_profile(
+        profile_id=profile_id,
+        name=name,
+        config_dict=config_dict,
+        last_sync_at=last_sync_at,
+    )
+
+
+def update_usb_profile_sync_time(
+    profile_id: str,
+    iso_timestamp: Optional[str] = None,
+    db: Optional[SoundStashDB] = None,
+) -> bool:
+    return (db or get_db()).update_usb_profile_sync_time(profile_id, iso_timestamp=iso_timestamp)
+
+
+def delete_usb_profile(profile_id: str, db: Optional[SoundStashDB] = None) -> bool:
+    return (db or get_db()).delete_usb_profile(profile_id)
 
 
 def reset_db(db: Optional[SoundStashDB] = None) -> None:

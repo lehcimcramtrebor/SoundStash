@@ -990,3 +990,53 @@ body.light-mode .export-radio-label {
     max-height: 220px;
     overflow-y: auto;
 }
+
+/* ==========================================================================
+   v8.0 : Badges de prévisualisation Diff Profils USB (contraste Dark & Light)
+   ========================================================================== */
+.usb-diff-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+}
+.usb-diff-pill.add {
+    background: rgba(34, 197, 94, 0.16);
+    border-color: rgba(34, 197, 94, 0.4);
+    color: #4ade80;
+}
+.usb-diff-pill.update {
+    background: rgba(59, 130, 246, 0.16);
+    border-color: rgba(59, 130, 246, 0.4);
+    color: #60a5fa;
+}
+.usb-diff-pill.unchanged {
+    background: rgba(148, 163, 184, 0.16);
+    border-color: rgba(148, 163, 184, 0.35);
+    color: var(--text-muted, #94a3b8);
+}
+.usb-diff-pill.delete {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #f87171;
+}
+
+[data-theme="light"] .usb-diff-pill.add {
+    background: rgba(22, 163, 74, 0.12);
+    color: #15803d;
+}
+[data-theme="light"] .usb-diff-pill.update {
+    background: rgba(37, 99, 235, 0.12);
+    color: #1d4ed8;
+}
+[data-theme="light"] .usb-diff-pill.unchanged {
+    background: rgba(100, 116, 139, 0.12);
+    color: #475569;
+}
+[data-theme="light"] .usb-diff-pill.delete {
+    background: rgba(220, 38, 38, 0.12);
+    color: #b91c1c;
+}
