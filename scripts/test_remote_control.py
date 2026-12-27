@@ -112,10 +112,12 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
         self.assertFalse(res_locked["ok"])
         self.assertEqual(res_locked["status_code"], 429)
 
-        # Une autre IP avec le bon PIN obtient un jeton valide
-        ok_res = svc.check_pin_and_issue_token(pin, "192.168.1.60")
+        # Une autre IP avec le bon PIN + pseudo valide obtient un jeton valide
+        ok_res = svc.check_pin_and_issue_token(pin, "192.168.1.60", nickname="Alex")
         self.assertTrue(ok_res["ok"])
         token = ok_res["token"]
+        self.assertEqual(ok_res["nickname"], "Alex")
+        self.assertTrue(bool(ok_res["session_id"]))
         self.assertTrue(svc.validate_token(token))
 
         # Régénération du PIN -> révocation immédiate de tous les jetons
@@ -160,15 +162,17 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             code_unauth, _, _ = _http_req(f"{base}/api/remote/state")
             self.assertEqual(code_unauth, 401)
 
-            # 3D. Auth PIN -> token -> /api/remote/state OK
+            # 3D. Auth PIN + pseudo invité -> token -> /api/remote/state OK
             pin = svc.get_pin()
             code_auth, body_auth, _ = _http_req(
                 f"{base}/api/remote/auth",
                 method="POST",
-                payload={"pin": pin},
+                payload={"pin": pin, "nickname": "Chloé"},
             )
             self.assertEqual(code_auth, 200)
-            token = json.loads(body_auth)["token"]
+            auth_data = json.loads(body_auth)
+            token = auth_data["token"]
+            self.assertEqual(auth_data["nickname"], "Chloé")
             auth_hdr = {"Authorization": f"Bearer {token}"}
 
             svc.update_state_from_pc({
@@ -366,7 +370,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             owner_tok = res_owner["token"]
 
             guest_pin = svc.get_pin()
-            res_guest = svc.check_pin_and_issue_token(guest_pin, "10.0.0.6")
+            res_guest = svc.check_pin_and_issue_token(guest_pin, "10.0.0.6", nickname="Léa")
             self.assertTrue(res_guest["ok"])
             self.assertEqual(res_guest["role"], "guest")
             self.assertFalse(res_guest["persistent"])
@@ -381,7 +385,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             self.assertFalse(svc.validate_token(guest_tok))
             self.assertEqual(svc.get_token_role(owner_tok), "owner")
 
-            guest_tok2 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.0.7")["token"]
+            guest_tok2 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.0.7", nickname="Lucas")["token"]
             svc.disconnect_guests()
             self.assertFalse(svc.validate_token(guest_tok2))
             self.assertEqual(svc.get_token_role(owner_tok), "owner")
@@ -421,11 +425,14 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertEqual(code_me, 200)
                 self.assertEqual(json.loads(body_me)["role"], "owner")
 
-                g_tok = svc_restarted.check_pin_and_issue_token(svc_restarted.get_pin(), "10.0.0.8")["token"]
+                g_tok = svc_restarted.check_pin_and_issue_token(svc_restarted.get_pin(), "10.0.0.8", nickname="Nora")["token"]
                 guest_hdr = {"Authorization": f"Bearer {g_tok}"}
                 code_me_g, body_me_g, _ = _http_req(f"{base}/api/me", headers=guest_hdr)
                 self.assertEqual(code_me_g, 200)
-                self.assertEqual(json.loads(body_me_g)["role"], "guest")
+                me_g = json.loads(body_me_g)
+                self.assertEqual(me_g["role"], "guest")
+                self.assertEqual(me_g["nickname"], "Nora")
+                self.assertTrue(bool(me_g["session_id"]))
 
                 # PartyLock actif : guest bloqué (423), owner autorisé (200 + role="owner")
                 svc_restarted.update_state_from_pc({"title": "Alive", "partyLocked": True})
@@ -450,6 +457,204 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             svc_restarted.clear_owner_pin()
             self.assertFalse(svc_restarted.get_status()["owner_pin_configured"])
             self.assertFalse(svc_restarted.validate_token(owner_tok2))
+
+    # ------------------------------------------------------------------
+    # 6. Pseudo obligatoire invité, sessions nominatives & anti-brute-force intact
+    # ------------------------------------------------------------------
+    def test_06_guest_nicknames_and_nominative_sessions(self):
+        with tempfile.TemporaryDirectory(prefix="ss_nick_") as tmp:
+            svc = rc_mod.RemoteControlService(port=_find_free_port(), owner_store_path=Path(tmp) / "owner.json")
+            svc.set_owner_pin("778899")
+            guest_pin = svc.get_pin()
+
+            # 6A. Invité sans pseudo ou pseudo invalide -> HTTP 400 SANS incrémenter l'anti-brute-force (même après 8 essais)
+            for bad_nick, expected_err in (
+                ("", "nickname_required"),
+                ("   ", "nickname_required"),
+                ("A", "nickname_invalid"),
+                ("A" * 21, "nickname_invalid"),
+                ("<script>", "nickname_invalid"),
+                ("---", "nickname_invalid"),
+                ("Bad\x00Name", "nickname_invalid"),
+                ("Test@!", "nickname_invalid"),
+            ):
+                r = svc.check_pin_and_issue_token(guest_pin, "192.168.1.99", nickname=bad_nick)
+                self.assertFalse(r["ok"])
+                self.assertEqual(r["status_code"], 400, f"Attendu 400 pour {bad_nick!r}, obtenu {r}")
+                self.assertEqual(r["error"], expected_err)
+
+            # L'IP 192.168.1.99 n'est PAS bloquée (0 échec enregistré car le PIN était valide)
+            r_ok = svc.check_pin_and_issue_token(guest_pin, "192.168.1.99", nickname="  Jean-Luc   d'Été  ")
+            self.assertTrue(r_ok["ok"])
+            self.assertEqual(r_ok["nickname"], "Jean-Luc d'Été")
+            self.assertTrue(len(r_ok["session_id"]) >= 8)
+
+            # 6B. Owner sans pseudo accepté avec défaut "Hôte"
+            r_owner = svc.check_pin_and_issue_token("778899", "192.168.1.100", nickname="")
+            self.assertTrue(r_owner["ok"])
+            self.assertEqual(r_owner["role"], "owner")
+            self.assertEqual(r_owner["nickname"], "Hôte")
+
+            # 6C. get_status() expose guests: [{session_id, nickname, connected_at}]
+            st = svc.get_status()
+            self.assertEqual(len(st["guests"]), 1)
+            g = st["guests"][0]
+            self.assertEqual(g["session_id"], r_ok["session_id"])
+            self.assertEqual(g["nickname"], "Jean-Luc d'Été")
+            self.assertTrue(g["connected_at"].endswith("Z"))
+
+            # 6D. get_token_session() renvoie les métadonnées complètes
+            sess = svc.get_token_session(r_ok["token"])
+            self.assertEqual(sess["nickname"], "Jean-Luc d'Été")
+            self.assertEqual(sess["session_id"], r_ok["session_id"])
+
+    # ------------------------------------------------------------------
+    # 7. Explorateur SQLite lecture seule sur LAN (pagination, covers, 0 fuite chemin disque)
+    # ------------------------------------------------------------------
+    def test_07_library_browser_pagination_covers_and_no_path_leak(self):
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_lan_lib_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "test_lib.db")
+            album_dir = tmp_path / "SecretDriveRoot" / "Daft Punk" / "Discovery"
+            album_dir.mkdir(parents=True, exist_ok=True)
+            cover_file = album_dir / "cover.png"
+            # Petit PNG 1x1 valide
+            cover_file.write_bytes(
+                b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+                b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+            )
+            t1_path = str(album_dir / "01 One More Time.flac")
+            t2_path = str(album_dir / "02 Aerodynamic.flac")
+            t3_path = str(tmp_path / "SecretDriveRoot" / "Air" / "Moon Safari" / "01 La Femme d'Argent.flac")
+
+            db.upsert_tracks_batch([
+                {"path": t1_path, "title": "One More Time", "artist": "Daft Punk", "album": "Discovery", "year": "2001", "duration": 320.0, "track_number": 1, "cover_path": str(cover_file)},
+                {"path": t2_path, "title": "Aerodynamic", "artist": "Daft Punk", "album": "Discovery", "year": "2001", "duration": 212.0, "track_number": 2, "cover_path": str(cover_file)},
+                {"path": t3_path, "title": "La Femme d'Argent", "artist": "Air", "album": "Moon Safari", "year": "1998", "duration": 430.0, "track_number": 1},
+            ])
+
+            class _FakePlaylistManager:
+                def list_playlists(self):
+                    return [{"id": "pl_soiree", "name": "Soirée Electro", "description": "Mix", "audio_count": 2, "track_count": 2, "total_duration": 532.0, "is_smart": False}]
+
+                def get_playlist(self, pid, _skip_refresh=True):
+                    if pid != "pl_soiree":
+                        return None
+                    return {
+                        "id": "pl_soiree",
+                        "name": "Soirée Electro",
+                        "description": "Mix",
+                        "items": [
+                            {"type": "audio", "path": t1_path, "title": "One More Time"},
+                            {"type": "audio", "path": t3_path, "title": "La Femme d'Argent"},
+                        ],
+                    }
+
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=tmp_path / "owner.json",
+                db=db,
+                playlist_provider=_FakePlaylistManager(),
+            )
+            base = f"http://127.0.0.1:{port}"
+            try:
+                started = svc.start(port=port)
+                self.assertTrue(started["running"])
+
+                # 7A. Tous les endpoints /api/library/* renvoient 401 sans jeton
+                for ep in (
+                    "/api/library/search?q=Daft",
+                    "/api/library/artists",
+                    "/api/library/albums",
+                    "/api/library/tracks",
+                    "/api/library/playlists",
+                    "/api/library/playlists/pl_soiree",
+                    "/api/library/cover/1",
+                ):
+                    code, _, _ = _http_req(f"{base}{ep}")
+                    self.assertEqual(code, 401, f"Attendu 401 sans token pour {ep}, got {code}")
+
+                # Authentification invité avec pseudo
+                g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.0.21", nickname="Sam")
+                hdr = {"Authorization": f"Bearer {g_res['token']}"}
+
+                # 7B. Pagination /api/library/artists + assertion ZERO chemin disque
+                c1, b1, _ = _http_req(f"{base}/api/library/artists?limit=1&offset=0", headers=hdr)
+                self.assertEqual(c1, 200)
+                j1 = json.loads(b1)
+                self.assertEqual(j1["total"], 2)
+                self.assertTrue(j1["has_more"])
+                self.assertEqual(len(j1["artists"]), 1)
+                self.assertEqual(j1["artists"][0]["artist"], "Air")
+
+                # 7C. Albums filtrés par artiste + Pistes filtrées par album
+                c2, b2, _ = _http_req(f"{base}/api/library/albums?artist=Daft%20Punk", headers=hdr)
+                self.assertEqual(c2, 200)
+                j2 = json.loads(b2)
+                self.assertEqual(len(j2["albums"]), 1)
+                self.assertEqual(j2["albums"][0]["album"], "Discovery")
+
+                c3, b3, _ = _http_req(f"{base}/api/library/tracks?album=Discovery&artist=Daft%20Punk", headers=hdr)
+                self.assertEqual(c3, 200)
+                j3 = json.loads(b3)
+                self.assertEqual(len(j3["tracks"]), 2)
+                first_track_id = j3["tracks"][0]["id"]
+                self.assertEqual(j3["tracks"][0]["title"], "One More Time")
+                self.assertEqual(j3["tracks"][0]["cover_url"], f"/api/library/cover/{first_track_id}")
+
+                # 7D. Recherche + Playlists + Detail Playlist
+                c4, b4, _ = _http_req(f"{base}/api/library/search?q=Aero", headers=hdr)
+                self.assertEqual(c4, 200)
+                j4 = json.loads(b4)
+                self.assertEqual(j4["total_tracks"], 1)
+                self.assertEqual(j4["tracks"][0]["title"], "Aerodynamic")
+
+                c5, b5, _ = _http_req(f"{base}/api/library/playlists", headers=hdr)
+                self.assertEqual(c5, 200)
+                c6, b6, _ = _http_req(f"{base}/api/library/playlists/pl_soiree", headers=hdr)
+                self.assertEqual(c6, 200)
+                j6 = json.loads(b6)
+                self.assertEqual(j6["track_count"], 2)
+
+                # ASSERTION SÉCURITÉ : AUCUN chemin disque brut dans aucune réponse JSON LAN
+                for raw_body in (b1, b2, b3, b4, b5, b6):
+                    self.assertNotIn("SecretDriveRoot", raw_body)
+                    self.assertNotIn(".flac", raw_body)
+                    self.assertNotIn("cover.png", raw_body)
+                    self.assertNotIn(":\\", raw_body)
+
+                # 7E. Cover servie avec Cache-Control et 404 si absente
+                req_cov = urllib.request.Request(f"{base}/api/library/cover/{first_track_id}", headers=hdr)
+                with urllib.request.urlopen(req_cov, timeout=3.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertTrue(resp.read().startswith(b"\x89PNG"))
+                    self.assertIn("max-age=3600", resp.headers.get("Cache-Control", ""))
+
+                c_miss, _, _ = _http_req(f"{base}/api/library/cover/999999", headers=hdr)
+                self.assertEqual(c_miss, 404)
+
+                # 7F. Commande queue-track via track_id -> résolue côté PC sans exposer path au client LAN
+                dispatched = []
+                with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+                    c_q, b_q, _ = _http_req(
+                        f"{base}/api/remote/command",
+                        method="POST",
+                        payload={"cmd": "queue-track", "payload": {"track_id": first_track_id}},
+                        headers=hdr,
+                    )
+                    self.assertEqual(c_q, 200)
+                    self.assertNotIn("SecretDriveRoot", b_q)
+                    self.assertEqual(len(dispatched), 1)
+                    self.assertEqual(dispatched[0][0], "queue-track")
+                    self.assertEqual(dispatched[0][1]["title"], "One More Time")
+                    self.assertIn("01 One More Time.flac", dispatched[0][1]["path"])
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
 
 
 if __name__ == "__main__":

@@ -151,7 +151,42 @@ ALLOWED_REMOTE_COMMANDS = frozenset({
     "stop-radio",
     "play-queue-index",
     "toggle-ambient",
+    "queue-track",
+    "play-track",
 })
+
+_NICKNAME_EXTRA_CHARS = frozenset({" ", "-", "_", "'"})
+_NICKNAME_MIN_LEN = 2
+_NICKNAME_MAX_LEN = 20
+
+
+def validate_guest_nickname(raw: Any) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Valide et normalise un pseudo invité :
+    - strip + réduction des espaces multiples en espace simple
+    - longueur 2 à 20 caractères
+    - caractères autorisés : lettres (y compris accents), chiffres, espace, '-', '_', "'"
+    - au moins un caractère alphanumérique, aucun tag HTML ni caractère de contrôle
+    Retourne `(nickname_nettoye, None)` ou `(None, 'nickname_required' | 'nickname_invalid')`.
+    """
+    if raw is None or not isinstance(raw, str):
+        return None, "nickname_required"
+    cleaned = re.sub(r"\s+", " ", raw.strip())
+    if not cleaned:
+        return None, "nickname_required"
+    if len(cleaned) < _NICKNAME_MIN_LEN or len(cleaned) > _NICKNAME_MAX_LEN:
+        return None, "nickname_invalid"
+    has_alnum = False
+    for ch in cleaned:
+        if ord(ch) < 32 or ord(ch) == 127:
+            return None, "nickname_invalid"
+        if ch.isalnum():
+            has_alnum = True
+        elif ch not in _NICKNAME_EXTRA_CHARS:
+            return None, "nickname_invalid"
+    if not has_alnum:
+        return None, "nickname_invalid"
+    return cleaned, None
 
 
 def detect_lan_ip() -> str:
@@ -190,6 +225,8 @@ class RemoteControlService:
         self,
         port: int = DEFAULT_REMOTE_PORT,
         owner_store_path: Optional[Path | str] = None,
+        db: Any = None,
+        playlist_provider: Any = None,
     ):
         self._lock = threading.RLock()
         self._port = int(port) if (1024 <= int(port) <= 65535) else DEFAULT_REMOTE_PORT
@@ -198,13 +235,15 @@ class RemoteControlService:
         self._pin = generate_pin_code()
         self._last_error: Optional[str] = None
         self._owner_store_path: Optional[Path] = Path(owner_store_path) if owner_store_path is not None else None
+        self._db_override = db
+        self._playlist_provider_override = playlist_provider
 
         # Accès Propriétaire permanent (PBKDF2-HMAC-SHA256 salé + tokens SHA-256 persistés)
         self._owner_pin_hash: str = ""
         self._owner_token_hashes: List[Dict[str, Any]] = []
         self._load_owner_auth_state()
 
-        # Sessions invités en RAM : token -> {"created_at": float, "ip": str, "role": "guest"}
+        # Sessions invités en RAM : token -> {"session_id", "nickname", "connected_at", "created_at", "ip", "role": "guest"}
         self._sessions: Dict[str, Dict[str, Any]] = {}
         # Anti-brute-force par IP : ip -> {"failures": int, "locked_until": float}
         self._rate_limits: Dict[str, Dict[str, Any]] = {}
@@ -256,11 +295,14 @@ class RemoteControlService:
                 continue
             seen.add(h)
             now_ts = time.time()
-            out.append({
+            entry_out: Dict[str, Any] = {
                 "hash": h,
                 "created_at": float(entry.get("created_at") or now_ts),
                 "last_used": float(entry.get("last_used") or now_ts),
-            })
+                "session_id": str(entry.get("session_id") or h[:16]),
+                "nickname": str(entry.get("nickname") or "Hôte")[:_NICKNAME_MAX_LEN],
+            }
+            out.append(entry_out)
         return out[-MAX_OWNER_TOKENS:]
 
     def _load_owner_auth_state(self) -> None:
@@ -345,11 +387,17 @@ class RemoteControlService:
         self.disconnect_guests()
         return self._pin
 
-    def check_pin_and_issue_token(self, submitted_pin: str, client_ip: str) -> Dict[str, Any]:
+    def check_pin_and_issue_token(
+        self,
+        submitted_pin: str,
+        client_ip: str,
+        nickname: Any = "",
+    ) -> Dict[str, Any]:
         """
         Vérifie le PIN en temps constant avec rate-limiting par IP :
-        1. PIN Propriétaire (si configuré) -> token persistant (SHA-256 sur disque), role="owner".
-        2. PIN Invité 6 chiffres -> token RAM temporaire, role="guest".
+        1. PIN Propriétaire (si configuré) -> token persistant (SHA-256 sur disque), role="owner", nickname optionnel.
+        2. PIN Invité 6 chiffres -> pseudo obligatoire (2-20 car., 400 sans incrémenter l'anti-brute-force si absent/invalide),
+           token RAM temporaire, role="guest" avec session_id nominatif.
         """
         ip = (client_ip or "unknown").strip()
         now = time.monotonic()
@@ -361,21 +409,28 @@ class RemoteControlService:
                 return {
                     "ok": False,
                     "status_code": 429,
+                    "error": "rate_limited",
                     "detail": "Trop de tentatives invalides. Réessayez plus tard.",
                     "retry_after": retry_after,
                 }
 
             clean_pin = str(submitted_pin or "").strip()
 
-            # 1. Vérification PIN Propriétaire (si configuré)
+            # 1. Vérification PIN Propriétaire (si configuré) — nickname optionnel
             if self._owner_pin_hash and verify_owner_pin(clean_pin, self._owner_pin_hash):
                 self._rate_limits.pop(ip, None)
                 token = secrets.token_urlsafe(32)
+                session_id = secrets.token_hex(8)
                 now_ts = time.time()
+                valid_nick, _ = validate_guest_nickname(nickname)
+                default_host = "Host" if self._state.get("lang") == "en" else "Hôte"
+                owner_nick = valid_nick or default_host
                 self._owner_token_hashes.append({
                     "hash": _hash_owner_token(token),
                     "created_at": now_ts,
                     "last_used": now_ts,
+                    "session_id": session_id,
+                    "nickname": owner_nick,
                 })
                 if len(self._owner_token_hashes) > MAX_OWNER_TOKENS:
                     self._owner_token_hashes = self._owner_token_hashes[-MAX_OWNER_TOKENS:]
@@ -386,20 +441,48 @@ class RemoteControlService:
                     "role": "owner",
                     "persistent": True,
                     "expires_in": None,
+                    "nickname": owner_nick,
+                    "session_id": session_id,
                 }
 
-            # 2. Vérification PIN Invité temporaire (6 chiffres)
+            # 2. Vérification PIN Invité temporaire (6 chiffres) — pseudo obligatoire
             expected_pin = self._pin
             if len(clean_pin) == 6 and hmac.compare_digest(clean_pin, expected_pin):
+                clean_nick, nick_err = validate_guest_nickname(nickname)
+                if nick_err is not None or not clean_nick:
+                    # PIN valide -> NE PAS incrémenter le compteur anti-brute-force
+                    detail_msg = (
+                        "Veuillez saisir votre pseudo (2 à 20 caractères)."
+                        if nick_err == "nickname_required"
+                        else "Pseudo invalide (2 à 20 caractères : lettres, chiffres, espaces, - _ ')."
+                    )
+                    return {
+                        "ok": False,
+                        "status_code": 400,
+                        "error": nick_err or "nickname_invalid",
+                        "detail": detail_msg,
+                    }
                 self._rate_limits.pop(ip, None)
                 token = secrets.token_urlsafe(32)
-                self._sessions[token] = {"created_at": time.time(), "ip": ip, "role": "guest"}
+                session_id = secrets.token_hex(8)
+                now_ts = time.time()
+                connected_iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now_ts))
+                self._sessions[token] = {
+                    "session_id": session_id,
+                    "nickname": clean_nick,
+                    "connected_at": connected_iso,
+                    "created_at": now_ts,
+                    "ip": ip,
+                    "role": "guest",
+                }
                 return {
                     "ok": True,
                     "token": token,
                     "role": "guest",
                     "persistent": False,
                     "expires_in": SESSION_TTL_SECONDS,
+                    "nickname": clean_nick,
+                    "session_id": session_id,
                 }
 
             # Échec PIN : incrémenter le compteur et bloquer 60s après 5 essais
@@ -412,6 +495,7 @@ class RemoteControlService:
                 return {
                     "ok": False,
                     "status_code": 429,
+                    "error": "rate_limited",
                     "detail": "Trop de tentatives invalides. Accès bloqué pendant 60 secondes.",
                     "retry_after": int(LOCKOUT_SECONDS),
                 }
@@ -419,12 +503,13 @@ class RemoteControlService:
             return {
                 "ok": False,
                 "status_code": 401,
+                "error": "invalid_pin",
                 "detail": "Code PIN incorrect.",
                 "remaining_attempts": max(0, MAX_PIN_FAILURES - bucket["failures"]),
             }
 
-    def get_token_role(self, token: Optional[str]) -> Optional[str]:
-        """Retourne 'owner', 'guest', ou None si le jeton est invalide/expiré."""
+    def get_token_session(self, token: Optional[str]) -> Optional[Dict[str, Any]]:
+        """Retourne les métadonnées complètes de session (role, persistent, nickname, session_id) ou None."""
         if not token or not isinstance(token, str):
             return None
         clean = token.strip()
@@ -438,7 +523,13 @@ class RemoteControlService:
             for entry in self._owner_token_hashes:
                 if hmac.compare_digest(cand_hash, str(entry.get("hash") or "")):
                     entry["last_used"] = now
-                    return "owner"
+                    default_host = "Host" if self._state.get("lang") == "en" else "Hôte"
+                    return {
+                        "role": "owner",
+                        "persistent": True,
+                        "nickname": str(entry.get("nickname") or default_host),
+                        "session_id": str(entry.get("session_id") or cand_hash[:16]),
+                    }
 
             # 2. Jetons invités en mémoire
             meta = self._sessions.get(clean)
@@ -447,7 +538,18 @@ class RemoteControlService:
             if now - float(meta.get("created_at", 0.0)) > SESSION_TTL_SECONDS:
                 self._sessions.pop(clean, None)
                 return None
-            return "guest"
+            return {
+                "role": "guest",
+                "persistent": False,
+                "nickname": str(meta.get("nickname") or ""),
+                "session_id": str(meta.get("session_id") or ""),
+                "connected_at": str(meta.get("connected_at") or ""),
+            }
+
+    def get_token_role(self, token: Optional[str]) -> Optional[str]:
+        """Retourne 'owner', 'guest', ou None si le jeton est invalide/expiré."""
+        sess = self.get_token_session(token)
+        return sess["role"] if sess else None
 
     def validate_token(self, token: Optional[str]) -> bool:
         return self.get_token_role(token) is not None
@@ -658,6 +760,363 @@ class RemoteControlService:
     def _broadcast_state_to_mobiles(self, snapshot: Dict[str, Any]) -> None:
         self._broadcast_ws_message({"type": "state", "state": snapshot})
 
+    def _get_library_db(self) -> Any:
+        if self._db_override is not None:
+            return self._db_override
+        from backend.db import get_db
+        return get_db()
+
+    def _get_playlist_provider(self) -> Any:
+        if self._playlist_provider_override is not None:
+            return self._playlist_provider_override
+        from backend.playlist_manager import playlist_manager
+        return playlist_manager
+
+    @staticmethod
+    def _safe_track_payload(row: Any) -> Dict[str, Any]:
+        """Formate une piste SQLite pour le LAN (JAMAIS aucun chemin de fichier disque)."""
+        tid = int(row["id"])
+        return {
+            "id": tid,
+            "title": str(row["title"] or ""),
+            "artist": str(row["artist"] or ""),
+            "album": str(row["album"] or ""),
+            "year": str(row["year"] or "") if row["year"] is not None else "",
+            "duration": float(row["duration"] or 0.0),
+            "track_number": int(row["track_number"]) if row["track_number"] is not None else None,
+            "disc_number": int(row["disc_number"]) if row["disc_number"] is not None else None,
+            "cover_url": f"/api/library/cover/{tid}",
+        }
+
+    def _resolve_track_by_id(self, track_id: int) -> Optional[Dict[str, Any]]:
+        try:
+            tid = int(track_id)
+        except (TypeError, ValueError):
+            return None
+        if tid <= 0:
+            return None
+        db = self._get_library_db()
+        conn = db.get_connection()
+        row = conn.execute(
+            "SELECT rowid AS id, path, title, artist, album, year, duration, track_number, disc_number, cover_path "
+            "FROM tracks WHERE rowid = ?",
+            (tid,),
+        ).fetchone()
+        if not row:
+            return None
+        return dict(row)
+
+    def _resolve_library_cover_file(self, cover_path: Optional[str], track_path: Optional[str]) -> Optional[Path]:
+        """Résout un fichier image de pochette pour une piste SQLite avec garde-fou chemin."""
+        candidates: List[Path] = []
+        if cover_path and str(cover_path).strip():
+            candidates.append(Path(str(cover_path).strip()))
+        tp_parent: Optional[Path] = None
+        if track_path and str(track_path).strip():
+            tp = Path(str(track_path).strip())
+            if tp.parent.is_dir():
+                tp_parent = tp.parent.resolve()
+                for name in ("cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "folder.jpg", "folder.png"):
+                    candidates.append(tp.parent / name)
+
+        for cand in candidates:
+            try:
+                if not cand.is_file() or cand.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".svg"):
+                    continue
+                resolved = cand.resolve()
+                if _is_safe_audio_path(resolved, include_video=True):
+                    return resolved
+                # Autoriser en base de test isolée uniquement si la pochette est dans le même dossier que la piste
+                if self._db_override is not None and tp_parent is not None:
+                    try:
+                        resolved.relative_to(tp_parent)
+                        return resolved
+                    except ValueError:
+                        pass
+            except Exception:
+                continue
+        return None
+
+    def query_library_artists(self, q: str = "", limit: int = 60, offset: int = 0) -> Dict[str, Any]:
+        lim = max(1, min(100, int(limit)))
+        off = max(0, int(offset))
+        clean_q = (q or "").strip()
+        db = self._get_library_db()
+        conn = db.get_connection()
+        artist_expr = "COALESCE(NULLIF(TRIM(artist), ''), 'Inconnu')"
+        where_sql = ""
+        params: List[Any] = []
+        if clean_q:
+            where_sql = f"WHERE {artist_expr} LIKE ?"
+            params.append(f"%{clean_q}%")
+
+        total_row = conn.execute(
+            f"SELECT COUNT(DISTINCT {artist_expr}) AS cnt FROM tracks {where_sql}",
+            tuple(params),
+        ).fetchone()
+        total = int(total_row["cnt"]) if total_row else 0
+
+        rows = conn.execute(
+            f"""
+            SELECT {artist_expr} AS artist_name,
+                   COUNT(DISTINCT COALESCE(NULLIF(TRIM(album), ''), '')) AS album_count,
+                   COUNT(*) AS track_count,
+                   MIN(rowid) AS cover_track_id
+            FROM tracks
+            {where_sql}
+            GROUP BY artist_name
+            ORDER BY artist_name COLLATE NOCASE ASC
+            LIMIT ? OFFSET ?
+            """,
+            tuple(params + [lim, off]),
+        ).fetchall()
+
+        artists = [
+            {
+                "artist": str(r["artist_name"]),
+                "album_count": int(r["album_count"] or 0),
+                "track_count": int(r["track_count"] or 0),
+                "cover_track_id": int(r["cover_track_id"]),
+            }
+            for r in rows
+        ]
+        return {
+            "artists": artists,
+            "total": total,
+            "limit": lim,
+            "offset": off,
+            "has_more": (off + len(artists)) < total,
+        }
+
+    def query_library_albums(
+        self,
+        artist: str = "",
+        q: str = "",
+        limit: int = 60,
+        offset: int = 0,
+    ) -> Dict[str, Any]:
+        lim = max(1, min(100, int(limit)))
+        off = max(0, int(offset))
+        clean_artist = (artist or "").strip()
+        clean_q = (q or "").strip()
+        db = self._get_library_db()
+        conn = db.get_connection()
+        artist_expr = "COALESCE(NULLIF(TRIM(artist), ''), 'Inconnu')"
+        album_expr = "COALESCE(NULLIF(TRIM(album), ''), 'Singles')"
+
+        conds: List[str] = []
+        params: List[Any] = []
+        if clean_artist:
+            conds.append(f"LOWER({artist_expr}) = LOWER(?)")
+            params.append(clean_artist)
+        if clean_q:
+            conds.append(f"({album_expr} LIKE ? OR {artist_expr} LIKE ?)")
+            like = f"%{clean_q}%"
+            params.extend([like, like])
+        where_sql = f"WHERE {' AND '.join(conds)}" if conds else ""
+
+        total_row = conn.execute(
+            f"SELECT COUNT(*) AS cnt FROM (SELECT 1 FROM tracks {where_sql} GROUP BY {album_expr}, {artist_expr})",
+            tuple(params),
+        ).fetchone()
+        total = int(total_row["cnt"]) if total_row else 0
+
+        rows = conn.execute(
+            f"""
+            SELECT {album_expr} AS album_name,
+                   {artist_expr} AS artist_name,
+                   MAX(COALESCE(year, '')) AS year_val,
+                   COUNT(*) AS track_count,
+                   MIN(rowid) AS cover_track_id
+            FROM tracks
+            {where_sql}
+            GROUP BY album_name, artist_name
+            ORDER BY album_name COLLATE NOCASE ASC
+            LIMIT ? OFFSET ?
+            """,
+            tuple(params + [lim, off]),
+        ).fetchall()
+
+        albums = [
+            {
+                "album": str(r["album_name"]),
+                "artist": str(r["artist_name"]),
+                "year": str(r["year_val"] or ""),
+                "track_count": int(r["track_count"] or 0),
+                "cover_track_id": int(r["cover_track_id"]),
+            }
+            for r in rows
+        ]
+        return {
+            "albums": albums,
+            "total": total,
+            "limit": lim,
+            "offset": off,
+            "has_more": (off + len(albums)) < total,
+        }
+
+    def query_library_tracks(
+        self,
+        album: str = "",
+        artist: str = "",
+        limit: int = 100,
+        offset: int = 0,
+    ) -> Dict[str, Any]:
+        lim = max(1, min(200, int(limit)))
+        off = max(0, int(offset))
+        clean_album = (album or "").strip()
+        clean_artist = (artist or "").strip()
+        db = self._get_library_db()
+        conn = db.get_connection()
+        artist_expr = "COALESCE(NULLIF(TRIM(artist), ''), 'Inconnu')"
+        album_expr = "COALESCE(NULLIF(TRIM(album), ''), 'Singles')"
+
+        conds: List[str] = []
+        params: List[Any] = []
+        if clean_album:
+            conds.append(f"LOWER({album_expr}) = LOWER(?)")
+            params.append(clean_album)
+        if clean_artist:
+            conds.append(f"LOWER({artist_expr}) = LOWER(?)")
+            params.append(clean_artist)
+        where_sql = f"WHERE {' AND '.join(conds)}" if conds else ""
+
+        total_row = conn.execute(
+            f"SELECT COUNT(*) AS cnt FROM tracks {where_sql}",
+            tuple(params),
+        ).fetchone()
+        total = int(total_row["cnt"]) if total_row else 0
+
+        rows = conn.execute(
+            f"""
+            SELECT rowid AS id, title, artist, album, year, duration, track_number, disc_number
+            FROM tracks
+            {where_sql}
+            ORDER BY COALESCE(disc_number, 1) ASC, COALESCE(track_number, 9999) ASC, title COLLATE NOCASE ASC
+            LIMIT ? OFFSET ?
+            """,
+            tuple(params + [lim, off]),
+        ).fetchall()
+
+        tracks = [self._safe_track_payload(r) for r in rows]
+        return {
+            "tracks": tracks,
+            "total": total,
+            "limit": lim,
+            "offset": off,
+            "has_more": (off + len(tracks)) < total,
+        }
+
+    def query_library_search(self, q: str = "", limit: int = 50, offset: int = 0) -> Dict[str, Any]:
+        lim = max(1, min(100, int(limit)))
+        off = max(0, int(offset))
+        clean_q = (q or "").strip()
+        db = self._get_library_db()
+        conn = db.get_connection()
+
+        where_sql = ""
+        params: List[Any] = []
+        if clean_q:
+            like = f"%{clean_q}%"
+            where_sql = (
+                "WHERE title LIKE ? OR artist LIKE ? OR album LIKE ? "
+                "OR COALESCE(album_artist, '') LIKE ? OR COALESCE(genre, '') LIKE ?"
+            )
+            params = [like, like, like, like, like]
+
+        total_row = conn.execute(
+            f"SELECT COUNT(*) AS cnt FROM tracks {where_sql}",
+            tuple(params),
+        ).fetchone()
+        total_tracks = int(total_row["cnt"]) if total_row else 0
+
+        rows = conn.execute(
+            f"""
+            SELECT rowid AS id, title, artist, album, year, duration, track_number, disc_number
+            FROM tracks
+            {where_sql}
+            ORDER BY artist COLLATE NOCASE ASC, album COLLATE NOCASE ASC,
+                     COALESCE(disc_number, 1) ASC, COALESCE(track_number, 9999) ASC, title COLLATE NOCASE ASC
+            LIMIT ? OFFSET ?
+            """,
+            tuple(params + [lim, off]),
+        ).fetchall()
+
+        tracks = [self._safe_track_payload(r) for r in rows]
+        artists_res = self.query_library_artists(q=clean_q, limit=12, offset=0) if (clean_q and off == 0) else {"artists": []}
+        albums_res = self.query_library_albums(q=clean_q, limit=12, offset=0) if (clean_q and off == 0) else {"albums": []}
+
+        return {
+            "tracks": tracks,
+            "artists": artists_res["artists"],
+            "albums": albums_res["albums"],
+            "total_tracks": total_tracks,
+            "limit": lim,
+            "offset": off,
+            "has_more": (off + len(tracks)) < total_tracks,
+        }
+
+    def query_library_playlists(self) -> Dict[str, Any]:
+        pm = self._get_playlist_provider()
+        raw_list = pm.list_playlists() if pm and hasattr(pm, "list_playlists") else []
+        safe_playlists: List[Dict[str, Any]] = []
+        for pl in raw_list or []:
+            if not isinstance(pl, dict):
+                continue
+            pid = str(pl.get("id") or "").strip()
+            if not pid:
+                continue
+            safe_playlists.append({
+                "id": pid,
+                "name": str(pl.get("name") or pid)[:140],
+                "description": str(pl.get("description") or "")[:240],
+                "track_count": int(pl.get("audio_count") if pl.get("audio_count") is not None else (pl.get("track_count") or 0)),
+                "total_duration": float(pl.get("total_duration") or 0.0),
+                "is_smart": bool(pl.get("is_smart", False)),
+            })
+        return {"playlists": safe_playlists}
+
+    def query_library_playlist_detail(self, playlist_id: str) -> Optional[Dict[str, Any]]:
+        pm = self._get_playlist_provider()
+        if not pm or not hasattr(pm, "get_playlist"):
+            return None
+        try:
+            pl = pm.get_playlist(playlist_id, _skip_refresh=True)
+        except TypeError:
+            pl = pm.get_playlist(playlist_id)
+        if not pl or not isinstance(pl, dict):
+            return None
+
+        from backend.db import normalize_db_path
+        db = self._get_library_db()
+        conn = db.get_connection()
+
+        tracks: List[Dict[str, Any]] = []
+        for item in pl.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("type") or "audio").lower() == "video":
+                continue
+            raw_path = str(item.get("path") or item.get("filepath") or "").strip()
+            if not raw_path:
+                continue
+            norm = normalize_db_path(raw_path)
+            row = conn.execute(
+                "SELECT rowid AS id, title, artist, album, year, duration, track_number, disc_number "
+                "FROM tracks WHERE path = ? OR LOWER(path) = LOWER(?) LIMIT 1",
+                (norm, norm),
+            ).fetchone()
+            if row:
+                tracks.append(self._safe_track_payload(row))
+
+        return {
+            "id": str(pl.get("id") or playlist_id),
+            "name": str(pl.get("name") or playlist_id)[:140],
+            "description": str(pl.get("description") or "")[:240],
+            "track_count": len(tracks),
+            "tracks": tracks,
+        }
+
     def handle_mobile_command(self, cmd: str, payload: Any = None, role: str = "guest") -> Dict[str, Any]:
         """Valide et relaie une commande mobile vers le PC via ws_manager (owner contourne PartyLock)."""
         clean_cmd = str(cmd or "").strip()
@@ -673,6 +1132,31 @@ class RemoteControlService:
                     "party_locked": True,
                     "detail": "Mode Soirée actif sur le PC : commandes verrouillées.",
                 }
+
+        if clean_cmd in ("queue-track", "play-track"):
+            raw_tid = payload.get("track_id", payload.get("id")) if isinstance(payload, dict) else payload
+            resolved = self._resolve_track_by_id(raw_tid)
+            if not resolved:
+                return {"ok": False, "status_code": 404, "detail": "Piste introuvable dans la bibliothèque."}
+            pc_payload = {
+                "track_id": int(resolved["id"]),
+                "path": str(resolved["path"]),
+                "title": str(resolved["title"] or ""),
+                "artist": str(resolved["artist"] or ""),
+                "album": str(resolved["album"] or ""),
+                "duration": float(resolved["duration"] or 0.0),
+                "track_number": resolved["track_number"],
+                "cover_path": str(resolved["cover_path"] or ""),
+            }
+            dispatch_remote_command(clean_cmd, pc_payload, role=clean_role)
+            return {
+                "ok": True,
+                "status_code": 200,
+                "cmd": clean_cmd,
+                "role": clean_role,
+                "track_id": int(resolved["id"]),
+                "title": str(resolved["title"] or ""),
+            }
 
         dispatch_remote_command(clean_cmd, payload, role=clean_role)
         return {"ok": True, "status_code": 200, "cmd": clean_cmd, "role": clean_role}
@@ -756,15 +1240,20 @@ class RemoteControlService:
             except Exception:
                 raise HTTPException(status_code=400, detail="Corps JSON invalide.")
             pin = body.get("pin", "") if isinstance(body, dict) else ""
+            nickname = body.get("nickname", "") if isinstance(body, dict) else ""
             client_ip = request.client.host if request.client else "unknown"
-            res = service.check_pin_and_issue_token(pin, client_ip)
+            res = service.check_pin_and_issue_token(pin, client_ip, nickname=nickname)
             if not res.get("ok"):
                 headers = {}
                 if res.get("retry_after"):
                     headers["Retry-After"] = str(res["retry_after"])
                 return JSONResponse(
                     status_code=int(res.get("status_code", 401)),
-                    content={"detail": res.get("detail", "Non autorisé")},
+                    content={
+                        "ok": False,
+                        "error": res.get("error", "unauthorized"),
+                        "detail": res.get("detail", "Non autorisé"),
+                    },
                     headers=headers,
                 )
             return {
@@ -773,6 +1262,8 @@ class RemoteControlService:
                 "role": res["role"],
                 "persistent": bool(res.get("persistent", False)),
                 "expires_in": res["expires_in"],
+                "nickname": res.get("nickname", ""),
+                "session_id": res.get("session_id", ""),
             }
 
         @remote_app.get("/api/me")
@@ -782,14 +1273,117 @@ class RemoteControlService:
             token: Optional[str] = Query(default=None),
         ):
             tok = service._extract_token(authorization, token)
-            role = service.get_token_role(tok)
-            if role is None:
+            sess = service.get_token_session(tok)
+            if sess is None:
                 raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
             return {
                 "authenticated": True,
-                "role": role,
-                "persistent": role == "owner",
+                "role": sess["role"],
+                "persistent": bool(sess["persistent"]),
+                "nickname": sess["nickname"],
+                "session_id": sess["session_id"],
             }
+
+        # --------------------------------------------------------------
+        # Explorateur de bibliothèque SQLite en lecture seule (LAN auth)
+        # --------------------------------------------------------------
+
+        def _require_lan_session(authorization: Optional[str], query_token: Optional[str]) -> Dict[str, Any]:
+            tok = service._extract_token(authorization, query_token)
+            sess = service.get_token_session(tok)
+            if sess is None:
+                raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
+            return sess
+
+        @remote_app.get("/api/library/search")
+        async def remote_library_search(
+            q: str = Query(default=""),
+            limit: int = Query(default=50, ge=1, le=100),
+            offset: int = Query(default=0, ge=0),
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_lan_session(authorization, token)
+            return await asyncio.to_thread(service.query_library_search, q, limit, offset)
+
+        @remote_app.get("/api/library/artists")
+        async def remote_library_artists(
+            q: str = Query(default=""),
+            limit: int = Query(default=60, ge=1, le=100),
+            offset: int = Query(default=0, ge=0),
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_lan_session(authorization, token)
+            return await asyncio.to_thread(service.query_library_artists, q, limit, offset)
+
+        @remote_app.get("/api/library/albums")
+        async def remote_library_albums(
+            artist: str = Query(default=""),
+            q: str = Query(default=""),
+            limit: int = Query(default=60, ge=1, le=100),
+            offset: int = Query(default=0, ge=0),
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_lan_session(authorization, token)
+            return await asyncio.to_thread(service.query_library_albums, artist, q, limit, offset)
+
+        @remote_app.get("/api/library/tracks")
+        async def remote_library_tracks(
+            album: str = Query(default=""),
+            artist: str = Query(default=""),
+            limit: int = Query(default=100, ge=1, le=200),
+            offset: int = Query(default=0, ge=0),
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_lan_session(authorization, token)
+            return await asyncio.to_thread(service.query_library_tracks, album, artist, limit, offset)
+
+        @remote_app.get("/api/library/playlists")
+        async def remote_library_playlists(
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_lan_session(authorization, token)
+            return await asyncio.to_thread(service.query_library_playlists)
+
+        @remote_app.get("/api/library/playlists/{playlist_id}")
+        async def remote_library_playlist_detail(
+            playlist_id: str,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_lan_session(authorization, token)
+            detail = await asyncio.to_thread(service.query_library_playlist_detail, playlist_id)
+            if detail is None:
+                raise HTTPException(status_code=404, detail="Playlist introuvable.")
+            return detail
+
+        @remote_app.get("/api/library/cover/{track_id}")
+        async def remote_library_cover(
+            track_id: int,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_lan_session(authorization, token)
+            resolved = await asyncio.to_thread(service._resolve_track_by_id, track_id)
+            if not resolved:
+                return Response(status_code=404)
+            cover_p = await asyncio.to_thread(
+                service._resolve_library_cover_file,
+                resolved.get("cover_path"),
+                resolved.get("path"),
+            )
+            if cover_p is None or not cover_p.is_file():
+                return Response(status_code=404)
+            mime, _ = mimetypes.guess_type(str(cover_p))
+            return FileResponse(
+                path=str(cover_p),
+                media_type=mime or "image/jpeg",
+                headers={"Cache-Control": "public, max-age=3600"},
+            )
 
         @remote_app.get("/api/remote/state")
         async def remote_get_state(
@@ -1009,6 +1603,20 @@ class RemoteControlService:
                     logger.warning(f"[LanRemote] Erreur génération QR SVG : {exc}")
             owner_clients = sum(1 for r in self._ws_clients.values() if r == "owner")
             guest_clients = sum(1 for r in self._ws_clients.values() if r != "owner")
+            now_ts = time.time()
+            guests_list: List[Dict[str, Any]] = []
+            expired_tokens: List[str] = []
+            for tok, meta in self._sessions.items():
+                if now_ts - float(meta.get("created_at", 0.0)) > SESSION_TTL_SECONDS:
+                    expired_tokens.append(tok)
+                    continue
+                guests_list.append({
+                    "session_id": str(meta.get("session_id") or ""),
+                    "nickname": str(meta.get("nickname") or ""),
+                    "connected_at": str(meta.get("connected_at") or ""),
+                })
+            for tok in expired_tokens:
+                self._sessions.pop(tok, None)
             return {
                 "enabled": bool(self._enabled),
                 "running": bool(self._running),
@@ -1021,6 +1629,7 @@ class RemoteControlService:
                 "connected_clients": len(self._ws_clients),
                 "guest_clients": guest_clients,
                 "owner_clients": owner_clients,
+                "guests": guests_list,
                 "owner_pin_configured": bool(self._owner_pin_hash),
                 "owner_tokens_count": len(self._owner_token_hashes),
                 "last_error": self._last_error,

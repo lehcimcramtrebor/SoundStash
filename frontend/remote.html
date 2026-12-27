@@ -92,6 +92,39 @@
             outline: none;
         }
         .pin-input:focus { border-color: var(--accent); }
+        .nick-field-wrap {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .nick-label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .nick-hint {
+            font-size: 0.72rem;
+            color: var(--muted);
+            font-weight: 400;
+        }
+        .nick-input {
+            width: 100%;
+            height: 46px;
+            padding: 0 14px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--text);
+            font-size: 0.96rem;
+            font-weight: 600;
+            outline: none;
+        }
+        .nick-input:focus { border-color: var(--accent); }
         .pin-btn {
             width: 100%;
             min-height: 48px;
@@ -359,7 +392,7 @@
         /* Barre d'onglets basse */
         .bottom-nav {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(4, 1fr);
             background: var(--card);
             border-top: 1px solid var(--border);
         }
@@ -378,7 +411,7 @@
             cursor: pointer;
         }
         .nav-tab.active { color: var(--accent); }
-        .owner-badge {
+        .owner-badge, .guest-badge {
             display: none;
             align-items: center;
             gap: 4px;
@@ -387,15 +420,239 @@
             font-size: 0.7rem;
             font-weight: 700;
             letter-spacing: 0.03em;
+            max-width: 150px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .owner-badge {
             background: rgba(34, 197, 94, 0.16);
             color: #4ade80;
             border: 1px solid rgba(34, 197, 94, 0.35);
         }
-        .owner-badge.visible { display: inline-flex; }
+        .guest-badge {
+            background: rgba(148, 163, 184, 0.16);
+            color: #e2e8f0;
+            border: 1px solid rgba(148, 163, 184, 0.32);
+        }
+        .owner-badge.visible, .guest-badge.visible { display: inline-flex; }
         .party-banner.owner-info {
             background: rgba(59, 130, 246, 0.14);
             color: #93c5fd;
             border-bottom-color: rgba(59, 130, 246, 0.3);
+        }
+
+        /* Onglet Bibliothèque */
+        .lib-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-width: 560px;
+            width: 100%;
+            margin: 0 auto;
+        }
+        .lib-search-row {
+            position: relative;
+            display: flex;
+            align-items: center;
+        }
+        .lib-search-icon {
+            position: absolute;
+            left: 12px;
+            color: var(--muted);
+            pointer-events: none;
+            display: inline-flex;
+        }
+        .lib-search-input {
+            width: 100%;
+            height: 44px;
+            padding: 0 38px 0 38px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 0.92rem;
+            outline: none;
+        }
+        .lib-search-input:focus { border-color: var(--accent); }
+        .lib-search-clear {
+            position: absolute;
+            right: 6px;
+            width: 32px;
+            height: 32px;
+            border: none;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--muted);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+        .lib-search-clear.visible { display: inline-flex; }
+        .lib-subtabs {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+        }
+        .lib-subtab-btn {
+            min-height: 38px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--muted);
+            font-size: 0.82rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .lib-subtab-btn.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: #ffffff;
+        }
+        .lib-breadcrumb {
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 10px;
+            border-radius: 10px;
+            background: var(--card-alt);
+            border: 1px solid var(--border);
+            font-size: 0.84rem;
+        }
+        .lib-breadcrumb.visible { display: flex; }
+        .lib-back-btn {
+            min-height: 32px;
+            padding: 4px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .lib-crumb-title {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-weight: 600;
+        }
+        .lib-section-label {
+            font-size: 0.74rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--muted);
+            margin-top: 6px;
+        }
+        .lib-row {
+            width: 100%;
+            min-height: 56px;
+            padding: 8px 10px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .lib-row-clickable {
+            cursor: pointer;
+            text-align: left;
+        }
+        .lib-thumb {
+            width: 42px;
+            height: 42px;
+            border-radius: 8px;
+            background: var(--card-alt);
+            border: 1px solid var(--border);
+            overflow: hidden;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--muted);
+        }
+        .lib-thumb img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+        }
+        .lib-track-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .lib-action-btn {
+            min-width: 38px;
+            min-height: 38px;
+            padding: 0 9px;
+            border-radius: 9px;
+            border: 1px solid var(--border);
+            background: var(--card-alt);
+            color: var(--text);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .lib-action-btn.primary {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: #ffffff;
+        }
+        .lib-action-btn:disabled { opacity: 0.4; pointer-events: none; }
+        .lib-load-more {
+            display: none;
+            width: 100%;
+            min-height: 44px;
+            margin-top: 4px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            background: var(--card-alt);
+            color: var(--text);
+            font-size: 0.86rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .lib-load-more.visible { display: block; }
+        .rm-toast {
+            position: fixed;
+            left: 50%;
+            bottom: 72px;
+            transform: translateX(-50%) translateY(16px);
+            max-width: calc(100vw - 32px);
+            padding: 10px 16px;
+            border-radius: 12px;
+            background: rgba(15, 23, 42, 0.96);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            color: #f8fafc;
+            font-size: 0.84rem;
+            font-weight: 600;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease, transform 0.2s ease;
+            z-index: 999;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .rm-toast.visible {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
         }
     </style>
 </head>
@@ -413,6 +670,13 @@
             </div>
             <h1 class="pin-title">SoundStash Remote</h1>
             <p id="pin-subtitle" class="pin-sub">Saisissez le code PIN temporaire (6 chiffres) ou votre PIN propriétaire permanent.</p>
+            <div class="nick-field-wrap">
+                <label class="nick-label" for="nickname-input">
+                    <span id="nickname-label">Votre pseudo</span>
+                    <span id="nickname-hint" class="nick-hint">Requis invités • optionnel propriétaire</span>
+                </label>
+                <input id="nickname-input" class="nick-input" type="text" minlength="2" maxlength="20" autocomplete="nickname" placeholder="Ex : Alex" aria-label="Votre pseudo">
+            </div>
             <input id="pin-input" class="pin-input" type="password" inputmode="numeric" maxlength="16" autocomplete="one-time-code" placeholder="••••••" aria-label="PIN">
             <button id="pin-submit" class="pin-btn" type="button">Connecter</button>
             <div id="pin-error" class="pin-error" role="alert"></div>
@@ -428,6 +692,10 @@
                 <span id="owner-badge" class="owner-badge">
                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     <span id="owner-badge-text">Accès permanent</span>
+                </span>
+                <span id="guest-badge" class="guest-badge">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    <span id="guest-badge-text"></span>
                 </span>
             </div>
             <button id="btn-logout" class="header-logout" type="button" title="Déconnexion" aria-label="Déconnexion">
@@ -515,6 +783,40 @@
             </div>
         </section>
 
+        <!-- ONGLET BIBLIOTHÈQUE -->
+        <section id="pane-library" class="tab-pane">
+            <div class="lib-wrap">
+                <div class="lib-search-row">
+                    <span class="lib-search-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    </span>
+                    <input id="lib-search-input" class="lib-search-input" type="search" placeholder="Rechercher un titre, artiste, album..." aria-label="Rechercher">
+                    <button id="lib-search-clear" class="lib-search-clear" type="button" aria-label="Effacer">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+
+                <div class="lib-subtabs" id="lib-subtabs">
+                    <button type="button" class="lib-subtab-btn active" data-libview="artists" id="lib-tab-artists">Artistes</button>
+                    <button type="button" class="lib-subtab-btn" data-libview="albums" id="lib-tab-albums">Albums</button>
+                    <button type="button" class="lib-subtab-btn" data-libview="playlists" id="lib-tab-playlists">Playlists</button>
+                </div>
+
+                <div id="lib-breadcrumb" class="lib-breadcrumb">
+                    <button type="button" id="lib-back-btn" class="lib-back-btn">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                        <span id="lib-back-label">Retour</span>
+                    </button>
+                    <span id="lib-crumb-title" class="lib-crumb-title"></span>
+                </div>
+
+                <div id="lib-list" class="list-wrap"></div>
+                <button type="button" id="lib-load-more" class="lib-load-more">Charger plus</button>
+            </div>
+        </section>
+
+        <div id="rm-toast" class="rm-toast" role="status" aria-live="polite"></div>
+
         <nav class="bottom-nav" aria-label="Navigation">
             <button class="nav-tab active" data-tab="player" type="button">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
@@ -528,6 +830,10 @@
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19" r="1.2"/></svg>
                 <span id="nav-label-radios">Radios</span>
             </button>
+            <button class="nav-tab" data-tab="library" type="button">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                <span id="nav-label-library">Bibliothèque</span>
+            </button>
         </nav>
     </div>
 
@@ -536,24 +842,64 @@
             const TOKEN_KEY = "soundstash_remote_token";
             const OWNER_TOKEN_KEY = "soundstash_remote_owner_token";
             const OWNER_ROLE_KEY = "soundstash_remote_role";
+            const NICK_STORAGE_KEY = "soundstash_remote_nickname";
             let token = "";
             let clientRole = "guest";
+            let clientNickname = "";
             let ws = null;
             let reconnectDelay = 1000;
             let reconnectTimer = null;
             let lastCoverVer = -1;
             let isSeeking = false;
             let currentState = null;
+            let toastTimer = null;
 
             const screenPin = document.getElementById("screen-pin");
             const screenRemote = document.getElementById("screen-remote");
+            const nicknameInput = document.getElementById("nickname-input");
             const pinInput = document.getElementById("pin-input");
             const pinSubmit = document.getElementById("pin-submit");
             const pinError = document.getElementById("pin-error");
             const connDot = document.getElementById("conn-dot");
             const ownerBadge = document.getElementById("owner-badge");
             const ownerBadgeText = document.getElementById("owner-badge-text");
+            const guestBadge = document.getElementById("guest-badge");
+            const guestBadgeText = document.getElementById("guest-badge-text");
             const partyBanner = document.getElementById("party-banner");
+            const toastEl = document.getElementById("rm-toast");
+
+            const libSearchInput = document.getElementById("lib-search-input");
+            const libSearchClear = document.getElementById("lib-search-clear");
+            const libBreadcrumb = document.getElementById("lib-breadcrumb");
+            const libBackBtn = document.getElementById("lib-back-btn");
+            const libCrumbTitle = document.getElementById("lib-crumb-title");
+            const libListEl = document.getElementById("lib-list");
+            const libLoadMoreBtn = document.getElementById("lib-load-more");
+
+            const libState = {
+                loadedOnce: false,
+                rootTab: "artists", // artists | albums | playlists
+                searchQuery: "",
+                stack: [], // [{ kind: 'artist-albums'|'album-tracks'|'playlist-tracks', label, artist, album, playlistId }]
+                offset: 0,
+                hasMore: false,
+                loading: false,
+                searchTimer: null
+            };
+
+            function isEnLang() {
+                return Boolean(currentState && currentState.lang === "en");
+            }
+
+            function showMobileToast(msg) {
+                if (!toastEl || !msg) return;
+                toastEl.textContent = msg;
+                toastEl.classList.add("visible");
+                if (toastTimer) clearTimeout(toastTimer);
+                toastTimer = setTimeout(function () {
+                    toastEl.classList.remove("visible");
+                }, 2400);
+            }
 
             const coverImg = document.getElementById("rm-cover");
             const coverPh = document.getElementById("rm-cover-placeholder");
@@ -588,8 +934,14 @@
                     ownerBadge.classList.toggle("visible", isOwner);
                 }
                 if (ownerBadgeText) {
-                    const isEn = Boolean(currentState && currentState.lang === "en");
-                    ownerBadgeText.textContent = isEn ? "Permanent access" : "Accès permanent";
+                    ownerBadgeText.textContent = isEnLang() ? "Permanent access" : "Accès permanent";
+                }
+                if (guestBadge) {
+                    const showGuest = !isOwner && Boolean(clientNickname);
+                    guestBadge.classList.toggle("visible", showGuest);
+                    if (guestBadgeText && showGuest) {
+                        guestBadgeText.textContent = clientNickname;
+                    }
                 }
             }
 
@@ -604,12 +956,18 @@
                 if (ws) { try { ws.close(); } catch (e) {} ws = null; }
                 token = "";
                 clientRole = "guest";
+                clientNickname = "";
+                libState.loadedOnce = false;
                 updateRoleUI();
                 clearAllStoredTokens();
                 screenRemote.classList.remove("active");
                 screenPin.classList.add("active");
                 if (msg) pinError.textContent = msg;
-                pinInput.focus();
+                if (nicknameInput && !nicknameInput.value.trim()) {
+                    nicknameInput.focus();
+                } else {
+                    pinInput.focus();
+                }
             }
 
             async function verifySessionRole() {
@@ -625,6 +983,9 @@
                     if (res.ok) {
                         const info = await res.json();
                         clientRole = info && info.role === "owner" ? "owner" : "guest";
+                        if (info && typeof info.nickname === "string") {
+                            clientNickname = info.nickname;
+                        }
                         updateRoleUI();
                         return true;
                     }
@@ -646,6 +1007,7 @@
 
             async function authenticate(pinVal) {
                 const clean = String(pinVal || "").trim();
+                const nickVal = nicknameInput ? String(nicknameInput.value || "").trim().replace(/\s+/g, " ") : "";
                 if (!/^[A-Za-z0-9]{4,16}$/.test(clean)) {
                     pinError.textContent = "Entrez un code PIN valide (4 à 16 caractères sans espaces).";
                     return;
@@ -656,15 +1018,24 @@
                     const res = await fetch("/api/remote/auth", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ pin: clean })
+                        body: JSON.stringify({ pin: clean, nickname: nickVal })
                     });
                     const data = await res.json().catch(() => ({}));
                     if (!res.ok || !data.token) {
-                        pinError.textContent = data.detail || "PIN invalide.";
+                        if (data.error === "nickname_required" || data.error === "nickname_invalid") {
+                            pinError.textContent = data.detail || "Veuillez saisir un pseudo valide (2 à 20 caractères).";
+                            if (nicknameInput) nicknameInput.focus();
+                        } else {
+                            pinError.textContent = data.detail || "PIN invalide.";
+                        }
                         return;
                     }
                     token = data.token;
                     clientRole = data.role === "owner" ? "owner" : "guest";
+                    clientNickname = String(data.nickname || nickVal || "");
+                    if (nickVal) {
+                        try { localStorage.setItem(NICK_STORAGE_KEY, nickVal); } catch (e) {}
+                    }
                     clearAllStoredTokens();
                     if (clientRole === "owner" && data.persistent) {
                         try { localStorage.setItem(OWNER_TOKEN_KEY, token); } catch (e) {}
@@ -795,6 +1166,18 @@
                 document.getElementById("nav-label-player").textContent = isEn ? "Player" : "Lecteur";
                 document.getElementById("nav-label-queue").textContent = isEn ? "Queue" : "File";
                 document.getElementById("nav-label-radios").textContent = isEn ? "Radios" : "Radios";
+                const navLib = document.getElementById("nav-label-library");
+                if (navLib) navLib.textContent = isEn ? "Library" : "Bibliothèque";
+                const tabArt = document.getElementById("lib-tab-artists");
+                const tabAlb = document.getElementById("lib-tab-albums");
+                const tabPl = document.getElementById("lib-tab-playlists");
+                const backLbl = document.getElementById("lib-back-label");
+                if (tabArt) tabArt.textContent = isEn ? "Artists" : "Artistes";
+                if (tabAlb) tabAlb.textContent = isEn ? "Albums" : "Albums";
+                if (tabPl) tabPl.textContent = isEn ? "Playlists" : "Playlists";
+                if (backLbl) backLbl.textContent = isEn ? "Back" : "Retour";
+                if (libSearchInput) libSearchInput.placeholder = isEn ? "Search track, artist, album..." : "Rechercher un titre, artiste, album...";
+                if (libLoadMoreBtn) libLoadMoreBtn.textContent = isEn ? "Load more" : "Charger plus";
                 document.getElementById("rm-ambient-label").textContent = isEn ? "Ambient Mode" : "Mode Ambiance";
                 const isOwner = clientRole === "owner";
                 updateRoleUI();
@@ -933,11 +1316,290 @@
                 }
             }
 
+            // ----------------------------------------------------------
+            // Explorateur de Bibliothèque SQLite (lecture seule LAN)
+            // ----------------------------------------------------------
+            function makeCoverThumb(coverTrackId) {
+                const box = document.createElement("div");
+                box.className = "lib-thumb";
+                const fallbackSvg = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>';
+                if (!coverTrackId || !token) {
+                    box.innerHTML = fallbackSvg;
+                    return box;
+                }
+                const img = document.createElement("img");
+                img.loading = "lazy";
+                img.alt = "";
+                img.src = "/api/library/cover/" + encodeURIComponent(String(coverTrackId)) + "?token=" + encodeURIComponent(token);
+                img.addEventListener("error", function () {
+                    box.innerHTML = fallbackSvg;
+                });
+                box.appendChild(img);
+                return box;
+            }
+
+            async function apiLibFetch(path) {
+                if (!token) return null;
+                const res = await fetch(path, { headers: { "Authorization": "Bearer " + token } });
+                if (res.status === 401) {
+                    showPinScreen("Session expirée. Saisissez le PIN.");
+                    return null;
+                }
+                if (!res.ok) return null;
+                return await res.json();
+            }
+
+            function renderLibTrackRow(trk) {
+                const isEn = isEnLang();
+                const locked = Boolean(currentState && currentState.partyLocked && clientRole !== "owner");
+                const row = document.createElement("div");
+                row.className = "lib-row";
+                row.appendChild(makeCoverThumb(trk.id));
+
+                const main = document.createElement("div");
+                main.className = "list-item-main";
+                const t = document.createElement("div");
+                t.className = "list-item-title";
+                t.textContent = trk.title || "Track";
+                const s = document.createElement("div");
+                s.className = "list-item-sub";
+                const durTxt = trk.duration ? " · " + fmtTime(trk.duration) : "";
+                s.textContent = (trk.artist || "") + (trk.album ? " — " + trk.album : "") + durTxt;
+                main.appendChild(t);
+                main.appendChild(s);
+                row.appendChild(main);
+
+                const actions = document.createElement("div");
+                actions.className = "lib-track-actions";
+
+                const btnQueue = document.createElement("button");
+                btnQueue.type = "button";
+                btnQueue.className = "lib-action-btn";
+                btnQueue.disabled = locked;
+                btnQueue.title = isEn ? "Add to queue" : "Ajouter à la file";
+                btnQueue.setAttribute("aria-label", btnQueue.title);
+                btnQueue.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+                btnQueue.addEventListener("click", function () {
+                    if (currentState && currentState.partyLocked && clientRole !== "owner") {
+                        showMobileToast(isEn ? "Party Lock active on PC." : "Mode Soirée actif sur le PC.");
+                        return;
+                    }
+                    sendCommand("queue-track", { track_id: trk.id });
+                    showMobileToast((isEn ? "Added to queue: " : "Ajouté à la file : ") + (trk.title || ""));
+                });
+                actions.appendChild(btnQueue);
+
+                if (clientRole === "owner") {
+                    const btnPlay = document.createElement("button");
+                    btnPlay.type = "button";
+                    btnPlay.className = "lib-action-btn primary";
+                    btnPlay.title = isEn ? "Play now" : "Lire";
+                    btnPlay.setAttribute("aria-label", btnPlay.title);
+                    btnPlay.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+                    btnPlay.addEventListener("click", function () {
+                        sendCommand("play-track", { track_id: trk.id });
+                        showMobileToast((isEn ? "Playing: " : "Lecture lancée : ") + (trk.title || ""));
+                    });
+                    actions.appendChild(btnPlay);
+                }
+
+                row.appendChild(actions);
+                return row;
+            }
+
+            function renderLibArtistRow(art) {
+                const isEn = isEnLang();
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "lib-row lib-row-clickable";
+                btn.appendChild(makeCoverThumb(art.cover_track_id));
+                const main = document.createElement("div");
+                main.className = "list-item-main";
+                const t = document.createElement("div");
+                t.className = "list-item-title";
+                t.textContent = art.artist || "Inconnu";
+                const s = document.createElement("div");
+                s.className = "list-item-sub";
+                s.textContent = isEn
+                    ? (art.album_count + " albums · " + art.track_count + " tracks")
+                    : (art.album_count + " albums · " + art.track_count + " pistes");
+                main.appendChild(t);
+                main.appendChild(s);
+                btn.appendChild(main);
+                btn.addEventListener("click", function () {
+                    libState.searchQuery = "";
+                    if (libSearchInput) libSearchInput.value = "";
+                    if (libSearchClear) libSearchClear.classList.remove("visible");
+                    libState.stack.push({ kind: "artist-albums", label: art.artist, artist: art.artist });
+                    loadLibraryView(false);
+                });
+                return btn;
+            }
+
+            function renderLibAlbumRow(alb) {
+                const isEn = isEnLang();
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "lib-row lib-row-clickable";
+                btn.appendChild(makeCoverThumb(alb.cover_track_id));
+                const main = document.createElement("div");
+                main.className = "list-item-main";
+                const t = document.createElement("div");
+                t.className = "list-item-title";
+                t.textContent = alb.album || "Album";
+                const s = document.createElement("div");
+                s.className = "list-item-sub";
+                const yr = alb.year ? " (" + alb.year + ")" : "";
+                s.textContent = (alb.artist || "") + yr + " · " + alb.track_count + (isEn ? " tracks" : " pistes");
+                main.appendChild(t);
+                main.appendChild(s);
+                btn.appendChild(main);
+                btn.addEventListener("click", function () {
+                    libState.searchQuery = "";
+                    if (libSearchInput) libSearchInput.value = "";
+                    if (libSearchClear) libSearchClear.classList.remove("visible");
+                    libState.stack.push({ kind: "album-tracks", label: alb.album, artist: alb.artist, album: alb.album });
+                    loadLibraryView(false);
+                });
+                return btn;
+            }
+
+            function renderLibPlaylistRow(pl) {
+                const isEn = isEnLang();
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "lib-row lib-row-clickable";
+                btn.appendChild(makeCoverThumb(null));
+                const main = document.createElement("div");
+                main.className = "list-item-main";
+                const t = document.createElement("div");
+                t.className = "list-item-title";
+                t.textContent = pl.name || pl.id;
+                const s = document.createElement("div");
+                s.className = "list-item-sub";
+                s.textContent = pl.track_count + (isEn ? " tracks" : " pistes");
+                main.appendChild(t);
+                main.appendChild(s);
+                btn.appendChild(main);
+                btn.addEventListener("click", function () {
+                    libState.stack.push({ kind: "playlist-tracks", label: pl.name || pl.id, playlistId: pl.id });
+                    loadLibraryView(false);
+                });
+                return btn;
+            }
+
+            async function loadLibraryView(append) {
+                if (!token || libState.loading) return;
+                libState.loading = true;
+                if (!append) {
+                    libState.offset = 0;
+                    libListEl.innerHTML = "";
+                    libLoadMoreBtn.classList.remove("visible");
+                }
+                const isEn = isEnLang();
+                const q = (libState.searchQuery || "").trim();
+                const top = libState.stack.length ? libState.stack[libState.stack.length - 1] : null;
+                if (libBreadcrumb) {
+                    libBreadcrumb.classList.toggle("visible", !q && Boolean(top));
+                    if (top && libCrumbTitle) libCrumbTitle.textContent = top.label || "";
+                }
+
+                try {
+                    if (q) {
+                        const data = await apiLibFetch("/api/library/search?q=" + encodeURIComponent(q) + "&limit=40&offset=" + libState.offset);
+                        if (!data) return;
+                        if (!append && Array.isArray(data.artists) && data.artists.length) {
+                            const lbl = document.createElement("div");
+                            lbl.className = "lib-section-label";
+                            lbl.textContent = isEn ? "Artists" : "Artistes";
+                            libListEl.appendChild(lbl);
+                            data.artists.forEach(function (a) { libListEl.appendChild(renderLibArtistRow(a)); });
+                        }
+                        if (!append && Array.isArray(data.albums) && data.albums.length) {
+                            const lbl = document.createElement("div");
+                            lbl.className = "lib-section-label";
+                            lbl.textContent = isEn ? "Albums" : "Albums";
+                            libListEl.appendChild(lbl);
+                            data.albums.forEach(function (al) { libListEl.appendChild(renderLibAlbumRow(al)); });
+                        }
+                        const tracks = Array.isArray(data.tracks) ? data.tracks : [];
+                        if (!append && tracks.length) {
+                            const lbl = document.createElement("div");
+                            lbl.className = "lib-section-label";
+                            lbl.textContent = isEn ? "Tracks" : "Pistes";
+                            libListEl.appendChild(lbl);
+                        }
+                        tracks.forEach(function (tr) { libListEl.appendChild(renderLibTrackRow(tr)); });
+                        libState.offset += tracks.length;
+                        libState.hasMore = Boolean(data.has_more);
+                    } else if (top && top.kind === "artist-albums") {
+                        const data = await apiLibFetch("/api/library/albums?artist=" + encodeURIComponent(top.artist || "") + "&limit=60&offset=" + libState.offset);
+                        if (!data) return;
+                        const items = Array.isArray(data.albums) ? data.albums : [];
+                        items.forEach(function (al) { libListEl.appendChild(renderLibAlbumRow(al)); });
+                        libState.offset += items.length;
+                        libState.hasMore = Boolean(data.has_more);
+                    } else if (top && top.kind === "album-tracks") {
+                        const data = await apiLibFetch("/api/library/tracks?album=" + encodeURIComponent(top.album || "") + "&artist=" + encodeURIComponent(top.artist || "") + "&limit=100&offset=" + libState.offset);
+                        if (!data) return;
+                        const items = Array.isArray(data.tracks) ? data.tracks : [];
+                        items.forEach(function (tr) { libListEl.appendChild(renderLibTrackRow(tr)); });
+                        libState.offset += items.length;
+                        libState.hasMore = Boolean(data.has_more);
+                    } else if (top && top.kind === "playlist-tracks") {
+                        const data = await apiLibFetch("/api/library/playlists/" + encodeURIComponent(top.playlistId || ""));
+                        if (!data) return;
+                        const items = Array.isArray(data.tracks) ? data.tracks : [];
+                        items.forEach(function (tr) { libListEl.appendChild(renderLibTrackRow(tr)); });
+                        libState.hasMore = false;
+                    } else if (libState.rootTab === "artists") {
+                        const data = await apiLibFetch("/api/library/artists?limit=60&offset=" + libState.offset);
+                        if (!data) return;
+                        const items = Array.isArray(data.artists) ? data.artists : [];
+                        items.forEach(function (a) { libListEl.appendChild(renderLibArtistRow(a)); });
+                        libState.offset += items.length;
+                        libState.hasMore = Boolean(data.has_more);
+                    } else if (libState.rootTab === "albums") {
+                        const data = await apiLibFetch("/api/library/albums?limit=60&offset=" + libState.offset);
+                        if (!data) return;
+                        const items = Array.isArray(data.albums) ? data.albums : [];
+                        items.forEach(function (al) { libListEl.appendChild(renderLibAlbumRow(al)); });
+                        libState.offset += items.length;
+                        libState.hasMore = Boolean(data.has_more);
+                    } else if (libState.rootTab === "playlists") {
+                        const data = await apiLibFetch("/api/library/playlists");
+                        if (!data) return;
+                        const items = Array.isArray(data.playlists) ? data.playlists : [];
+                        items.forEach(function (pl) { libListEl.appendChild(renderLibPlaylistRow(pl)); });
+                        libState.hasMore = false;
+                    }
+
+                    if (!libListEl.children.length) {
+                        const emp = document.createElement("div");
+                        emp.className = "empty-list";
+                        emp.textContent = isEn ? "No results found." : "Aucun élément trouvé.";
+                        libListEl.appendChild(emp);
+                    }
+                    libLoadMoreBtn.classList.toggle("visible", libState.hasMore);
+                    libState.loadedOnce = true;
+                } finally {
+                    libState.loading = false;
+                }
+            }
+
             // Événements UI
             pinSubmit.addEventListener("click", function () { authenticate(pinInput.value); });
             pinInput.addEventListener("keydown", function (e) {
                 if (e.key === "Enter") authenticate(pinInput.value);
             });
+            if (nicknameInput) {
+                nicknameInput.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") {
+                        if (pinInput.value.trim()) authenticate(pinInput.value);
+                        else pinInput.focus();
+                    }
+                });
+            }
             document.getElementById("btn-logout").addEventListener("click", function () { showPinScreen(""); });
             document.getElementById("rm-btn-prev").addEventListener("click", function () { sendCommand("prev"); });
             document.getElementById("rm-btn-play").addEventListener("click", function () { sendCommand("play-pause"); });
@@ -945,6 +1607,49 @@
             document.getElementById("rm-btn-mute").addEventListener("click", function () { sendCommand("mute"); });
             btnAmbient.addEventListener("click", function () { sendCommand("toggle-ambient"); });
             btnStopRadio.addEventListener("click", function () { sendCommand("stop-radio"); });
+
+            if (libSearchInput) {
+                libSearchInput.addEventListener("input", function () {
+                    const v = libSearchInput.value || "";
+                    if (libSearchClear) libSearchClear.classList.toggle("visible", Boolean(v.trim()));
+                    if (libState.searchTimer) clearTimeout(libState.searchTimer);
+                    libState.searchTimer = setTimeout(function () {
+                        libState.searchQuery = v.trim();
+                        loadLibraryView(false);
+                    }, 250);
+                });
+            }
+            if (libSearchClear) {
+                libSearchClear.addEventListener("click", function () {
+                    libSearchInput.value = "";
+                    libSearchClear.classList.remove("visible");
+                    libState.searchQuery = "";
+                    loadLibraryView(false);
+                });
+            }
+            document.querySelectorAll(".lib-subtab-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    const view = btn.getAttribute("data-libview");
+                    libState.rootTab = view || "artists";
+                    libState.stack = [];
+                    libState.searchQuery = "";
+                    if (libSearchInput) libSearchInput.value = "";
+                    if (libSearchClear) libSearchClear.classList.remove("visible");
+                    document.querySelectorAll(".lib-subtab-btn").forEach(function (b) { b.classList.toggle("active", b === btn); });
+                    loadLibraryView(false);
+                });
+            });
+            if (libBackBtn) {
+                libBackBtn.addEventListener("click", function () {
+                    libState.stack.pop();
+                    loadLibraryView(false);
+                });
+            }
+            if (libLoadMoreBtn) {
+                libLoadMoreBtn.addEventListener("click", function () {
+                    loadLibraryView(true);
+                });
+            }
 
             volEl.addEventListener("input", function () {
                 sendCommand("volume", parseFloat(volEl.value));
@@ -966,6 +1671,9 @@
                     const target = tabBtn.getAttribute("data-tab");
                     document.querySelectorAll(".nav-tab").forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
                     document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === "pane-" + target); });
+                    if (target === "library" && !libState.loadedOnce) {
+                        loadLibraryView(false);
+                    }
                 });
             });
 
@@ -974,14 +1682,25 @@
                 coverPh.style.display = "block";
             });
 
-            // Auto-connexion via ?pin=... (QR code), localStorage (propriétaire permanent) ou sessionStorage (invité)
+            // Pré-remplir le pseudo mémorisé localement
+            const savedNick = (function () { try { return localStorage.getItem(NICK_STORAGE_KEY) || ""; } catch (e) { return ""; } })();
+            if (nicknameInput && savedNick) {
+                nicknameInput.value = savedNick;
+            }
+
+            // Pré-remplissage ?pin=... (QR code : focus pseudo si vide, jamais d'envoi silencieux sans pseudo)
+            // ou reconnexion auto localStorage (propriétaire) / sessionStorage (invité)
             const params = new URLSearchParams(window.location.search);
             const urlPin = params.get("pin");
             const savedOwnerTok = (function () { try { return localStorage.getItem(OWNER_TOKEN_KEY) || ""; } catch (e) { return ""; } })();
             const savedGuestTok = (function () { try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } })();
             if (urlPin && /^[A-Za-z0-9]{4,16}$/.test(urlPin.trim())) {
                 pinInput.value = urlPin.trim();
-                authenticate(urlPin.trim());
+                if (nicknameInput && !nicknameInput.value.trim()) {
+                    nicknameInput.focus();
+                } else {
+                    pinSubmit.focus();
+                }
             } else if (savedOwnerTok) {
                 token = savedOwnerTok;
                 clientRole = "owner";

@@ -52,6 +52,9 @@
             if (this.enabled && n > 0 && prev === 0) {
                 this.pushState(true);
             }
+            if (window.RemoteQrOverlay && typeof window.RemoteQrOverlay.updateGuestCount === "function") {
+                window.RemoteQrOverlay.updateGuestCount(n);
+            }
             return this.connectedClients;
         },
 
@@ -386,6 +389,38 @@
                 }
                 return false;
             }
+            if (cmd === "queue-track" || cmd === "play-track") {
+                if (!payload || typeof payload !== "object" || !payload.path) return false;
+                const rawPath = String(payload.path);
+                const covSource = String(payload.cover_path || rawPath);
+                const trackObj = {
+                    id: payload.track_id,
+                    title: String(payload.title || "Track"),
+                    artist: String(payload.artist || ""),
+                    album: String(payload.album || ""),
+                    duration: Number(payload.duration || 0),
+                    track_number: payload.track_number != null ? payload.track_number : null,
+                    filepath: rawPath,
+                    path: rawPath,
+                    type: "audio",
+                    stream_url: `/api/audio/stream-local?path=${encodeURIComponent(rawPath)}`,
+                    cover_url: `/api/audio/cover?path=${encodeURIComponent(covSource)}`
+                };
+                if (cmd === "queue-track") {
+                    if (!Array.isArray(ap.userQueue)) ap.userQueue = [];
+                    ap.userQueue.push(trackObj);
+                    if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
+                    if (ap.isQueueDrawerOpen && typeof ap.renderQueueDrawer === "function") ap.renderQueueDrawer();
+                    this.pushState(true);
+                    return true;
+                }
+                if (typeof ap.playQueueTrack === "function") {
+                    ap.playQueueTrack(trackObj);
+                    this.pushState(true);
+                    return true;
+                }
+                return false;
+            }
             if (cmd === "toggle-ambient") {
                 // Appelle uniquement l'API publique / boutons existants (zone ambient/* strictement intouchée)
                 const isActive = this._isAmbientActive();
@@ -426,4 +461,187 @@
     };
 
     window.RemoteBridge = RemoteBridge;
+
+    // =========================================================
+    // Overlay QR Code grand écran sur touche Q (capture-phase)
+    // Fonctionne partout, y compris au-dessus du Mode Ambiance,
+    // sans modifier la Zone Mode Ambiance.
+    // =========================================================
+    function _isEditableTarget(el) {
+        if (!el) return false;
+        const tag = el.tagName ? el.tagName.toUpperCase() : "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+        if (el.isContentEditable) return true;
+        if (typeof el.getAttribute === "function" && el.getAttribute("contenteditable") === "true") return true;
+        return false;
+    }
+
+    function _formatSpacedPin(pin) {
+        const clean = String(pin || "").trim();
+        if (clean.length === 6) return `${clean.slice(0, 3)} ${clean.slice(3)}`;
+        return clean || "------";
+    }
+
+    function _qrTr(key, fallback) {
+        if (window.I18n && typeof window.I18n.tk === "function") {
+            const val = window.I18n.tk(key);
+            if (val && val !== key) return val;
+        }
+        return fallback;
+    }
+
+    const RemoteQrOverlay = {
+        _lastStatus: null,
+        _bound: false,
+
+        _getEl() {
+            return document.getElementById("remote-qr-overlay");
+        },
+
+        isOpen() {
+            const el = this._getEl();
+            return Boolean(el && el.style.display && el.style.display !== "none");
+        },
+
+        _formatGuestLabel(count) {
+            const n = Math.max(0, parseInt(count, 10) || 0);
+            const tpl = n === 1
+                ? _qrTr("remote.qrOverlay.guestSingular", "{n} connecté")
+                : _qrTr("remote.qrOverlay.guestPlural", "{n} connectés");
+            return tpl.replace("{n}", String(n));
+        },
+
+        updateGuestCount(count) {
+            const el = document.getElementById("remote-qr-overlay-guests");
+            if (el) el.textContent = this._formatGuestLabel(count);
+        },
+
+        render(data) {
+            this._lastStatus = data || null;
+            const activeBody = document.getElementById("remote-qr-active-body");
+            const inactiveBody = document.getElementById("remote-qr-inactive-body");
+            const svgBox = document.getElementById("remote-qr-overlay-svg");
+            const pinEl = document.getElementById("remote-qr-overlay-pin");
+            const urlEl = document.getElementById("remote-qr-overlay-url");
+            const isOn = Boolean(data && data.enabled && data.running);
+
+            if (activeBody) activeBody.style.display = isOn ? "flex" : "none";
+            if (inactiveBody) inactiveBody.style.display = isOn ? "none" : "flex";
+
+            if (isOn) {
+                if (svgBox) svgBox.innerHTML = data.qr_svg || "";
+                if (pinEl) pinEl.textContent = _formatSpacedPin(data.pin);
+                if (urlEl) urlEl.textContent = data.url || "";
+                const count = typeof data.connected_clients === "number"
+                    ? data.connected_clients
+                    : (Array.isArray(data.guests) ? data.guests.length : 0);
+                this.updateGuestCount(count);
+            }
+        },
+
+        async refresh() {
+            try {
+                const res = await fetch("/api/remote/status");
+                if (!res.ok) return null;
+                const data = await res.json();
+                this.render(data);
+                return data;
+            } catch (e) {
+                this.render({ enabled: false, running: false });
+                return null;
+            }
+        },
+
+        async open() {
+            const el = this._getEl();
+            if (!el) return false;
+            this._bindButtons();
+            el.style.display = "flex";
+            el.classList.add("active");
+            await this.refresh();
+            return true;
+        },
+
+        close() {
+            const el = this._getEl();
+            if (!el) return false;
+            el.classList.remove("active");
+            el.style.display = "none";
+            return true;
+        },
+
+        toggle() {
+            if (this.isOpen()) {
+                this.close();
+                return false;
+            }
+            this.open();
+            return true;
+        },
+
+        _bindButtons() {
+            if (this._bound) return;
+            const overlay = this._getEl();
+            if (!overlay) return;
+            this._bound = true;
+
+            const closeBtn = document.getElementById("remote-qr-overlay-close");
+            if (closeBtn) {
+                closeBtn.addEventListener("click", () => this.close());
+            }
+            overlay.addEventListener("click", (ev) => {
+                if (ev.target === overlay) this.close();
+            });
+            const enableBtn = document.getElementById("remote-qr-enable-now-btn");
+            if (enableBtn) {
+                enableBtn.addEventListener("click", async () => {
+                    enableBtn.disabled = true;
+                    try {
+                        const portInput = document.getElementById("cfg-remote-port");
+                        const portVal = parseInt(portInput ? portInput.value : "8766", 10) || 8766;
+                        const res = await fetch("/api/remote/toggle", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ enabled: true, port: portVal })
+                        });
+                        if (res.ok) {
+                            const data = await res.json();
+                            this.render(data);
+                            if (typeof window.renderRemoteLanStatusUI === "function") {
+                                window.renderRemoteLanStatusUI(data);
+                            }
+                            if (typeof window.refreshRemoteFirewallStatus === "function") {
+                                window.refreshRemoteFirewallStatus().catch(() => {});
+                            }
+                        }
+                    } catch (e) {
+                    } finally {
+                        enableBtn.disabled = false;
+                    }
+                });
+            }
+        }
+    };
+
+    window.RemoteQrOverlay = RemoteQrOverlay;
+
+    // Écouteur en phase capture : intercepte Échap avant le Mode Ambiance (sans le quitter)
+    // et ouvre/ferme l'overlay QR sur la touche Q (libre dans SoundStash).
+    window.addEventListener("keydown", (e) => {
+        if (RemoteQrOverlay.isOpen() && e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            RemoteQrOverlay.close();
+            return;
+        }
+        if (_isEditableTarget(e.target)) return;
+        if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        if (e.code === "KeyQ" || e.key === "q" || e.key === "Q") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            RemoteQrOverlay.toggle();
+        }
+    }, true);
 })();

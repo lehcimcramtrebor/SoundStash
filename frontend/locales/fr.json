@@ -465,6 +465,17 @@
     "backup.restoreCancelled": "Restauration annulée.",
     "backup.restoreSuccess": "Profil restauré ({pl} playlist(s), {usb} profil(s) USB). Snapshot de sécurité conservé.",
     "backup.restoreToast": "Profil SoundStash restauré avec succès.",
-    "backup.restoreError": "Archive refusée ou erreur de restauration."
+    "backup.restoreError": "Archive refusée ou erreur de restauration.",
+    "remote.settings.tabLabel": "Télécommande",
+    "remote.settings.qrShortcutHint": "Astuce : appuyez sur la touche Q à tout moment (y compris en Mode Ambiance) pour afficher le QR code en grand écran.",
+    "remote.qrOverlay.title": "Télécommande Mobile (LAN)",
+    "remote.qrOverlay.closeTitle": "Fermer (Q ou Échap)",
+    "remote.qrOverlay.scanHint": "Scannez ce QR code avec votre smartphone sur le même Wi-Fi",
+    "remote.qrOverlay.pinLabel": "Code PIN invité",
+    "remote.qrOverlay.inactiveMsg": "La télécommande mobile LAN est actuellement désactivée.",
+    "remote.qrOverlay.enableNowBtn": "Activer la télécommande maintenant",
+    "remote.qrOverlay.dismissHint": "Appuyez sur Q ou Échap pour fermer",
+    "remote.qrOverlay.guestSingular": "{n} connecté",
+    "remote.qrOverlay.guestPlural": "{n} connectés"
   }
 }

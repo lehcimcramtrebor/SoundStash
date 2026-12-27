@@ -39,6 +39,10 @@ function switchSettingsSubtab(subtabId) {
     panes.forEach(pane => {
         pane.classList.toggle("active", pane.id === `pane-${subtabId}`);
     });
+    if (subtabId === "subtab-remote") {
+        if (typeof refreshRemoteLanStatus === "function") refreshRemoteLanStatus().catch(() => {});
+        if (typeof refreshRemoteFirewallStatus === "function") refreshRemoteFirewallStatus().catch(() => {});
+    }
     if (subtabId === "subtab-maintenance") {
         if (typeof refreshLogsInfo === "function") refreshLogsInfo();
         if (window.DoctorAndBackupUI && typeof window.DoctorAndBackupUI.init === "function") {

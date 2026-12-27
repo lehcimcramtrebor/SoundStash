@@ -321,3 +321,46 @@
             </div>
         </div>
     </div>
+
+    <!-- OVERLAY QR CODE TÉLÉCOMMANDE LAN (Raccourci Q, au-dessus du Mode Ambiance) -->
+    <div id="remote-qr-overlay" class="remote-qr-overlay" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="remote-qr-overlay-title">
+        <div class="remote-qr-card">
+            <button type="button" id="remote-qr-overlay-close" class="remote-qr-close-btn" data-i18n-title="remote.qrOverlay.closeTitle" title="Fermer (Q ou Échap)" aria-label="Fermer">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+            <div class="remote-qr-header">
+                <span class="ui-icon" data-ui-icon="smartphone" data-ui-icon-size="22" aria-hidden="true"></span>
+                <h3 id="remote-qr-overlay-title" data-i18n="remote.qrOverlay.title">Télécommande Mobile (LAN)</h3>
+            </div>
+
+            <!-- État actif : grand QR + PIN + URL + invités connectés -->
+            <div id="remote-qr-active-body" class="remote-qr-body" style="display: none;">
+                <p class="remote-qr-sub" data-i18n="remote.qrOverlay.scanHint">Scannez ce QR code avec votre smartphone sur le même Wi-Fi</p>
+                <div id="remote-qr-overlay-svg" class="remote-qr-svg-box"></div>
+                <div class="remote-qr-pin-block">
+                    <span class="remote-qr-pin-label" data-i18n="remote.qrOverlay.pinLabel">Code PIN invité</span>
+                    <div id="remote-qr-overlay-pin" class="remote-qr-pin-value">000 000</div>
+                </div>
+                <div class="remote-qr-meta-row">
+                    <code id="remote-qr-overlay-url" class="remote-qr-url">http://127.0.0.1:8766/</code>
+                    <span class="remote-qr-guests-pill">
+                        <span class="ui-icon" data-ui-icon="user" data-ui-icon-size="14" aria-hidden="true"></span>
+                        <span id="remote-qr-overlay-guests">0</span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- État inactif : activation en 1 clic -->
+            <div id="remote-qr-inactive-body" class="remote-qr-body" style="display: none;">
+                <p class="remote-qr-inactive-msg" data-i18n="remote.qrOverlay.inactiveMsg">La télécommande mobile LAN est actuellement désactivée.</p>
+                <button type="button" id="remote-qr-enable-now-btn" class="btn btn-primary remote-qr-enable-btn">
+                    <span class="ui-icon" data-ui-icon="smartphone" data-ui-icon-size="16" aria-hidden="true"></span>
+                    <span data-i18n="remote.qrOverlay.enableNowBtn">Activer la télécommande maintenant</span>
+                </button>
+            </div>
+
+            <div class="remote-qr-footer-hint" data-i18n="remote.qrOverlay.dismissHint">Appuyez sur Q ou Échap pour fermer</div>
+        </div>
+    </div>

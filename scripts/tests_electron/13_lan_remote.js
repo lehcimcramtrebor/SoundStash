@@ -331,4 +331,108 @@
                     pwaMetaOk,
                 JSON.stringify({ ownerUiOk, ownerMissingFr, ownerMissingEn, ownerHasEmoji, ownerPartyBypassOk, pwaMetaOk })
             );
+
+            // 43.9 Lot 1 Jukebox — Onglet Paramètres Télécommande dédié, Overlay QR touche Q, Bibliothèque & pseudo remote.html, queue-track/play-track
+            const remoteTabBtn = document.querySelector('.settings-subtab-btn[data-subtab="subtab-remote"]');
+            const remotePane = document.getElementById("pane-subtab-remote");
+            const cardInRemotePane = Boolean(remotePane && cardEl && remotePane.contains(cardEl));
+            if (typeof window.switchSettingsSubtab === "function") {
+                window.switchSettingsSubtab("subtab-remote");
+            }
+            const tabSwitchOk = Boolean(remoteTabBtn && remoteTabBtn.classList.contains("active") && remotePane && remotePane.classList.contains("active"));
+            if (typeof window.switchSettingsSubtab === "function") {
+                window.switchSettingsSubtab("subtab-music");
+            }
+
+            // Overlay QR sur touche Q : ouvre/ferme sur Q, ferme sur Échap sans fermer le Mode Ambiance, ignoré dans <input>
+            const qrOverlay = document.getElementById("remote-qr-overlay");
+            const qrCtrl = window.RemoteQrOverlay;
+            let qrShortcutOk = false;
+            if (qrOverlay && qrCtrl) {
+                qrCtrl.close();
+                // Dans un <input> : Q ne doit PAS ouvrir l'overlay
+                const tempInp = document.createElement("input");
+                document.body.appendChild(tempInp);
+                tempInp.dispatchEvent(new KeyboardEvent("keydown", { key: "q", code: "KeyQ", bubbles: true, cancelable: true }));
+                const ignoredInInput = !qrCtrl.isOpen();
+                tempInp.remove();
+
+                // Sur document.body : Q ouvre l'overlay
+                document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "q", code: "KeyQ", bubbles: true, cancelable: true }));
+                const openedByQ = qrCtrl.isOpen();
+
+                // Échap ferme l'overlay en stoppant la propagation (ne doit pas fermer un listener parent)
+                let escLeaked = false;
+                const escSpy = () => { escLeaked = true; };
+                window.addEventListener("keydown", escSpy, false);
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+                window.removeEventListener("keydown", escSpy, false);
+                const closedByEscNoLeak = (!qrCtrl.isOpen() && !escLeaked);
+
+                // Réouverture + fermeture par seconde touche Q
+                document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "q", code: "KeyQ", bubbles: true, cancelable: true }));
+                const reopenedByQ = qrCtrl.isOpen();
+                document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "q", code: "KeyQ", bubbles: true, cancelable: true }));
+                const closedBySecondQ = !qrCtrl.isOpen();
+
+                qrShortcutOk = Boolean(ignoredInInput && openedByQ && closedByEscNoLeak && reopenedByQ && closedBySecondQ);
+            }
+
+            // Commandes queue-track & play-track dans RemoteBridge
+            let trackCmdsOk = false;
+            const origQueue = Array.isArray(ap.userQueue) ? ap.userQueue.slice() : [];
+            const origPlayQ = ap.playQueueTrack;
+            const origParty4 = window.isPartyLockActive;
+            try {
+                ap.userQueue = [];
+                let playedTrack = null;
+                ap.playQueueTrack = (t) => { playedTrack = t; };
+                window.isPartyLockActive = false;
+                const qRes = rb.handleCommand("queue-track", { track_id: 7, path: "D:\\Music\\Song.flac", title: "Song", artist: "Artist", album: "Alb", duration: 180 }, "guest");
+                const pRes = rb.handleCommand("play-track", { track_id: 8, path: "D:\\Music\\Hit.flac", title: "Hit", artist: "Artist", album: "Alb", duration: 200 }, "owner");
+                trackCmdsOk = Boolean(
+                    qRes && pRes &&
+                    ap.userQueue.length === 1 &&
+                    ap.userQueue[0].stream_url.includes("/api/audio/stream-local") &&
+                    playedTrack && playedTrack.title === "Hit"
+                );
+            } finally {
+                ap.userQueue = origQueue;
+                ap.playQueueTrack = origPlayQ;
+                window.isPartyLockActive = origParty4;
+            }
+
+            // remote.html contient champ pseudo + 4e onglet Bibliothèque + 0 emoji
+            const remoteLibHtmlOk = remoteHtmlText.includes('id="nickname-input"') &&
+                remoteHtmlText.includes('data-tab="library"') &&
+                remoteHtmlText.includes('id="pane-library"') &&
+                remoteHtmlText.includes("/api/library/search") &&
+                !emojiRe.test(remoteHtmlText);
+
+            const jukeboxKeys = [
+                "remote.settings.tabLabel",
+                "remote.settings.qrShortcutHint",
+                "remote.qrOverlay.title",
+                "remote.qrOverlay.closeTitle",
+                "remote.qrOverlay.scanHint",
+                "remote.qrOverlay.pinLabel",
+                "remote.qrOverlay.inactiveMsg",
+                "remote.qrOverlay.enableNowBtn",
+                "remote.qrOverlay.dismissHint",
+                "remote.qrOverlay.guestSingular",
+                "remote.qrOverlay.guestPlural"
+            ];
+            const jbMissingFr = jukeboxKeys.filter(k => typeof frDict[k] !== "string" || !frDict[k].trim());
+            const jbMissingEn = jukeboxKeys.filter(k => typeof enDict[k] !== "string" || !enDict[k].trim());
+            const jbHasEmoji = jukeboxKeys.some(k => emojiRe.test(String(frDict[k] || "")) || emojiRe.test(String(enDict[k] || "")))
+                || emojiRe.test(qrOverlay ? qrOverlay.textContent : "");
+
+            assert(
+                "Télécommande Jukebox Lot 1 — Onglet dédié, Overlay QR (Q/Échap), Bibliothèque/Pseudo mobile, queue-track & 11 clés FR/EN",
+                Boolean(remoteTabBtn && remotePane && cardInRemotePane && tabSwitchOk && qrOverlay && qrShortcutOk && trackCmdsOk && remoteLibHtmlOk) &&
+                    jbMissingFr.length === 0 &&
+                    jbMissingEn.length === 0 &&
+                    !jbHasEmoji,
+                JSON.stringify({ cardInRemotePane, tabSwitchOk, qrShortcutOk, trackCmdsOk, remoteLibHtmlOk, jbMissingFr, jbMissingEn, jbHasEmoji })
+            );
         }
