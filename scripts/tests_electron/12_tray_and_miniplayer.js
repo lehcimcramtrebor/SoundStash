@@ -141,4 +141,47 @@
                 Boolean(orphanCheck.parseOk && orphanCheck.ok && Array.isArray(orphanCheck.found) && orphanCheck.found.length === 0),
                 JSON.stringify(orphanCheck)
             );
+
+            // 42.8 Modale Quitter — Pas de double croix sur « Fermer l'application » & clic « Réduire près de l'horloge » appelle minimizeToTray(true) via IPC réel
+            const quitTextEl = document.getElementById("close-confirm-quit-text");
+            const quitIconEl = document.getElementById("close-confirm-quit-icon");
+            const minBtnEl = document.getElementById("close-confirm-minimize-btn");
+            const quitLabel = quitTextEl ? quitTextEl.textContent.trim() : "";
+            const noDoubleCross = Boolean(quitTextEl && quitIconEl && quitLabel.length > 0 && !/[✕×✖]/.test(quitLabel));
+
+            window.__TEST_MINIMIZE_IPC_PAYLOAD__ = null;
+            if (minBtnEl) {
+                minBtnEl.click();
+                await new Promise(r => setTimeout(r, 120));
+            }
+            const minIpc = window.__TEST_MINIMIZE_IPC_PAYLOAD__;
+            assert(
+                "Modale Quitter — Bouton Fermer sans double croix (SVG seul) & bouton Réduire envoie IPC minimize-to-tray(skipNotice:true)",
+                noDoubleCross && Boolean(minIpc && minIpc.skipNotice === true),
+                JSON.stringify({ quitLabel, noDoubleCross, minIpc })
+            );
+
+            // 42.9 Bascule exclusive Fenêtre Principale <-> Mini-lecteur, réduction Tray & 0 régénération Win32 sur currentTime
+            const beh = window.__TEST_TRAY_MINI_BEHAVIOR__ || {};
+            let bridgeSkippedWhenClosed = false;
+            if (bridge && window.electronAPI) {
+                const origUpdate = window.electronAPI.updatePlaybackState;
+                let ipcCount = 0;
+                try {
+                    window.electronAPI.updatePlaybackState = () => { ipcCount += 1; };
+                    bridge._miniPlayerOpen = false;
+                    bridge.pushState(true);
+                    const baseCalls = ipcCount;
+                    bridge._lastPushMs = 0;
+                    const pushedWhileClosed = bridge.pushState(false);
+                    bridgeSkippedWhenClosed = (!pushedWhileClosed && ipcCount === baseCalls);
+                } finally {
+                    window.electronAPI.updatePlaybackState = origUpdate;
+                }
+            }
+            assert(
+                "Tray & Mini-Lecteur — Bascule exclusive, réduction Tray, 0 regen Win32/IPC sur currentTime quand Mini fermé",
+                Boolean(beh.ok) && bridgeSkippedWhenClosed,
+                JSON.stringify({ beh, bridgeSkippedWhenClosed })
+            );
         }

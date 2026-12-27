@@ -130,6 +130,16 @@ def dispatch_remote_command(cmd: str, payload=None):
     _dispatch_ws_payload(msg, "dispatch_remote_command")
 
 
+def dispatch_remote_clients_changed(connected_clients: int):
+    """Notifie le renderer PC du nombre de clients mobiles LAN connectés (évite tout trafic inutile à 0 client)."""
+    msg = {
+        "type": "remote_clients_changed",
+        "connected_clients": max(0, int(connected_clients or 0)),
+        "timestamp": time.time()
+    }
+    _dispatch_ws_payload(msg, "dispatch_remote_clients_changed")
+
+
 set_temp_updated_callback(dispatch_temp_updated)
 
 

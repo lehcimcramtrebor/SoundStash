@@ -58,7 +58,7 @@
         if (btnPlay) btnPlay.title = currentState.isPlaying ? "Pause" : (isEn ? "Play" : "Lecture");
         if (btnNext) btnNext.title = currentState.isRadio ? (isEn ? "Jump to Live" : "Revenir au direct") : (isEn ? "Next" : "Suivant");
         if (btnRestore) btnRestore.title = isEn ? "Restore main window" : "Restaurer la fenêtre principale";
-        if (btnClose) btnClose.title = isEn ? "Close mini-player" : "Fermer le mini-lecteur";
+        if (btnClose) btnClose.title = isEn ? "Hide mini-player to system tray" : "Masquer le mini-lecteur près de l'horloge";
 
         if (titleEl) {
             titleEl.textContent = currentState.title || "SoundStash";

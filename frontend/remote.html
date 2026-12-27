@@ -653,6 +653,24 @@
                         const msg = JSON.parse(ev.data);
                         if (msg && msg.type === "state" && msg.state) {
                             renderState(msg.state);
+                        } else if (msg && msg.type === "tick" && currentState) {
+                            currentState.currentTime = Number(msg.currentTime || 0);
+                            if (typeof msg.duration === "number" && Number.isFinite(msg.duration)) {
+                                currentState.duration = msg.duration;
+                            }
+                            if (typeof msg.isPlaying === "boolean") {
+                                currentState.isPlaying = msg.isPlaying;
+                                iconPlay.style.display = currentState.isPlaying ? "none" : "block";
+                                iconPause.style.display = currentState.isPlaying ? "block" : "none";
+                            }
+                            if (!currentState.isRadio && !isSeeking) {
+                                const dur = Number(currentState.duration || 0);
+                                const cur = Number(currentState.currentTime || 0);
+                                const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+                                seekEl.value = pct.toFixed(1);
+                                curTimeEl.textContent = fmtTime(cur);
+                                durTimeEl.textContent = fmtTime(dur);
+                            }
                         }
                     } catch (e) {}
                 };
@@ -730,7 +748,15 @@
                 const isMuted = Boolean(st.muted || st.volume === 0);
                 iconVolOn.style.display = isMuted ? "none" : "block";
                 iconVolOff.style.display = isMuted ? "block" : "none";
-                btnAmbient.classList.toggle("active", Boolean(st.ambientActive));
+                const isAmb = Boolean(st.ambientActive);
+                btnAmbient.classList.toggle("active", isAmb);
+                btnAmbient.setAttribute("aria-pressed", isAmb ? "true" : "false");
+                const ambLbl = document.getElementById("rm-ambient-label");
+                if (ambLbl) {
+                    ambLbl.textContent = isAmb
+                        ? (isEn ? "Exit Ambient Mode" : "Quitter le Mode Ambiance")
+                        : (isEn ? "Ambient Mode" : "Mode Ambiance");
+                }
 
                 // Pochette active (servie uniquement via /api/remote/cover côté serveur)
                 if (st.hasCover) {

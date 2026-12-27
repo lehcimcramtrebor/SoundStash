@@ -5,7 +5,7 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const http = require('http');
 const youtubeAuth = require('../youtube_auth');
-const { createThumbarBitmap, buildThumbarIcons } = require('../electron_tray_mini');
+const { createThumbarBitmap, buildThumbarIcons, createTrayAndMiniPlayerController } = require('../electron_tray_mini');
 
 const PORT = 8031;
 
@@ -138,6 +138,129 @@ app.whenReady().then(async () => {
             mainOrphanCheck.error = mErr.message;
         }
 
+        // Vérification directe côté Main : bascule exclusive Fenêtre Principale <-> Mini-Lecteur,
+        // réduction dans le Tray (hideMainToTray) et non-régénération Tray/Thumbar sur currentTime
+        let trayMiniBehaviorCheck = { ok: false };
+        try {
+            let mainVisible = true;
+            let mainMinimized = false;
+            let thumbarCalls = 0;
+            let menuCalls = 0;
+            let tooltipCalls = 0;
+            let miniInstances = [];
+            let trayInstances = [];
+
+            const mockMainWin = {
+                isDestroyed: () => false,
+                isVisible: () => mainVisible,
+                isMinimized: () => mainMinimized,
+                hide: () => { mainVisible = false; },
+                show: () => { mainVisible = true; },
+                restore: () => { mainMinimized = false; },
+                focus: () => {},
+                setThumbarButtons: () => { thumbarCalls += 1; },
+                webContents: { send: () => {} },
+            };
+            class MockTray {
+                constructor() { this.handlers = {}; trayInstances.push(this); }
+                setToolTip() { tooltipCalls += 1; }
+                setContextMenu() { menuCalls += 1; }
+                on(ev, cb) { this.handlers[ev] = cb; }
+                destroy() {}
+            }
+            class MockMiniWindow {
+                constructor() {
+                    this.destroyed = false;
+                    this.visible = false;
+                    this.handlers = {};
+                    this.webContents = { send: () => {}, on: () => {} };
+                    miniInstances.push(this);
+                }
+                isDestroyed() { return this.destroyed; }
+                isVisible() { return this.visible; }
+                show() { this.visible = true; }
+                focus() {}
+                close() { this.visible = false; this.destroyed = true; if (this.handlers.closed) this.handlers.closed(); }
+                destroy() { this.visible = false; this.destroyed = true; }
+                getBounds() { return { x: 100, y: 100, width: 360, height: 112 }; }
+                removeAllListeners() {}
+                on(ev, cb) { this.handlers[ev] = cb; }
+                once(ev, cb) { this.handlers[ev] = cb; }
+                loadURL() { if (this.handlers['ready-to-show']) this.handlers['ready-to-show'](); }
+            }
+            const ctrl = createTrayAndMiniPlayerController({
+                BrowserWindow: MockMiniWindow,
+                Menu: { buildFromTemplate: (tpl) => tpl },
+                Tray: MockTray,
+                nativeImage,
+                screen: { getAllDisplays: () => [], getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
+                ipcMain: { handle: () => {}, on: () => {} },
+                getMainWindow: () => mockMainWin,
+                getServerPort: () => PORT,
+                getAppIconPath: () => path.join(projectRoot, 'build', 'icon.ico'),
+                getEffectiveLang: () => 'fr',
+                getUserDataPath: () => testUserDataDir,
+                onRequestQuit: () => {},
+                onSettingsChanged: () => {},
+            });
+
+            // 1. hideMainToTray crée le Tray et masque la fenêtre principale
+            const hidOk = ctrl.hideMainToTray();
+            const afterHideMainVisible = mainVisible;
+            const trayCreated = trayInstances.length === 1;
+
+            // 2. showMainWindow restaure la fenêtre principale
+            ctrl.showMainWindow();
+            const afterShowMainVisible = mainVisible;
+
+            // 3. openMiniPlayer affiche le Mini-lecteur ET masque immédiatement la fenêtre principale (strictement exclusif)
+            ctrl.openMiniPlayer();
+            const afterOpenMiniOpen = ctrl.getDiagnostics().isMiniOpen;
+            const afterOpenMainVisible = mainVisible;
+
+            // 4. showMainWindow ferme le Mini-lecteur ET réaffiche la fenêtre principale
+            ctrl.showMainWindow();
+            const afterRestoreMiniOpen = ctrl.getDiagnostics().isMiniOpen;
+            const afterRestoreMainVisible = mainVisible;
+
+            // 5. openMiniPlayer puis closeMiniPlayer (✕) : ferme le Mini-lecteur et laisse l'app en Tray (main reste masquée)
+            ctrl.openMiniPlayer();
+            ctrl.closeMiniPlayer();
+            const afterCloseMiniOpen = ctrl.getDiagnostics().isMiniOpen;
+            const afterCloseMainVisible = mainVisible;
+
+            // 6. Perf timeupdate : 5 avancées de currentTime seules ne doivent déclencher AUCUN appel Win32 Thumbar/Tray
+            ctrl.updatePlaybackState({ title: 'Song A', artist: 'Artist A', isPlaying: true, isRadio: false, currentTime: 10, duration: 200 });
+            const thumbarBefore = thumbarCalls;
+            const menuBefore = menuCalls;
+            const tooltipBefore = tooltipCalls;
+            for (let t = 11; t <= 15; t++) {
+                ctrl.updatePlaybackState({ title: 'Song A', artist: 'Artist A', isPlaying: true, isRadio: false, currentTime: t, duration: 200 });
+            }
+            const noSpuriousUpdates = (thumbarCalls === thumbarBefore && menuCalls === menuBefore && tooltipCalls === tooltipBefore);
+
+            ctrl.destroyAll();
+
+            trayMiniBehaviorCheck = {
+                ok: Boolean(
+                    hidOk && !afterHideMainVisible && trayCreated &&
+                    afterShowMainVisible &&
+                    afterOpenMiniOpen && !afterOpenMainVisible &&
+                    !afterRestoreMiniOpen && afterRestoreMainVisible &&
+                    !afterCloseMiniOpen && !afterCloseMainVisible &&
+                    noSpuriousUpdates
+                ),
+                hidOk, afterHideMainVisible, trayCreated, afterShowMainVisible,
+                afterOpenMiniOpen, afterOpenMainVisible,
+                afterRestoreMiniOpen, afterRestoreMainVisible,
+                afterCloseMiniOpen, afterCloseMainVisible,
+                noSpuriousUpdates,
+                deltas: { thumbar: thumbarCalls - thumbarBefore, menu: menuCalls - menuBefore, tooltip: tooltipCalls - tooltipBefore }
+            };
+        } catch (tmErr) {
+            trayMiniBehaviorCheck = { ok: false, error: tmErr.message };
+        }
+
         const win = new BrowserWindow({
             width: 1280,
             height: 800,
@@ -146,6 +269,12 @@ app.whenReady().then(async () => {
                 preload: path.join(projectRoot, 'preload.js'),
                 nodeIntegration: false,
                 contextIsolation: true
+            }
+        });
+
+        ipcMain.on('minimize-to-tray', (event, opts) => {
+            if (win && !win.isDestroyed()) {
+                win.webContents.executeJavaScript(`window.__TEST_MINIMIZE_IPC_PAYLOAD__ = ${JSON.stringify(opts || {})};`).catch(() => {});
             }
         });
 
@@ -158,7 +287,7 @@ app.whenReady().then(async () => {
         });
 
         await win.loadURL(`http://127.0.0.1:${PORT}/`);
-        await win.webContents.executeJavaScript(`window.__TEST_THUMBAR_CHECK__ = ${JSON.stringify(thumbarCheck)}; window.__TEST_MAIN_ORPHAN_CHECK__ = ${JSON.stringify(mainOrphanCheck)};`);
+        await win.webContents.executeJavaScript(`window.__TEST_THUMBAR_CHECK__ = ${JSON.stringify(thumbarCheck)}; window.__TEST_MAIN_ORPHAN_CHECK__ = ${JSON.stringify(mainOrphanCheck)}; window.__TEST_TRAY_MINI_BEHAVIOR__ = ${JSON.stringify(trayMiniBehaviorCheck)};`);
         // Attendre l'initialisation du DOM et des composants
         const testsDir = path.join(__dirname, 'tests_electron');
         const testFiles = fs.readdirSync(testsDir)

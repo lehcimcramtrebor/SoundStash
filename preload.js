@@ -36,9 +36,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
         ipcRenderer.on('mini-state-update', listener);
         return () => ipcRenderer.removeListener('mini-state-update', listener);
     },
+    onMiniPlayerVisibility: (callback) => {
+        if (typeof callback !== 'function') return () => {};
+        const listener = (event, isOpen) => callback(Boolean(isOpen));
+        ipcRenderer.on('mini-player-visibility', listener);
+        return () => ipcRenderer.removeListener('mini-player-visibility', listener);
+    },
     setDisplayWakeLock: (enable) => ipcRenderer.invoke('set-display-wake-lock', enable),
     minimize: () => ipcRenderer.send('minimize'),
-    minimizeToTray: () => ipcRenderer.send('minimize-to-tray'),
+    minimizeToTray: (skipNotice = false) => ipcRenderer.send('minimize-to-tray', { skipNotice: Boolean(skipNotice) }),
     confirmQuit: () => ipcRenderer.send('confirm-quit'),
     installUpdate: (installerPath) => ipcRenderer.invoke('install-update', installerPath),
     toggleFullscreen: () => ipcRenderer.invoke('toggle-fullscreen'),

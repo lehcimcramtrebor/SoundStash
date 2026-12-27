@@ -8,7 +8,9 @@
 
     const MiniPlayerBridge = {
         _initialized: false,
+        _miniPlayerOpen: false,
         _unsubscribeCmd: null,
+        _unsubscribeVis: null,
         _themeObserver: null,
         _lastPushMs: 0,
         _lastKey: "",
@@ -41,6 +43,15 @@
                 });
             }
 
+            if (window.electronAPI && typeof window.electronAPI.onMiniPlayerVisibility === "function") {
+                this._unsubscribeVis = window.electronAPI.onMiniPlayerVisibility((isOpen) => {
+                    this._miniPlayerOpen = Boolean(isOpen);
+                    if (this._miniPlayerOpen) {
+                        this.pushState(true);
+                    }
+                });
+            }
+
             // Observer les changements de thème Dark/Light pour resynchroniser le Mini-lecteur
             try {
                 this._themeObserver = new MutationObserver(() => {
@@ -58,10 +69,15 @@
                 try { this._unsubscribeCmd(); } catch (e) {}
                 this._unsubscribeCmd = null;
             }
+            if (typeof this._unsubscribeVis === "function") {
+                try { this._unsubscribeVis(); } catch (e) {}
+                this._unsubscribeVis = null;
+            }
             if (this._themeObserver) {
                 try { this._themeObserver.disconnect(); } catch (e) {}
                 this._themeObserver = null;
             }
+            this._miniPlayerOpen = false;
             this._initialized = false;
         },
 
@@ -196,8 +212,15 @@
             const snap = this.buildStateSnapshot();
             const key = `${snap.title}|${snap.artist}|${snap.isPlaying}|${snap.isRadio}|${snap.theme}|${snap.lang}`;
             const now = Date.now();
-            if (!force && key === this._lastKey && (now - this._lastPushMs) < PROGRESS_THROTTLE_MS) {
-                return false;
+            // Perf v8.0 : si le Mini-lecteur est fermé et qu'aucune métadonnée/état n'a changé,
+            // ne rien envoyer en IPC sur les ticks timeupdate (zéro charge compositor / Win32).
+            if (!force && key === this._lastKey) {
+                if (!this._miniPlayerOpen) {
+                    return false;
+                }
+                if ((now - this._lastPushMs) < PROGRESS_THROTTLE_MS) {
+                    return false;
+                }
             }
             this._lastKey = key;
             this._lastPushMs = now;

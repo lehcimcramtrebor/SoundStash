@@ -326,6 +326,7 @@
         },
 
         syncTime(currentTimeSec, forceScroll = false) {
+            if (!this.isOpen && !forceScroll) return this.activeLineIndex;
             const nextIdx = this.findActiveLineIndex(currentTimeSec);
             if (nextIdx === this.activeLineIndex && !forceScroll) return nextIdx;
             this.activeLineIndex = nextIdx;

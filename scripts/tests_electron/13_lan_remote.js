@@ -114,4 +114,64 @@
                 missingFr.length === 0 && missingEn.length === 0 && !hasEmoji,
                 JSON.stringify({ missingFr, missingEn, hasEmoji })
             );
+
+            // 43.6 Mode Ambiance depuis la télécommande LAN — entrée ET sortie (enter / exit) + état ambientActive exact
+            const origAmbient = window.AmbientVisualizer;
+            const origParty2 = window.isPartyLockActive;
+            const origFetch2 = window.fetch;
+            try {
+                let ambCalls = [];
+                window.isPartyLockActive = false;
+                window.AmbientVisualizer = {
+                    isActive: false,
+                    enter() { this.isActive = true; ambCalls.push("enter"); },
+                    exit() { this.isActive = false; ambCalls.push("exit"); }
+                };
+                const postedPayloads = [];
+                window.fetch = async (url, opts) => {
+                    if (String(url).includes("/api/remote/state") && opts && opts.body) {
+                        postedPayloads.push(JSON.parse(opts.body));
+                        return { ok: true, json: async () => ({ ok: true }) };
+                    }
+                    return origFetch2(url, opts);
+                };
+
+                rb.setEnabled(true);
+                rb.setConnectedClients(0);
+                postedPayloads.length = 0;
+
+                // 1er toggle -> entrée Mode Ambiance
+                const rEnter = rb.handleCommand("toggle-ambient");
+                const snapAfterEnter = rb.buildStateSnapshot();
+                // 2e toggle -> sortie Mode Ambiance
+                const rExit = rb.handleCommand("toggle-ambient");
+                const snapAfterExit = rb.buildStateSnapshot();
+
+                // Perf tick : 0 client connecté -> pushState(false) ne poste RIEN
+                const countBeforeIdleTick = postedPayloads.length;
+                rb._lastPushMs = 0;
+                const pushedIdle = rb.pushState(false);
+                const zeroClientNoSpam = (!pushedIdle && postedPayloads.length === countBeforeIdleTick);
+
+                // Perf tick : 1 client connecté -> pushState(false) poste un tick léger (tick_only: true, sans queue/radios)
+                rb.setConnectedClients(1);
+                rb._lastPushMs = 0;
+                postedPayloads.length = 0;
+                const pushedTick = rb.pushState(false);
+                const tickPayload = postedPayloads[0] || null;
+                const lightTickOk = Boolean(pushedTick && tickPayload && tickPayload.tick_only === true && !("queue" in tickPayload) && !("radios" in tickPayload));
+
+                assert(
+                    "Télécommande LAN — Toggle Mode Ambiance bidirectionnel (enter/exit) & ticks légers (0 spam sans client)",
+                    rEnter && rExit && ambCalls.join(",") === "enter,exit" &&
+                    snapAfterEnter.ambientActive === true && snapAfterExit.ambientActive === false &&
+                    zeroClientNoSpam && lightTickOk,
+                    JSON.stringify({ rEnter, rExit, ambCalls, snapEnter: snapAfterEnter.ambientActive, snapExit: snapAfterExit.ambientActive, zeroClientNoSpam, lightTickOk, tickPayload })
+                );
+            } finally {
+                rb.setEnabled(false);
+                window.AmbientVisualizer = origAmbient;
+                window.isPartyLockActive = origParty2;
+                window.fetch = origFetch2;
+            }
         }

@@ -32,7 +32,7 @@ from backend.config import FRONTEND_DIR, config
 from backend.deps import _is_safe_audio_path
 from backend.logger import get_logger
 from backend.qr_svg import generate_qr_svg
-from backend.ws_manager import dispatch_remote_command
+from backend.ws_manager import dispatch_remote_clients_changed, dispatch_remote_command
 
 logger = get_logger(__name__)
 
@@ -120,6 +120,7 @@ class RemoteControlService:
             "lang": "fr",
         }
         self._current_cover_path: Optional[Path] = None
+        self._last_cover_lookup_key: Optional[tuple] = None
 
         # Runtime Uvicorn isolé
         self._server_thread: Optional[threading.Thread] = None
@@ -246,6 +247,7 @@ class RemoteControlService:
             with self._lock:
                 self._ws_clients.clear()
 
+        dispatch_remote_clients_changed(0)
         return revoked
 
     # ------------------------------------------------------------------
@@ -276,10 +278,38 @@ class RemoteControlService:
         if not isinstance(payload, dict):
             return self.get_public_state()
 
-        cover_file = self._resolve_safe_cover_file(
-            payload.get("cover_path"),
-            payload.get("track_path"),
+        # Chemin rapide pour les ticks de progression (zéro I/O disque, zéro copie queue/radios)
+        if payload.get("tick_only"):
+            cur_t = float(payload.get("currentTime") or 0.0)
+            dur = float(payload.get("duration") or 0.0)
+            playing = bool(payload.get("isPlaying", self._state.get("isPlaying", False)))
+            with self._lock:
+                self._state["currentTime"] = cur_t
+                self._state["duration"] = dur
+                self._state["isPlaying"] = playing
+                has_clients = bool(self._ws_clients)
+            if has_clients:
+                self._broadcast_ws_message({
+                    "type": "tick",
+                    "currentTime": cur_t,
+                    "duration": dur,
+                    "isPlaying": playing,
+                })
+            return self.get_public_state()
+
+        cov_key = (
+            str(payload.get("cover_path") or "").strip(),
+            str(payload.get("track_path") or "").strip(),
         )
+        with self._lock:
+            same_cov_key = (cov_key == self._last_cover_lookup_key)
+            cached_cover = self._current_cover_path
+        if same_cov_key:
+            cover_file = cached_cover
+        else:
+            cover_file = self._resolve_safe_cover_file(cov_key[0], cov_key[1])
+            with self._lock:
+                self._last_cover_lookup_key = cov_key
 
         # Assainir la file d'attente résumée (max 40 éléments, aucun chemin disque exposé)
         raw_queue = payload.get("queue") if isinstance(payload.get("queue"), list) else []
@@ -347,7 +377,7 @@ class RemoteControlService:
         with self._lock:
             return dict(self._state)
 
-    def _broadcast_state_to_mobiles(self, snapshot: Dict[str, Any]) -> None:
+    def _broadcast_ws_message(self, msg: Dict[str, Any]) -> None:
         with self._lock:
             loop = self._server_loop
             clients = list(self._ws_clients)
@@ -356,7 +386,6 @@ class RemoteControlService:
 
         async def _send_all() -> None:
             dead: List[WebSocket] = []
-            msg = {"type": "state", "state": snapshot}
             for ws in clients:
                 try:
                     await ws.send_json(msg)
@@ -366,11 +395,16 @@ class RemoteControlService:
                 with self._lock:
                     for ws in dead:
                         self._ws_clients.discard(ws)
+                    remaining = len(self._ws_clients)
+                dispatch_remote_clients_changed(remaining)
 
         try:
             asyncio.run_coroutine_threadsafe(_send_all(), loop)
         except Exception:
             pass
+
+    def _broadcast_state_to_mobiles(self, snapshot: Dict[str, Any]) -> None:
+        self._broadcast_ws_message({"type": "state", "state": snapshot})
 
     def handle_mobile_command(self, cmd: str, payload: Any = None) -> Dict[str, Any]:
         """Valide et relaie une commande mobile vers le PC via ws_manager."""
@@ -485,6 +519,8 @@ class RemoteControlService:
             await websocket.accept()
             with service._lock:
                 service._ws_clients.add(websocket)
+                count_now = len(service._ws_clients)
+            dispatch_remote_clients_changed(count_now)
             try:
                 await websocket.send_json({"type": "state", "state": service.get_public_state()})
                 while True:
@@ -502,6 +538,8 @@ class RemoteControlService:
             finally:
                 with service._lock:
                     service._ws_clients.discard(websocket)
+                    count_after = len(service._ws_clients)
+                dispatch_remote_clients_changed(count_after)
 
         return remote_app
 

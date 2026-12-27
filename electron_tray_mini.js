@@ -139,6 +139,11 @@ function createTrayAndMiniPlayerController(deps) {
 
     let tray = null;
     let miniWindow = null;
+    let lastThumbarSig = '';
+    let lastTrayMenuSig = '';
+    let lastTooltip = '';
+    let thumbarApplyCount = 0;
+    let trayMenuApplyCount = 0;
     let traySettings = {
         minimizeToTray: false,
         lang: 'auto',
@@ -178,26 +183,70 @@ function createTrayAndMiniPlayerController(deps) {
         }
     }
 
-    function showMainWindow() {
+    function notifyMiniVisibility(isOpen) {
         const mw = getMainWindow();
-        if (!mw || mw.isDestroyed()) return;
+        if (mw && !mw.isDestroyed()) {
+            try {
+                mw.webContents.send('mini-player-visibility', Boolean(isOpen));
+            } catch (e) {}
+        }
+    }
+
+    function hideMainWindowSafe() {
+        const mw = getMainWindow();
+        if (mw && !mw.isDestroyed()) {
+            try {
+                if (mw.isVisible()) mw.hide();
+            } catch (e) {}
+        }
+    }
+
+    function _closeMiniWindowInternal() {
+        if (miniWindow && !miniWindow.isDestroyed()) {
+            const winToClose = miniWindow;
+            miniWindow = null;
+            try {
+                saveMiniPosition(winToClose);
+                winToClose.close();
+            } catch (e) {}
+            notifyMiniVisibility(false);
+            return true;
+        }
+        miniWindow = null;
+        return false;
+    }
+
+    function showMainWindow() {
+        // Bascule strictement exclusive : fermer le Mini-lecteur avant de réafficher la fenêtre principale
+        _closeMiniWindowInternal();
+        const mw = getMainWindow();
+        if (!mw || mw.isDestroyed()) return false;
         if (mw.isMinimized()) mw.restore();
         mw.show();
         mw.focus();
         updateTrayMenu();
+        return true;
+    }
+
+    function hideMainToTray() {
+        const activeTray = createTray();
+        if (!activeTray) {
+            return false;
+        }
+        _closeMiniWindowInternal();
+        hideMainWindowSafe();
+        updateTrayMenu();
+        return true;
     }
 
     function toggleMainWindowVisibility() {
         const mw = getMainWindow();
         if (!mw || mw.isDestroyed()) return;
         if (mw.isVisible() && !mw.isMinimized()) {
-            mw.hide();
+            hideMainToTray();
         } else {
-            if (mw.isMinimized()) mw.restore();
-            mw.show();
-            mw.focus();
+            showMainWindow();
         }
-        updateTrayMenu();
     }
 
     function updateThumbarButtons(isPlayingOverride) {
@@ -208,6 +257,10 @@ function createTrayAndMiniPlayerController(deps) {
         const isPlaying = typeof isPlayingOverride === 'boolean' ? isPlayingOverride : Boolean(playbackState.isPlaying);
         const isEn = resolveLang() === 'en';
         const isRadio = Boolean(playbackState.isRadio);
+        const sig = `${isPlaying}|${isRadio}|${isEn ? 'en' : 'fr'}`;
+        if (sig === lastThumbarSig) return;
+        lastThumbarSig = sig;
+        thumbarApplyCount += 1;
 
         try {
             if (isRadio) {
@@ -289,10 +342,20 @@ function createTrayAndMiniPlayerController(deps) {
         const isMainVisible = Boolean(mw && !mw.isDestroyed() && mw.isVisible() && !mw.isMinimized());
         const isMiniOpen = Boolean(miniWindow && !miniWindow.isDestroyed() && miniWindow.isVisible());
 
-        tray.setToolTip(computeTooltip());
+        const tooltip = computeTooltip();
+        if (tooltip !== lastTooltip) {
+            lastTooltip = tooltip;
+            try {
+                tray.setToolTip(tooltip);
+            } catch (e) {}
+        }
 
         const title = String(playbackState.title || '').trim();
         const artist = String(playbackState.artist || '').trim();
+        const menuSig = `${isEn}|${isPlaying}|${isRadio}|${isMainVisible}|${isMiniOpen}|${title}|${artist}`;
+        if (menuSig === lastTrayMenuSig) return;
+        lastTrayMenuSig = menuSig;
+        trayMenuApplyCount += 1;
         const trackHeader = title
             ? (artist ? `${artist} - ${title}` : title)
             : (isEn ? 'SoundStash — Idle' : 'SoundStash — Prêt');
@@ -366,7 +429,10 @@ function createTrayAndMiniPlayerController(deps) {
 
         try {
             tray = new Tray(iconPath);
+            lastTrayMenuSig = '';
+            lastTooltip = '';
             tray.setToolTip('SoundStash');
+            lastTooltip = 'SoundStash';
             tray.on('click', () => showMainWindow());
             tray.on('double-click', () => showMainWindow());
             updateTrayMenu();
@@ -410,16 +476,16 @@ function createTrayAndMiniPlayerController(deps) {
         }
     }
 
-    function saveMiniPosition() {
-        if (!miniWindow || miniWindow.isDestroyed()) return;
+    function saveMiniPosition(targetWin = miniWindow) {
+        if (!targetWin || targetWin.isDestroyed()) return;
         try {
-            const b = miniWindow.getBounds();
+            const b = targetWin.getBounds();
             fs.writeFileSync(miniStateFile, JSON.stringify({ x: b.x, y: b.y }, null, 2), 'utf8');
         } catch (e) {}
     }
 
     function pushStateToMini() {
-        if (miniWindow && !miniWindow.isDestroyed()) {
+        if (miniWindow && !miniWindow.isDestroyed() && miniWindow.isVisible()) {
             try {
                 miniWindow.webContents.send('mini-state-update', {
                     ...playbackState,
@@ -430,9 +496,14 @@ function createTrayAndMiniPlayerController(deps) {
     }
 
     function openMiniPlayer() {
+        // S'assurer que le System Tray est actif avant de masquer la fenêtre principale
+        createTray();
+
         if (miniWindow && !miniWindow.isDestroyed()) {
             miniWindow.show();
             miniWindow.focus();
+            hideMainWindowSafe();
+            notifyMiniVisibility(true);
             pushStateToMini();
             updateTrayMenu();
             return true;
@@ -470,12 +541,15 @@ function createTrayAndMiniPlayerController(deps) {
         let moveTimer = null;
         miniWindow.on('moved', () => {
             clearTimeout(moveTimer);
-            moveTimer = setTimeout(saveMiniPosition, 300);
+            moveTimer = setTimeout(() => saveMiniPosition(miniWindow), 300);
         });
 
         miniWindow.once('ready-to-show', () => {
             if (miniWindow && !miniWindow.isDestroyed()) {
                 miniWindow.show();
+                // Bascule strictement exclusive : masquer la fenêtre principale dès l'affichage du Mini-lecteur
+                hideMainWindowSafe();
+                notifyMiniVisibility(true);
                 pushStateToMini();
                 updateTrayMenu();
             }
@@ -488,6 +562,7 @@ function createTrayAndMiniPlayerController(deps) {
         miniWindow.on('closed', () => {
             clearTimeout(moveTimer);
             miniWindow = null;
+            notifyMiniVisibility(false);
             updateTrayMenu();
         });
 
@@ -499,14 +574,19 @@ function createTrayAndMiniPlayerController(deps) {
     }
 
     function closeMiniPlayer() {
-        if (miniWindow && !miniWindow.isDestroyed()) {
-            saveMiniPosition();
-            miniWindow.close();
-            miniWindow = null;
-            updateTrayMenu();
-            return true;
+        const hadMini = _closeMiniWindowInternal();
+        // Laisser l'application en arrière-plan dans le System Tray ; repli sur la fenêtre principale si le Tray est indisponible
+        const activeTray = createTray();
+        if (!activeTray) {
+            const mw = getMainWindow();
+            if (mw && !mw.isDestroyed()) {
+                if (mw.isMinimized()) mw.restore();
+                mw.show();
+                mw.focus();
+            }
         }
-        return false;
+        updateTrayMenu();
+        return hadMini;
     }
 
     function toggleMiniPlayer() {
@@ -622,6 +702,17 @@ function createTrayAndMiniPlayerController(deps) {
         });
     }
 
+    function getDiagnostics() {
+        return {
+            hasTray: Boolean(tray),
+            isMiniOpen: Boolean(miniWindow && !miniWindow.isDestroyed() && miniWindow.isVisible()),
+            thumbarApplyCount,
+            trayMenuApplyCount,
+            lastThumbarSig,
+            lastTrayMenuSig,
+        };
+    }
+
     return {
         createTray,
         updateTrayMenu,
@@ -631,8 +722,10 @@ function createTrayAndMiniPlayerController(deps) {
         openMiniPlayer,
         closeMiniPlayer,
         showMainWindow,
+        hideMainToTray,
         setTraySettings,
         getTraySettings,
+        getDiagnostics,
         destroyAll,
         registerIpcHandlers,
     };

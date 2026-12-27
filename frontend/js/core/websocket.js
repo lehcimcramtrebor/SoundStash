@@ -407,6 +407,12 @@ function handleWsEvent(data) {
         }
         return;
     }
+    if (data.type === "remote_clients_changed") {
+        if (window.RemoteBridge && typeof window.RemoteBridge.setConnectedClients === "function") {
+            window.RemoteBridge.setConnectedClients(data.connected_clients);
+        }
+        return;
+    }
     if (data.type === "export_progress") {
         window.dispatchEvent(new CustomEvent("ws_export_progress", { detail: data.data }));
         return;

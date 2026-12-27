@@ -10,14 +10,59 @@
 
     const RemoteBridge = {
         enabled: false,
+        connectedClients: 0,
         _lastPushMs: 0,
         _lastKey: "",
+        _ambientObserver: null,
+        _lastObservedAmbient: false,
+
+        _isAmbientActive() {
+            if (window.AmbientVisualizer && window.AmbientVisualizer.isActive) return true;
+            if (document.body && document.body.classList.contains("ambient-mode-active")) return true;
+            const overlay = document.getElementById("ambient-mode-overlay");
+            return Boolean(overlay && overlay.style.display && overlay.style.display !== "none");
+        },
+
+        _syncAmbientObserver() {
+            if (this.enabled && !this._ambientObserver && typeof MutationObserver !== "undefined" && document.body) {
+                this._lastObservedAmbient = this._isAmbientActive();
+                try {
+                    this._ambientObserver = new MutationObserver(() => {
+                        const cur = this._isAmbientActive();
+                        if (cur !== this._lastObservedAmbient) {
+                            this._lastObservedAmbient = cur;
+                            this.pushState(true);
+                        }
+                    });
+                    this._ambientObserver.observe(document.body, {
+                        attributes: true,
+                        attributeFilter: ["class"]
+                    });
+                } catch (e) {}
+            } else if (!this.enabled && this._ambientObserver) {
+                try { this._ambientObserver.disconnect(); } catch (e) {}
+                this._ambientObserver = null;
+            }
+        },
+
+        setConnectedClients(count) {
+            const n = Math.max(0, parseInt(count, 10) || 0);
+            const prev = this.connectedClients;
+            this.connectedClients = n;
+            if (this.enabled && n > 0 && prev === 0) {
+                this.pushState(true);
+            }
+            return this.connectedClients;
+        },
 
         setEnabled(flag) {
             const next = Boolean(flag);
             this.enabled = next;
+            this._syncAmbientObserver();
             if (next) {
                 this.pushState(true);
+            } else {
+                this.connectedClients = 0;
             }
             return this.enabled;
         },
@@ -36,7 +81,7 @@
         buildStateSnapshot() {
             const ap = window.AudioPlayer;
             const lang = (window.I18n && window.I18n.currentLang === "en") ? "en" : "fr";
-            const ambientActive = Boolean(window.AmbientVisualizer && window.AmbientVisualizer.isActive);
+            const ambientActive = this._isAmbientActive();
             const partyLocked = Boolean(window.isPartyLockActive);
 
             if (!ap) {
@@ -160,16 +205,66 @@
             };
         },
 
+        _computeFastStateKey() {
+            const ap = window.AudioPlayer;
+            const lang = (window.I18n && window.I18n.currentLang === "en") ? "en" : "fr";
+            const ambientActive = this._isAmbientActive();
+            const partyLocked = Boolean(window.isPartyLockActive);
+            if (!ap) {
+                return `noap|${ambientActive}|${partyLocked}|${lang}`;
+            }
+            const isRadio = Boolean(ap.isRadioPlaying && ap.currentRadio);
+            const trk = (!isRadio && typeof ap.getEffectiveCurrentTrack === "function")
+                ? ap.getEffectiveCurrentTrack()
+                : ap.currentTrack;
+            const title = isRadio && ap.currentRadio ? (ap.currentRadio.name || "") : ((trk && trk.title) || "");
+            const artist = isRadio && ap.currentRadio ? (ap.currentRadio.sub_label || ap.currentRadio.country || "") : ((trk && trk.artist) || "");
+            const qLen = (Array.isArray(ap.userQueue) ? ap.userQueue.length : 0);
+            const pLen = (Array.isArray(ap.activePlaylist) && ap.activePlaylist.length > 0)
+                ? ap.activePlaylist.length
+                : (Array.isArray(ap.playlist) ? ap.playlist.length : 0);
+            const curIdx = typeof ap.currentIndex === "number" ? ap.currentIndex : -1;
+            const rm = window.RadioManager;
+            const rLen = rm ? ((Array.isArray(rm.favorites) ? rm.favorites.length : 0) + (Array.isArray(rm.stations) ? rm.stations.length : 0)) : 0;
+            return `${title}|${artist}|${Boolean(ap.isPlaying)}|${isRadio}|${ap.volume}|${Boolean(ap.isMuted)}|${ambientActive}|${partyLocked}|${qLen}|${pLen}|${curIdx}|${Boolean(ap.currentTrackIsFromQueue)}|${rLen}|${lang}`;
+        },
+
         pushState(force = false) {
             if (!this.enabled) return false;
-            const snap = this.buildStateSnapshot();
-            const key = `${snap.title}|${snap.artist}|${snap.isPlaying}|${snap.isRadio}|${snap.volume}|${snap.muted}|${snap.ambientActive}|${snap.partyLocked}|${snap.queue.length}`;
+            const key = this._computeFastStateKey();
             const now = Date.now();
-            if (!force && key === this._lastKey && (now - this._lastPushMs) < PUSH_THROTTLE_MS) {
-                return false;
+
+            if (!force && key === this._lastKey) {
+                // Perf v8.0 : si aucun mobile n'est connecté et que seul currentTime avance, 0 requête HTTP.
+                if (this.connectedClients <= 0) {
+                    return false;
+                }
+                if ((now - this._lastPushMs) < PUSH_THROTTLE_MS) {
+                    return false;
+                }
+                // Envoi d'un tick ultra-léger (sans queue/radios/cover I/O)
+                const ap = window.AudioPlayer;
+                const isRadio = Boolean(ap && ap.isRadioPlaying && ap.currentRadio);
+                const curTime = (!isRadio && ap && ap.audio && Number.isFinite(ap.audio.currentTime)) ? ap.audio.currentTime : 0;
+                const dur = (!isRadio && ap && ap.audio && Number.isFinite(ap.audio.duration)) ? ap.audio.duration : 0;
+                this._lastPushMs = now;
+                fetch("/api/remote/state", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        tick_only: true,
+                        currentTime: curTime,
+                        duration: dur,
+                        isPlaying: Boolean(ap && ap.isPlaying)
+                    })
+                }).catch(() => {});
+                return true;
             }
+
+            const snap = this.buildStateSnapshot();
             this._lastKey = key;
             this._lastPushMs = now;
+            this._lastObservedAmbient = Boolean(snap.ambientActive);
 
             fetch("/api/remote/state", {
                 method: "POST",
@@ -291,19 +386,39 @@
                 return false;
             }
             if (cmd === "toggle-ambient") {
-                // Appelle uniquement l'API publique / bouton existant (zone ambient/* intouchée)
-                if (window.AmbientVisualizer && typeof window.AmbientVisualizer.toggle === "function") {
-                    window.AmbientVisualizer.toggle();
-                    this.pushState(true);
-                    return true;
+                // Appelle uniquement l'API publique / boutons existants (zone ambient/* strictement intouchée)
+                const isActive = this._isAmbientActive();
+                let handled = false;
+                if (isActive) {
+                    if (window.AmbientVisualizer && typeof window.AmbientVisualizer.exit === "function") {
+                        window.AmbientVisualizer.exit();
+                        handled = true;
+                    } else {
+                        const exitBtn = document.getElementById("ambient-exit-btn");
+                        if (exitBtn) {
+                            exitBtn.click();
+                            handled = true;
+                        }
+                    }
+                } else {
+                    if (window.AmbientVisualizer && typeof window.AmbientVisualizer.enter === "function") {
+                        window.AmbientVisualizer.enter();
+                        handled = true;
+                    } else if (window.AmbientVisualizer && typeof window.AmbientVisualizer.toggle === "function") {
+                        window.AmbientVisualizer.toggle();
+                        handled = true;
+                    } else {
+                        const ambBtn = document.getElementById("mini-player-ambient-btn");
+                        if (ambBtn) {
+                            ambBtn.click();
+                            handled = true;
+                        }
+                    }
                 }
-                const ambBtn = document.getElementById("mini-player-ambient-btn");
-                if (ambBtn) {
-                    ambBtn.click();
+                if (handled) {
                     this.pushState(true);
-                    return true;
                 }
-                return false;
+                return handled;
             }
             return false;
         }

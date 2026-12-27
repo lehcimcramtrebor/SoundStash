@@ -2758,6 +2758,7 @@ function setupTrayNoticeModal() {
     if (!modal || !confirmBtn) return;
 
     confirmBtn.addEventListener("click", () => {
+        modal.classList.remove("active");
         modal.style.display = "none";
 
         if (window.electronAPI && window.electronAPI.markTrayNoticeSeen) {
@@ -2771,13 +2772,14 @@ function setupTrayNoticeModal() {
         }).catch(() => {});
 
         if (window.electronAPI && window.electronAPI.minimizeToTray) {
-            window.electronAPI.minimizeToTray();
+            window.electronAPI.minimizeToTray(true);
         }
     });
 
     if (window.electronAPI && window.electronAPI.onShowTrayNotice) {
         window.electronAPI.onShowTrayNotice(() => {
             modal.style.display = "flex";
+            requestAnimationFrame(() => modal.classList.add("active"));
         });
     }
 
@@ -2893,7 +2895,7 @@ function setupCloseConfirmModal() {
                         quitBtn.style.marginRight = "0";
                         quitBtn.title = "Arrêter complètement l'application et les serveurs";
                     }
-                    if (quitText) quitText.textContent = "✕ Fermer l'application";
+                    if (quitText) quitText.textContent = "Fermer l'application";
                     if (quitIcon) quitIcon.style.display = "inline";
                 }
             }
@@ -2948,7 +2950,7 @@ function setupCloseConfirmModal() {
         minimizeBtn.addEventListener("click", () => {
             closeModal();
             if (window.electronAPI && window.electronAPI.minimizeToTray) {
-                window.electronAPI.minimizeToTray();
+                window.electronAPI.minimizeToTray(true);
             }
         });
     }
@@ -3228,6 +3230,9 @@ function renderRemoteLanStatusUI(status) {
 
     if (window.RemoteBridge && typeof window.RemoteBridge.setEnabled === "function") {
         window.RemoteBridge.setEnabled(isActive);
+        if (typeof window.RemoteBridge.setConnectedClients === "function") {
+            window.RemoteBridge.setConnectedClients(status.connected_clients || 0);
+        }
     }
 }
 

@@ -24,6 +24,10 @@ app.commandLine.appendSwitch('enable-features', 'CastMediaRouteProvider');
 app.commandLine.appendSwitch('enable-gpu-rasterization');
 app.commandLine.appendSwitch('enable-zero-copy');
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
+// Empêcher Chromium/Windows de brider requestAnimationFrame (Mode Ambiance) lors d'une perte de focus / occlusion
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 // Handler IPC pour accès direct au presse-papiers
 ipcMain.handle('read-clipboard', () => {
@@ -683,22 +687,30 @@ ipcMain.on('minimize', () => {
     }
 });
 
-function hideToTrayWithNotice() {
+function hideToTrayWithNotice(skipNotice = false) {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    // Garantir que l'icône System Tray existe et est visible avant de masquer la fenêtre
+    const activeTray = trayMini.createTray();
+    if (!activeTray) {
+        console.warn('[Electron] System Tray indisponible : maintien de la fenêtre principale visible.');
+        return;
+    }
     const cfg = getAppConfig();
-    if (!cfg.has_seen_tray_notice) {
+    if (!skipNotice && !cfg.has_seen_tray_notice) {
         if (mainWindow.isMinimized()) mainWindow.restore();
         mainWindow.show();
         mainWindow.focus();
         mainWindow.webContents.send('show-tray-notice');
         return;
     }
-    mainWindow.hide();
-    updateTrayMenu();
+    if (skipNotice && !cfg.has_seen_tray_notice) {
+        updateAppConfigField('has_seen_tray_notice', true);
+    }
+    trayMini.hideMainToTray();
 }
 
-ipcMain.on('minimize-to-tray', () => {
-    hideToTrayWithNotice();
+ipcMain.on('minimize-to-tray', (event, opts) => {
+    hideToTrayWithNotice(Boolean(opts && opts.skipNotice));
 });
 
 ipcMain.on('mark-tray-notice-seen', () => {
@@ -954,8 +966,7 @@ function createMainWindow(port) {
         saveWindowState();
 
         if (trayMini.getTraySettings().minimizeToTray) {
-            mainWindow.hide();
-            trayMini.updateTrayMenu();
+            hideToTrayWithNotice(true);
             return;
         }
 
