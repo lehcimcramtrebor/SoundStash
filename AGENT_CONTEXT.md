@@ -1,4 +1,4 @@
-# SoundStash — Index & Contexte Maître pour Agents IA (v8.0.2)
+# SoundStash — Index & Contexte Maître pour Agents IA (v8.1.0)
 
 > **LIRE CE FICHIER EN PREMIER.** Il constitue la carte d'orientation concise (< 250 lignes) du projet.
 > Pour approfondir un sous-système, charger **uniquement** la fiche thématique correspondante dans `docs/`.
@@ -12,7 +12,7 @@
 | [`docs/ARCHITECTURE_BACKEND.md`](docs/ARCHITECTURE_BACKEND.md) | Routes FastAPI, SQLite WAL (`db.py`), LUFS, Paroles, Télécommande LAN, Profils USB v2, Docteur, Backup `.zip`, pipeline Innertube/`yt-dlp`/Kid3. |
 | [`docs/ARCHITECTURE_FRONTEND.md`](docs/ARCHITECTURE_FRONTEND.md) | Structure des 16 CSS, 8 partials HTML et 45 modules JS (`frontend/js/*`), Mini-lecteur, `remote.html` PWA/Jukebox, Atelier flottant 4 onglets, Paramètres 6 rubriques, Manuel v8.0 & Guide de démarrage. |
 | [`docs/AUDIO_ENGINE.md`](docs/AUDIO_ENGINE.md) | `AudioPlayer`, `AudioFader`, LUFS GainNode, `audio_gapless.js`, DSP 10 bandes, `userQueue`, **Mix local**, Radios Web & timeshift 30 min, **Mode Ambiance 5 univers + Cinéma Ambilight**, ponts Electron. |
-| [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md) | Historique détaillé des versions **v7.0.0 → v8.0.2** (à ne lire qu'en cas d'analyse de régression). |
+| [`docs/CHANGELOG_ARCHIVE.md`](docs/CHANGELOG_ARCHIVE.md) | Historique détaillé des versions **v7.0.0 → v8.1.0** (à ne lire qu'en cas d'analyse de régression). |
 | [`docs/CHANGELOG_LEGACY_v1_v6.md`](docs/CHANGELOG_LEGACY_v1_v6.md) | Archive historique antérieure (**v1.0 → v6.2.0**, Phases 1 à 211 & audit initial `§12`). |
 
 ### Protocole de Maintenance du Contexte
@@ -23,12 +23,12 @@
 
 ## 2. Vue d'Ensemble & Stack Technique
 
-**SoundStash** (`v8.0.2`) est une application desktop Windows (Electron + FastAPI Python) dédiée à la recherche, au téléchargement, au taggage haute précision (Kid3-CLI, MusicBrainz, iTunes/Apple Music), à l'écoute audiophile (Lecteur local, normalisation **LUFS**, **Gapless**, **paroles `.lrc`/embarquées**, **Mix local** hors-ligne, Hub Vidéo 16:9, Radios Web avec timeshift 30 min, Mode Ambiance 5 univers + Mode Cinéma Ambilight), au contrôle mobile **LAN opt-in**, à l'intégration Windows native (**Tray**, **Thumbar**, **Mini-lecteur**), à l'**Export USB v2** (profils SQLite + Diff incrémental) et à la maintenance (**Docteur** + **Backup `.zip`**).
+**SoundStash** (`v8.1.0`) est une application desktop Windows (Electron + FastAPI Python) dédiée à la recherche, au téléchargement, au taggage haute précision (Kid3-CLI, MusicBrainz, iTunes/Apple Music), à l'écoute audiophile (Lecteur local, normalisation **LUFS**, **Gapless**, **paroles `.lrc`/embarquées**, **Mix local** hors-ligne, Hub Vidéo 16:9, Radios Web avec timeshift 30 min, Mode Ambiance 5 univers + Mode Cinéma Ambilight), au contrôle mobile **LAN opt-in**, à l'intégration Windows native (**Tray**, **Thumbar**, **Mini-lecteur**), à l'**Export USB v2** (profils SQLite + Diff incrémental) et à la maintenance (**Docteur** + **Backup `.zip`**).
 
 - **Packaging** : Electron (`main.js`, `preload.js`, `electron_tray_mini.js`, `youtube_auth.js`, `electron-builder.json`, `scripts/afterPack.js`).
 - **Backend** : Python 3.13 embarqué (`python_runtime/python.exe`), FastAPI + Uvicorn sur `127.0.0.1:8000` (`backend/app.py` + 11 routeurs `backend/routers/*.py` + package `backend/tagger_pkg/` + SQLite WAL `backend/db.py`).
 - **Outils embarqués (`bin/`)** : `yt-dlp.exe`, `ffmpeg.exe`, `ffprobe.exe`, `kid3/kid3-cli.exe` (priorité absolue via `resolve_tool()`).
-- **Frontend** : HTML/CSS/JS Vanilla modulaire (zéro bundler, compatible `onclick` inline), bilingue FR/EN temps réel (`frontend/locales/fr.json` & `en.json` — **602/602** clés, zéro emoji texte, icônes SVG `frontend/js/core/icons.js`).
+- **Frontend** : HTML/CSS/JS Vanilla modulaire (zéro bundler, compatible `onclick` inline), bilingue FR/EN temps réel (`frontend/locales/fr.json` & `en.json` — **618/618** clés, zéro emoji texte, icônes SVG `frontend/js/core/icons.js`).
 - **Thèmes** : Mode Sombre (défaut) & Mode Clair (`[data-theme="light"]`, bascule `Shift+D`), accent unifié rouge/corail `--accent` et accents dynamiques par univers en Mode Ambiance.
 
 ---
@@ -41,7 +41,7 @@
 4. **Séparation WS `temp_updated` / `library_updated`** : un changement dans `temp_downloads/` ne doit jamais invalider la Collection Maître du Lecteur.
 5. **Intégration transactionnelle & Stockage Portable `.soundstash/`** : copie 2 phases (`.exp_tmp`) sous `suspend_library_watcher()`, playlists/stats/radios dans `<library_dir>/.soundstash/` (`@library/`, `@video/`, `atomic_write_json`).
 6. **Normalisation LUFS, Gapless & Paroles locales** : analyse `ffmpeg` bornée `[-12, +12]` dB avec garde True Peak (`loudness_analyzer.py`), `GainNode` Web Audio dédié, deck secondaire local (`audio_gapless.js`, coupé sur Radio/Vidéo/Crossfade), paroles hors-ligne (`lyrics_service.py` : `.lrc` puis tags embarqués).
-7. **Télécommande LAN Jukebox opt-in & Sécurité** : `remote_enabled: false` par défaut ; mini-serveur FastAPI isolé (`0.0.0.0:8766`), PWA plein écran, Multi-PC (`remote_instance_name`/`id`), PIN Invité (RAM 12 h) vs PIN Propriétaire permanent (PBKDF2-HMAC-SHA256), 7 permissions granulaires (dont téléchargement invité confiné à `library_dir` via tickets jetables), toasts PC temps réel + journal RAM non persistant, routes sensibles absentes du LAN (404), respect strict de `PartyLock`.
+7. **Télécommande LAN Jukebox opt-in & Sécurité** : `remote_enabled: false` par défaut ; mini-serveur FastAPI isolé (`0.0.0.0:8766`), PWA plein écran 4 onglets (dont **En ligne**), Multi-PC (`remote_instance_name`/`id`), PIN Invité (RAM 12 h) vs PIN Propriétaire permanent (PBKDF2-HMAC-SHA256), 8 permissions granulaires (dont `online` et `download`), moteur unifié `PendingRequests` TTL 10 min synchronisé PC/Owner, exports invités isolés dans `temp_guest_exports/` (zéro persistance, cookie `HttpOnly` HMAC, jamais dans `_get_allowed_media_roots()`), Sas PC Propriétaire par `sas_id` opaque, toasts PC temps réel + journal RAM non persistant, routes sensibles absentes du LAN (404), respect strict de `PartyLock`.
 8. **Export USB v2, Docteur & Backup `.zip`** : profils SQLite + diff incrémental avec manifeste `.soundstash_usb_manifest.json` protégeant les fichiers tiers + mode par playlist (`artist_album` conservant le vrai `track_number` vs `playlist_folder`) ; Docteur non destructif avec confinement chemin et quarantaine `.soundstash_quarantine/` ; Backup `.zip` avec anti Zip-Slip, anti zip-bomb, SHA-256, exclusion cookies/secrets/`remote_instance_id` et snapshot `pre_restore_*.zip`.
 9. **Mode Ambiance (ZONE INTOUCHABLE)** : `frontend/css/ambient.css`, `frontend/js/ambient/*`, `frontend/assets/backdrops/*`, `scripts/capture_themes.js` — 5 univers + Mode Cinéma Ambilight, anti-veille stricte, veille GPU ~10 FPS en pause.
 10. **Web Audio API, Radios Web & `PartyLock`** : `MediaElementAudioSourceNode` créé une seule fois ; handlers `/api/radio/*` synchrones ; dans `togglePlayPause()` tester `isRadioPlaying && currentRadio` avant `!this.audio.src` ; toute action destructive/config/export/télécommande/mini-lecteur passe par `PartyLock.requestUnlock(...)`.
@@ -57,7 +57,7 @@ SoundStash/
 ├── electron_tray_mini.js      # System Tray Windows, Thumbar RGBA, Mini-lecteur flottant
 ├── youtube_auth.js            # Auth YouTube via navigateur Chromium système + CDP natif
 ├── electron-builder.json      # Packaging Windows NSIS + Portable (exclusions scripts/docs/*.db*)
-├── package.json               # Version v8.0.2, scripts npm & dépendances Electron
+├── package.json               # Version v8.1.0, scripts npm & dépendances Electron
 ├── bin/                       # yt-dlp.exe, ffmpeg.exe, ffprobe.exe, kid3/kid3-cli.exe
 ├── build/                     # icon.ico, icon.png
 ├── docs/                      # ARCHITECTURE_BACKEND.md, ARCHITECTURE_FRONTEND.md, AUDIO_ENGINE.md,
@@ -81,7 +81,7 @@ SoundStash/
 │   ├── css/                   # 16 feuilles CSS (incl. lyrics.css, mini_player.css)
 │   ├── js/                    # 45 modules JS (incl. audio_gapless, lyrics_viewer,
 │   │                          # mini_player*, remote_bridge, usb_profiles_ui, doctor_and_backup_ui)
-│   ├── locales/               # fr.json & en.json (602/602 clés paritaires, 0 emoji)
+│   ├── locales/               # fr.json & en.json (618/618 clés paritaires, 0 emoji)
 │   └── assets/backdrops/      # 10 fonds WebP (5 univers × dark/light)
 └── scripts/                   # audit_codebase.py, afterPack.js & suites de tests (voir §5)
 ```
@@ -92,8 +92,8 @@ SoundStash/
 
 | Commande | Portée |
 | :--- | :--- |
-| `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=8.0.2`, parité i18n, verrous imbriqués, déréférencements DOM. |
-| `npx electron scripts/test_core_modules.js` | Suite E2E Electron (`scripts/tests_electron/00_setup_helpers.js` à `18_editor_tags_persistence.js` + `99_teardown_report.js`, **411 assertions**, 0 erreur console, bac à sable isolé + géométrie responsive 760–2560 px). |
+| `.\python_runtime\python.exe scripts\audit_codebase.py` | Audit statique global : cache-busters `?v=8.1.0`, parité i18n, verrous imbriqués, déréférencements DOM. |
+| `npx electron scripts/test_core_modules.js` | Suite E2E Electron (`scripts/tests_electron/00_setup_helpers.js` à `18_editor_tags_persistence.js` + `99_teardown_report.js`, **414 assertions**, 0 erreur console, bac à sable isolé + géométrie responsive 760–2560 px). |
 | `npx electron scripts/test_usb_export_e2e.js` | Test E2E Electron dédié à l'onglet Export USB / Externe (détection clés, 2 passes incrémentales, dark/light). |
 | `python scripts/test_sqlite_index.py` | SQLite WAL, schema v1, upsert/recherche, préservation v8, quarantaine `.corrupt.bak`, multi-threads, fermeture Windows. |
 | `python scripts/test_loudness_analyzer.py` | Parsing `loudnorm`, gain dB + True Peak, bornes `[-12, +12]`, persistance SQLite, arrêt worker. |
@@ -114,4 +114,4 @@ SoundStash/
 
 | `python scripts/test_complete_matrix.py` | Matrice d'intégration transversale complète backend/API. |
 
-> **Règle de validation** : avant tout commit, vérifier `node -c` / `py_compile`, `audit_codebase.py` (`exit 0`), les tests Python ciblés (**17 suites**) et la suite Electron (**411/411 PASS**, 0 erreur console, 0 pollution des données utilisateur).
+> **Règle de validation** : avant tout commit, vérifier `node -c` / `py_compile`, `audit_codebase.py` (`exit 0`), les tests Python ciblés (**17 suites**) et la suite Electron (**414/414 PASS**, 0 erreur console, 0 pollution des données utilisateur).

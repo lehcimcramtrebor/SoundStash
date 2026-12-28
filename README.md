@@ -1,16 +1,25 @@
-# 🎵 SoundStash v8.0.2
+# 🎵 SoundStash v8.1.0
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
 [![Electron](https://img.shields.io/badge/Electron-33.2.1-47848F.svg)](https://www.electronjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![Python](https://python.org/)](https://python.org/)
-[![Tests](https://img.shields.io/badge/Tests-411%2F411%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-414%2F414%20passed-brightgreen.svg)]()
 [![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20LUFS%20%7C%20Gapless%20%7C%2010--Band%20EQ-orange.svg)]()
 
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v8.1.0
+
+- **Télécommande LAN — Onglet « En ligne » & Écoute silencieuse PC** : 4e onglet mobile **En ligne** permettant de rechercher des titres/albums en arrière-plan (sans ouvrir l'Atelier ni interrompre le Mode Ambiance sur le PC), de pré-écouter ou mettre en file silencieusement sur le PC avec proxy sécurisé de jaquettes (`ytimg.com` / `googleusercontent.com` / `ggpht.com`), et filtrage strict par rôle (audio uniquement pour les invités, albums/pistes/clips vidéo pour le Propriétaire).
+- **Moteur d'Autorisations Admin Unifié (TTL 10 min) & 8e permission `"online"`** : Demandes de lecture instantanée (`play_now`, local/en ligne) et de téléchargement invité « à emporter » (`guest_download`, local/en ligne) synchronisées en temps réel entre la bannière PC repliable en pastille (12 s, au-dessus du Mode Ambiance), les Paramètres et la Remote Admin mobile (résolution atomique premier-gagnant, anti-spam `409`, annulation par l'invité).
+- **Téléchargements Invités « À emporter » 100 % Isolés (Zéro Persistance)** : Pipeline isolé dans `temp_guest_exports/<job_id>/` (jamais dans `temp_downloads` ni SQLite, plafond disque 1 Go, packaging fichier ou `.zip` `ZIP_STORED` compatible Safari iOS/Android), tickets jetables strictement liés à la session par cookie `HttpOnly` HMAC-SHA256, et triple purge automatique (démarrage, arrêt UX et arrêt rapide Electron après checkpoint SQLite WAL).
+- **Pilotage Sas PC Propriétaire depuis le smartphone** : Envoi d'albums/pistes/clips vers le vrai Sas (`temp_downloads`), suivi de file en direct, fiche mobile d'édition rapide des métadonnées (`Album`, `Artiste`, `Année`, `Genre`, `Type`, détection `409 FILE_LOCKED`), intégration dans Ma Collection ou suppression sécurisée par `sas_id` opaque (**618/618** clés FR/EN, **23/23** tests Remote LAN, **414/414** tests Electron PASS).
 
 ---
 

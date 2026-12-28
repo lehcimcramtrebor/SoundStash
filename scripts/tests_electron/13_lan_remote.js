@@ -75,7 +75,7 @@
             }
 
             // 43.4 Interface mobile remote.html autonome : 0 emoji, 0 CDN/Google Fonts externe
-            const remoteHtmlRes = await fetch("/static/remote.html?v=8.0.2");
+            const remoteHtmlRes = await fetch("/static/remote.html?v=8.1.0");
             const remoteHtmlText = remoteHtmlRes.ok ? await remoteHtmlRes.text() : "";
             const noExternalCdn = !/https?:\/\/(?:fonts\.googleapis|cdn\.|unpkg\.com|cdnjs\.)/i.test(remoteHtmlText);
             assert(
@@ -1545,5 +1545,49 @@
                 "Télécommande LAN — Écoute silencieuse en ligne (play/queue track & album, zéro bascule UI PC, prefetch & cover_remote_url)",
                 playOnlineTrackOk && queueOnlineTrackOk && playOnlineAlbumOk && queueOnlineAlbumOk && noForbiddenCallsOk && coverRemoteUrlOk,
                 JSON.stringify({ playOnlineTrackOk, queueOnlineTrackOk, playOnlineAlbumOk, queueOnlineAlbumOk, noForbiddenCallsOk, coverRemoteUrlOk, forbiddenCalls })
+            );
+        }
+
+        // 4.3.17 Lot 4 v8.1.0 — remote.html : 4 onglets (.bottom-nav), #pane-online, filtrage invité vs Owner, Sas PC & 0 emoji
+        {
+            const remoteHtmlRes4 = await fetch("/static/remote.html?v=8.1.0");
+            const rHtml4 = remoteHtmlRes4.ok ? await remoteHtmlRes4.text() : "";
+            const emojiRe4 = /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u;
+
+            const fourTabsOk = Boolean(
+                rHtml4.includes("grid-template-columns: repeat(4, 1fr)") &&
+                rHtml4.includes('data-tab="player"') &&
+                rHtml4.includes('data-tab="library"') &&
+                rHtml4.includes('data-tab="online"') &&
+                rHtml4.includes('data-tab="radios"')
+            );
+            const onlinePaneOk = Boolean(
+                rHtml4.includes('id="pane-online"') &&
+                rHtml4.includes('id="online-search-input"') &&
+                rHtml4.includes('id="online-filter-videos"') &&
+                rHtml4.includes('class="online-filter-btn owner-only"') &&
+                rHtml4.includes('id="online-pending-card"') &&
+                rHtml4.includes("/api/online/search") &&
+                rHtml4.includes("/api/online/album") &&
+                rHtml4.includes("/api/online/queue") &&
+                rHtml4.includes("/api/online/play-now") &&
+                rHtml4.includes("/api/online/download")
+            );
+            const ownerSasUiOk = Boolean(
+                rHtml4.includes('id="online-owner-subtabs"') &&
+                rHtml4.includes('id="online-sas-view"') &&
+                rHtml4.includes('id="owner-sas-edit-modal"') &&
+                rHtml4.includes('id="btn-sas-save-tags"') &&
+                rHtml4.includes('id="btn-sas-integrate"') &&
+                rHtml4.includes('id="btn-sas-delete"') &&
+                rHtml4.includes("/api/owner/online/download") &&
+                rHtml4.includes("/api/owner/sas")
+            );
+            const noEmoji4 = !emojiRe4.test(rHtml4);
+
+            assert(
+                "Télécommande LAN v8.1.0 — remote.html 4 onglets, #pane-online (filtrage invité vs Owner), Sas PC Propriétaire & 0 emoji",
+                fourTabsOk && onlinePaneOk && ownerSasUiOk && noEmoji4,
+                JSON.stringify({ fourTabsOk, onlinePaneOk, ownerSasUiOk, noEmoji4 })
             );
         }

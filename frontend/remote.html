@@ -467,7 +467,7 @@
             cursor: pointer;
         }
 
-        /* Barre d'onglets basse permanente (safe-area / overscan, 3 onglets) */
+        /* Barre d'onglets basse permanente (safe-area / overscan, 4 onglets) */
         .bottom-nav {
             position: fixed;
             bottom: 0;
@@ -475,12 +475,13 @@
             right: 0;
             z-index: 40;
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(4, 1fr);
             background: var(--card);
             border-top: 1px solid var(--border);
             padding: 4px env(safe-area-inset-right, 0px) calc(10px + env(safe-area-inset-bottom, 0px)) env(safe-area-inset-left, 0px);
         }
         .nav-tab {
+            position: relative;
             min-height: 56px;
             border: none;
             background: transparent;
@@ -490,11 +491,29 @@
             align-items: center;
             justify-content: center;
             gap: 4px;
-            font-size: 0.72rem;
+            font-size: 0.7rem;
             font-weight: 600;
             cursor: pointer;
         }
         .nav-tab.active { color: var(--accent); }
+        .nav-tab.disabled, .nav-tab:disabled { opacity: 0.35; pointer-events: none; }
+        .nav-tab-badge {
+            position: absolute;
+            top: 6px;
+            right: calc(50% - 22px);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            min-width: 16px;
+            height: 16px;
+            padding: 0 4px;
+            border-radius: 999px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.64rem;
+            font-weight: 800;
+        }
+        .nav-tab-badge.visible { display: inline-flex; }
         .owner-badge, .guest-badge {
             display: none;
             align-items: center;
@@ -1115,6 +1134,318 @@
             font-size: 0.84rem;
         }
         .lib-breadcrumb.visible { display: flex; }
+
+        /* Onglet En ligne & Sas PC Propriétaire */
+        .online-owner-subtabs {
+            display: none;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 6px;
+        }
+        .online-owner-subtabs.visible { display: grid; }
+        .online-subtab-btn {
+            min-height: 38px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--muted);
+            font-size: 0.82rem;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            cursor: pointer;
+        }
+        .online-subtab-btn.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: #ffffff;
+        }
+        .online-sas-pill {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            min-width: 18px;
+            height: 18px;
+            padding: 0 5px;
+            border-radius: 999px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.68rem;
+            font-weight: 800;
+        }
+        .online-sas-pill.visible { display: inline-flex; }
+        .online-pending-card {
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            padding: 11px 12px;
+            border-radius: 12px;
+            background: rgba(255, 42, 75, 0.12);
+            border: 1px solid rgba(255, 42, 75, 0.45);
+        }
+        .online-pending-card.visible { display: flex; }
+        .online-pending-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .online-pending-title {
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: #fda4af;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .online-pending-sub {
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--text);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .online-pending-bottom {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .online-dl-fmt-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 10px;
+            border-radius: 10px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            font-size: 0.76rem;
+            color: var(--muted);
+        }
+        .online-search-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .online-search-input-wrap {
+            position: relative;
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+        }
+        .online-search-go {
+            min-height: 44px;
+            padding: 0 13px;
+            border-radius: 12px;
+            border: 1px solid var(--accent);
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .online-filter-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .online-filter-btn {
+            flex: 1;
+            min-width: 68px;
+            min-height: 36px;
+            padding: 0 8px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--muted);
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .online-filter-btn.active {
+            border-color: var(--accent);
+            background: var(--accent-soft);
+            color: #ffffff;
+        }
+        .online-filter-btn.owner-only { display: none; }
+        .online-filter-btn.owner-only.visible { display: inline-flex; align-items: center; justify-content: center; }
+        .online-type-badge {
+            display: inline-flex;
+            align-items: center;
+            margin-left: 6px;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 0.64rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            background: rgba(148, 163, 184, 0.16);
+            color: #cbd5e1;
+            vertical-align: middle;
+        }
+        .online-type-badge.is-album { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+        .online-type-badge.is-video { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
+        .online-album-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .online-album-act-btn {
+            min-height: 34px;
+            padding: 0 10px;
+            border-radius: 9px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 0.75rem;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+        }
+        .online-album-act-btn.primary {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: #ffffff;
+        }
+        .online-album-act-btn:disabled { opacity: 0.4; pointer-events: none; }
+        .sas-view-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .sas-section-title {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .sas-task-card {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: var(--card);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+        }
+        .sas-status-pill {
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 0.68rem;
+            font-weight: 700;
+            background: rgba(56, 189, 248, 0.16);
+            color: #7dd3fc;
+            flex-shrink: 0;
+        }
+        .sas-edit-form {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .sas-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .sas-field label {
+            font-size: 0.74rem;
+            font-weight: 700;
+            color: var(--muted);
+        }
+        .sas-field input, .sas-field select {
+            height: 40px;
+            padding: 0 10px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--text);
+            font-size: 0.88rem;
+            outline: none;
+        }
+        .sas-field input:focus, .sas-field select:focus { border-color: var(--accent); }
+        .sas-field-row2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .sas-edit-error {
+            display: none;
+            padding: 8px 10px;
+            border-radius: 9px;
+            background: rgba(244, 63, 94, 0.16);
+            border: 1px solid rgba(244, 63, 94, 0.45);
+            color: #fda4af;
+            font-size: 0.78rem;
+            font-weight: 600;
+        }
+        .sas-edit-error.visible { display: block; }
+        .sas-edit-tracks {
+            max-height: 150px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 6px;
+            border-radius: 10px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+            font-size: 0.78rem;
+        }
+        .sas-edit-track-line {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 3px 4px;
+            color: var(--text);
+        }
+        .sas-edit-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .sas-edit-btn {
+            min-height: 40px;
+            padding: 0 10px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            color: var(--text);
+            font-size: 0.8rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .sas-edit-btn.primary {
+            border-color: var(--accent);
+            background: var(--accent);
+            color: #ffffff;
+        }
+        .sas-edit-btn.integrate {
+            border-color: rgba(34, 197, 94, 0.55);
+            background: rgba(34, 197, 94, 0.2);
+            color: #4ade80;
+            grid-column: span 2;
+        }
+        .sas-edit-btn.danger {
+            border-color: rgba(244, 63, 94, 0.45);
+            background: rgba(244, 63, 94, 0.14);
+            color: #fda4af;
+        }
+        .sas-edit-btn:disabled { opacity: 0.45; pointer-events: none; }
         .lib-back-btn {
             min-height: 32px;
             padding: 4px 10px;
@@ -1744,6 +2075,101 @@
             </div>
         </section>
 
+        <!-- ONGLET EN LIGNE (RECHERCHE SILENCIEUSE, ÉCOUTE PC, EXPORT INVITÉ & SAS PROPRIÉTAIRE) -->
+        <section id="pane-online" class="tab-pane">
+            <div class="lib-wrap">
+                <!-- Sous-onglets Propriétaire uniquement : Recherche / Sas PC -->
+                <div id="online-owner-subtabs" class="online-owner-subtabs">
+                    <button type="button" id="online-subtab-search" class="online-subtab-btn active" data-onlview="search">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <span id="online-subtab-search-label">Recherche</span>
+                    </button>
+                    <button type="button" id="online-subtab-sas" class="online-subtab-btn" data-onlview="sas">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                        <span id="online-subtab-sas-label">Sas PC</span>
+                        <span id="online-sas-count" class="online-sas-pill">0</span>
+                    </button>
+                </div>
+
+                <!-- Carte demande invité en attente de validation Admin (10 min + Annuler) -->
+                <div id="online-pending-card" class="online-pending-card" role="status" aria-live="polite">
+                    <div class="online-pending-top">
+                        <span class="online-pending-title">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                            <span id="online-pending-label">En attente de validation Admin…</span>
+                        </span>
+                        <span id="online-pending-cd" class="owner-req-cd">10:00</span>
+                    </div>
+                    <div id="online-pending-sub" class="online-pending-sub"></div>
+                    <div class="online-pending-bottom">
+                        <span id="online-pending-hint" style="font-size:0.72rem;color:var(--muted);">Validation sur PC ou Remote Admin</span>
+                        <button type="button" id="btn-online-pending-cancel" class="dl-cancel-btn">Annuler</button>
+                    </div>
+                </div>
+
+                <!-- VUE RECHERCHE EN LIGNE -->
+                <div id="online-search-view" class="list-wrap">
+                    <div class="online-search-row">
+                        <div class="online-search-input-wrap">
+                            <span class="lib-search-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                            </span>
+                            <input id="online-search-input" class="lib-search-input" type="search" placeholder="Rechercher en ligne (artiste, album, titre)..." aria-label="Rechercher en ligne">
+                            <button id="online-search-clear" class="lib-search-clear" type="button" aria-label="Effacer">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                            </button>
+                        </div>
+                        <button id="online-search-go" class="online-search-go" type="button" aria-label="Rechercher">
+                            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        </button>
+                    </div>
+
+                    <div id="online-filter-row" class="online-filter-row">
+                        <button type="button" class="online-filter-btn active" data-onltype="all" id="online-filter-all">Tout</button>
+                        <button type="button" class="online-filter-btn" data-onltype="albums" id="online-filter-albums">Albums</button>
+                        <button type="button" class="online-filter-btn" data-onltype="songs" id="online-filter-songs">Pistes</button>
+                        <button type="button" class="online-filter-btn owner-only" data-onltype="videos" id="online-filter-videos">Clips vidéo</button>
+                    </div>
+
+                    <div class="online-dl-fmt-bar">
+                        <span id="online-dl-fmt-label">Format export mobile :</span>
+                        <div class="lib-dl-format-seg" role="group" aria-label="Format">
+                            <button type="button" id="btn-onl-fmt-original" class="lib-dl-fmt-btn active" data-onlfmt="original">Original</button>
+                            <button type="button" id="btn-onl-fmt-mp3" class="lib-dl-fmt-btn" data-onlfmt="mp3">MP3 320k</button>
+                        </div>
+                    </div>
+
+                    <!-- Fil d'Ariane + actions globales album en ligne -->
+                    <div id="online-album-crumb" class="lib-breadcrumb" style="flex-direction:column;align-items:stretch;gap:8px;">
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <button type="button" id="online-album-back" class="lib-back-btn">
+                                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                                <span id="online-album-back-label">Retour</span>
+                            </button>
+                            <span id="online-album-title" class="lib-crumb-title"></span>
+                        </div>
+                        <div id="online-album-actions" class="online-album-actions"></div>
+                    </div>
+
+                    <div id="online-results-list" class="list-wrap"></div>
+                    <button type="button" id="online-load-more" class="lib-load-more">Charger plus</button>
+                </div>
+
+                <!-- VUE SAS PC (STRICTEMENT PROPRIÉTAIRE UNIQUEMENT) -->
+                <div id="online-sas-view" class="list-wrap" style="display:none;">
+                    <div class="sas-view-hdr">
+                        <span id="owner-sas-heading" class="sas-section-title">Sas PC (temp_downloads)</span>
+                        <button type="button" id="btn-sas-refresh" class="online-album-act-btn">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                            <span id="btn-sas-refresh-label">Actualiser</span>
+                        </button>
+                    </div>
+                    <div id="owner-sas-tasks" class="list-wrap"></div>
+                    <div id="owner-sas-albums" class="list-wrap"></div>
+                </div>
+            </div>
+        </section>
+
         <!-- CARTE PROGRESSION & ENREGISTREMENT TÉLÉCHARGEMENT (COMPATIBLE SAFARI iOS) -->
         <div id="dl-progress-card" class="dl-progress-card" role="status" aria-live="polite">
             <div class="dl-card-top">
@@ -1805,6 +2231,58 @@
             </div>
         </div>
 
+        <!-- FICHE D'ÉDITION RAPIDE SAS PC (PROPRIÉTAIRE UNIQUEMENT) -->
+        <div id="owner-sas-edit-modal" class="owner-drawer-backdrop" role="dialog" aria-modal="true">
+            <div class="owner-drawer">
+                <div class="owner-drawer-hdr">
+                    <div class="owner-drawer-title-wrap">
+                        <span id="sas-edit-title" class="owner-drawer-title">Édition rapide Sas</span>
+                        <span id="sas-edit-subtitle" class="owner-drawer-instance"></span>
+                    </div>
+                    <button type="button" id="sas-edit-close" class="microbar-btn" aria-label="Fermer">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+                <div id="sas-edit-error" class="sas-edit-error" role="alert"></div>
+                <div class="sas-edit-form">
+                    <div class="sas-field">
+                        <label for="sas-edit-album" id="sas-lbl-album">Album</label>
+                        <input type="text" id="sas-edit-album" autocomplete="off">
+                    </div>
+                    <div class="sas-field">
+                        <label for="sas-edit-artist" id="sas-lbl-artist">Artiste</label>
+                        <input type="text" id="sas-edit-artist" autocomplete="off">
+                    </div>
+                    <div class="sas-field-row2">
+                        <div class="sas-field">
+                            <label for="sas-edit-year" id="sas-lbl-year">Année</label>
+                            <input type="text" id="sas-edit-year" inputmode="numeric" maxlength="10" autocomplete="off">
+                        </div>
+                        <div class="sas-field">
+                            <label for="sas-edit-type" id="sas-lbl-type">Type</label>
+                            <select id="sas-edit-type">
+                                <option value="auto">Auto</option>
+                                <option value="album">Album</option>
+                                <option value="single">Single</option>
+                                <option value="compilation">Compilation</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="sas-field">
+                        <label for="sas-edit-genre" id="sas-lbl-genre">Genre</label>
+                        <input type="text" id="sas-edit-genre" autocomplete="off">
+                    </div>
+                    <div id="sas-edit-tracks" class="sas-edit-tracks"></div>
+                    <div class="sas-edit-actions">
+                        <button type="button" id="btn-sas-save-tags" class="sas-edit-btn primary">Enregistrer les tags</button>
+                        <button type="button" id="btn-sas-keep" class="sas-edit-btn">Laisser dans le Sas</button>
+                        <button type="button" id="btn-sas-integrate" class="sas-edit-btn integrate">Intégrer dans Ma Collection</button>
+                        <button type="button" id="btn-sas-delete" class="sas-edit-btn danger" style="grid-column:span 2;">Supprimer du Sas</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <nav class="bottom-nav" aria-label="Navigation">
             <button class="nav-tab active" data-tab="player" type="button">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
@@ -1813,6 +2291,11 @@
             <button class="nav-tab" data-tab="library" type="button">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
                 <span id="nav-label-library">Bibliothèque</span>
+            </button>
+            <button class="nav-tab" id="nav-tab-online" data-tab="online" type="button">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                <span id="nav-label-online">En ligne</span>
+                <span id="nav-online-sas-badge" class="nav-tab-badge">0</span>
             </button>
             <button class="nav-tab" data-tab="radios" type="button">
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><circle cx="12" cy="19" r="1.2"/></svg>
@@ -2136,11 +2619,46 @@
                     dlSaveLink.setAttribute("href", "#");
                 }
                 if (cancelOnServer && jobToCancel && jobToCancel.job_id && jobToCancel.status === "preparing" && token) {
-                    fetch("/api/library/download/cancel/" + encodeURIComponent(jobToCancel.job_id), {
+                    const cancelUrl = jobToCancel.isOnlineGuestExport
+                        ? ("/api/online/download/" + encodeURIComponent(jobToCancel.job_id) + "/cancel")
+                        : ("/api/library/download/cancel/" + encodeURIComponent(jobToCancel.job_id));
+                    fetch(cancelUrl, {
                         method: "POST",
                         headers: { "Authorization": "Bearer " + token }
                     }).catch(function () {});
                 }
+            }
+
+            function attachDownloadJobCard(jobId, label, fmt, isOnlineGuestExport) {
+                const isEn = isEnLang();
+                closeDownloadCard(false);
+                activeDownloadJob = {
+                    job_id: jobId,
+                    status: "preparing",
+                    label: label || (isEn ? "Download" : "Téléchargement"),
+                    format: fmt || "original",
+                    isOnlineGuestExport: Boolean(isOnlineGuestExport)
+                };
+                if (dlProgressCard) dlProgressCard.classList.add("visible");
+                if (dlCardTitle) dlCardTitle.textContent = activeDownloadJob.label;
+                if (dlCardSub) {
+                    dlCardSub.textContent = isOnlineGuestExport
+                        ? (isEn ? "Queued on host PC..." : "En file sur le PC hôte…")
+                        : (fmt === "mp3"
+                            ? (isEn ? "Encoding..." : "Encodage…")
+                            : (isEn ? "Packaging..." : "Préparation…"));
+                }
+                if (dlBarTrack) dlBarTrack.style.display = "block";
+                if (dlBarFill) dlBarFill.style.width = "6%";
+                if (dlSaveLink) dlSaveLink.classList.remove("visible");
+                if (dlBtnCancel) {
+                    dlBtnCancel.textContent = isEn ? "Cancel" : "Annuler";
+                    dlBtnCancel.style.display = "inline-flex";
+                }
+                downloadPollTimer = setInterval(function () {
+                    pollDownloadJobStatus(jobId);
+                }, 700);
+                pollDownloadJobStatus(jobId);
             }
 
             function updateDownloadModeUI(reloadLibIfNeeded) {
@@ -2148,9 +2666,11 @@
                 const canDownload = hasPerm("download");
                 if (!canDownload && downloadModeActive) {
                     downloadModeActive = false;
-                    closeDownloadCard(true);
+                    if (activeDownloadJob && !activeDownloadJob.isOnlineGuestExport) {
+                        closeDownloadCard(true);
+                    }
                 }
-                if (!canDownload && activeDownloadJob) {
+                if (!canDownload && activeDownloadJob && !activeDownloadJob.isOnlineGuestExport) {
                     closeDownloadCard(false);
                 }
                 if (!downloadTranscodeAvailable && downloadFormat === "mp3") {
@@ -2290,12 +2810,28 @@
                     const tot = Math.max(1, Number(st.total || 1));
 
                     if (st.status === "preparing") {
-                        const pct = Math.max(6, Math.min(98, Math.round((prog / tot) * 100)));
+                        const rawPct = typeof st.percent === "number" && Number.isFinite(st.percent)
+                            ? Math.round(st.percent)
+                            : Math.round((prog / tot) * 100);
+                        const pct = Math.max(6, Math.min(98, rawPct));
                         if (dlBarFill) dlBarFill.style.width = pct + "%";
                         if (dlCardSub) {
-                            dlCardSub.textContent = st.format === "mp3"
-                                ? (isEn ? "Encoding " + prog + " / " + tot + "..." : "Encodage " + prog + " / " + tot + "…")
-                                : (isEn ? "Packaging " + prog + " / " + tot + "..." : "Préparation " + prog + " / " + tot + "…");
+                            const stg = String(st.stage || "").toLowerCase();
+                            if (activeDownloadJob && activeDownloadJob.isOnlineGuestExport) {
+                                if (stg === "queued") {
+                                    dlCardSub.textContent = isEn ? "Queued on host PC..." : "En file sur le PC hôte…";
+                                } else if (stg === "tagging") {
+                                    dlCardSub.textContent = isEn ? "Auto-tagging tracks..." : "Auto-tag des pistes…";
+                                } else if (stg === "packaging") {
+                                    dlCardSub.textContent = isEn ? ("Packaging " + prog + " / " + tot + "...") : ("Empaquetage " + prog + " / " + tot + "…");
+                                } else {
+                                    dlCardSub.textContent = (isEn ? "Downloading (" : "Téléchargement (") + pct + "%)…";
+                                }
+                            } else {
+                                dlCardSub.textContent = st.format === "mp3"
+                                    ? (isEn ? "Encoding " + prog + " / " + tot + "..." : "Encodage " + prog + " / " + tot + "…")
+                                    : (isEn ? "Packaging " + prog + " / " + tot + "..." : "Préparation " + prog + " / " + tot + "…");
+                            }
                         }
                         return;
                     }
@@ -2314,7 +2850,7 @@
                         if (dlSaveLink && dlSaveLinkLabel) {
                             dlSaveLink.setAttribute("href", st.download_url);
                             dlSaveLink.setAttribute("download", st.filename || "");
-                            dlSaveLinkLabel.textContent = (isEn ? "Save file" : "Enregistrer le fichier") + (sz ? " (" + sz + ")" : "");
+                            dlSaveLinkLabel.textContent = (isEn ? "Download now" : "Télécharger maintenant") + (sz ? " (" + sz + ")" : "");
                             dlSaveLink.classList.add("visible");
                         }
                         if (dlBtnCancel) {
@@ -2374,6 +2910,7 @@
                     }
                 }
                 applyInstanceInfo(instanceName, instanceId);
+                if (typeof syncOnlineTabRoleUI === "function") syncOnlineTabRoleUI();
             }
 
             function formatCountdownMMSS(remSec) {
@@ -2779,6 +3316,8 @@
                 renderOwnerRequestBanner();
                 downloadModeActive = false;
                 closeDownloadCard(false);
+                if (typeof setGuestPendingRequest === "function") setGuestPendingRequest(null);
+                if (typeof stopSasPolling === "function") stopSasPolling();
                 libState.loadedOnce = false;
                 updateRoleUI();
                 clearAllStoredTokens();
@@ -2964,6 +3503,7 @@
                             setClientPermissions(msg.permissions);
                             if (currentState) renderState(currentState);
                             applyLibraryQueuePermission();
+                            if (typeof syncOnlineTabRoleUI === "function") syncOnlineTabRoleUI();
                             const nextDl = Boolean(clientPermissions.download);
                             updateDownloadModeUI(prevDl !== nextDl);
                             showMobileToast(isEnLang() ? "Your permissions were updated by the host." : "Vos permissions ont été mises à jour par l'hôte.");
@@ -3009,6 +3549,9 @@
                                         const isEn = isEnLang();
                                         const stVal = msg.status || msg.decision || "";
                                         const isDl = msg.kind === "guest_download";
+                                        if (typeof handleGuestPendingRequestResolved === "function") {
+                                            handleGuestPendingRequestResolved(msg);
+                                        }
                                         if (stVal === "accepted" || stVal === "accept") {
                                             showMobileToast(isDl
                                                 ? ((isEn ? "Download authorized: " : "Téléchargement autorisé : ") + (msg.title || ""))
@@ -3090,6 +3633,9 @@
                 }
                 const navLib = document.getElementById("nav-label-library");
                 if (navLib) navLib.textContent = isEn ? "Library" : "Bibliothèque";
+                const navOnl = document.getElementById("nav-label-online");
+                if (navOnl) navOnl.textContent = isEn ? "Online" : "En ligne";
+                if (typeof syncOnlineTabRoleUI === "function") syncOnlineTabRoleUI();
                 const tabArt = document.getElementById("lib-tab-artists");
                 const tabAlb = document.getElementById("lib-tab-albums");
                 const tabPl = document.getElementById("lib-tab-playlists");
@@ -4119,21 +4665,1035 @@
             document.querySelectorAll(".nav-tab").forEach(function (tabBtn) {
                 tabBtn.addEventListener("click", function () {
                     const target = tabBtn.getAttribute("data-tab");
+                    if (target === "online" && clientRole !== "owner" && !hasPerm("online")) {
+                        showMobileToast(isEnLang() ? "Online access disabled by host." : "Accès En ligne désactivé par l'hôte.");
+                        return;
+                    }
                     if (microbarEl) microbarEl.classList.remove("is-hidden");
                     document.querySelectorAll(".nav-tab").forEach(function (b) { b.classList.toggle("active", b === tabBtn); });
                     document.querySelectorAll(".tab-pane").forEach(function (p) { p.classList.toggle("active", p.id === "pane-" + target); });
                     if (target === "library" && !libState.loadedOnce) {
                         loadLibraryView(false);
                     }
+                    if (target === "online") {
+                        syncOnlineTabRoleUI();
+                        if (clientRole === "owner") fetchOwnerSas(false);
+                    }
                 });
             });
+
+            // =================================================================
+            // ONGLET « EN LIGNE » & SAS PC PROPRIÉTAIRE (v8.1.0)
+            // =================================================================
+            const navTabOnline = document.getElementById("nav-tab-online");
+            const navOnlineSasBadge = document.getElementById("nav-online-sas-badge");
+            const onlineOwnerSubtabs = document.getElementById("online-owner-subtabs");
+            const onlineSubtabSearch = document.getElementById("online-subtab-search");
+            const onlineSubtabSas = document.getElementById("online-subtab-sas");
+            const onlineSasCount = document.getElementById("online-sas-count");
+            const onlinePendingCard = document.getElementById("online-pending-card");
+            const onlinePendingLabel = document.getElementById("online-pending-label");
+            const onlinePendingCd = document.getElementById("online-pending-cd");
+            const onlinePendingSub = document.getElementById("online-pending-sub");
+            const onlinePendingHint = document.getElementById("online-pending-hint");
+            const btnOnlinePendingCancel = document.getElementById("btn-online-pending-cancel");
+            const onlineSearchView = document.getElementById("online-search-view");
+            const onlineSasView = document.getElementById("online-sas-view");
+            const onlineSearchInput = document.getElementById("online-search-input");
+            const onlineSearchClear = document.getElementById("online-search-clear");
+            const onlineSearchGo = document.getElementById("online-search-go");
+            const onlineFilterVideos = document.getElementById("online-filter-videos");
+            const onlineAlbumCrumb = document.getElementById("online-album-crumb");
+            const onlineAlbumBack = document.getElementById("online-album-back");
+            const onlineAlbumTitle = document.getElementById("online-album-title");
+            const onlineAlbumActions = document.getElementById("online-album-actions");
+            const onlineResultsList = document.getElementById("online-results-list");
+            const onlineLoadMore = document.getElementById("online-load-more");
+            const btnOnlFmtOriginal = document.getElementById("btn-onl-fmt-original");
+            const btnOnlFmtMp3 = document.getElementById("btn-onl-fmt-mp3");
+            const btnSasRefresh = document.getElementById("btn-sas-refresh");
+            const ownerSasTasksEl = document.getElementById("owner-sas-tasks");
+            const ownerSasAlbumsEl = document.getElementById("owner-sas-albums");
+            const ownerSasEditModal = document.getElementById("owner-sas-edit-modal");
+            const sasEditClose = document.getElementById("sas-edit-close");
+            const sasEditTitle = document.getElementById("sas-edit-title");
+            const sasEditSubtitle = document.getElementById("sas-edit-subtitle");
+            const sasEditError = document.getElementById("sas-edit-error");
+            const sasEditAlbum = document.getElementById("sas-edit-album");
+            const sasEditArtist = document.getElementById("sas-edit-artist");
+            const sasEditYear = document.getElementById("sas-edit-year");
+            const sasEditGenre = document.getElementById("sas-edit-genre");
+            const sasEditType = document.getElementById("sas-edit-type");
+            const sasEditTracks = document.getElementById("sas-edit-tracks");
+            const btnSasSaveTags = document.getElementById("btn-sas-save-tags");
+            const btnSasIntegrate = document.getElementById("btn-sas-integrate");
+            const btnSasKeep = document.getElementById("btn-sas-keep");
+            const btnSasDelete = document.getElementById("btn-sas-delete");
+
+            const onlineState = {
+                subtab: "search",
+                query: "",
+                type: "all",
+                continuation: null,
+                results: [],
+                albumDetail: null,
+                searchTimer: null,
+                loading: false
+            };
+            let guestPendingReq = null;
+            let guestPendingTimer = null;
+            let activeSasEditId = null;
+            let ownerSasPollTimer = null;
+
+            function syncOnlineFormatButtons() {
+                if (btnOnlFmtOriginal) btnOnlFmtOriginal.classList.toggle("active", downloadFormat === "original");
+                if (btnOnlFmtMp3) {
+                    btnOnlFmtMp3.classList.toggle("active", downloadFormat === "mp3");
+                    btnOnlFmtMp3.disabled = !downloadTranscodeAvailable;
+                }
+            }
+
+            function syncOnlineTabRoleUI() {
+                const isOwner = clientRole === "owner";
+                const isEn = isEnLang();
+                const canOnline = isOwner || hasPerm("online");
+                if (navTabOnline) {
+                    navTabOnline.disabled = !canOnline;
+                    navTabOnline.classList.toggle("disabled", !canOnline);
+                }
+                if (!canOnline) {
+                    const paneOnl = document.getElementById("pane-online");
+                    if (paneOnl && paneOnl.classList.contains("active")) {
+                        const playerTab = document.querySelector('.nav-tab[data-tab="player"]');
+                        if (playerTab) playerTab.click();
+                    }
+                }
+                if (onlineOwnerSubtabs) {
+                    onlineOwnerSubtabs.classList.toggle("visible", isOwner);
+                }
+                if (onlineFilterVideos) {
+                    onlineFilterVideos.classList.toggle("visible", isOwner);
+                    if (!isOwner && onlineState.type === "videos") {
+                        onlineState.type = "all";
+                        document.querySelectorAll(".online-filter-btn").forEach(function (b) {
+                            b.classList.toggle("active", b.getAttribute("data-onltype") === "all");
+                        });
+                    }
+                }
+                if (!isOwner) {
+                    onlineState.subtab = "search";
+                    if (onlineSearchView) onlineSearchView.style.display = "flex";
+                    if (onlineSasView) onlineSasView.style.display = "none";
+                    if (navOnlineSasBadge) navOnlineSasBadge.classList.remove("visible");
+                    if (ownerSasEditModal) ownerSasEditModal.classList.remove("visible");
+                }
+                const setTxt = function (id, fr, en) {
+                    const el = document.getElementById(id);
+                    if (el) el.textContent = isEn ? en : fr;
+                };
+                setTxt("online-subtab-search-label", "Recherche", "Search");
+                setTxt("online-subtab-sas-label", "Sas PC", "PC Staging");
+                setTxt("online-filter-all", "Tout", "All");
+                setTxt("online-filter-albums", "Albums", "Albums");
+                setTxt("online-filter-songs", "Pistes", "Songs");
+                setTxt("online-filter-videos", "Clips vidéo", "Videos");
+                setTxt("online-dl-fmt-label", "Format export mobile :", "Mobile download format:");
+                setTxt("online-album-back-label", "Retour", "Back");
+                setTxt("owner-sas-heading", "Sas PC (temp_downloads)", "PC Staging (temp_downloads)");
+                setTxt("btn-sas-refresh-label", "Actualiser", "Refresh");
+                setTxt("btn-online-pending-cancel", "Annuler", "Cancel");
+                setTxt("online-pending-hint", "Validation sur PC ou Remote Admin", "Approve on PC or Admin Remote");
+                setTxt("sas-lbl-album", "Album", "Album");
+                setTxt("sas-lbl-artist", "Artiste", "Artist");
+                setTxt("sas-lbl-year", "Année", "Year");
+                setTxt("sas-lbl-genre", "Genre", "Genre");
+                setTxt("sas-lbl-type", "Type", "Type");
+                setTxt("btn-sas-save-tags", "Enregistrer les tags", "Save tags");
+                setTxt("btn-sas-keep", "Laisser dans le Sas", "Keep in staging");
+                setTxt("btn-sas-integrate", "Intégrer dans Ma Collection", "Integrate into My Collection");
+                setTxt("btn-sas-delete", "Supprimer du Sas", "Delete from staging");
+                if (onlineSearchInput) {
+                    onlineSearchInput.placeholder = isEn
+                        ? "Search online (artist, album, song)..."
+                        : "Rechercher en ligne (artiste, album, titre)...";
+                }
+                if (onlineLoadMore) onlineLoadMore.textContent = isEn ? "Load more" : "Charger plus";
+                syncOnlineFormatButtons();
+            }
+
+            function setGuestPendingRequest(reqInfo) {
+                if (guestPendingTimer) { clearInterval(guestPendingTimer); guestPendingTimer = null; }
+                guestPendingReq = reqInfo || null;
+                if (!onlinePendingCard) return;
+                if (!guestPendingReq || !guestPendingReq.request_id) {
+                    onlinePendingCard.classList.remove("visible");
+                    return;
+                }
+                const isEn = isEnLang();
+                const isDl = guestPendingReq.kind === "guest_download";
+                if (onlinePendingLabel) {
+                    onlinePendingLabel.textContent = isDl
+                        ? (isEn ? "Waiting for Admin approval (download)..." : "En attente de validation Admin…")
+                        : (isEn ? "Waiting for Admin approval (play now)..." : "En attente de validation Admin…");
+                }
+                if (onlinePendingSub) {
+                    onlinePendingSub.textContent = (guestPendingReq.title || "") + (guestPendingReq.artist ? " — " + guestPendingReq.artist : "");
+                }
+                onlinePendingCard.classList.add("visible");
+                const expMs = guestPendingReq.expires_at ? Number(guestPendingReq.expires_at) * 1000 : (Date.now() + 600000);
+                function tickGuestCd() {
+                    const rem = Math.max(0, Math.ceil((expMs - Date.now()) / 1000));
+                    if (onlinePendingCd) onlinePendingCd.textContent = formatCountdownMMSS(rem);
+                    if (rem <= 0) setGuestPendingRequest(null);
+                }
+                tickGuestCd();
+                guestPendingTimer = setInterval(tickGuestCd, 500);
+            }
+
+            function handleGuestPendingRequestResolved(msg) {
+                if (!msg) return;
+                const rid = String(msg.request_id || "");
+                const matchesCur = guestPendingReq && String(guestPendingReq.request_id) === rid;
+                if (matchesCur) {
+                    setGuestPendingRequest(null);
+                }
+                const stVal = msg.status || msg.decision || "";
+                if (msg.kind === "guest_download" && (stVal === "accepted" || stVal === "accept") && msg.job_id) {
+                    attachDownloadJobCard(msg.job_id, msg.title || "Audio", msg.format || downloadFormat, true);
+                }
+            }
+
+            function makeRemoteThumb(coverUrl) {
+                const box = document.createElement("div");
+                box.className = "lib-thumb";
+                const ph = document.createElement("span");
+                ph.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>';
+                box.appendChild(ph);
+                if (coverUrl && typeof coverUrl === "string" && (coverUrl.startsWith("https://") || coverUrl.startsWith("/api/"))) {
+                    const img = document.createElement("img");
+                    img.alt = "";
+                    img.loading = "lazy";
+                    img.decoding = "async";
+                    img.src = coverUrl;
+                    img.addEventListener("load", function () { img.classList.add("loaded"); ph.style.display = "none"; });
+                    img.addEventListener("error", function () { img.remove(); });
+                    box.appendChild(img);
+                }
+                return box;
+            }
+
+            async function sendOnlineQueue(payload) {
+                const isEn = isEnLang();
+                try {
+                    const res = await fetch("/api/online/queue", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    if (!res.ok || !data.ok) {
+                        showMobileToast(formatJukeboxError(data));
+                    } else {
+                        showMobileToast((isEn ? "Added to queue: " : "Ajouté à la file : ") + (payload.title || ""));
+                    }
+                } catch (e) {
+                    showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                }
+            }
+
+            async function sendOnlinePlayNow(payload) {
+                const isEn = isEnLang();
+                try {
+                    const res = await fetch("/api/online/play-now", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    if (!res.ok || !data.ok) {
+                        showMobileToast(formatJukeboxError(data));
+                    } else if (data.immediate) {
+                        showMobileToast((isEn ? "Playing: " : "Lecture lancée : ") + (payload.title || ""));
+                    } else if (data.request_id) {
+                        setGuestPendingRequest({
+                            request_id: data.request_id,
+                            kind: "play_now",
+                            title: payload.title || "",
+                            artist: payload.artist || "",
+                            expires_at: data.expires_at
+                        });
+                        showMobileToast(isEn ? "Request sent to host..." : "Demande envoyée à l'hôte...");
+                    }
+                } catch (e) {
+                    showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                }
+            }
+
+            async function sendOnlineMobileDownload(payload) {
+                const isEn = isEnLang();
+                const fmt = (downloadFormat === "mp3" && downloadTranscodeAvailable) ? "mp3" : "original";
+                const reqBody = Object.assign({}, payload, { format: fmt });
+                try {
+                    const res = await fetch("/api/online/download", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                        body: JSON.stringify(reqBody)
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    if (!res.ok || !data.ok) {
+                        if (data.error === "guest_export_disk_full") {
+                            showMobileToast(isEn ? "Host temporary buffer full (1 GB limit)." : "Tampon temporaire plein sur le PC (limite 1 Go).");
+                        } else {
+                            showMobileToast(formatJukeboxError(data));
+                        }
+                        return;
+                    }
+                    if (data.status === "pending_approval" && data.request_id) {
+                        setGuestPendingRequest({
+                            request_id: data.request_id,
+                            kind: "guest_download",
+                            title: payload.title || payload.album || "",
+                            artist: payload.artist || "",
+                            expires_at: data.expires_at
+                        });
+                        showMobileToast(isEn ? "Download request sent to host..." : "Demande de téléchargement envoyée à l'hôte...");
+                    } else if (data.status === "started" && data.job_id) {
+                        attachDownloadJobCard(data.job_id, payload.title || payload.album || "Audio", fmt, true);
+                    }
+                } catch (e) {
+                    showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                }
+            }
+
+            async function sendOwnerToSas(payload) {
+                if (clientRole !== "owner") return;
+                const isEn = isEnLang();
+                try {
+                    const res = await fetch("/api/owner/online/download", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    if (!res.ok || !data.ok) {
+                        showMobileToast(data.detail || (isEn ? "Failed to send to PC staging." : "Échec de l'envoi vers le Sas PC."));
+                        return;
+                    }
+                    showMobileToast((isEn ? "Sent to PC Staging: " : "Envoyé au Sas PC : ") + (payload.title || payload.album || ""));
+                    fetchOwnerSas(false);
+                } catch (e) {
+                    showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                }
+            }
+
+            async function openOnlineAlbumDetail(item) {
+                const ref = item.browse_id || item.id || item.url || "";
+                if (!ref || !token) return;
+                const isEn = isEnLang();
+                onlineResultsList.innerHTML = '<div class="empty-list">' + (isEn ? "Loading album..." : "Chargement de l'album…") + '</div>';
+                try {
+                    const res = await fetch("/api/online/album?id=" + encodeURIComponent(ref), {
+                        headers: { "Authorization": "Bearer " + token }
+                    });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    const data = await res.json().catch(function () { return {}; });
+                    if (!res.ok || !data.ok) {
+                        showMobileToast(formatJukeboxError(data));
+                        renderOnlineView();
+                        return;
+                    }
+                    onlineState.albumDetail = data;
+                    renderOnlineView();
+                } catch (e) {
+                    showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                    renderOnlineView();
+                }
+            }
+
+            async function runOnlineSearch(append) {
+                if (!token) return;
+                const q = onlineState.query.trim();
+                const isEn = isEnLang();
+                if (!q && !append) {
+                    onlineState.results = [];
+                    onlineState.continuation = null;
+                    onlineState.albumDetail = null;
+                    renderOnlineView();
+                    return;
+                }
+                if (!append) {
+                    onlineState.albumDetail = null;
+                    onlineState.continuation = null;
+                    onlineResultsList.innerHTML = '<div class="empty-list">' + (isEn ? "Searching online..." : "Recherche en ligne…") + '</div>';
+                }
+                let url = "/api/online/search?q=" + encodeURIComponent(q) + "&type=" + encodeURIComponent(onlineState.type);
+                if (append && onlineState.continuation) {
+                    url += "&continuation=" + encodeURIComponent(onlineState.continuation);
+                }
+                try {
+                    const res = await fetch(url, { headers: { "Authorization": "Bearer " + token } });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    const data = await res.json().catch(function () { return {}; });
+                    if (!res.ok || !data.ok) {
+                        onlineResultsList.innerHTML = '<div class="empty-list">' + formatJukeboxError(data) + '</div>';
+                        if (onlineLoadMore) onlineLoadMore.classList.remove("visible");
+                        return;
+                    }
+                    const items = Array.isArray(data.results) ? data.results : [];
+                    onlineState.results = append ? onlineState.results.concat(items) : items;
+                    onlineState.continuation = data.continuation || null;
+                    renderOnlineView();
+                } catch (e) {
+                    onlineResultsList.innerHTML = '<div class="empty-list">' + (isEn ? "Network error." : "Erreur réseau.") + '</div>';
+                }
+            }
+
+            function renderOnlineView() {
+                if (!onlineResultsList) return;
+                const isEn = isEnLang();
+                const isOwner = clientRole === "owner";
+                const canQueue = isOwner || (hasPerm("online") && hasPerm("queue"));
+                onlineResultsList.innerHTML = "";
+
+                if (onlineState.albumDetail) {
+                    const alb = onlineState.albumDetail;
+                    const availTracks = (alb.tracks || []).filter(function (t) { return t && t.is_available && t.video_id; });
+                    if (onlineAlbumCrumb) onlineAlbumCrumb.classList.add("visible");
+                    if (onlineAlbumTitle) onlineAlbumTitle.textContent = (alb.title || "Album") + (alb.artist ? " — " + alb.artist : "");
+                    if (onlineLoadMore) onlineLoadMore.classList.remove("visible");
+
+                    if (onlineAlbumActions) {
+                        onlineAlbumActions.innerHTML = "";
+                        const mkActBtn = function (label, svgHtml, cls, disabled, onClick) {
+                            const b = document.createElement("button");
+                            b.type = "button";
+                            b.className = "online-album-act-btn" + (cls ? " " + cls : "");
+                            b.disabled = Boolean(disabled);
+                            b.innerHTML = svgHtml + "<span>" + label + "</span>";
+                            b.addEventListener("click", onClick);
+                            return b;
+                        };
+                        const albPayload = {
+                            target_type: "album",
+                            title: alb.title || "Album",
+                            album: alb.title || "Album",
+                            artist: alb.artist || "",
+                            cover_url: alb.cover_url || "",
+                            tracks: availTracks
+                        };
+                        onlineAlbumActions.appendChild(mkActBtn(
+                            isEn ? "Play" : "Lire",
+                            '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
+                            "primary",
+                            !availTracks.length || (!isOwner && !hasPerm("queue") && !hasPerm("skip_seek")),
+                            function () { sendOnlinePlayNow(albPayload); }
+                        ));
+                        onlineAlbumActions.appendChild(mkActBtn(
+                            isEn ? "Queue" : "File",
+                            '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+                            "",
+                            !availTracks.length || !canQueue,
+                            function () { sendOnlineQueue(albPayload); }
+                        ));
+                        onlineAlbumActions.appendChild(mkActBtn(
+                            isEn ? "Download" : "Mobile",
+                            '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+                            "",
+                            !availTracks.length,
+                            function () {
+                                sendOnlineMobileDownload({
+                                    target_type: "album",
+                                    browse_id: alb.browse_id || alb.id || "",
+                                    url: alb.url || "",
+                                    title: alb.title || "Album",
+                                    album: alb.title || "Album",
+                                    artist: alb.artist || "",
+                                    cover_url: alb.cover_url || "",
+                                    year: alb.year || "",
+                                    track_count: availTracks.length
+                                });
+                            }
+                        ));
+                        if (isOwner) {
+                            onlineAlbumActions.appendChild(mkActBtn(
+                                isEn ? "Send to PC Staging" : "Sas PC",
+                                '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+                                "",
+                                false,
+                                function () {
+                                    sendOwnerToSas({
+                                        browse_id: alb.browse_id || alb.id || "",
+                                        url: alb.url || "",
+                                        title: alb.title || "Album",
+                                        album: alb.title || "Album",
+                                        artist: alb.artist || "",
+                                        year: alb.year || "",
+                                        cover_url: alb.cover_url || ""
+                                    });
+                                }
+                            ));
+                        }
+                    }
+
+                    availTracks.forEach(function (tr) {
+                        onlineResultsList.appendChild(buildOnlineRow({
+                            video_id: tr.video_id,
+                            title: tr.title,
+                            artist: tr.artist || alb.artist || "",
+                            album: tr.album || alb.title || "",
+                            duration: tr.duration,
+                            duration_sec: tr.duration_sec,
+                            cover_url: tr.cover_url || alb.cover_url || "",
+                            type: "track",
+                            is_video: false
+                        }));
+                    });
+                    return;
+                }
+
+                if (onlineAlbumCrumb) onlineAlbumCrumb.classList.remove("visible");
+                if (!onlineState.results.length) {
+                    const emp = document.createElement("div");
+                    emp.className = "empty-list";
+                    emp.textContent = onlineState.query.trim()
+                        ? (isEn ? "No online results found." : "Aucun résultat en ligne.")
+                        : (isEn ? "Search songs or albums online to play on PC or download." : "Recherchez un titre ou un album en ligne pour l'écouter sur le PC ou l'emporter.");
+                    onlineResultsList.appendChild(emp);
+                    if (onlineLoadMore) onlineLoadMore.classList.remove("visible");
+                    return;
+                }
+
+                onlineState.results.forEach(function (it) {
+                    onlineResultsList.appendChild(buildOnlineRow(it));
+                });
+                if (onlineLoadMore) {
+                    onlineLoadMore.classList.toggle("visible", Boolean(onlineState.continuation));
+                }
+            }
+
+            function buildOnlineRow(it) {
+                const isEn = isEnLang();
+                const isOwner = clientRole === "owner";
+                const canQueue = isOwner || (hasPerm("online") && hasPerm("queue"));
+                const isAlbum = it.type === "album" || it.type === "playlist" || Boolean(it.browse_id && !it.video_id);
+                const isVideo = Boolean(it.is_video || it.type === "video");
+
+                const row = document.createElement("div");
+                row.className = "lib-row";
+                row.appendChild(makeRemoteThumb(it.cover_url));
+
+                const main = document.createElement("div");
+                main.className = "list-item-main";
+                if (isAlbum) {
+                    main.style.cursor = "pointer";
+                    main.addEventListener("click", function () { openOnlineAlbumDetail(it); });
+                }
+                const tEl = document.createElement("div");
+                tEl.className = "list-item-title";
+                tEl.textContent = it.title || "Titre";
+                const badge = document.createElement("span");
+                badge.className = "online-type-badge" + (isAlbum ? " is-album" : (isVideo ? " is-video" : ""));
+                badge.textContent = isAlbum ? "Album" : (isVideo ? (isEn ? "Video" : "Clip") : (isEn ? "Song" : "Piste"));
+                tEl.appendChild(badge);
+                const sEl = document.createElement("div");
+                sEl.className = "list-item-sub";
+                const durTxt = it.duration ? (" · " + it.duration) : (it.year ? (" · " + it.year) : "");
+                sEl.textContent = (it.artist || "") + (it.album && !isAlbum ? (" — " + it.album) : "") + durTxt;
+                main.appendChild(tEl);
+                main.appendChild(sEl);
+                row.appendChild(main);
+
+                const acts = document.createElement("div");
+                acts.className = "lib-track-actions";
+
+                if (isAlbum) {
+                    const btnOpen = document.createElement("button");
+                    btnOpen.type = "button";
+                    btnOpen.className = "lib-action-btn";
+                    btnOpen.title = isEn ? "View tracks" : "Voir les pistes";
+                    btnOpen.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+                    btnOpen.addEventListener("click", function () { openOnlineAlbumDetail(it); });
+                    acts.appendChild(btnOpen);
+
+                    if (isOwner) {
+                        const btnSas = document.createElement("button");
+                        btnSas.type = "button";
+                        btnSas.className = "lib-action-btn primary online-btn-sas";
+                        btnSas.title = isEn ? "Send to PC Staging" : "Envoyer au Sas PC";
+                        btnSas.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+                        btnSas.addEventListener("click", function () {
+                            sendOwnerToSas({
+                                browse_id: it.browse_id || it.id || "",
+                                url: it.url || "",
+                                title: it.title || "",
+                                album: it.title || "",
+                                artist: it.artist || "",
+                                year: it.year || "",
+                                cover_url: it.cover_url || ""
+                            });
+                        });
+                        acts.appendChild(btnSas);
+                    }
+                    row.appendChild(acts);
+                    return row;
+                }
+
+                // Piste ou clip vidéo
+                const trkPayload = {
+                    target_type: "track",
+                    video_id: it.video_id || it.id || "",
+                    title: it.title || "",
+                    artist: it.artist || "",
+                    album: it.album || "",
+                    duration_sec: it.duration_sec || 0,
+                    cover_url: it.cover_url || "",
+                    type: isVideo ? "video" : "track",
+                    is_video: isVideo
+                };
+
+                const btnQ = document.createElement("button");
+                btnQ.type = "button";
+                btnQ.className = "lib-action-btn";
+                btnQ.disabled = !canQueue;
+                btnQ.title = isEn ? "Add to queue" : "Ajouter à la file";
+                btnQ.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+                btnQ.addEventListener("click", function () { sendOnlineQueue(trkPayload); });
+                acts.appendChild(btnQ);
+
+                const btnPlay = document.createElement("button");
+                btnPlay.type = "button";
+                btnPlay.className = "lib-action-btn" + (isOwner ? " primary" : "");
+                btnPlay.disabled = !isOwner && !hasPerm("queue") && !hasPerm("skip_seek");
+                btnPlay.title = isEn ? "Play now" : "Lire maintenant";
+                btnPlay.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+                btnPlay.addEventListener("click", function () { sendOnlinePlayNow(trkPayload); });
+                acts.appendChild(btnPlay);
+
+                if (isOwner || !isVideo) {
+                    const btnDl = document.createElement("button");
+                    btnDl.type = "button";
+                    btnDl.className = "lib-action-btn";
+                    btnDl.title = isEn ? "Download to my phone" : "Télécharger sur mon mobile";
+                    btnDl.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+                    btnDl.addEventListener("click", function () {
+                        sendOnlineMobileDownload({
+                            target_type: "track",
+                            video_id: it.video_id || it.id || "",
+                            url: it.url || "",
+                            title: it.title || "",
+                            artist: it.artist || "",
+                            album: it.album || "",
+                            origin_album: it.album || "",
+                            cover_url: it.cover_url || "",
+                            duration_sec: it.duration_sec || 0,
+                            is_video: isVideo
+                        });
+                    });
+                    acts.appendChild(btnDl);
+                }
+
+                if (isOwner) {
+                    const btnSas = document.createElement("button");
+                    btnSas.type = "button";
+                    btnSas.className = "lib-action-btn online-btn-sas";
+                    btnSas.title = isEn ? "Send to PC Staging" : "Envoyer au Sas PC";
+                    btnSas.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+                    btnSas.addEventListener("click", function () {
+                        sendOwnerToSas({
+                            video_id: it.video_id || it.id || "",
+                            url: it.url || "",
+                            title: it.title || "",
+                            artist: it.artist || "",
+                            album: it.album || "",
+                            origin_album: it.album || "",
+                            cover_url: it.cover_url || "",
+                            format: isVideo ? "mp4" : "m4a"
+                        });
+                    });
+                    acts.appendChild(btnSas);
+                }
+
+                row.appendChild(acts);
+                return row;
+            }
+
+            async function fetchOwnerSas(renderIfOpen) {
+                if (clientRole !== "owner" || !token) return;
+                try {
+                    const res = await fetch("/api/owner/sas", { headers: { "Authorization": "Bearer " + token } });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    const tasksObj = data.tasks || {};
+                    const albums = Array.isArray(data.albums) ? data.albums : [];
+                    const taskCount = (tasksObj.current ? 1 : 0) + (Array.isArray(tasksObj.queue) ? tasksObj.queue.length : 0);
+                    const totalBadge = taskCount + albums.length;
+                    if (onlineSasCount) {
+                        onlineSasCount.textContent = String(totalBadge);
+                        onlineSasCount.classList.toggle("visible", totalBadge > 0);
+                    }
+                    if (navOnlineSasBadge) {
+                        navOnlineSasBadge.textContent = String(totalBadge);
+                        navOnlineSasBadge.classList.toggle("visible", totalBadge > 0);
+                    }
+                    if (renderIfOpen !== false || onlineState.subtab === "sas") {
+                        renderOwnerSasView(tasksObj, albums);
+                    }
+                    if (taskCount > 0 && onlineState.subtab === "sas") {
+                        if (!ownerSasPollTimer) {
+                            ownerSasPollTimer = setInterval(function () {
+                                if (clientRole !== "owner" || onlineState.subtab !== "sas") {
+                                    clearInterval(ownerSasPollTimer); ownerSasPollTimer = null;
+                                    return;
+                                }
+                                fetchOwnerSas(true);
+                            }, 2500);
+                        }
+                    } else if (ownerSasPollTimer) {
+                        clearInterval(ownerSasPollTimer); ownerSasPollTimer = null;
+                    }
+                } catch (e) {}
+            }
+
+            function renderOwnerSasView(tasksObj, albums) {
+                if (!ownerSasTasksEl || !ownerSasAlbumsEl) return;
+                const isEn = isEnLang();
+                ownerSasTasksEl.innerHTML = "";
+                ownerSasAlbumsEl.innerHTML = "";
+
+                const activeList = [];
+                if (tasksObj && tasksObj.current) activeList.push(tasksObj.current);
+                if (tasksObj && Array.isArray(tasksObj.queue)) {
+                    tasksObj.queue.forEach(function (q) { if (q) activeList.push(q); });
+                }
+                activeList.forEach(function (tk) {
+                    const card = document.createElement("div");
+                    card.className = "sas-task-card";
+                    const m = document.createElement("div");
+                    m.className = "list-item-main";
+                    const t = document.createElement("div");
+                    t.className = "list-item-title";
+                    t.textContent = tk.title || "Download";
+                    const s = document.createElement("div");
+                    s.className = "list-item-sub";
+                    s.textContent = (tk.artist || "") + (tk.format ? (" · " + tk.format.toUpperCase()) : "");
+                    m.appendChild(t); m.appendChild(s);
+                    const p = document.createElement("span");
+                    p.className = "sas-status-pill";
+                    p.textContent = tk.status === "downloading" ? (isEn ? "Downloading" : "En cours") : (isEn ? "Queued" : "En file");
+                    card.appendChild(m); card.appendChild(p);
+                    ownerSasTasksEl.appendChild(card);
+                });
+
+                if (!albums.length) {
+                    const emp = document.createElement("div");
+                    emp.className = "empty-list";
+                    emp.textContent = isEn ? "PC Staging is empty." : "Aucun album en attente dans le Sas PC.";
+                    ownerSasAlbumsEl.appendChild(emp);
+                    return;
+                }
+
+                albums.forEach(function (alb) {
+                    const btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = "lib-row lib-row-clickable";
+                    const covSrc = alb.has_cover ? ("/api/owner/sas/" + encodeURIComponent(alb.sas_id) + "/cover?token=" + encodeURIComponent(token)) : "";
+                    btn.appendChild(makeRemoteThumb(covSrc));
+                    const m = document.createElement("div");
+                    m.className = "list-item-main";
+                    const t = document.createElement("div");
+                    t.className = "list-item-title";
+                    t.textContent = alb.album || "Album";
+                    if (alb.is_video) {
+                        const vb = document.createElement("span");
+                        vb.className = "online-type-badge is-video";
+                        vb.textContent = isEn ? "Video" : "Vidéo";
+                        t.appendChild(vb);
+                    }
+                    const s = document.createElement("div");
+                    s.className = "list-item-sub";
+                    const yr = alb.year ? (" (" + alb.year + ")") : "";
+                    s.textContent = (alb.artist || "") + yr + " · " + (alb.track_count || 0) + (isEn ? " tracks" : " pistes");
+                    m.appendChild(t); m.appendChild(s);
+                    btn.appendChild(m);
+                    btn.addEventListener("click", function () { openOwnerSasEditSheet(alb.sas_id); });
+                    ownerSasAlbumsEl.appendChild(btn);
+                });
+            }
+
+            async function openOwnerSasEditSheet(sasId) {
+                if (clientRole !== "owner" || !token || !ownerSasEditModal) return;
+                const isEn = isEnLang();
+                activeSasEditId = sasId;
+                if (sasEditError) { sasEditError.classList.remove("visible"); sasEditError.textContent = ""; }
+                ownerSasEditModal.classList.add("visible");
+                try {
+                    const res = await fetch("/api/owner/sas/" + encodeURIComponent(sasId), {
+                        headers: { "Authorization": "Bearer " + token }
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (!res.ok || !data.ok) {
+                        ownerSasEditModal.classList.remove("visible");
+                        showMobileToast(data.detail || (isEn ? "Unable to load staging album." : "Album Sas introuvable."));
+                        return;
+                    }
+                    if (sasEditTitle) sasEditTitle.textContent = isEn ? "Quick Metadata Edit" : "Édition rapide Sas";
+                    if (sasEditSubtitle) sasEditSubtitle.textContent = (data.track_count || 0) + (isEn ? " tracks" : " pistes");
+                    if (sasEditAlbum) sasEditAlbum.value = data.album || "";
+                    if (sasEditArtist) sasEditArtist.value = data.artist || "";
+                    if (sasEditYear) sasEditYear.value = data.year || "";
+                    if (sasEditGenre) sasEditGenre.value = data.genre || "";
+                    if (sasEditType) {
+                        const tp = String(data.album_type || "auto").toLowerCase();
+                        sasEditType.value = ["auto", "album", "single", "compilation"].includes(tp) ? tp : "auto";
+                    }
+                    if (sasEditTracks) {
+                        sasEditTracks.innerHTML = "";
+                        (data.tracks || []).forEach(function (tr) {
+                            const line = document.createElement("div");
+                            line.className = "sas-edit-track-line";
+                            const left = document.createElement("span");
+                            left.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+                            left.textContent = String(tr.track_number || "") + ". " + (tr.title || tr.filename || "");
+                            const right = document.createElement("span");
+                            right.style.cssText = "color:var(--muted);flex-shrink:0;";
+                            right.textContent = tr.duration || "";
+                            line.appendChild(left); line.appendChild(right);
+                            sasEditTracks.appendChild(line);
+                        });
+                    }
+                } catch (e) {
+                    ownerSasEditModal.classList.remove("visible");
+                }
+            }
+
+            if (onlineSubtabSearch && onlineSubtabSas) {
+                [onlineSubtabSearch, onlineSubtabSas].forEach(function (btn) {
+                    btn.addEventListener("click", function () {
+                        if (clientRole !== "owner") return;
+                        const view = btn.getAttribute("data-onlview") || "search";
+                        onlineState.subtab = view;
+                        onlineSubtabSearch.classList.toggle("active", view === "search");
+                        onlineSubtabSas.classList.toggle("active", view === "sas");
+                        if (onlineSearchView) onlineSearchView.style.display = view === "search" ? "flex" : "none";
+                        if (onlineSasView) onlineSasView.style.display = view === "sas" ? "flex" : "none";
+                        if (view === "sas") fetchOwnerSas(true);
+                    });
+                });
+            }
+            if (onlineSearchInput) {
+                onlineSearchInput.addEventListener("input", function () {
+                    const v = onlineSearchInput.value || "";
+                    if (onlineSearchClear) onlineSearchClear.classList.toggle("visible", Boolean(v.trim()));
+                    if (onlineState.searchTimer) clearTimeout(onlineState.searchTimer);
+                    onlineState.searchTimer = setTimeout(function () {
+                        onlineState.query = v.trim();
+                        if (onlineState.query.length >= 2 || onlineState.query.length === 0) {
+                            runOnlineSearch(false);
+                        }
+                    }, 380);
+                });
+                onlineSearchInput.addEventListener("keydown", function (e) {
+                    if (e.key === "Enter") {
+                        if (onlineState.searchTimer) clearTimeout(onlineState.searchTimer);
+                        onlineState.query = (onlineSearchInput.value || "").trim();
+                        runOnlineSearch(false);
+                    }
+                });
+            }
+            if (onlineSearchGo) {
+                onlineSearchGo.addEventListener("click", function () {
+                    if (onlineState.searchTimer) clearTimeout(onlineState.searchTimer);
+                    onlineState.query = onlineSearchInput ? (onlineSearchInput.value || "").trim() : "";
+                    runOnlineSearch(false);
+                });
+            }
+            if (onlineSearchClear) {
+                onlineSearchClear.addEventListener("click", function () {
+                    if (onlineSearchInput) onlineSearchInput.value = "";
+                    onlineSearchClear.classList.remove("visible");
+                    onlineState.query = "";
+                    onlineState.results = [];
+                    onlineState.albumDetail = null;
+                    renderOnlineView();
+                });
+            }
+            document.querySelectorAll(".online-filter-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    const nextType = btn.getAttribute("data-onltype") || "all";
+                    if (nextType === "videos" && clientRole !== "owner") return;
+                    onlineState.type = nextType;
+                    document.querySelectorAll(".online-filter-btn").forEach(function (b) { b.classList.toggle("active", b === btn); });
+                    if (onlineState.query.trim()) runOnlineSearch(false);
+                });
+            });
+            [btnOnlFmtOriginal, btnOnlFmtMp3].forEach(function (btn) {
+                if (!btn) return;
+                btn.addEventListener("click", function () {
+                    if (btn.disabled) return;
+                    const fmt = btn.getAttribute("data-onlfmt") === "mp3" ? "mp3" : "original";
+                    downloadFormat = fmt;
+                    try { localStorage.setItem(DL_FORMAT_STORAGE_KEY, fmt); } catch (e) {}
+                    syncOnlineFormatButtons();
+                    updateDownloadModeUI(false);
+                });
+            });
+            if (onlineAlbumBack) {
+                onlineAlbumBack.addEventListener("click", function () {
+                    onlineState.albumDetail = null;
+                    renderOnlineView();
+                });
+            }
+            if (onlineLoadMore) {
+                onlineLoadMore.addEventListener("click", function () { runOnlineSearch(true); });
+            }
+            if (btnOnlinePendingCancel) {
+                btnOnlinePendingCancel.addEventListener("click", async function () {
+                    if (!guestPendingReq || !guestPendingReq.request_id || !token) return;
+                    const rid = guestPendingReq.request_id;
+                    try {
+                        await fetch("/api/requests/" + encodeURIComponent(rid), {
+                            method: "DELETE",
+                            headers: { "Authorization": "Bearer " + token }
+                        });
+                    } catch (e) {}
+                    setGuestPendingRequest(null);
+                });
+            }
+            if (btnSasRefresh) {
+                btnSasRefresh.addEventListener("click", function () { fetchOwnerSas(true); });
+            }
+            if (sasEditClose) {
+                sasEditClose.addEventListener("click", function () { if (ownerSasEditModal) ownerSasEditModal.classList.remove("visible"); });
+            }
+            if (btnSasKeep) {
+                btnSasKeep.addEventListener("click", function () { if (ownerSasEditModal) ownerSasEditModal.classList.remove("visible"); });
+            }
+            if (ownerSasEditModal) {
+                ownerSasEditModal.addEventListener("click", function (ev) {
+                    if (ev.target === ownerSasEditModal) ownerSasEditModal.classList.remove("visible");
+                });
+            }
+            if (btnSasSaveTags) {
+                btnSasSaveTags.addEventListener("click", async function () {
+                    if (clientRole !== "owner" || !activeSasEditId) return;
+                    const isEn = isEnLang();
+                    btnSasSaveTags.disabled = true;
+                    if (sasEditError) { sasEditError.classList.remove("visible"); sasEditError.textContent = ""; }
+                    try {
+                        const res = await fetch("/api/owner/sas/" + encodeURIComponent(activeSasEditId) + "/tags", {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                            body: JSON.stringify({
+                                album: sasEditAlbum ? sasEditAlbum.value : "",
+                                artist: sasEditArtist ? sasEditArtist.value : "",
+                                year: sasEditYear ? sasEditYear.value : "",
+                                genre: sasEditGenre ? sasEditGenre.value : "",
+                                album_type: sasEditType ? sasEditType.value : "auto"
+                            })
+                        });
+                        const data = await res.json().catch(function () { return {}; });
+                        if (res.status === 409 && data.error === "FILE_LOCKED") {
+                            if (sasEditError) {
+                                sasEditError.textContent = isEn
+                                    ? "File is locked on PC (stop playback before saving tags)."
+                                    : "Fichier verrouillé sur le PC (arrêtez la lecture avant d'enregistrer).";
+                                sasEditError.classList.add("visible");
+                            }
+                            return;
+                        }
+                        if (!res.ok || !data.ok) {
+                            if (sasEditError) {
+                                sasEditError.textContent = data.detail || (isEn ? "Failed to save tags." : "Échec de la sauvegarde des tags.");
+                                sasEditError.classList.add("visible");
+                            }
+                            return;
+                        }
+                        if (data.sas_id) activeSasEditId = data.sas_id;
+                        showMobileToast(isEn ? "Tags saved in PC staging." : "Tags enregistrés dans le Sas PC.");
+                        fetchOwnerSas(true);
+                    } catch (e) {
+                        showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                    } finally {
+                        btnSasSaveTags.disabled = false;
+                    }
+                });
+            }
+            if (btnSasIntegrate) {
+                btnSasIntegrate.addEventListener("click", async function () {
+                    if (clientRole !== "owner" || !activeSasEditId) return;
+                    const isEn = isEnLang();
+                    btnSasIntegrate.disabled = true;
+                    if (sasEditError) { sasEditError.classList.remove("visible"); sasEditError.textContent = ""; }
+                    try {
+                        const res = await fetch("/api/owner/sas/" + encodeURIComponent(activeSasEditId) + "/integrate", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                            body: JSON.stringify({
+                                album: sasEditAlbum ? sasEditAlbum.value : "",
+                                artist: sasEditArtist ? sasEditArtist.value : "",
+                                year: sasEditYear ? sasEditYear.value : "",
+                                genre: sasEditGenre ? sasEditGenre.value : "",
+                                album_type: sasEditType ? sasEditType.value : "auto",
+                                delete_temp: true
+                            })
+                        });
+                        const data = await res.json().catch(function () { return {}; });
+                        if (!res.ok || !data.ok) {
+                            if (sasEditError) {
+                                sasEditError.textContent = data.detail || (isEn ? "Integration failed." : "Échec de l'intégration.");
+                                sasEditError.classList.add("visible");
+                            }
+                            return;
+                        }
+                        if (ownerSasEditModal) ownerSasEditModal.classList.remove("visible");
+                        activeSasEditId = null;
+                        showMobileToast(isEn ? "Integrated into My Collection!" : "Intégré dans Ma Collection !");
+                        fetchOwnerSas(true);
+                    } catch (e) {
+                        showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                    } finally {
+                        btnSasIntegrate.disabled = false;
+                    }
+                });
+            }
+            if (btnSasDelete) {
+                btnSasDelete.addEventListener("click", async function () {
+                    if (clientRole !== "owner" || !activeSasEditId) return;
+                    const isEn = isEnLang();
+                    if (!window.confirm(isEn ? "Delete this album from PC staging?" : "Supprimer cet album du Sas PC ?")) return;
+                    btnSasDelete.disabled = true;
+                    try {
+                        const res = await fetch("/api/owner/sas/" + encodeURIComponent(activeSasEditId), {
+                            method: "DELETE",
+                            headers: { "Authorization": "Bearer " + token }
+                        });
+                        if (res.ok) {
+                            if (ownerSasEditModal) ownerSasEditModal.classList.remove("visible");
+                            activeSasEditId = null;
+                            showMobileToast(isEn ? "Deleted from PC staging." : "Supprimé du Sas PC.");
+                            fetchOwnerSas(true);
+                        }
+                    } catch (e) {
+                    } finally {
+                        btnSasDelete.disabled = false;
+                    }
+                });
+            }
 
             // Réhydratation automatique après réveil/verrouillage du smartphone
             document.addEventListener("visibilitychange", function () {
                 if (!document.hidden && token) {
                     fetchState();
+                    if (activeDownloadJob && activeDownloadJob.job_id && activeDownloadJob.status === "preparing") {
+                        pollDownloadJobStatus(activeDownloadJob.job_id);
+                    }
                     if (clientRole === "owner") {
                         fetchOwnerGuests();
+                        if (onlineState.subtab === "sas") fetchOwnerSas(true);
                     }
                     if (!ws || ws.readyState === WebSocket.CLOSED) {
                         connectWs();
