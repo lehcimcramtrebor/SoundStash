@@ -5856,20 +5856,71 @@ class RemoteControlService:
             return {"ok": False, "status_code": 404, "error": "sas_not_found", "detail": "Album introuvable dans le Sas."}
 
         payload = body if isinstance(body, dict) else {}
-        from backend.tagger import clean_artist_name, export_album
+        from backend.deps import ALL_SUPPORTED_MEDIA, _collect_album_media_files
+        from backend.tagger import clean_artist_name, export_album, invalidate_album_cache, uniformize_album
+        from backend.tagger_pkg.fs_utils import check_writable_media_files
         from backend.ws_manager import dispatch_library_updated, dispatch_temp_updated
 
+        custom_album = str(payload.get("album")).strip() if payload.get("album") is not None else None
         raw_artist = str(payload.get("artist")).strip() if payload.get("artist") is not None else None
+        custom_artist = clean_artist_name(raw_artist) if raw_artist else None
+        custom_year = str(payload.get("year")).strip() if payload.get("year") is not None else None
+        custom_genre = str(payload.get("genre")).strip() if payload.get("genre") is not None else None
+        custom_type = str(payload.get("album_type")).strip().lower() if payload.get("album_type") is not None else None
         delete_temp = bool(payload.get("delete_temp", getattr(config, "delete_temp_after_export", True)))
+
+        # Appliquer les éventuelles retouches manuelles en 1 seule passe (manual_edit=True, zéro appel MusicBrainz)
+        # puis passer skip_uniformize=True à export_album() pour éviter toute double passe kid3-cli.
+        has_manual_fields = any(
+            v is not None for v in (custom_album, custom_artist, custom_year, custom_genre, custom_type)
+        )
+        if has_manual_fields:
+            media_files = _collect_album_media_files(album_dir, ALL_SUPPORTED_MEDIA)
+            locked = check_writable_media_files(media_files)
+            if locked:
+                return {
+                    "ok": False,
+                    "status_code": 409,
+                    "error": "FILE_LOCKED",
+                    "locked_files": locked,
+                    "detail": f"Fichier(s) verrouillé(s) en écriture : {', '.join(locked)}",
+                }
+            u_res = uniformize_album(
+                album_dir=album_dir,
+                custom_album=custom_album,
+                custom_artist=custom_artist,
+                custom_year=custom_year,
+                custom_genre=custom_genre,
+                rename_files=True,
+                clean_titles=getattr(config, "clean_titles", True),
+                custom_album_type=custom_type,
+                allow_dedup=False,
+                manual_edit=True,
+            )
+            if not u_res.get("success"):
+                err_code = u_res.get("error_code") or "retag_failed"
+                status_c = 409 if err_code == "FILE_LOCKED" else 500
+                return {
+                    "ok": False,
+                    "status_code": status_c,
+                    "error": err_code,
+                    "detail": str(u_res.get("message") or "Échec de la mise à jour des tags avant intégration."),
+                }
+            new_dir = Path(u_res.get("album_dir") or album_dir).resolve()
+            invalidate_album_cache(album_dir)
+            invalidate_album_cache(new_dir)
+            album_dir = new_dir
+
         res = export_album(
             album_dir=album_dir,
             delete_temp=delete_temp,
-            custom_album=str(payload.get("album")).strip() if payload.get("album") is not None else None,
-            custom_artist=clean_artist_name(raw_artist) if raw_artist else None,
-            custom_year=str(payload.get("year")).strip() if payload.get("year") is not None else None,
-            custom_genre=str(payload.get("genre")).strip() if payload.get("genre") is not None else None,
-            custom_album_type=str(payload.get("album_type")).strip().lower() if payload.get("album_type") is not None else None,
+            custom_album=custom_album,
+            custom_artist=custom_artist,
+            custom_year=custom_year,
+            custom_genre=custom_genre,
+            custom_album_type=custom_type,
             conflict_policy=str(payload.get("conflict_policy") or getattr(config, "smart_export_conflict_policy", "merge")),
+            skip_uniformize=True,
         )
         if not res.get("success"):
             return {

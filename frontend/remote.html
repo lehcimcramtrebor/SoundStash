@@ -2842,22 +2842,32 @@
                         if (dlBarFill) dlBarFill.style.width = "100%";
                         if (dlBarTrack) dlBarTrack.style.display = "none";
                         const sz = formatBytesHuman(st.size_bytes);
-                        if (dlCardSub) {
-                            dlCardSub.textContent = isEn
-                                ? (isIosDevice() ? "Tap below to save in Files" : "Ready to save")
-                                : (isIosDevice() ? "Touchez ci-dessous pour enregistrer dans Fichiers" : "Prêt à enregistrer");
-                        }
-                        if (dlSaveLink && dlSaveLinkLabel) {
-                            dlSaveLink.setAttribute("href", st.download_url);
-                            dlSaveLink.setAttribute("download", st.filename || "");
-                            dlSaveLinkLabel.textContent = (isEn ? "Download now" : "Télécharger maintenant") + (sz ? " (" + sz + ")" : "");
-                            dlSaveLink.classList.add("visible");
-                        }
                         if (dlBtnCancel) {
                             dlBtnCancel.textContent = isEn ? "Close" : "Fermer";
                         }
-                        // Sur Android / Desktop (hors iOS), tenter le lancement automatique en laissant le bouton de secours affiché
-                        if (!isIosDevice()) {
+                        if (isIosDevice()) {
+                            if (dlCardSub) {
+                                dlCardSub.textContent = isEn
+                                    ? "Tap below to save in Files"
+                                    : "Touchez ci-dessous pour enregistrer dans Fichiers";
+                            }
+                            if (dlSaveLink && dlSaveLinkLabel) {
+                                dlSaveLink.setAttribute("href", st.download_url);
+                                dlSaveLink.setAttribute("download", st.filename || "");
+                                dlSaveLinkLabel.textContent = (isEn ? "Download now" : "Télécharger maintenant") + (sz ? " (" + sz + ")" : "");
+                                dlSaveLink.classList.add("visible");
+                            }
+                        } else {
+                            // Sur Android / Desktop (hors iOS), le téléchargement est lancé automatiquement :
+                            // masquer #dl-save-link pour éviter un second clic sur un ticket à usage unique déjà consommé (410).
+                            if (dlCardSub) {
+                                dlCardSub.textContent = (isEn ? "Download started" : "Téléchargement lancé") + (sz ? " (" + sz + ")" : "");
+                            }
+                            if (dlSaveLink) {
+                                dlSaveLink.classList.remove("visible");
+                                dlSaveLink.setAttribute("href", "#");
+                                dlSaveLink.removeAttribute("download");
+                            }
                             window.location.assign(st.download_url);
                         }
                         return;
@@ -5424,18 +5434,42 @@
                 });
             }
 
+            let sasEditLoadSeq = 0;
+
+            function setSasEditFormDisabled(disabled) {
+                [sasEditAlbum, sasEditArtist, sasEditYear, sasEditGenre, sasEditType, btnSasSaveTags, btnSasIntegrate, btnSasDelete].forEach(function (el) {
+                    if (el) el.disabled = Boolean(disabled);
+                });
+            }
+
             async function openOwnerSasEditSheet(sasId) {
                 if (clientRole !== "owner" || !token || !ownerSasEditModal) return;
                 const isEn = isEnLang();
+                const reqSeq = ++sasEditLoadSeq;
                 activeSasEditId = sasId;
                 if (sasEditError) { sasEditError.classList.remove("visible"); sasEditError.textContent = ""; }
+                // Réinitialiser immédiatement les champs (zéro valeur résiduelle) et verrouiller le formulaire pendant le chargement
+                if (sasEditTitle) sasEditTitle.textContent = isEn ? "Loading..." : "Chargement…";
+                if (sasEditSubtitle) sasEditSubtitle.textContent = "";
+                if (sasEditAlbum) sasEditAlbum.value = "";
+                if (sasEditArtist) sasEditArtist.value = "";
+                if (sasEditYear) sasEditYear.value = "";
+                if (sasEditGenre) sasEditGenre.value = "";
+                if (sasEditType) sasEditType.value = "auto";
+                if (sasEditTracks) sasEditTracks.innerHTML = "";
+                setSasEditFormDisabled(true);
                 ownerSasEditModal.classList.add("visible");
                 try {
                     const res = await fetch("/api/owner/sas/" + encodeURIComponent(sasId), {
                         headers: { "Authorization": "Bearer " + token }
                     });
                     const data = await res.json().catch(function () { return {}; });
+                    // Garde anti-course : ignorer toute réponse tardive si la modale a été fermée ou changée d'album
+                    if (reqSeq !== sasEditLoadSeq || activeSasEditId !== sasId || !ownerSasEditModal.classList.contains("visible")) {
+                        return;
+                    }
                     if (!res.ok || !data.ok) {
+                        setSasEditFormDisabled(false);
                         ownerSasEditModal.classList.remove("visible");
                         showMobileToast(data.detail || (isEn ? "Unable to load staging album." : "Album Sas introuvable."));
                         return;
@@ -5465,8 +5499,12 @@
                             sasEditTracks.appendChild(line);
                         });
                     }
+                    setSasEditFormDisabled(false);
                 } catch (e) {
-                    ownerSasEditModal.classList.remove("visible");
+                    if (reqSeq === sasEditLoadSeq) {
+                        setSasEditFormDisabled(false);
+                        ownerSasEditModal.classList.remove("visible");
+                    }
                 }
             }
 
