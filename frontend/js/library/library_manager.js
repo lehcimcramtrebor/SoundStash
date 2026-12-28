@@ -113,6 +113,11 @@ function createTempAlbumCard(album) {
         : (isExtIncomplete ? "Tags requis" : "Prêt");
     const statusClass = isWarning ? "sas-pill-warn" : "sas-pill-ready";
 
+    card.dataset.displayTitle = displayTitle;
+    card.dataset.metaLine = metaLine;
+    card.dataset.statusLabel = statusLabel;
+    card.dataset.statusClass = statusClass;
+
     const coverSrc = album.cover_url || `/api/audio/cover?path=${encodeURIComponent(album.path)}`;
     const isActive = Boolean(currentAlbumPath && typeof isPathEqualOrDescendant === "function" && isPathEqualOrDescendant(currentAlbumPath, album.path));
     if (isActive) {
@@ -278,26 +283,48 @@ async function loadLibrary() {
             if (card) {
                 const nextCountStr = String(album.track_count || 0);
                 const nextName = album.name || "";
-                const displayTitle = album.title || nextName;
+                const displayTitle = album.title || nextName || "Album";
                 const displayArtist = (album.artist && album.artist !== "Artiste inconnu") ? album.artist : "";
                 const tc = Number(album.track_count || 0);
                 const tracksLabel = tc <= 1 ? `${tc} piste` : `${tc} pistes`;
                 const metaLine = displayArtist ? `${displayArtist} • ${tracksLabel}` : tracksLabel;
 
-                if (card.dataset.albumName !== nextName) {
-                    card.dataset.albumName = nextName;
+                const hasMissing = Boolean(album.has_missing_tracks || (album.missing_tracks_count && album.missing_tracks_count > 0));
+                const isExtIncomplete = Boolean(album.is_external && album.is_ready_for_library === false);
+                const isWarning = hasMissing || isExtIncomplete;
+                const statusLabel = hasMissing
+                    ? "Piste manquante"
+                    : (isExtIncomplete ? "Tags requis" : "Prêt");
+                const statusClass = isWarning ? "sas-pill-warn" : "sas-pill-ready";
+
+                card.dataset.albumName = nextName;
+                card.dataset.trackCount = nextCountStr;
+
+                if (card.dataset.displayTitle !== displayTitle) {
+                    card.dataset.displayTitle = displayTitle;
                     const titleEl = card.querySelector(".temp-ribbon-title");
                     if (titleEl) {
                         titleEl.textContent = displayTitle;
                         titleEl.title = displayTitle;
                     }
                 }
-                if (card.dataset.trackCount !== nextCountStr) {
-                    card.dataset.trackCount = nextCountStr;
+                if (card.dataset.metaLine !== metaLine) {
+                    card.dataset.metaLine = metaLine;
                     const metaEl = card.querySelector(".temp-ribbon-meta");
                     if (metaEl) {
                         metaEl.textContent = metaLine;
                         metaEl.title = metaLine;
+                    }
+                }
+                if (card.dataset.statusLabel !== statusLabel || card.dataset.statusClass !== statusClass) {
+                    card.dataset.statusLabel = statusLabel;
+                    card.dataset.statusClass = statusClass;
+                    const pillEl = card.querySelector(".sas-status-pill");
+                    if (pillEl) {
+                        pillEl.className = `sas-status-pill ${statusClass}`;
+                        const pillSpans = pillEl.querySelectorAll("span");
+                        const txtSpan = pillSpans.length > 1 ? pillSpans[pillSpans.length - 1] : null;
+                        if (txtSpan) txtSpan.textContent = statusLabel;
                     }
                 }
                 const isActive = Boolean(currentAlbumPath && typeof isPathEqualOrDescendant === "function" && isPathEqualOrDescendant(currentAlbumPath, album.path));

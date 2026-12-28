@@ -1536,6 +1536,13 @@ Object.assign(window.AudioPlayer, {
         const curAlbPath = (this.currentAlbum && this.currentAlbum.path) ? this.currentAlbum.path : "";
         const curMatches = this._matchesPathPrefix(curTrkPath, normTarget) || this._matchesPathPrefix(curAlbPath, normTarget);
 
+        if (window.AudioGapless && typeof window.AudioGapless.cancel === "function") {
+            const gaplessPre = window.AudioGapless.preloaded;
+            if (audioMatches || curMatches || (gaplessPre && this._matchesPathPrefix(gaplessPre.trackPath || "", normTarget))) {
+                window.AudioGapless.cancel("release_album_handle");
+            }
+        }
+
         if (audioMatches || curMatches) {
             if (this.audio) {
                 this.audio.pause();
@@ -1571,6 +1578,12 @@ Object.assign(window.AudioPlayer, {
         const curTrk = this.getEffectiveCurrentTrack ? this.getEffectiveCurrentTrack() : this.currentTrack;
         const curTrkPath = curTrk ? (curTrk.filepath || curTrk.path || "") : "";
         const matches = this._matchesPathPrefix(mediaPath, normTarget) || this._matchesPathPrefix(curTrkPath, normTarget);
+        if (window.AudioGapless && typeof window.AudioGapless.cancel === "function") {
+            const gaplessPre = window.AudioGapless.preloaded;
+            if (matches || (gaplessPre && this._matchesPathPrefix(gaplessPre.trackPath || "", normTarget))) {
+                window.AudioGapless.cancel("suspend_playback");
+            }
+        }
         if (!matches) return { suspended: false };
 
         const snapshot = {

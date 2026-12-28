@@ -1,16 +1,23 @@
-# 🎵 SoundStash v8.0.1
+# 🎵 SoundStash v8.0.2
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
 [![Electron](https://img.shields.io/badge/Electron-33.2.1-47848F.svg)](https://www.electronjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![Python](https://python.org/)](https://python.org/)
-[![Tests](https://img.shields.io/badge/Tests-409%2F409%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-411%2F411%20passed-brightgreen.svg)]()
 [![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20LUFS%20%7C%20Gapless%20%7C%2010--Band%20EQ-orange.svg)]()
 
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v8.0.2 (Correctif)
+
+- **Atelier — Persistance des Tags (Sas temporaire & Ma Collection)** : Correction du bug où les colonnes expertes masquées (`.track-genre-input`) réécrasaient le Genre global lors du clic sur **« Sauvegarder les tags »**, propagation intelligente de l'Artiste d'album, persistance complète de tous les champs (`Album`, `Artiste de l'Album`, `Année`, `Genre`, `Type`, `Titre`/`Artiste` de chaque piste) sur `.m4a`, `.mp3`, `.flac`, `.ogg` et `.opus` (réparation du lecteur binaire Vorbis Comment `uint32_le` et priorité Tag-First Truth sur `.album_meta.json`).
+- **Gestion des Verrous Audio Windows & Réactivité du Sas** : Libération automatique des handles de lecture/pré-écoute (`AudioPlayer` + deck `AudioGapless`) avant écriture, détection explicite d'un fichier verrouillé sous Windows (`FILE_LOCKED`, jamais silencieux), mise à jour instantanée des vignettes du ruban du Sas sans perte lors du changement d'album et notifications toast bilingues (**602/602** clés FR/EN, **411/411** tests Electron PASS, **17/17** suites Python).
 
 ---
 

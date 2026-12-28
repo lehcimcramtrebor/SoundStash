@@ -82,8 +82,8 @@ def check_track_gaps(tracks: list, expected_total: int = 0) -> tuple[list[int], 
 
 
 # Cache mémoire haute performance pour get_album_info :
-# p_key -> (dir_mtime, file_count, draft_mtime, playlist_meta_mtime, album_meta_mtime, latest_audio_mtime, result_dict)
-_ALBUM_INFO_CACHE: dict[str, tuple[float, int, float, float, float, float, dict]] = {}
+# p_key -> (dir_mtime, file_count, draft_mtime, playlist_meta_mtime, album_meta_mtime, type_mtime, latest_audio_mtime, result_dict)
+_ALBUM_INFO_CACHE: dict[str, tuple[float, int, float, float, float, float, float, dict]] = {}
 
 
 def invalidate_album_cache(album_dir: Optional[Path | str] = None) -> None:
@@ -138,6 +138,9 @@ def get_album_info(album_dir: Path | str) -> dict:
     album_meta_file = target_dir / ".album_meta.json"
     album_meta_mtime = album_meta_file.stat().st_mtime if album_meta_file.exists() else 0.0
 
+    type_marker_file = p.with_suffix(".type") if is_single_file_mode else (target_dir / ".album_type")
+    type_mtime = type_marker_file.stat().st_mtime if type_marker_file.exists() else 0.0
+
     def sort_key(f: Path):
         num, _ = parse_track_filename(f.name)
         return (0, num) if num is not None else (1, f.name.lower())
@@ -161,18 +164,19 @@ def get_album_info(album_dir: Path | str) -> dict:
     latest_audio_mtime = 0.0
     if audio_files:
         try:
-            latest_audio_mtime = max(f.stat().st_mtime for f in audio_files[:5])
+            latest_audio_mtime = max(f.stat().st_mtime for f in audio_files)
         except Exception:
             pass
 
     # Vérification ultra-rapide dans le cache mémoire st_mtime (< 0.5ms)
     if p_key in _ALBUM_INFO_CACHE:
         c_entry = _ALBUM_INFO_CACHE[p_key]
-        if len(c_entry) == 7:
-            c_dmtime, c_count, c_draft_mtime, c_meta_mtime, c_album_meta_mtime, c_audio_mtime, cached_data = c_entry
+        if len(c_entry) == 8:
+            c_dmtime, c_count, c_draft_mtime, c_meta_mtime, c_album_meta_mtime, c_type_mtime, c_audio_mtime, cached_data = c_entry
             if (c_dmtime == dir_mtime and c_count == len(audio_files) and 
                 c_draft_mtime == draft_mtime and c_meta_mtime == meta_mtime and
-                c_album_meta_mtime == album_meta_mtime and c_audio_mtime == latest_audio_mtime):
+                c_album_meta_mtime == album_meta_mtime and c_type_mtime == type_mtime and
+                c_audio_mtime == latest_audio_mtime):
                 return cached_data
 
     tracks = get_album_tracks_metadata_batch(audio_files)
@@ -305,14 +309,14 @@ def get_album_info(album_dir: Path | str) -> dict:
         if auto_alb_g:
             genre = auto_alb_g
 
-    # Alignement avec .album_meta.json si présent (priorité tags explicites de l'album)
+    # Alignement de repli avec .album_meta.json si présent (sans jamais écraser un tag audio déjà écrit sur disque)
     meta_expected_total = 0
     if album_meta_file.exists():
         try:
             with open(album_meta_file, "r", encoding="utf-8") as amf:
                 amd = json.load(amf)
             if isinstance(amd, dict):
-                if amd.get("year"):
+                if amd.get("year") and not year:
                     year = str(amd["year"]).strip()
                 if amd.get("genre") and (not genre or is_generic_or_empty_genre(genre)):
                     genre = str(amd["genre"]).strip()
@@ -400,6 +404,14 @@ def get_album_info(album_dir: Path | str) -> dict:
             except Exception:
                 pass
 
+    if manual_type == "concert":
+        is_concert = True
+        is_playlist_folder = False
+    elif manual_type == "playlist":
+        is_playlist_folder = True
+    elif manual_type in ("album", "single", "rip") and not meta_file.exists():
+        is_playlist_folder = False
+
     detected_type = manual_type or classify_album_type(
         title=album_name,
         path=str(p if is_single_file_mode else target_check_dir),
@@ -430,7 +442,7 @@ def get_album_info(album_dir: Path | str) -> dict:
         "manual_type": manual_type,
         "editor_draft": editor_draft
     }
-    _ALBUM_INFO_CACHE[p_key] = (dir_mtime, len(audio_files), draft_mtime, meta_mtime, album_meta_mtime, latest_audio_mtime, result_info)
+    _ALBUM_INFO_CACHE[p_key] = (dir_mtime, len(audio_files), draft_mtime, meta_mtime, album_meta_mtime, type_mtime, latest_audio_mtime, result_info)
     return result_info
 
 

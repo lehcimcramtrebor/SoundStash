@@ -5,14 +5,15 @@ import re
 import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 from typing import Optional, Dict
 from backend.config import KID3_CLI_PATH, config
 from backend.genre_service import detect_genre_sync
 from backend.library_indexer import normalize_text
 from backend.tagger_pkg.common import logger
-from backend.tagger_pkg.fs_utils import _rename_dir_case_safe, safe_rmtree
-from backend.tagger_pkg.text_utils import clean_artist_name, clean_track_title, extract_4digit_year, extract_artist_and_title, format_title_with_origin, is_empty_or_na, is_generic_or_empty_genre, sanitize_folder_name, strip_feat_from_artist
+from backend.tagger_pkg.fs_utils import _rename_dir_case_safe, check_writable_media_files, safe_rmtree
+from backend.tagger_pkg.text_utils import classify_album_type, clean_artist_name, clean_track_title, extract_4digit_year, extract_artist_and_title, format_title_with_origin, is_empty_or_na, is_generic_or_empty_genre, sanitize_folder_name, strip_feat_from_artist
 from backend.tagger_pkg.musicbrainz import detect_original_release_year, fetch_musicbrainz_track_artists_sync
 from backend.tagger_pkg.audio_metadata import _kid3_escape
 from backend.tagger_pkg.album_info import clear_editor_draft, extract_track_num, get_album_info, invalidate_album_cache
@@ -31,7 +32,8 @@ def uniformize_album(
     is_playlist: Optional[bool] = None,
     origin_album: Optional[str] = None,
     custom_album_type: Optional[str] = None,
-    allow_dedup: bool = False
+    allow_dedup: bool = False,
+    manual_edit: bool = False
 ) -> dict:
     """Applique le retaggage uniforme sur toutes les pistes d'un album ou d'une playlist via kid3-cli."""
     if not album_dir or not str(album_dir).strip():
@@ -46,6 +48,21 @@ def uniformize_album(
     tracks = info.get("tracks", [])
     if not tracks:
         return {"success": False, "message": "Aucun fichier média trouvé dans le dossier."}
+
+    # Vérification stricte de verrouillage Windows avant tout appel à kid3-cli
+    # (kid3-cli retourne un code 0 silencieux si un fichier est verrouillé en lecture sous Windows).
+    locked_files = check_writable_media_files([Path(t["filepath"]) for t in tracks if t.get("filepath")])
+    if locked_files:
+        return {
+            "success": False,
+            "error_code": "FILE_LOCKED",
+            "locked": True,
+            "locked_files": locked_files,
+            "message": (
+                f"Impossible d'enregistrer les tags : le fichier « {locked_files[0]} » est temporairement "
+                "verrouillé par la pré-écoute Windows ou une autre application."
+            ),
+        }
 
     # ── Déduplication sécurisée (UNIQUEMENT post-téléchargement si allow_dedup=True et pas de custom_tracks) ──
     # yt-dlp peut exceptionnellement télécharger deux fois le même flux en cas d'anomalie réseau.
@@ -159,13 +176,29 @@ def uniformize_album(
             info = get_album_info(album_dir)
             tracks = info.get("tracks", [])
 
-    if is_playlist is None:
+    eff_cat = (custom_album_type or "").strip().lower()
+    if eff_cat == "playlist":
+        is_playlist = True
+    elif eff_cat in ("album", "single", "rip", "concert", "video", "clip"):
+        is_playlist = False
+    elif is_playlist is None:
         is_playlist = info.get("is_playlist", False)
 
     has_video = any(Path(t["filepath"]).suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"} for t in tracks)
-    is_video_category = has_video or (bool(custom_album_type) and custom_album_type.lower() in ("video", "clip"))
+    is_video_category = has_video or eff_cat in ("video", "clip")
 
-    is_single = len(tracks) == 1 and not is_playlist and not is_video_category
+    explicit_real_album_in_manual = bool(
+        manual_edit
+        and custom_album
+        and not is_empty_or_na(custom_album)
+        and custom_album.strip().lower() != "singles & rips"
+    )
+    if eff_cat == "rip":
+        is_single = not is_playlist and not is_video_category and len(tracks) == 1
+    elif eff_cat in ("album", "concert") or (manual_edit and (eff_cat == "single" or explicit_real_album_in_manual)):
+        is_single = False
+    else:
+        is_single = len(tracks) == 1 and not is_playlist and not is_video_category
 
     # Pour un single, on mémorise l'album natif extrait par yt-dlp AVANT de l'écraser par "Singles & Rips"
     # afin de pouvoir le mentionner comme album d'origine dans le titre et le tag 'original album'.
@@ -175,6 +208,8 @@ def uniformize_album(
         final_album = custom_album.strip() if custom_album and not is_empty_or_na(custom_album) else (info.get("album_name") or "Vidéos")
         if is_empty_or_na(final_album) or final_album in {"Singles & Rips", "Extrait Vidéo", "Extrait Video"}:
             final_album = "Vidéos"
+    elif eff_cat == "rip":
+        final_album = "Singles & Rips"
     else:
         final_album = custom_album.strip() if custom_album and not is_empty_or_na(custom_album) else info["album_name"]
         if is_empty_or_na(final_album) or (is_single and final_album in {"Extrait Vidéo", "Extrait Video"}):
@@ -182,11 +217,10 @@ def uniformize_album(
             if is_empty_or_na(final_album):
                 final_album = "Playlist" if is_playlist else "Singles & Rips"
 
-        # Si c'est un single et que l'album résolu n'est PAS déjà "Singles & Rips",
+        # Si c'est un single en mode auto (ou conteneur rip) et que l'album résolu n'est PAS déjà "Singles & Rips",
         # forcer le conteneur "Singles & Rips" et conserver l'album studio comme album d'origine.
         _is_singles_rips = final_album.lower() == "singles & rips"
         if is_single and not _is_singles_rips:
-            # Sauvegarder le nom de l'album studio comme album d'origine (si origin_album non fourni)
             if not origin_album and not is_empty_or_na(final_album):
                 origin_album = final_album
             final_album = "Singles & Rips"
@@ -254,34 +288,38 @@ def uniformize_album(
             if different / len(piste_artists) > 0.30:
                 final_artist = "Various Artists"
 
-    final_year = extract_4digit_year(custom_year) if custom_year else info["year"]
-
-    # Détection automatique de l'année officielle originale (MusicBrainz release-group / iTunes)
-    # Remplace l'année brute d'upload YouTube par la véritable première sortie studio historique
-    if not custom_year and final_album and final_artist and not is_playlist:
-        try:
-            detected_official_year = detect_original_release_year(final_album, final_artist)
-            if detected_official_year:
-                logger.info(
-                    f"[Année Officielle Auto] Détectée pour '{final_artist} - {final_album}': {detected_official_year} "
-                    f"(remplace l'année brute '{final_year}')"
-                )
-                final_year = detected_official_year
-        except Exception as e:
-            logger.debug(f"[Année Officielle Auto] Erreur pour '{final_album}': {e}")
+    if manual_edit and custom_year is not None:
+        final_year = extract_4digit_year(custom_year) if str(custom_year).strip() else ""
+    else:
+        final_year = extract_4digit_year(custom_year) if custom_year else info["year"]
+        # Détection automatique de l'année officielle originale (MusicBrainz release-group / iTunes)
+        # uniquement lors du taggage automatique post-téléchargement (jamais pour écraser une édition manuelle).
+        if not custom_year and final_album and final_artist and not is_playlist:
+            try:
+                detected_official_year = detect_original_release_year(final_album, final_artist)
+                if detected_official_year:
+                    logger.info(
+                        f"[Année Officielle Auto] Détectée pour '{final_artist} - {final_album}': {detected_official_year} "
+                        f"(remplace l'année brute '{final_year}')"
+                    )
+                    final_year = detected_official_year
+            except Exception as e:
+                logger.debug(f"[Année Officielle Auto] Erreur pour '{final_album}': {e}")
 
     raw_custom_genre = custom_genre.strip() if custom_genre and not is_generic_or_empty_genre(custom_genre) else ""
     info_genre = info.get("genre") or ""
-    final_genre = raw_custom_genre or (info_genre if not is_generic_or_empty_genre(info_genre) else "")
-
-    # Si c'est un album studio complet et qu'aucun genre n'est défini, résoudre le genre officiel de l'album
-    if not is_playlist and not is_single and not final_genre:
-        detected_alb_genre = detect_genre_sync(final_artist, final_album, is_album=True)
-        if not detected_alb_genre and tracks:
-            first_t_title = tracks[0].get("title", "")
-            detected_alb_genre = detect_genre_sync(final_artist, first_t_title, is_album=False)
-        if detected_alb_genre:
-            final_genre = detected_alb_genre
+    if manual_edit and custom_genre is not None:
+        final_genre = raw_custom_genre
+    else:
+        final_genre = raw_custom_genre or (info_genre if not is_generic_or_empty_genre(info_genre) else "")
+        # Si c'est un album studio complet et qu'aucun genre n'est défini, résoudre le genre officiel de l'album
+        if not is_playlist and not is_single and not final_genre:
+            detected_alb_genre = detect_genre_sync(final_artist, final_album, is_album=True)
+            if not detected_alb_genre and tracks:
+                first_t_title = tracks[0].get("title", "")
+                detected_alb_genre = detect_genre_sync(final_artist, first_t_title, is_album=False)
+            if detected_alb_genre:
+                final_genre = detected_alb_genre
 
     # Indexation des pistes personnalisées (si fournies par le frontend)
     custom_by_file = {}
@@ -333,11 +371,9 @@ def uniformize_album(
     updated_tracks = []
 
     # ── Lookup MusicBrainz automatique pour les albums studio ────────────────
-    # Seulement pour les albums studio (pas playlists, pas singles) et seulement
-    # si yt-dlp n'a pas déjà capturé des artistes diversifiés par piste.
-    # Permet de récupérer les vrais crédits feat. que YTM n'embed pas toujours.
+    # Uniquement en mode automatique post-téléchargement (jamais pendant une sauvegarde manuelle de l'éditeur).
     mb_track_artists: Optional[Dict[str, str]] = None
-    if not is_playlist and not is_single and final_artist not in {"Various Artists", "Artiste inconnu"}:
+    if not manual_edit and not is_playlist and not is_single and final_artist not in {"Various Artists", "Artiste inconnu"}:
         # Vérifier si toutes les pistes ont le même artiste (symptôme d'un manque de feat.)
         piste_artists_set = {
             (t.get("artist") or "").strip().lower()
@@ -375,16 +411,20 @@ def uniformize_album(
         track_artist = clean_artist_name(track_artist)
 
         # Séparation intelligente si le titre contient encore le séparateur Artiste - Titre
-        art, tit = extract_artist_and_title(current_title, existing_artist=track_artist)
-        if is_empty_or_na(track_artist) or track_artist == "Artiste inconnu":
-            track_artist = clean_artist_name(art)
-        track_artist = clean_artist_name(track_artist)
-        clean_tit = clean_track_title(tit) if clean_titles else tit
-        clean_tit = (clean_tit or "").strip() or "Sans titre"
+        has_explicit_custom_title = bool(manual_edit and custom_t.get("title") and str(custom_t.get("title")).strip())
+        if has_explicit_custom_title:
+            clean_tit = str(custom_t.get("title")).strip()
+        else:
+            art, tit = extract_artist_and_title(current_title, existing_artist=track_artist)
+            if is_empty_or_na(track_artist) or track_artist == "Artiste inconnu":
+                track_artist = clean_artist_name(art)
+            track_artist = clean_artist_name(track_artist)
+            clean_tit = clean_track_title(tit) if clean_titles else tit
+            clean_tit = (clean_tit or "").strip() or "Sans titre"
 
         # Gestion des mentions d'album d'origine et badges pour singles, rips et playlists
         track_orig_album = None
-        if is_single or is_playlist:
+        if (is_single or is_playlist) and not (manual_edit and has_explicit_custom_title and not is_playlist and eff_cat != "rip"):
             track_orig_album = (
                 custom_t.get("origin_album") or
                 origin_album or
@@ -393,48 +433,32 @@ def uniformize_album(
                 track.get("album") or
                 (native_album_name if is_single and not is_empty_or_na(native_album_name) else None)
             )
-            # Pour une playlist, si l'album d'origine détecté est identique au nom de la playlist,
-            # on vérifie le raw_album pour trouver le véritable album studio
             if is_playlist and track_orig_album and track_orig_album.lower() == final_album.lower():
                 raw = track.get("raw_album")
                 track_orig_album = raw if (raw and raw.lower() != final_album.lower()) else None
 
-            final_title = format_title_with_origin(
-                title=clean_tit,
-                orig_album=track_orig_album,
-                is_video=has_video
-            )
+            if manual_edit and has_explicit_custom_title and is_playlist:
+                final_title = clean_tit
+            else:
+                final_title = format_title_with_origin(
+                    title=clean_tit,
+                    orig_album=track_orig_album,
+                    is_video=has_video
+                )
         else:
-            # RÈGLE D'OR : Pour les albums studio complets, le titre de base reste pur.
-            # EXCEPTION : si la piste a un artiste supplémentaire (feat.) par rapport à
-            # l'album, on l'indique dans le titre sous la forme (feat. X) pour que le
-            # player l'affiche correctement sans briser l'unité de l'album.
             final_title = clean_tit
-            track_a_low = track_artist.lower().strip()
-            album_a_low = final_artist.lower().strip() if not is_empty_or_na(final_artist) else ""
-            # On détecte un feat. quand l'artiste de piste contient l'artiste d'album
-            # mais en comporte d'autres
-            has_feat = (
-                album_a_low and
-                album_a_low in track_a_low and
-                track_a_low != album_a_low
-            )
-            if has_feat:
-                # Extraire la partie "feat." depuis track_artist en retirant l'artiste principal
-                feat_part = re.sub(
-                    rf"{re.escape(final_artist)}",
-                    "",
+            if not manual_edit:
+                # En mode auto, si la piste possède un séparateur explicite de collaboration (feat., ft., &, avec...)
+                # après l'artiste principal, l'indiquer sous la forme (feat. X).
+                feat_m = re.match(
+                    rf"^\s*{re.escape(final_artist)}\s+(?:feat\.?|ft\.?|featuring|avec|with|&|,)\s+(.+?)\s*$",
                     track_artist,
-                    flags=re.IGNORECASE
-                ).strip()
-                # Nettoyer d'éventuels séparateurs restants aux extrémités
-                feat_part = re.sub(r"^(?:feat\.?|ft\.?|featuring|et|and|avec|&|,)\s*", "", feat_part, flags=re.IGNORECASE).strip()
-                feat_part = re.sub(r"\s*(?:feat\.?|ft\.?|featuring|et|and|avec|&|,)$", "", feat_part, flags=re.IGNORECASE).strip()
-                # Garde-fou absolu contre les résidus parasites (ex: '[Officiel]', 'Officiel', 'Topic', etc.)
+                    flags=re.IGNORECASE,
+                ) if (final_artist and not is_empty_or_na(final_artist)) else None
+                feat_part = (feat_m.group(1).strip() if feat_m else "")
                 clean_feat_check = re.sub(r"[\[\(\]\)\-_]", "", feat_part).strip().lower()
                 if clean_feat_check in {"officiel", "official", "topic", "thème", "theme", "clip", "video", "vidéo", "audio", "vevo", ""}:
                     feat_part = ""
-                # Si le titre ne contient pas déjà un feat. et que feat_part est valide, l'ajouter
                 if feat_part and feat_part.lower() != track_artist.lower() and "(feat." not in final_title.lower():
                     final_title = f"{final_title} (feat. {feat_part})"
         
@@ -485,23 +509,46 @@ def uniformize_album(
                 f"set year \"{_kid3_escape(final_year)}\"",
                 f"set date \"{_kid3_escape(final_year)}\""
             ])
+        elif manual_edit and custom_year is not None:
+            track_cmds.extend([
+                "set year \"\"",
+                "set date \"\""
+            ])
 
-        # Détermination du genre spécifique de la piste
-        track_genre = custom_t.get("genre")
-        if is_generic_or_empty_genre(track_genre):
-            if is_playlist or is_single:
-                auto_track_g = detect_genre_sync(track_artist, clean_tit, is_album=False)
-                track_genre = auto_track_g if auto_track_g and not is_generic_or_empty_genre(auto_track_g) else (final_genre or "")
+        # Détermination du genre spécifique de la piste :
+        # En édition manuelle, un changement du genre global d'album s'applique à toutes les pistes
+        # sauf si une piste a été explicitement surchargée en mode expert (track_genre_custom=True
+        # ou genre individuel différent de l'ancien genre disque).
+        ct_raw_genre = (custom_t.get("genre") or "").strip()
+        ct_is_custom = bool(custom_t.get("track_genre_custom"))
+        old_disk_genre = (track.get("genre") or "").strip()
+
+        if manual_edit:
+            if ct_is_custom:
+                track_genre = ct_raw_genre if not is_generic_or_empty_genre(ct_raw_genre) else ""
+            elif (
+                ct_raw_genre
+                and not is_generic_or_empty_genre(ct_raw_genre)
+                and ct_raw_genre.lower() not in {old_disk_genre.lower(), (info_genre or "").strip().lower()}
+            ):
+                track_genre = ct_raw_genre
             else:
                 track_genre = final_genre or ""
+        else:
+            track_genre = ct_raw_genre
+            if is_generic_or_empty_genre(track_genre):
+                if raw_custom_genre:
+                    track_genre = raw_custom_genre
+                elif is_playlist or is_single:
+                    auto_track_g = detect_genre_sync(track_artist, clean_tit, is_album=False)
+                    track_genre = auto_track_g if auto_track_g and not is_generic_or_empty_genre(auto_track_g) else (final_genre or "")
+                else:
+                    track_genre = final_genre or ""
 
-        # Harmonisation mono-artiste : si le genre global est culturellement spécifique
-        # (ex: "Variété française") et que la piste a reçu un tag générique ("Pop" ou "Rock"),
-        # harmoniser la piste sur le genre spécifique lorsque c'est le même artiste.
-        if final_genre and final_genre.lower() not in {"pop", "rock", "alternatif", "alternative"}:
-            if track_genre and track_genre.lower() in {"pop", "rock", "alternatif", "alternative"}:
-                if track_artist and final_artist and (track_artist.lower().strip() == final_artist.lower().strip() or final_artist.lower().strip() in track_artist.lower().strip()):
-                    track_genre = final_genre
+            if final_genre and final_genre.lower() not in {"pop", "rock", "alternatif", "alternative"}:
+                if track_genre and track_genre.lower() in {"pop", "rock", "alternatif", "alternative"}:
+                    if track_artist and final_artist and (track_artist.lower().strip() == final_artist.lower().strip() or final_artist.lower().strip() in track_artist.lower().strip()):
+                        track_genre = final_genre
 
         if track_genre and not is_generic_or_empty_genre(track_genre):
             track_cmds.append(f"set genre \"{_kid3_escape(track_genre)}\"")
@@ -531,6 +578,7 @@ def uniformize_album(
         })
 
     # Exécution batch unique de kid3-cli par dossier parent (gain x15 par rapport à un processus par piste)
+    kid3_failed_files: list[str] = []
     for parent_dir, cmds in batch_kid3_cmds.items():
         cmds.extend(["save", "exit"])
         input_text = "\n".join(cmds) + "\n"
@@ -554,24 +602,34 @@ def uniformize_album(
                         subprocess.run(fb_cmd, cwd=str(fb_dir), capture_output=True, text=True, check=True, timeout=30)
                     except Exception as sub_e:
                         logger.error(f"kid3-cli tag sur {fb_name}: {sub_e}")
+                        kid3_failed_files.append(fb_name)
 
-    for op in pending_track_ops:
+    if kid3_failed_files:
+        return {
+            "success": False,
+            "error_code": "TAG_WRITE_FAILED",
+            "failed_files": kid3_failed_files,
+            "message": f"Échec de l'écriture des tags sur : {', '.join(kid3_failed_files[:3])}.",
+        }
+
+    # Renommage sécurisé en deux phases pour éviter toute collision (ex: inversion pistes 01 <-> 02)
+    raw_file_renames: list[tuple[Path, Path]] = []
+    staged_renames: list[tuple[Path, Path, Path, dict]] = []
+    used_target_keys: set[str] = set()
+    pid = os.getpid()
+
+    for idx_op, op in enumerate(pending_track_ops, start=1):
         old_path = op["old_path"]
         ext = op["ext"]
         final_title = op["final_title"]
         track_idx = op["track_idx"]
-        track_artist = op["track_artist"]
-        track_num_str = op["track_num_str"]
-        track_genre = op["track_genre"]
-
         new_path = old_path
+
         if rename_files:
             safe_title = re.sub(r'[\\/*?:"<>|]', "", final_title).strip()
             if not safe_title or safe_title.startswith("(") or safe_title.startswith("["):
                 safe_title = f"Sans titre {safe_title}".strip()
             if is_video_category:
-                # Clips et concerts : JAMAIS de préfixe de numéro de piste !
-                # Le nom de fichier est simplement le titre de la vidéo (sans préfixe d'artiste superflu)
                 safe_title = re.sub(r'^\s*\d{1,3}(?:\s*[\.\-_]\s*|\s+)', '', safe_title).strip()
                 if final_artist and final_artist.strip() and final_artist not in ("Various Artists", "Artiste Inconnu", "Artiste inconnu"):
                     safe_title = re.sub(r'^' + re.escape(final_artist.strip()) + r'\s*[\-–—\/:|_~]+\s*', '', safe_title, flags=re.IGNORECASE).strip()
@@ -585,32 +643,93 @@ def uniformize_album(
                 except (ValueError, KeyError, IndexError, TypeError):
                     new_filename = f"{track_idx:02d} {safe_title}{ext}"
 
-            new_path = old_path.parent / new_filename
-            if new_path != old_path:
-                try:
-                    if new_path.exists() and new_path.resolve() != old_path.resolve():
-                        new_filename = f"{new_path.stem}_2{ext}"
-                        new_path = old_path.parent / new_filename
-                    if not new_path.exists():
-                        old_path.rename(new_path)
-                    else:
-                        temp_path = old_path.parent / f"__temp_{track_idx if not is_single else 1}{ext}"
-                        old_path.rename(temp_path)
-                        temp_path.rename(new_path)
-                except Exception as e:
-                    logger.error(f"Renommage {old_path.name} -> {new_filename}: {e}")
-                    new_path = old_path
+            candidate_path = old_path.parent / new_filename
+            cand_key = str(candidate_path.parent.resolve() / candidate_path.name).lower()
+            if cand_key in used_target_keys:
+                c_idx = 2
+                while True:
+                    alt_path = old_path.parent / f"{candidate_path.stem}_{c_idx}{ext}"
+                    alt_key = str(alt_path.parent.resolve() / alt_path.name).lower()
+                    if alt_key not in used_target_keys:
+                        candidate_path = alt_path
+                        cand_key = alt_key
+                        break
+                    c_idx += 1
+            used_target_keys.add(cand_key)
+            new_path = candidate_path
+        else:
+            used_target_keys.add(str(old_path.resolve()).lower())
 
+        op["planned_path"] = new_path
+        if new_path != old_path or new_path.name != old_path.name:
+            tmp_path = old_path.parent / f"__ss_retag_{pid}_{idx_op}_{time.time_ns()}{ext}"
+            staged_renames.append((old_path, tmp_path, new_path, op))
+        else:
+            op["final_path"] = old_path
+            raw_file_renames.append((old_path, old_path))
+
+    moved_stage1: list[tuple[Path, Path]] = []
+    for old_path, tmp_path, _, op in staged_renames:
+        try:
+            old_path.rename(tmp_path)
+            moved_stage1.append((old_path, tmp_path))
+        except (PermissionError, OSError) as e:
+            for prev_old, prev_tmp in reversed(moved_stage1):
+                try:
+                    if prev_tmp.exists():
+                        prev_tmp.rename(prev_old)
+                except Exception:
+                    pass
+            if isinstance(e, PermissionError) or getattr(e, "winerror", None) in (5, 32, 33):
+                return {
+                    "success": False,
+                    "error_code": "FILE_LOCKED",
+                    "locked": True,
+                    "locked_files": [old_path.name],
+                    "message": (
+                        f"Impossible de renommer « {old_path.name} » : le fichier est temporairement "
+                        "verrouillé par la pré-écoute Windows ou une autre application."
+                    ),
+                }
+            logger.error(f"Renommage phase 1 {old_path.name}: {e}")
+            return {"success": False, "message": f"Erreur lors du renommage de « {old_path.name} » : {e}"}
+
+    for old_path, tmp_path, target_path, op in staged_renames:
+        final_p = target_path
+        try:
+            if final_p.exists() and final_p.resolve() != tmp_path.resolve():
+                c_idx = 2
+                while (final_p.parent / f"{target_path.stem}_{c_idx}{op['ext']}").exists():
+                    c_idx += 1
+                final_p = final_p.parent / f"{target_path.stem}_{c_idx}{op['ext']}"
+            tmp_path.rename(final_p)
+            op["final_path"] = final_p
+            raw_file_renames.append((old_path, final_p))
+        except Exception as e:
+            logger.error(f"Renommage phase 2 {old_path.name} -> {final_p.name}: {e}")
+            try:
+                if tmp_path.exists():
+                    tmp_path.rename(old_path)
+            except Exception:
+                pass
+            op["final_path"] = old_path
+            raw_file_renames.append((old_path, old_path))
+
+    new_path = pending_track_ops[-1]["final_path"] if pending_track_ops else p
+    for op in pending_track_ops:
+        final_p = op["final_path"]
+        track_idx = op["track_idx"]
+        track_genre = op["track_genre"]
         updated_tracks.append({
             "index": 1 if is_single else track_idx,
-            "title": final_title,
-            "artist": track_artist,
+            "title": op["final_title"],
+            "artist": op["track_artist"],
             "album": final_album,
             "album_artist": final_artist,
-            "track_number": track_num_str,
+            "track_number": op["track_num_str"],
             "year": final_year,
             "genre": track_genre or final_genre or "",
-            "filename": new_path.name
+            "filename": final_p.name
         })
 
     # Renommer le dossier selon le contexte :
@@ -870,25 +989,57 @@ def uniformize_album(
     meta_json = current_dir / ".album_meta.json"
     if meta_json.is_file():
         try:
-            import json
             with open(meta_json, "r", encoding="utf-8") as mf:
                 md = json.load(mf)
-            if final_artist:
-                md["artist"] = final_artist
-                md["album_artist"] = final_artist
-            if final_album:
-                md["album"] = final_album
-                md["title"] = final_album
-            if final_genre:
-                md["genre"] = final_genre
-            if final_year:
-                md["year"] = final_year
-            with open(meta_json, "w", encoding="utf-8") as mf:
-                json.dump(md, mf, indent=2, ensure_ascii=False)
+            if isinstance(md, dict):
+                if final_artist:
+                    md["artist"] = final_artist
+                    md["album_artist"] = final_artist
+                if final_album:
+                    md["album"] = final_album
+                    md["title"] = final_album
+                if final_genre:
+                    md["genre"] = final_genre
+                elif manual_edit and custom_genre is not None:
+                    md["genre"] = ""
+                if final_year:
+                    md["year"] = final_year
+                elif manual_edit and custom_year is not None:
+                    md["year"] = ""
+                if isinstance(md.get("tracks"), list) and len(md["tracks"]) == len(updated_tracks):
+                    for m_trk, u_trk in zip(md["tracks"], updated_tracks):
+                        if isinstance(m_trk, dict):
+                            m_trk["title"] = u_trk.get("title", m_trk.get("title"))
+                            m_trk["artist"] = u_trk.get("artist", m_trk.get("artist"))
+                with open(meta_json, "w", encoding="utf-8") as mf:
+                    json.dump(md, mf, indent=2, ensure_ascii=False)
         except Exception as e:
             logger.debug(f"Mise à jour .album_meta.json post-retag: {e}")
 
     dedup_warning_msg = " | ".join(dedup_warnings) if dedup_warnings else None
+
+    # Construire les tables de correspondance de chemins avant/après (y compris déplacement/renommage du dossier)
+    old_album_str = str(Path(album_dir).resolve())
+    new_album_str = str(current_dir.resolve())
+    album_mappings: dict[str, str] = {old_album_str: new_album_str} if old_album_str != new_album_str else {}
+    file_mappings: dict[str, str] = {}
+    for orig_fp, mid_fp in raw_file_renames:
+        orig_str = str(orig_fp.resolve()) if orig_fp.parent.exists() else str(orig_fp)
+        try:
+            rel_mid = mid_fp.relative_to(album_dir)
+            final_fp = current_dir / rel_mid
+        except Exception:
+            final_fp = current_dir / mid_fp.name
+        file_mappings[orig_str] = str(final_fp.resolve()) if final_fp.exists() else str(final_fp)
+
+    resolved_album_type = classify_album_type(
+        title=final_album,
+        path=new_album_str,
+        track_count=len(updated_tracks),
+        is_concert=(eff_cat == "concert"),
+        is_playlist=bool(is_playlist),
+        is_video=is_video_category,
+    )
 
     # Nettoyer systématiquement tout éventuel brouillon (.editor_draft.json)
     # puisque les tags viennent d'être enregistrés définitivement sur le disque
@@ -901,8 +1052,8 @@ def uniformize_album(
 
     logger.info(
         f"TAGS ENREGISTRÉS | Artiste='{final_artist}' | Album='{final_album}' | "
-        f"Année='{final_year}' | Genre='{final_genre}' | Pistes={len(updated_tracks)} | "
-        f"Dossier='{current_dir.name}'"
+        f"Année='{final_year}' | Genre='{final_genre}' | Type='{resolved_album_type}' | "
+        f"Pistes={len(updated_tracks)} | Dossier='{current_dir.name}'"
     )
 
     invalidate_album_cache(album_dir)
@@ -913,8 +1064,12 @@ def uniformize_album(
         "album": final_album,
         "album_artist": final_artist,
         "year": final_year,
-        "album_dir": str(current_dir.resolve()),
+        "genre": final_genre,
+        "album_type": resolved_album_type,
+        "album_dir": new_album_str,
         "tracks": updated_tracks,
+        "file_mappings": file_mappings,
+        "album_mappings": album_mappings,
         "is_playlist": is_playlist,
         "warning": dedup_warning_msg
     }

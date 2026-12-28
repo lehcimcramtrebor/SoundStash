@@ -206,22 +206,37 @@ def run_audit():
     else:
         print(f"[!] Version mismatch detected across files: {all_ver}")
 
-    # 5. Check Script Tag Query Parameters in index.html
-    print(f"\n--- 5. SCRIPT TAG CACHE BUSTING (?v={version_json.get('version')}) AUDIT ---")
-    script_tags = re.findall(r'<script\s+src=["\']([^"\']+)["\']', index_html)
+    # 5. Check Script & Stylesheet Tag Query Parameters in index.html & mini_player.html
+    print(f"\n--- 5. ASSET TAG CACHE BUSTING (?v={version_json.get('version')}) AUDIT ---")
     expected_v = f"v={version_json.get('version')}"
+    script_tags = re.findall(r'<script\s+src=["\']([^"\']+)["\']', index_html)
+    link_tags = [
+        href for href in re.findall(r'<link\s+rel=["\']stylesheet["\']\s+href=["\']([^"\']+)["\']', index_html)
+        if href.startswith("/static/")
+    ]
+    mini_html_path = Path("frontend/mini_player.html")
+    mini_assets = []
+    if mini_html_path.exists():
+        mini_html = mini_html_path.read_text(encoding="utf-8")
+        mini_assets.extend(re.findall(r'<script\s+src=["\']([^"\']+)["\']', mini_html))
+        mini_assets.extend(
+            href for href in re.findall(r'<link\s+rel=["\']stylesheet["\']\s+href=["\']([^"\']+)["\']', mini_html)
+            if href.startswith("/static/")
+        )
+
+    all_checked_assets = script_tags + link_tags + mini_assets
     script_issues = []
-    for src in script_tags:
+    for src in all_checked_assets:
         if not src.startswith("http") and not src.startswith("//"):
             if "?" not in src or expected_v not in src:
                 script_issues.append(src)
 
     if script_issues:
-        print(f"[!] Scripts without current version parameter ({len(script_issues)}):")
+        print(f"[!] Local assets without current version parameter ({len(script_issues)}):")
         for s in script_issues:
             print(f"  • {s}")
     else:
-        print(f"[✓] All {len(script_tags)} local script tags are tagged with ?v={version_json.get('version')}.")
+        print(f"[✓] All {len(all_checked_assets)} local script/CSS tags in index.html & mini_player.html are tagged with ?v={version_json.get('version')}.")
 
     # 6. File Handles & Context Managers Audit
     print("\n--- 6. FILE HANDLES & RESOURCE LEAKS AUDIT ---")

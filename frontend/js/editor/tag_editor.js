@@ -539,14 +539,28 @@ function setupEditorActions() {
     applyBtn.addEventListener("click", async () => {
         if (!currentAlbumPath) return;
 
-        const albumName = document.getElementById("edit-album-name").value.trim();
-        const albumArtist = document.getElementById("edit-album-artist").value.trim();
-        const year = document.getElementById("edit-album-year").value.trim();
-        const genre = document.getElementById("edit-album-genre").value.trim();
+        const _tk = (key, fallback, vars = null) => {
+            if (window.I18n && typeof window.I18n.tk === "function") {
+                const v = window.I18n.tk(key, vars);
+                if (v && v !== key) return v;
+            }
+            if (!vars || typeof vars !== "object") return fallback;
+            return String(fallback).replace(/\{([A-Za-z0-9_]+)\}/g, (m, k) => (
+                Object.prototype.hasOwnProperty.call(vars, k) && vars[k] !== undefined && vars[k] !== null
+                    ? String(vars[k])
+                    : m
+            ));
+        };
+
+        const albumName = (document.getElementById("edit-album-name")?.value || "").trim();
+        const albumArtist = (document.getElementById("edit-album-artist")?.value || "").trim();
+        const year = (document.getElementById("edit-album-year")?.value || "").trim();
+        const genre = (document.getElementById("edit-album-genre")?.value || "").trim();
 
         const isVideoItem = isCurrentEditorItemVideo();
+        const expertColsHidden = Boolean(document.getElementById("editor-tracks-table")?.classList.contains("hide-expert-cols"));
 
-        // Récupérer les pistes personnalisées
+        // Récupérer les pistes personnalisées (sans écraser le genre global par une colonne experte masquée)
         const customTracks = [];
         const rows = document.querySelectorAll("#tracks-table-body tr:not(.missing-track-row)");
         rows.forEach((row, idx) => {
@@ -560,26 +574,40 @@ function setupEditorActions() {
                 if (isVideoItem) {
                     cleanTitle = cleanVideoTitleFromArtist(cleanTitle, albumArtist);
                 }
+                const isCustomTrackGenre = Boolean(!isVideoItem && !expertColsHidden && genreInput && genreInput.dataset.customGenre === "1");
+                const effectiveRowGenre = isVideoItem ? "" : (isCustomTrackGenre ? genreInput.value.trim() : genre);
                 customTracks.push({
                     filename: filename,
                     title: cleanTitle,
                     artist: isVideoItem ? albumArtist : (artistInput ? artistInput.value.trim() : ""),
-                    genre: isVideoItem ? "" : (genreInput ? genreInput.value.trim() : ""),
+                    genre: effectiveRowGenre,
+                    track_genre_custom: isCustomTrackGenre,
                     track_number: isVideoItem ? "" : trackNum
                 });
             }
         });
 
-        clearTimeout(_editorDraftSaveTimer);
+        if (typeof cancelPendingEditorDraftSave === "function") {
+            cancelPendingEditorDraftSave();
+        }
         applyBtn.disabled = true;
         applyBtn.textContent = "Sauvegarde en cours...";
+
+        // Libérer temporairement tout verrou de lecture/pré-écoute Windows (AudioPlayer + deck Gapless + aperçu vidéo)
+        const oldAlbumPath = currentAlbumPath;
+        const playbackSnap = (window.AudioPlayer && typeof window.AudioPlayer.suspendPlaybackIfMatching === "function")
+            ? window.AudioPlayer.suspendPlaybackIfMatching(oldAlbumPath)
+            : null;
+        if (typeof releasePreviewMediaElementsOnly === "function") {
+            releasePreviewMediaElementsOnly(oldAlbumPath);
+        }
 
         try {
             const res = await fetch("/api/album/retag", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                    album_dir: currentAlbumPath,
+                    album_dir: oldAlbumPath,
                     custom_album: isVideoItem ? (albumName || "Vidéos") : albumName,
                     custom_artist: albumArtist,
                     custom_year: isVideoItem ? "" : year,
@@ -592,72 +620,131 @@ function setupEditorActions() {
                 })
             });
 
-            const result = await res.json();
-            if (result.success) {
-                const oldAlbumPath = currentAlbumPath;
+            let result = null;
+            try {
+                result = await res.json();
+            } catch (_) {
+                result = null;
+            }
+
+            if (res.ok && result && result.success) {
                 clearCurrentEditorDraft(oldAlbumPath);
                 if (result.album_dir) {
                     currentAlbumPath = result.album_dir;
-                    clearCurrentEditorDraft(currentAlbumPath);
                 }
-
-                delete editorDraftsByAlbum[oldAlbumPath];
-                delete editorDraftsByAlbum[currentAlbumPath];
-                delete editorDirtyState[oldAlbumPath];
-                delete editorDirtyState[currentAlbumPath];
+                clearCurrentEditorDraft(currentAlbumPath);
                 clearEditorDirty();
                 window._lastRetaggedAlbumPath = currentAlbumPath;
 
-                if (window.AudioPlayer && typeof window.AudioPlayer.remapAlbumPaths === "function" && oldAlbumPath !== currentAlbumPath) {
+                const resolvedAlbumTitle = result.album || albumName || "Album";
+                const resolvedArtistName = result.album_artist || albumArtist;
+                const resolvedGenre = result.genre !== undefined ? result.genre : genre;
+                const resolvedYear = result.year !== undefined ? result.year : year;
+                const albumMappings = result.album_mappings || (oldAlbumPath !== currentAlbumPath ? { [oldAlbumPath]: currentAlbumPath } : {});
+
+                if (playbackSnap && playbackSnap.suspended && window.AudioPlayer && typeof window.AudioPlayer.resumeAfterPathRemap === "function") {
+                    window.AudioPlayer.resumeAfterPathRemap(
+                        playbackSnap,
+                        result.file_mappings || {},
+                        albumMappings,
+                        {
+                            artist: resolvedArtistName,
+                            title: resolvedAlbumTitle,
+                            album: resolvedAlbumTitle,
+                            genre: resolvedGenre,
+                            year: resolvedYear
+                        }
+                    );
+                } else if (window.AudioPlayer && typeof window.AudioPlayer.remapAlbumPaths === "function" && oldAlbumPath !== currentAlbumPath) {
                     window.AudioPlayer.remapAlbumPaths(oldAlbumPath, currentAlbumPath, {
-                        artist: albumArtist,
-                        title: albumName,
-                        genre: genre,
-                        year: year
+                        artist: resolvedArtistName,
+                        title: resolvedAlbumTitle,
+                        genre: resolvedGenre,
+                        year: resolvedYear
                     });
                 }
 
                 const isVideosMode = (window.editorSubMode === "videos" || isVideoItem);
-                await showModalAlert("Succès", isVideosMode ? "Tags de la vidéo enregistrés avec succès !" : (isCollectionEditorMode ? "Tags enregistrés et collection mise à jour !" : "Tags sauvegardés et album mis à jour !"), "success");
                 if (isVideosMode) {
                     await loadVideoLibraryForEditor(true);
                     if (videosSelect) videosSelect.value = currentAlbumPath;
-                    await loadAlbumInEditor(currentAlbumPath, "videos");
+                    await loadAlbumInEditor(currentAlbumPath, "videos", true);
                     if (window.AudioPlayer) {
                         if (typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") window.AudioPlayer.loadAndRenderVideosCatalog(true);
                         if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") window.AudioPlayer.loadAndRenderConcertsCatalog(true);
                     }
+                    showToast(_tk("atelierSas.toastTagsSavedVideo", "Tags de la vidéo enregistrés"), "success");
                 } else if (isCollectionEditorMode) {
                     await loadCollectionAlbumsForEditor();
-                    await loadAlbumInEditor(currentAlbumPath, "collection");
+                    if (colSelect) colSelect.value = currentAlbumPath;
+                    await loadAlbumInEditor(currentAlbumPath, "collection", true);
                     if (window.AudioPlayer) {
+                        if (typeof window.AudioPlayer.invalidateAlbumCache === "function") window.AudioPlayer.invalidateAlbumCache();
                         if (typeof window.AudioPlayer.loadLibraryData === "function") window.AudioPlayer.loadLibraryData(true);
                         if (typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") window.AudioPlayer.loadAndRenderVideosCatalog(true);
                         if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") window.AudioPlayer.loadAndRenderConcertsCatalog(true);
                     }
-                    if (typeof loadGenreBatchAlbums === "function") loadGenreBatchAlbums(true);
-                    if (typeof loadCoversGalleryAlbums === "function") loadCoversGalleryAlbums(true);
+                    if (typeof ensureLibraryTagSuggestions === "function") ensureLibraryTagSuggestions(true);
+                    if (Array.isArray(window.genreBatchAlbums) && window.genreBatchAlbums.length > 0 && typeof loadGenreBatchAlbums === "function") {
+                        loadGenreBatchAlbums(true);
+                    }
+                    if (Array.isArray(window.coversGalleryAlbums) && window.coversGalleryAlbums.length > 0 && typeof loadCoversGalleryAlbums === "function") {
+                        loadCoversGalleryAlbums(true);
+                    }
+                    showToast(
+                        _tk("atelierSas.toastTagsSavedCollection", "Tags enregistrés dans Ma Collection pour « {album} »", { album: resolvedAlbumTitle }),
+                        "success"
+                    );
                 } else {
-                    await refreshAlbumNavList();
-                    await loadAlbumInEditor(currentAlbumPath, "temp");
-                    if (typeof loadExternalTempAlbums === "function") loadExternalTempAlbums();
-                    if (typeof updateTempTabBadge === "function") updateTempTabBadge();
-                    if (typeof loadLibrary === "function") loadLibrary();
-                    if (window.AudioPlayer) {
-                        if (typeof window.AudioPlayer.loadLibraryData === "function") window.AudioPlayer.loadLibraryData(true);
-                        if (typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") window.AudioPlayer.loadAndRenderVideosCatalog(true);
-                        if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") window.AudioPlayer.loadAndRenderConcertsCatalog(true);
+                    // Mise à jour immédiate de l'état mémoire du Sas et de la vignette du ruban avant rechargement de l'album
+                    if (Array.isArray(window.tempAlbumsList)) {
+                        const existingIdx = window.tempAlbumsList.findIndex(a => isPathEqualOrDescendant(oldAlbumPath, a.path) || isPathEqualOrDescendant(currentAlbumPath, a.path));
+                        if (existingIdx >= 0) {
+                            const updatedEntry = {
+                                ...window.tempAlbumsList[existingIdx],
+                                path: currentAlbumPath,
+                                title: resolvedAlbumTitle,
+                                artist: resolvedArtistName || window.tempAlbumsList[existingIdx].artist,
+                                year: resolvedYear,
+                                genre: resolvedGenre,
+                                album_type: result.album_type || window.tempAlbumsList[existingIdx].album_type
+                            };
+                            window.tempAlbumsList[existingIdx] = updatedEntry;
+                            tempAlbumsList = window.tempAlbumsList;
+                            currentAlbumIndex = existingIdx;
+                        }
                     }
-                    if (typeof loadGenreBatchAlbums === "function") loadGenreBatchAlbums(true);
-                    if (typeof loadCoversGalleryAlbums === "function") loadCoversGalleryAlbums(true);
+                    if (typeof loadLibrary === "function") {
+                        await loadLibrary();
+                    } else {
+                        await refreshAlbumNavList();
+                    }
+                    await loadAlbumInEditor(currentAlbumPath, "temp", true);
+                    if (window.AudioPlayer && window.AudioPlayer.librarySource === "temp" && typeof window.AudioPlayer.loadLibraryData === "function") {
+                        window.AudioPlayer.loadLibraryData(true);
+                    }
+                    if (Array.isArray(window.genreBatchAlbums) && window.genreBatchAlbums.length > 0 && typeof loadGenreBatchAlbums === "function") {
+                        loadGenreBatchAlbums(true);
+                    }
+                    showToast(
+                        _tk("atelierSas.toastTagsSavedTemp", "Tags enregistrés pour « {album} »", { album: resolvedAlbumTitle }),
+                        "success"
+                    );
                 }
             } else {
-                await showModalAlert("Erreur", result.message || "Erreur lors de la sauvegarde.", "danger");
+                if (playbackSnap && playbackSnap.suspended && window.AudioPlayer && typeof window.AudioPlayer.resumeAfterPathRemap === "function") {
+                    window.AudioPlayer.resumeAfterPathRemap(playbackSnap, {}, {}, null);
+                }
+                const errDetail = (result && (result.message || result.detail)) || `HTTP ${res.status}`;
+                showToast(_tk("atelierSas.toastTagsSaveError", "Échec de la sauvegarde des tags : {error}", { error: errDetail }), "danger", 5500);
             }
         } catch (err) {
-            await showModalAlert("Erreur", err.message, "danger");
+            if (playbackSnap && playbackSnap.suspended && window.AudioPlayer && typeof window.AudioPlayer.resumeAfterPathRemap === "function") {
+                window.AudioPlayer.resumeAfterPathRemap(playbackSnap, {}, {}, null);
+            }
+            showToast(_tk("atelierSas.toastTagsSaveError", "Échec de la sauvegarde des tags : {error}", { error: err.message }), "danger", 5500);
         } finally {
-            applyBtn.disabled = false;
+            applyBtn.disabled = !Boolean(currentAlbumPath);
             updateEditorSourceModeUI();
         }
     });
@@ -757,7 +844,7 @@ function setupEditorActions() {
 }
 
 // Charger les données d'un album dans l'éditeur
-async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
+async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefresh = false) {
     currentAlbumPath = albumPath;
 
     // Déterminer le sous-mode de manière robuste :
@@ -796,7 +883,8 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
         }
     }
     try {
-        const res = await fetch(`/api/album/info?path=${encodeURIComponent(albumPath)}`);
+        const infoUrl = `/api/album/info?path=${encodeURIComponent(albumPath)}${forceRefresh ? "&force=true" : ""}`;
+        const res = await fetch(infoUrl);
         if (!res.ok) throw new Error("Album non trouvé");
         const info = await res.json();
 
@@ -858,7 +946,7 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
 
         currentAlbumIsConcert = (activeDraft && activeDraft.is_concert !== undefined)
             ? !!activeDraft.is_concert
-            : !!info.is_concert;
+            : Boolean(info.is_concert || info.album_type === "concert" || info.manual_type === "concert");
 
         const isSinglesRips = !currentAlbumIsPlaylist && !currentAlbumIsConcert && info.album_name && info.album_name.toLowerCase() === "singles & rips";
         const isVideoFolder = info.album_type === "video" || info.album_type === "clip" || !!info.is_video || (info.tracks && info.tracks.some(t => {
@@ -912,9 +1000,13 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
         }
         document.getElementById("editor-album-title").textContent = effectiveAlbumName || (currentAlbumIsPlaylist ? "Playlist sans nom" : (currentAlbumIsConcert ? "Concert sans nom" : "Album sans nom"));
         document.getElementById("editor-album-path").textContent = info.album_dir;
-        document.getElementById("edit-album-artist").value = effectiveArtist;
+        const artInputEl = document.getElementById("edit-album-artist");
+        artInputEl.value = effectiveArtist;
+        artInputEl.dataset.prevAlbumArtist = effectiveArtist;
         document.getElementById("edit-album-year").value = effectiveYear;
-        document.getElementById("edit-album-genre").value = effectiveGenre;
+        const genInputEl = document.getElementById("edit-album-genre");
+        genInputEl.value = effectiveGenre;
+        genInputEl.dataset.prevGlobalGenre = effectiveGenre;
 
         updateEditorAlbumsDatalist(effectiveArtist);
         updateCollectionMatchBadges();
@@ -976,11 +1068,21 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
             const tr = document.createElement("tr");
             tr.setAttribute("data-filename", track.filename);
             tr.setAttribute("data-track-num", trackNum);
+            const isCustomArtist = Boolean(
+                fields.artist &&
+                effectiveArtist &&
+                fields.artist.trim().toLowerCase() !== effectiveArtist.trim().toLowerCase()
+            );
+            const isCustomGenre = Boolean(
+                fields.genre &&
+                effectiveGenre &&
+                fields.genre.trim().toLowerCase() !== effectiveGenre.trim().toLowerCase()
+            );
             tr.innerHTML = `
                 <td><span class="track-num-badge">${trackNum || "--"}</span></td>
                 <td><input type="text" class="track-title-input" value="${escapeHtml(fields.title)}" placeholder="Titre de la piste"></td>
-                <td><input type="text" class="track-artist-input" list="editor-artists-datalist" value="${escapeHtml(fields.artist)}" placeholder="Artiste"></td>
-                <td class="col-expert-genre"><input type="text" class="track-genre-input" list="genres-datalist" value="${escapeHtml(fields.genre)}" placeholder="Genre"></td>
+                <td><input type="text" class="track-artist-input" list="editor-artists-datalist" data-custom-artist="${isCustomArtist ? "1" : "0"}" value="${escapeHtml(fields.artist)}" placeholder="Artiste"></td>
+                <td class="col-expert-genre"><input type="text" class="track-genre-input" list="genres-datalist" data-custom-genre="${isCustomGenre ? "1" : "0"}" value="${escapeHtml(fields.genre)}" placeholder="Genre"></td>
                 <td class="col-expert-file text-muted" style="font-family: var(--font-mono); font-size: 0.8rem;" title="${escapeHtml(track.filename)}">${escapeHtml(track.filename)}</td>
                 <td style="text-align: center; white-space: nowrap;">
                     <div style="display: inline-flex; gap: 4px; justify-content: center;">
@@ -1132,7 +1234,10 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null) {
                     tbody.appendChild(createEditorTrackRow(track, fields.track_number || track.track_number || "--", fields));
                 });
             } else {
-                const isSingleOrRip = info.tracks.length === 1 || (info.album_name && info.album_name.toLowerCase().includes("singles"));
+                const isSingleOrRip = (
+                    (info.tracks.length === 1 && info.album_type !== "album" && currentAlbumManualType !== "album") ||
+                    (info.album_name && info.album_name.toLowerCase().includes("singles"))
+                );
                 info.tracks.forEach((track, idx) => {
                     const fields = getTrackFieldValues(track);
                     const displayNum = isSingleOrRip ? "--" : (fields.track_number || track.track_number || String(idx + 1).padStart(2, '0'));

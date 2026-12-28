@@ -468,9 +468,20 @@ window.updateEditorVideoModeUI = updateEditorVideoModeUI;
 // Libération immédiate des verrous de lecture audio/vidéo Chromium avant export ou suppression
 function releaseMediaHandlesForPath(targetPath) {
     if (!targetPath) return;
+    if (window.AudioGapless && typeof window.AudioGapless.cancel === "function") {
+        const pre = window.AudioGapless.preloaded;
+        if (!pre || !pre.trackPath || isPathEqualOrDescendant(pre.trackPath, targetPath)) {
+            window.AudioGapless.cancel("release_media_handles");
+        }
+    }
     if (window.AudioPlayer && typeof window.AudioPlayer.releaseAlbumHandle === "function") {
         window.AudioPlayer.releaseAlbumHandle(targetPath);
     }
+    releasePreviewMediaElementsOnly(targetPath);
+}
+
+function releasePreviewMediaElementsOnly(targetPath) {
+    if (!targetPath) return;
     const normTarget = String(targetPath).replace(/\\/g, "/").toLowerCase();
     const vp = document.getElementById("video-player");
     if (vp && vp.src && decodeURIComponent(vp.src).replace(/\\/g, "/").toLowerCase().includes(normTarget)) {
@@ -573,6 +584,13 @@ function captureCurrentEditorDraft() {
 }
 
 let _editorDraftSaveTimer = null;
+function cancelPendingEditorDraftSave() {
+    if (_editorDraftSaveTimer) {
+        clearTimeout(_editorDraftSaveTimer);
+        _editorDraftSaveTimer = null;
+    }
+}
+
 function saveCurrentEditorDraft() {
     if (!currentAlbumPath) return;
     const draft = captureCurrentEditorDraft();
@@ -587,14 +605,16 @@ function saveCurrentEditorDraft() {
         console.warn("Erreur localStorage saveCurrentEditorDraft:", e);
     }
 
-    clearTimeout(_editorDraftSaveTimer);
+    const targetDraftPath = currentAlbumPath;
+    cancelPendingEditorDraftSave();
     _editorDraftSaveTimer = setTimeout(() => {
-        if (!currentAlbumPath) return;
+        _editorDraftSaveTimer = null;
+        if (!currentAlbumPath || currentAlbumPath !== targetDraftPath || !editorDirtyState[targetDraftPath]) return;
         fetch("/api/album/save-draft", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-                album_dir: currentAlbumPath,
+                album_dir: targetDraftPath,
                 draft: draft
             })
         }).catch(err => console.warn("Erreur sauvegarde draft backend:", err));
@@ -603,12 +623,30 @@ function saveCurrentEditorDraft() {
 
 function clearCurrentEditorDraft(albumPath) {
     if (!albumPath) return;
-    clearTimeout(_editorDraftSaveTimer);
-    delete editorDraftsByAlbum[albumPath];
-    delete editorDirtyState[albumPath];
+    cancelPendingEditorDraftSave();
+    const normTarget = String(albumPath).replace(/[\\/]+/g, "/").toLowerCase().replace(/\/+$/, "");
+    Object.keys(editorDraftsByAlbum).forEach((k) => {
+        if (k === albumPath || String(k).replace(/[\\/]+/g, "/").toLowerCase().replace(/\/+$/, "") === normTarget) {
+            delete editorDraftsByAlbum[k];
+        }
+    });
+    Object.keys(editorDirtyState).forEach((k) => {
+        if (k === albumPath || String(k).replace(/[\\/]+/g, "/").toLowerCase().replace(/\/+$/, "") === normTarget) {
+            delete editorDirtyState[k];
+        }
+    });
 
     try {
         localStorage.removeItem("ytm_editor_draft_" + albumPath);
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const lk = localStorage.key(i);
+            if (lk && lk.startsWith("ytm_editor_draft_")) {
+                const lp = lk.slice("ytm_editor_draft_".length).replace(/[\\/]+/g, "/").toLowerCase().replace(/\/+$/, "");
+                if (lp === normTarget) {
+                    localStorage.removeItem(lk);
+                }
+            }
+        }
     } catch (e) {}
 
     fetch("/api/album/clear-draft", {
@@ -988,12 +1026,61 @@ function updateCollectionMatchBadges() {
     }
 }
 
+function propagateEditorGlobalGenreToTracks(newGenre) {
+    const genEl = document.getElementById("edit-album-genre");
+    const prevGlobal = genEl ? (genEl.dataset.prevGlobalGenre || "") : "";
+    const prevLow = prevGlobal.trim().toLowerCase();
+    const cleanNext = String(newGenre || "");
+    document.querySelectorAll("#tracks-table-body .track-genre-input").forEach((inp) => {
+        const curLow = (inp.value || "").trim().toLowerCase();
+        if (inp.dataset.customGenre !== "1" || !curLow || (prevLow && curLow === prevLow)) {
+            inp.value = cleanNext;
+            inp.dataset.customGenre = "0";
+        }
+    });
+    if (genEl) {
+        genEl.dataset.prevGlobalGenre = cleanNext.trim();
+    }
+}
+
+function propagateEditorGlobalArtistToTracks(newArtist) {
+    const artEl = document.getElementById("edit-album-artist");
+    const prevArt = artEl ? (artEl.dataset.prevAlbumArtist || "").trim() : "";
+    const prevLow = prevArt.toLowerCase();
+    const cleanNext = String(newArtist || "");
+    if (prevLow !== "various artists") {
+        document.querySelectorAll("#tracks-table-body .track-artist-input").forEach((inp) => {
+            const curVal = (inp.value || "").trim();
+            const curLow = curVal.toLowerCase();
+            if (
+                inp.dataset.customArtist !== "1" &&
+                (!curLow || curLow === "artiste inconnu" || curLow === "unknown artist" || (prevLow && curLow === prevLow))
+            ) {
+                inp.value = cleanNext;
+                inp.dataset.customArtist = "0";
+            }
+        });
+    }
+    if (artEl) {
+        artEl.dataset.prevAlbumArtist = cleanNext.trim();
+    }
+}
+
 function setupEditorDirtyTracking() {
     // Champs album globaux
     ["edit-album-name", "edit-album-artist", "edit-album-year", "edit-album-genre"].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.addEventListener("input", markEditorDirty);
     });
+
+    const genInput = document.getElementById("edit-album-genre");
+    if (genInput) {
+        const syncGlobalGenre = () => {
+            propagateEditorGlobalGenreToTracks(genInput.value);
+        };
+        genInput.addEventListener("input", syncGlobalGenre);
+        genInput.addEventListener("change", syncGlobalGenre);
+    }
 
     const artInput = document.getElementById("edit-album-artist");
     if (artInput) {
@@ -1013,6 +1100,8 @@ function setupEditorDirtyTracking() {
                         }
                     }
                 });
+            } else {
+                propagateEditorGlobalArtistToTracks(artInput.value);
             }
         });
         artInput.addEventListener("blur", () => {
@@ -1021,6 +1110,9 @@ function setupEditorDirtyTracking() {
                 const exact = cachedTagSuggestions.artists.find(a => a.toLowerCase() === trimmed.toLowerCase());
                 if (exact && exact !== trimmed) {
                     artInput.value = exact;
+                    if (!isCurrentEditorItemVideo()) {
+                        propagateEditorGlobalArtistToTracks(exact);
+                    }
                     markEditorDirty();
                 }
             }
@@ -1039,6 +1131,8 @@ function setupEditorDirtyTracking() {
                         }
                     }
                 });
+            } else {
+                propagateEditorGlobalArtistToTracks(artInput.value);
             }
         });
     }
@@ -1046,6 +1140,11 @@ function setupEditorDirtyTracking() {
     const albInput = document.getElementById("edit-album-name");
     if (albInput) {
         albInput.addEventListener("input", () => {
+            const titleHeader = document.getElementById("editor-album-title");
+            if (titleHeader && currentAlbumPath) {
+                const trimmedAlb = albInput.value.trim();
+                titleHeader.textContent = trimmedAlb || (currentAlbumIsPlaylist ? "Playlist sans nom" : (currentAlbumIsConcert ? "Concert sans nom" : "Album sans nom"));
+            }
             updateCollectionMatchBadges();
         });
         albInput.addEventListener("change", () => {
@@ -1056,13 +1155,14 @@ function setupEditorDirtyTracking() {
                 const detail = cachedTagSuggestions.album_details[detailKey];
                 if (detail) {
                     const yrInput = document.getElementById("edit-album-year");
-                    const genInput = document.getElementById("edit-album-genre");
+                    const genEl = document.getElementById("edit-album-genre");
                     if (yrInput && !yrInput.value.trim() && detail.year) {
                         yrInput.value = detail.year;
                         markEditorDirty();
                     }
-                    if (genInput && !genInput.value.trim() && detail.genre) {
-                        genInput.value = detail.genre;
+                    if (genEl && !genEl.value.trim() && detail.genre) {
+                        genEl.value = detail.genre;
+                        propagateEditorGlobalGenreToTracks(detail.genre);
                         markEditorDirty();
                     }
                 }
@@ -1080,6 +1180,9 @@ function setupEditorDirtyTracking() {
                 const exact = cachedTagSuggestions.artists.find(a => a.toLowerCase() === trimmed.toLowerCase());
                 if (exact && exact !== trimmed) {
                     artInput.value = exact;
+                    if (!isCurrentEditorItemVideo()) {
+                        propagateEditorGlobalArtistToTracks(exact);
+                    }
                     markEditorDirty();
                     updateEditorAlbumsDatalist(exact);
                     updateCollectionMatchBadges();
@@ -1092,7 +1195,15 @@ function setupEditorDirtyTracking() {
     const tbody = document.getElementById("tracks-table-body");
     if (tbody) {
         tbody.addEventListener("input", (e) => {
-            if (e.target.matches(".track-title-input, .track-artist-input, .track-genre-input")) {
+            if (e.target.matches(".track-genre-input")) {
+                const globalGen = (document.getElementById("edit-album-genre")?.value || "").trim();
+                e.target.dataset.customGenre = (e.target.value.trim().toLowerCase() !== globalGen.toLowerCase()) ? "1" : "0";
+                markEditorDirty();
+            } else if (e.target.matches(".track-artist-input")) {
+                const globalArt = (document.getElementById("edit-album-artist")?.value || "").trim();
+                e.target.dataset.customArtist = (e.target.value.trim().toLowerCase() !== globalArt.toLowerCase()) ? "1" : "0";
+                markEditorDirty();
+            } else if (e.target.matches(".track-title-input")) {
                 markEditorDirty();
             }
         });
@@ -1129,6 +1240,10 @@ window.isCurrentEditorItemVideo = isCurrentEditorItemVideo;
 window.cleanVideoTitleFromArtist = cleanVideoTitleFromArtist;
 window.updateEditorVideoModeUI = updateEditorVideoModeUI;
 window.releaseMediaHandlesForPath = releaseMediaHandlesForPath;
+window.releasePreviewMediaElementsOnly = releasePreviewMediaElementsOnly;
+window.cancelPendingEditorDraftSave = cancelPendingEditorDraftSave;
+window.propagateEditorGlobalGenreToTracks = propagateEditorGlobalGenreToTracks;
+window.propagateEditorGlobalArtistToTracks = propagateEditorGlobalArtistToTracks;
 window.refreshAlbumNavList = refreshAlbumNavList;
 window.updateAlbumNavUI = updateAlbumNavUI;
 window.captureCurrentEditorDraft = captureCurrentEditorDraft;

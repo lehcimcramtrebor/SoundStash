@@ -64,6 +64,57 @@ def parse_duration_to_seconds(dur_val: Any) -> Optional[int]:
             pass
     return None
 
+def _parse_vorbis_comments_into_meta(buf: bytes, meta: dict) -> None:
+    """Parse un bloc binaire Vorbis Comment (uint32_le) pour FLAC, OGG et OPUS."""
+    if not buf or len(buf) < 8:
+        return
+    try:
+        pos = 0
+        vendor_len = struct.unpack_from("<I", buf, pos)[0]
+        pos += 4 + vendor_len
+        if pos + 4 > len(buf):
+            return
+        count = struct.unpack_from("<I", buf, pos)[0]
+        pos += 4
+        album_artist_val = ""
+        track_artist_val = ""
+        for _ in range(min(count, 256)):
+            if pos + 4 > len(buf):
+                break
+            clen = struct.unpack_from("<I", buf, pos)[0]
+            pos += 4
+            if clen <= 0 or pos + clen > len(buf):
+                if pos + clen > len(buf):
+                    break
+                continue
+            raw_entry = buf[pos : pos + clen]
+            pos += clen
+            if b"=" not in raw_entry:
+                continue
+            k_b, v_b = raw_entry.split(b"=", 1)
+            k_s = k_b.decode("ascii", errors="ignore").strip().lower()
+            v_s = v_b.decode("utf-8", errors="replace").strip("\x00").strip()
+            if not v_s:
+                continue
+            if k_s in ("albumartist", "album_artist", "album artist") and not album_artist_val:
+                album_artist_val = v_s
+            elif k_s == "artist" and not track_artist_val:
+                track_artist_val = v_s
+            elif k_s == "album" and not meta["album"]:
+                meta["album"] = v_s
+            elif k_s in ("date", "year") and not meta["year"]:
+                m = re.search(r"\b(19\d\d|20\d\d)\b", v_s)
+                meta["year"] = m.group(1) if m else v_s[:4]
+            elif k_s == "genre" and not meta["genre"]:
+                meta["genre"] = clean_genre_str(v_s) or ""
+            elif k_s == "title" and not meta["title"]:
+                meta["title"] = v_s
+        if not meta["artist"]:
+            meta["artist"] = album_artist_val or track_artist_val
+    except Exception:
+        pass
+
+
 def extract_audio_tags_fast(filepath: Path) -> dict:
     """
     Extrait ultra-rapidement (< 2ms) l'ensemble des tags audio réels directement
@@ -155,32 +206,65 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
                 f.seek(0)
                 id3_hdr = f.read(10)
                 id3_ver = id3_hdr[3] if len(id3_hdr) >= 4 else 3
+                id3_flags = id3_hdr[5] if len(id3_hdr) >= 6 else 0
                 tag_sz = ((id3_hdr[6] & 0x7f) << 21) | ((id3_hdr[7] & 0x7f) << 14) | ((id3_hdr[8] & 0x7f) << 7) | (id3_hdr[9] & 0x7f)
                 data = f.read(min(tag_sz, 2 * 1024 * 1024))
 
+                frames_found: Dict[bytes, str] = {}
+                pos = 0
+                if id3_flags & 0x40 and len(data) >= 4:
+                    ext_sz = (
+                        ((data[0] & 0x7f) << 21) | ((data[1] & 0x7f) << 14) | ((data[2] & 0x7f) << 7) | (data[3] & 0x7f)
+                        if id3_ver >= 4
+                        else struct.unpack(">I", data[:4])[0]
+                    )
+                    pos = ext_sz if id3_ver >= 4 else (4 + ext_sz)
+
+                def _decode_id3_text(payload: bytes) -> str:
+                    if not payload:
+                        return ""
+                    enc = payload[0]
+                    raw = payload[1:]
+                    try:
+                        if enc == 1:
+                            s = raw.decode("utf-16", errors="replace")
+                        elif enc == 2:
+                            s = raw.decode("utf-16-be", errors="replace")
+                        elif enc == 3:
+                            s = raw.decode("utf-8", errors="replace")
+                        else:
+                            s = raw.decode("latin-1", errors="replace")
+                        return s.split("\x00", 1)[0].strip()
+                    except Exception:
+                        return ""
+
+                wanted_frames = {b"TPE2", b"TPE1", b"TALB", b"TIT2", b"TDRC", b"TYER", b"TCON", b"TLEN"}
+                while pos + 10 <= len(data):
+                    fr_id = data[pos : pos + 4]
+                    if fr_id == b"\x00\x00\x00\x00" or not re.match(rb"^[A-Z0-9]{4}$", fr_id):
+                        break
+                    if id3_ver >= 4:
+                        fsz = ((data[pos+4] & 0x7f) << 21) | ((data[pos+5] & 0x7f) << 14) | ((data[pos+6] & 0x7f) << 7) | (data[pos+7] & 0x7f)
+                    else:
+                        fsz = struct.unpack(">I", data[pos+4 : pos+8])[0]
+                    if fsz <= 0 or pos + 10 + fsz > len(data):
+                        break
+                    if fr_id in wanted_frames and fr_id not in frames_found:
+                        val_txt = _decode_id3_text(data[pos+10 : pos+10+fsz])
+                        if val_txt:
+                            frames_found[fr_id] = val_txt
+                    pos += 10 + fsz
+
                 def _read_frame(fr_id: bytes) -> str:
+                    if fr_id in frames_found:
+                        return frames_found[fr_id]
                     idx = data.find(fr_id)
                     if idx != -1 and idx + 10 <= len(data):
                         if id3_ver >= 4:
                             fsz = ((data[idx+4] & 0x7f) << 21) | ((data[idx+5] & 0x7f) << 14) | ((data[idx+6] & 0x7f) << 7) | (data[idx+7] & 0x7f)
                         else:
                             fsz = struct.unpack('>I', data[idx+4:idx+8])[0]
-                        payload = data[idx+10 : idx+10+fsz]
-                        if payload:
-                            enc = payload[0]
-                            raw = payload[1:]
-                            try:
-                                if enc == 1:
-                                    s = raw.decode('utf-16', errors='replace')
-                                elif enc == 2:
-                                    s = raw.decode('utf-16-be', errors='replace')
-                                elif enc == 3:
-                                    s = raw.decode('utf-8', errors='replace')
-                                else:
-                                    s = raw.decode('latin-1', errors='replace')
-                                return s.strip('\x00').strip()
-                            except Exception:
-                                pass
+                        return _decode_id3_text(data[idx+10 : idx+10+fsz])
                     return ''
 
                 meta['artist'] = _read_frame(b'TPE2') or _read_frame(b'TPE1')
@@ -201,11 +285,18 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
 
             # FLAC
             elif hdr[:4] == b'fLaC':
-                try:
-                    f.seek(4)
+                f.seek(4)
+                for _ in range(16):
                     blk_hdr = f.read(4)
-                    if blk_hdr and (blk_hdr[0] & 0x7F) == 0:
-                        streaminfo = f.read(34)
+                    if len(blk_hdr) < 4:
+                        break
+                    is_last = (blk_hdr[0] & 0x80) != 0
+                    blk_type = blk_hdr[0] & 0x7F
+                    blk_len = (blk_hdr[1] << 16) | (blk_hdr[2] << 8) | blk_hdr[3]
+                    if blk_type > 6 or blk_len < 0:
+                        break
+                    if blk_type == 0:
+                        streaminfo = f.read(blk_len)
                         if len(streaminfo) >= 18:
                             b = streaminfo[10:18]
                             sr = (b[0] << 12) | (b[1] << 4) | (b[2] >> 4)
@@ -215,47 +306,47 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
                                 meta['duration_sec'] = sec
                                 m, s = divmod(sec, 60)
                                 meta['duration'] = f"{m}:{s:02d}"
-                except Exception:
-                    pass
-                f.seek(0)
-                data = f.read(128 * 1024)
-                for line in data.split(b'\n'):
-                    if b'=' in line:
-                        k, v = line.split(b'=', 1)
-                        k_s = k.decode('utf-8', errors='ignore').strip().lower()
-                        v_s = v.decode('utf-8', errors='replace').strip('\x00').strip()
-                        if k_s in ('albumartist', 'album artist', 'artist') and not meta['artist']:
-                            meta['artist'] = v_s
-                        elif k_s == 'album' and not meta['album']:
-                            meta['album'] = v_s
-                        elif k_s in ('date', 'year') and not meta['year']:
-                            m = re.search(r'\b(19\d\d|20\d\d)\b', v_s)
-                            meta['year'] = m.group(1) if m else v_s[:4]
-                        elif k_s == 'genre' and not meta['genre']:
-                            meta['genre'] = clean_genre_str(v_s) or ""
-                        elif k_s == 'title' and not meta['title']:
-                            meta['title'] = v_s
+                    elif blk_type == 4:
+                        vc_data = f.read(min(blk_len, 512 * 1024))
+                        if blk_len > len(vc_data):
+                            f.seek(blk_len - len(vc_data), 1)
+                        _parse_vorbis_comments_into_meta(vc_data, meta)
+                    else:
+                        f.seek(blk_len, 1)
+                    if is_last:
+                        break
 
             # OGG / OPUS
             elif hdr[:4] == b'OggS':
                 f.seek(0)
-                data = f.read(64 * 1024)
-                for line in data.split(b'\n'):
-                    if b'=' in line:
-                        k, v = line.split(b'=', 1)
-                        k_s = k.decode('utf-8', errors='ignore').strip().lower()
-                        v_s = v.decode('utf-8', errors='replace').strip('\x00').strip()
-                        if k_s in ('albumartist', 'album artist', 'artist') and not meta['artist']:
-                            meta['artist'] = v_s
-                        elif k_s == 'album' and not meta['album']:
-                            meta['album'] = v_s
-                        elif k_s in ('date', 'year') and not meta['year']:
-                            m = re.search(r'\b(19\d\d|20\d\d)\b', v_s)
-                            meta['year'] = m.group(1) if m else v_s[:4]
-                        elif k_s == 'genre' and not meta['genre']:
-                            meta['genre'] = clean_genre_str(v_s) or ""
-                        elif k_s == 'title' and not meta['title']:
-                            meta['title'] = v_s
+                data = f.read(256 * 1024)
+                payload_chunks: List[bytes] = []
+                pos = 0
+                pages_read = 0
+                while pos + 27 <= len(data) and pages_read < 8:
+                    if data[pos : pos + 4] != b"OggS":
+                        nxt = data.find(b"OggS", pos + 1)
+                        if nxt == -1:
+                            break
+                        pos = nxt
+                        continue
+                    nsegs = data[pos + 26]
+                    hdr_end = pos + 27 + nsegs
+                    if hdr_end > len(data):
+                        break
+                    plen = sum(data[pos + 27 : hdr_end])
+                    body_end = min(len(data), hdr_end + plen)
+                    payload_chunks.append(data[hdr_end : body_end])
+                    pos = hdr_end + plen
+                    pages_read += 1
+
+                stream_payload = b"".join(payload_chunks) if payload_chunks else data
+                opus_idx = stream_payload.find(b"OpusTags")
+                vorbis_idx = stream_payload.find(b"\x03vorbis")
+                if opus_idx != -1:
+                    _parse_vorbis_comments_into_meta(stream_payload[opus_idx + 8 :], meta)
+                elif vorbis_idx != -1:
+                    _parse_vorbis_comments_into_meta(stream_payload[vorbis_idx + 7 :], meta)
 
         if meta['duration_sec'] is None:
             try:
@@ -272,36 +363,13 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
 
 def extract_album_tags_priority(folder: Path, audio_files: List[Path]) -> dict:
     """
-    Extrait les métadonnées d'un album avec priorité absolue selon la demande utilisateur :
-    1. .album_meta.json si présent avec tags valides
-    2. Tags audio réels extraits des premières pistes audio (avec consensus pour éviter les intros/guests)
+    Extrait les métadonnées d'un album selon le principe Tag-First Truth :
+    1. Tags audio réels extraits des premières pistes sur disque (consensus pour éviter les intros/guests).
+    2. Repli sur .album_meta.json uniquement pour les champs absents des fichiers audio.
     """
     result = {"artist": "", "album": "", "year": "", "genre": ""}
 
-    # 1. Vérifier .album_meta.json
-    meta_json = folder / ".album_meta.json"
-    if meta_json.is_file():
-        try:
-            with open(meta_json, "r", encoding="utf-8") as mf:
-                md = json.load(mf)
-                art = (md.get("artist") or md.get("album_artist") or "").strip()
-                alb = (md.get("album") or md.get("title") or "").strip()
-                yr = str(md.get("year") or "").strip()
-                gnr = (md.get("genre") or "").strip()
-                if art and art.lower() not in {"inconnu", "unknown", "artiste inconnu"}:
-                    result["artist"] = art
-                if alb and alb.lower() not in {"inconnu", "unknown", "unknown album", "sans titre"}:
-                    result["album"] = alb
-                if yr:
-                    result["year"] = yr
-                if gnr and gnr.lower() not in {"inconnu", "unknown", "na", "music", "musique", "sound", "audio", "other", "autre"}:
-                    result["genre"] = gnr
-                if result["artist"] and result["album"]:
-                    return result
-        except Exception:
-            pass
-
-    # 2. Inspecter les premières pistes audio pour consensus
+    # 1. Inspecter d'abord les tags audio réels sur disque (vérité primaire)
     artists_found = []
     albums_found = []
     years_found = []
@@ -321,16 +389,15 @@ def extract_album_tags_priority(folder: Path, audio_files: List[Path]) -> dict:
             artists_found.append(art)
         if alb and alb.lower() not in {"inconnu", "unknown", "unknown album", "sans titre"}:
             albums_found.append(alb)
-        if yr and not result["year"]:
+        if yr:
             years_found.append(yr)
-        if gnr and not result["genre"]:
+        if gnr:
             genres_found.append(gnr)
 
     parent_artist = folder.parent.name if folder.parent and folder.parent.name else ""
     folder_name = folder.name
 
     if artists_found:
-        # Si un des artistes trouvés correspond au dossier parent (ex: Root / Metallica / Album) ou au dossier d'album
         matched_art = None
         for a in artists_found:
             if parent_artist and (a.lower() == parent_artist.lower() or parent_artist.lower() in a.lower()):
@@ -339,11 +406,7 @@ def extract_album_tags_priority(folder: Path, audio_files: List[Path]) -> dict:
             if folder_name and a.lower() in folder_name.lower():
                 matched_art = a
                 break
-        if matched_art:
-            result["artist"] = matched_art
-        else:
-            # Artiste majoritaire parmi les pistes inspectées
-            result["artist"] = max(set(artists_found), key=artists_found.count)
+        result["artist"] = matched_art if matched_art else max(set(artists_found), key=artists_found.count)
 
     if albums_found:
         result["album"] = max(set(albums_found), key=albums_found.count)
@@ -351,6 +414,28 @@ def extract_album_tags_priority(folder: Path, audio_files: List[Path]) -> dict:
         result["year"] = max(set(years_found), key=years_found.count)
     if genres_found:
         result["genre"] = max(set(genres_found), key=genres_found.count)
+
+    # 2. Compléter uniquement les champs manquants depuis .album_meta.json (sans écraser les tags disque)
+    meta_json = folder / ".album_meta.json"
+    if meta_json.is_file() and not all(result.values()):
+        try:
+            with open(meta_json, "r", encoding="utf-8") as mf:
+                md = json.load(mf)
+            if isinstance(md, dict):
+                art = (md.get("artist") or md.get("album_artist") or "").strip()
+                alb = (md.get("album") or md.get("title") or "").strip()
+                yr = str(md.get("year") or "").strip()
+                gnr = (md.get("genre") or "").strip()
+                if not result["artist"] and art and art.lower() not in {"inconnu", "unknown", "artiste inconnu"}:
+                    result["artist"] = art
+                if not result["album"] and alb and alb.lower() not in {"inconnu", "unknown", "unknown album", "sans titre"}:
+                    result["album"] = alb
+                if not result["year"] and yr:
+                    result["year"] = yr
+                if not result["genre"] and gnr and gnr.lower() not in {"inconnu", "unknown", "na", "music", "musique", "sound", "audio", "other", "autre"}:
+                    result["genre"] = gnr
+        except Exception:
+            pass
 
     return result
 

@@ -50,6 +50,49 @@ def safe_rmtree(target_path: str | Path) -> bool:
     return True
 
 
+def check_writable_media_files(file_paths: list[Path]) -> list[str]:
+    """
+    Vérifie que chaque fichier média est réellement accessible en écriture sous Windows
+    avant d'invoquer kid3-cli (qui échoue silencieusement avec code retour 0 sur un fichier verrouillé).
+    Effectue un court retry (60/120/220 ms) pour absorber le relâchement d'un lecteur audio.
+    Retourne la liste des noms de fichiers verrouillés (vide si tous sont accessibles).
+    """
+    locked_names: list[str] = []
+    delays = (0.06, 0.12, 0.22)
+    for fp in file_paths:
+        p = Path(fp)
+        if not p.is_file():
+            continue
+        try:
+            mode = p.stat().st_mode
+            if not (mode & stat.S_IWRITE):
+                os.chmod(str(p), mode | stat.S_IWRITE | stat.S_IREAD)
+        except Exception:
+            pass
+
+        is_locked = False
+        for attempt in range(len(delays) + 1):
+            try:
+                with open(p, "r+b"):
+                    is_locked = False
+                    break
+            except PermissionError:
+                is_locked = True
+                if attempt < len(delays):
+                    time.sleep(delays[attempt])
+            except OSError as exc:
+                if getattr(exc, "winerror", None) in (5, 32, 33):
+                    is_locked = True
+                    if attempt < len(delays):
+                        time.sleep(delays[attempt])
+                else:
+                    is_locked = True
+                    break
+        if is_locked:
+            locked_names.append(p.name)
+    return locked_names
+
+
 def _rename_dir_case_safe(src_dir: Path, dst_dir: Path) -> Path:
     """Renomme un dossier en gérant les changements purement de casse sous Windows/NTFS."""
     if src_dir.resolve() == dst_dir.resolve():

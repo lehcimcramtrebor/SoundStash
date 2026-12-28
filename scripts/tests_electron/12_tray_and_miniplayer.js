@@ -99,7 +99,7 @@
             const floatBtn = document.getElementById("mini-player-float-btn");
             const trayCheckbox = document.getElementById("cfg-minimize-to-tray-direct");
             const hasSvgFloatBtn = Boolean(floatBtn && floatBtn.querySelector("svg"));
-            const miniHtmlRes = await fetch("/static/mini_player.html?v=8.0.1");
+            const miniHtmlRes = await fetch("/static/mini_player.html?v=8.0.2");
             const miniHtmlText = miniHtmlRes.ok ? await miniHtmlRes.text() : "";
             const miniHtmlClean = miniHtmlRes.ok && miniHtmlText.includes("mp-btn-play") && !emojiRe.test(miniHtmlText);
 

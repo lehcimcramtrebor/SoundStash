@@ -306,23 +306,64 @@ async def retag_album(req: RetagRequest):
             album_p = Path(config.library_dir) / req.album_dir
         elif config.temp_download_dir and (Path(config.temp_download_dir) / req.album_dir).exists():
             album_p = Path(config.temp_download_dir) / req.album_dir
+        elif TEMP_DOWNLOAD_DIR and (Path(TEMP_DOWNLOAD_DIR) / req.album_dir).exists():
+            album_p = Path(TEMP_DOWNLOAD_DIR) / req.album_dir
     if not album_p.exists():
         raise HTTPException(status_code=404, detail="Dossier ou fichier introuvable")
-    
-    res = uniformize_album(
-        album_dir=album_p,
-        custom_album=req.custom_album,
-        custom_artist=clean_artist_name(req.custom_artist) if req.custom_artist else None,
-        custom_year=req.custom_year,
-        custom_genre=req.custom_genre,
-        rename_files=req.rename_files,
-        naming_pattern=req.naming_pattern,
-        clean_titles=req.clean_titles,
-        custom_tracks=req.custom_tracks,
-        is_playlist=req.is_playlist,
-        custom_album_type=req.custom_album_type,
-        allow_dedup=False
-    )
+
+    resolved_p = album_p.resolve()
+    allowed_roots = _get_allowed_media_roots(include_video=True)
+    if not _is_safe_audio_path(resolved_p, include_video=True) or resolved_p in allowed_roots:
+        raise HTTPException(status_code=403, detail="Chemin hors des dossiers médias autorisés")
+
+    temp_roots = []
+    for raw_t in (config.temp_download_dir, TEMP_DOWNLOAD_DIR):
+        if raw_t:
+            try:
+                tp = Path(raw_t).resolve()
+                if tp not in temp_roots:
+                    temp_roots.append(tp)
+            except Exception:
+                pass
+    is_in_temp = any(resolved_p.is_relative_to(tr) for tr in temp_roots)
+
+    lib_roots = []
+    for raw_l in (config.library_dir, config.export_dir):
+        if raw_l and Path(raw_l).exists():
+            try:
+                lp = Path(raw_l).resolve()
+                if lp not in lib_roots and not any(lp == tr for tr in temp_roots):
+                    lib_roots.append(lp)
+            except Exception:
+                pass
+    is_in_collection = any(resolved_p.is_relative_to(lr) for lr in lib_roots)
+
+    def _execute_retag():
+        from backend.library_sync import suspend_library_watcher
+        ctx = suspend_library_watcher() if is_in_collection else None
+        if ctx is not None:
+            ctx.__enter__()
+        try:
+            return uniformize_album(
+                album_dir=album_p,
+                custom_album=req.custom_album,
+                custom_artist=clean_artist_name(req.custom_artist) if req.custom_artist else None,
+                custom_year=req.custom_year,
+                custom_genre=req.custom_genre,
+                rename_files=req.rename_files,
+                naming_pattern=req.naming_pattern,
+                clean_titles=req.clean_titles,
+                custom_tracks=req.custom_tracks,
+                is_playlist=req.is_playlist,
+                custom_album_type=req.custom_album_type,
+                allow_dedup=False,
+                manual_edit=True,
+            )
+        finally:
+            if ctx is not None:
+                ctx.__exit__(None, None, None)
+
+    res = await asyncio.to_thread(_execute_retag)
     if res.get("success"):
         new_album_dir = Path(res.get("album_dir", album_p))
         clear_editor_draft(album_p)
@@ -330,24 +371,40 @@ async def retag_album(req: RetagRequest):
         invalidate_album_cache(album_p)
         invalidate_album_cache(new_album_dir)
         try:
-            if str(new_album_dir.resolve()).lower() != str(album_p.resolve()).lower():
+            f_map = res.get("file_mappings") or {}
+            if f_map:
+                meta_upd = {
+                    old_fp: {
+                        "artist": res.get("album_artist") or "",
+                        "album": res.get("album") or "",
+                        "album_title": res.get("album") or "",
+                        "genre": res.get("genre") or "",
+                    }
+                    for old_fp in f_map
+                }
+                playlist_manager.remap_file_paths(f_map, meta_upd)
+                playback_stats.remap_file_paths(f_map, meta_upd)
+            if str(new_album_dir.resolve()).lower() != str(resolved_p).lower():
                 playback_stats.remap_album_paths(album_p, new_album_dir)
                 playlist_manager.remap_album_paths(album_p, new_album_dir)
         except Exception as e:
             logger.warning(f"Erreur remappage après retag : {e}")
 
-        if config.library_dir and Path(config.library_dir).exists():
+        if is_in_collection and config.library_dir and Path(config.library_dir).exists():
             try:
                 lib_root = Path(config.library_dir).resolve()
-                if new_album_dir.resolve().is_relative_to(lib_root) or album_p.resolve().is_relative_to(lib_root):
-                    if new_album_dir.resolve() != album_p.resolve():
+                if new_album_dir.resolve().is_relative_to(lib_root) or resolved_p.is_relative_to(lib_root):
+                    if new_album_dir.resolve() != resolved_p:
                         library_indexer.remove_album_by_path(album_p)
                     library_indexer.add_or_update_album(new_album_dir)
             except Exception as e:
                 logger.warning(f"Erreur mise à jour indexothèque après retag : {e}")
 
         try:
-            dispatch_library_updated()
+            if is_in_temp and not is_in_collection:
+                dispatch_temp_updated()
+            else:
+                dispatch_library_updated()
         except Exception:
             pass
 

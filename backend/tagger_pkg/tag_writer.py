@@ -7,6 +7,7 @@ from typing import Optional
 from backend.config import KID3_CLI_PATH
 from backend.library_indexer import library_indexer
 from backend.tagger_pkg.common import AUDIO_EXTENSIONS, logger
+from backend.tagger_pkg.fs_utils import check_writable_media_files
 from backend.tagger_pkg.text_utils import extract_4digit_year
 from backend.tagger_pkg.audio_metadata import _kid3_escape
 from backend.tagger_pkg.album_info import invalidate_album_cache
@@ -43,6 +44,19 @@ def apply_tags_to_album(
 
     if not audio_files:
         return {"success": False, "message": "Aucun fichier audio trouvé dans cet album."}
+
+    locked_files = check_writable_media_files(audio_files)
+    if locked_files:
+        return {
+            "success": False,
+            "error_code": "FILE_LOCKED",
+            "locked": True,
+            "locked_files": locked_files,
+            "message": (
+                f"Impossible d'enregistrer les tags : le fichier « {locked_files[0]} » est temporairement "
+                "verrouillé par la pré-écoute ou une autre application."
+            ),
+        }
 
     try:
         commands = []

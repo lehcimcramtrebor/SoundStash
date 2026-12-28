@@ -75,7 +75,7 @@
             }
 
             // 43.4 Interface mobile remote.html autonome : 0 emoji, 0 CDN/Google Fonts externe
-            const remoteHtmlRes = await fetch("/static/remote.html?v=8.0.1");
+            const remoteHtmlRes = await fetch("/static/remote.html?v=8.0.2");
             const remoteHtmlText = remoteHtmlRes.ok ? await remoteHtmlRes.text() : "";
             const noExternalCdn = !/https?:\/\/(?:fonts\.googleapis|cdn\.|unpkg\.com|cdnjs\.)/i.test(remoteHtmlText);
             assert(

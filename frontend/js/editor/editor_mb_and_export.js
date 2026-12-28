@@ -229,6 +229,7 @@ function setupEditorMusicBrainzAndGenre() {
                     setTimeout(() => artistInput.classList.remove("input-highlight"), 1200);
                     modifiedCount++;
                 }
+                artistInput.dataset.prevAlbumArtist = data.artist;
             }
 
             // 2. Année (YYYY)
@@ -251,6 +252,7 @@ function setupEditorMusicBrainzAndGenre() {
                     setTimeout(() => genreInput.classList.remove("input-highlight"), 1200);
                     modifiedCount++;
                 }
+                genreInput.dataset.prevGlobalGenre = data.genre;
             }
 
             // 4. Mettre à jour les pistes dans le tableau : numérotation séquentielle continue (multi-CD aplatis !)
@@ -296,8 +298,9 @@ function setupEditorMusicBrainzAndGenre() {
                 // Genre de piste
                 const trkGenreInput = row.querySelector(".track-genre-input");
                 if (trkGenreInput && data.genre) {
-                    if (!trkGenreInput.value.trim()) {
+                    if (trkGenreInput.dataset.customGenre !== "1") {
                         trkGenreInput.value = data.genre;
+                        trkGenreInput.dataset.customGenre = "0";
                     }
                 }
             });
@@ -454,6 +457,9 @@ function setupEditorMusicBrainzAndGenre() {
                     const genreInput = document.getElementById("edit-album-genre");
                     if (genreInput) {
                         genreInput.value = data.genre;
+                        if (typeof propagateEditorGlobalGenreToTracks === "function") {
+                            propagateEditorGlobalGenreToTracks(data.genre);
+                        }
                         genreInput.classList.add("input-highlight");
                         setTimeout(() => genreInput.classList.remove("input-highlight"), 1200);
                         markEditorDirty();
@@ -474,7 +480,8 @@ function setupEditorMusicBrainzAndGenre() {
     const applyGenreToAllBtn = document.getElementById("apply-genre-to-all-btn");
     if (applyGenreToAllBtn) {
         applyGenreToAllBtn.addEventListener("click", () => {
-            const globalGenre = document.getElementById("edit-album-genre").value.trim();
+            const genEl = document.getElementById("edit-album-genre");
+            const globalGenre = genEl ? genEl.value.trim() : "";
             if (!globalGenre) {
                 showToast("Veuillez d'abord renseigner un genre global.", "warning");
                 return;
@@ -486,9 +493,11 @@ function setupEditorMusicBrainzAndGenre() {
             }
             trackGenreInputs.forEach(input => {
                 input.value = globalGenre;
+                input.dataset.customGenre = "0";
                 input.classList.add("input-highlight");
                 setTimeout(() => input.classList.remove("input-highlight"), 600);
             });
+            if (genEl) genEl.dataset.prevGlobalGenre = globalGenre;
             markEditorDirty();
             showToast(`Genre « ${globalGenre} » appliqué aux ${trackGenreInputs.length} pistes !`, "success");
         });
@@ -640,6 +649,8 @@ function setupEditorExportActions() {
 
     function _collectEditorCustomTracksForExport() {
         const customTracks = [];
+        const globalGenre = (document.getElementById("edit-album-genre")?.value || "").trim();
+        const expertColsHidden = Boolean(document.getElementById("editor-tracks-table")?.classList.contains("hide-expert-cols"));
         const rows = document.querySelectorAll("#tracks-table-body tr:not(.missing-track-row)");
         rows.forEach((row, idx) => {
             const filename = row.getAttribute("data-filename");
@@ -648,11 +659,13 @@ function setupEditorExportActions() {
             const artistInput = row.querySelector(".track-artist-input");
             const genreInput = row.querySelector(".track-genre-input");
             if (filename) {
+                const isCustomGenre = Boolean(!expertColsHidden && genreInput && genreInput.dataset.customGenre === "1");
                 customTracks.push({
                     filename: filename,
                     title: titleInput ? titleInput.value.trim() : "",
                     artist: artistInput ? artistInput.value.trim() : "",
-                    genre: genreInput ? genreInput.value.trim() : "",
+                    genre: isCustomGenre ? genreInput.value.trim() : globalGenre,
+                    track_genre_custom: isCustomGenre,
                     track_number: trackNum
                 });
             }

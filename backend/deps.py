@@ -166,7 +166,9 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
     """Construit une entrée légère (sans sous-processus) pour le ruban Sas & Éditeur."""
     import json
     import re
+    from backend.library_indexer import extract_album_tags_priority
     from backend.tagger_pkg.album_info import check_track_gaps
+    from backend.tagger_pkg.text_utils import classify_album_type
 
     media_count = len(media_files)
     name_low = display_name.lower()
@@ -178,17 +180,24 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
     )
 
     mtime = alb_dir.stat().st_mtime
-    artist = ""
-    title = ""
+    tags_meta = extract_album_tags_priority(alb_dir, media_files)
+    artist = (tags_meta.get("artist") or "").strip()
+    title = (tags_meta.get("album") or "").strip()
+    year = (tags_meta.get("year") or "").strip()
+    genre = (tags_meta.get("genre") or "").strip()
+
+    meta_expected_total = 0
     meta_path = alb_dir / ".album_meta.json"
     if meta_path.is_file():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             if isinstance(meta, dict):
-                artist = (meta.get("artist") or meta.get("album_artist") or "").strip()
-                title = (meta.get("album") or meta.get("title") or "").strip()
+                meta_tracks = meta.get("tracks")
+                raw_exp = meta.get("total_tracks") or (len(meta_tracks) if isinstance(meta_tracks, list) else 0)
+                if raw_exp:
+                    meta_expected_total = max(0, int(raw_exp))
         except Exception:
-            pass
+            meta_expected_total = 0
 
     if not artist or not title:
         leaf = alb_dir.name
@@ -208,9 +217,21 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
             if not title:
                 title = leaf
 
+    is_playlist = (alb_dir / ".playlist_meta.json").is_file() or "[playlist]" in alb_dir.name.lower()
+    album_type = classify_album_type(
+        title=title or display_name,
+        path=str(alb_dir),
+        track_count=media_count,
+        is_concert=is_concert,
+        is_playlist=is_playlist,
+        is_video=is_video,
+    )
+    if album_type == "concert":
+        is_concert = True
+
     # Détection rapide de pistes manquantes (sans kid3-cli)
     missing_count = 0
-    if not is_video and media_count > 0:
+    if not is_video and not is_playlist and media_count > 0:
         light_tracks = []
         for mf in media_files:
             m_num = re.match(r"^(\d{1,3})[\s.\-_]", mf.name)
@@ -219,7 +240,7 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
                 "track_number": m_num.group(1) if m_num else ""
             })
         try:
-            missing_list, _ = check_track_gaps(light_tracks, album_dir=alb_dir)
+            missing_list, _ = check_track_gaps(light_tracks, expected_total=meta_expected_total)
             missing_count = len(missing_list)
         except Exception:
             missing_count = 0
@@ -231,6 +252,9 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
         "name": display_name,
         "title": title or display_name,
         "artist": artist or "Artiste inconnu",
+        "year": year,
+        "genre": genre,
+        "album_type": album_type,
         "path": str(alb_dir.resolve()),
         "track_count": media_count,
         "is_video": is_video,
