@@ -607,6 +607,17 @@
                                             <div id="remote-guests-empty" class="settings-field-hint" style="margin: 0;" data-i18n="remote.jukebox.noGuests">Aucun invité connecté pour le moment.</div>
                                             <div id="remote-guests-list" class="remote-guests-list"></div>
                                         </div>
+
+                                        <div id="remote-pending-requests-section" style="display: none; border-top: 1px dashed var(--border-subtle, rgba(148,163,184,0.25)); margin-top: 10px; padding-top: 10px;">
+                                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px;">
+                                                <div style="display: inline-flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 600; color: var(--text-primary);">
+                                                    <span class="ui-icon" data-ui-icon="clock" data-ui-icon-size="14" aria-hidden="true"></span>
+                                                    <span data-i18n="remote.request.pendingTitle">Demandes en attente</span>
+                                                </div>
+                                                <span id="remote-pending-requests-count" class="remote-instance-id-badge">0</span>
+                                            </div>
+                                            <div id="remote-pending-requests-list" class="remote-pending-requests-list"></div>
+                                        </div>
                                     </div>
 
                                     <!-- Notifications PC & Journal d'activité de session (RAM uniquement, v8.0) -->

@@ -767,6 +767,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 decline_cooldown=120.0,
             )
             svc.set_owner_pin("112233")
+            svc.update_jukebox_settings(guest_jukebox_only=True)
             base = f"http://127.0.0.1:{port}"
             try:
                 self.assertTrue(svc.start(port=port)["running"])
@@ -779,14 +780,14 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
 
                 dispatched = []
                 with mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
-                    # 9A. Demande guest -> pending ; 2e demande simultanée -> 429 play_now_pending
+                    # 9A. Demande guest (skip_seek=False) -> pending ; 2e demande simultanée -> 409 request_already_pending
                     c1, b1, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 1}, headers=g_hdr)
                     self.assertEqual(c1, 200)
                     req1_id = json.loads(b1)["request_id"]
 
                     c_dup, b_dup, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 2}, headers=g_hdr)
-                    self.assertEqual(c_dup, 429)
-                    self.assertEqual(json.loads(b_dup)["error"], "play_now_pending")
+                    self.assertEqual(c_dup, 409)
+                    self.assertEqual(json.loads(b_dup)["error"], "request_already_pending")
 
                     # 9B. Un guest ne peut PAS résoudre -> 403
                     c_forb, _, _ = _http_req(f"{base}/api/requests/{req1_id}/resolve", method="POST", payload={"decision": "accept"}, headers=g_hdr)
@@ -853,6 +854,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             port = _find_free_port()
             svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
             svc.set_owner_pin("998877")
+            svc.update_jukebox_settings(guest_jukebox_only=True)
             base = f"http://127.0.0.1:{port}"
             try:
                 self.assertTrue(svc.start(port=port)["running"])
@@ -1899,6 +1901,255 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertEqual(dispatched, [("play-radio", {"id": "fip_paris", "name": "FIP"}, "guest")])
             finally:
                 svc.stop(timeout=3.0)
+
+    # ------------------------------------------------------------------
+    # 21. Lot 1 v8.1 : Moteur unifié PendingRequests (TTL 600s, play_now/guest_download,
+    #     skip_seek direct vs approbation, anti-spam 409, DELETE invité, atomicité PC vs Owner,
+    #     purge déconnexion/TTL, 8e permission "online")
+    # ------------------------------------------------------------------
+    def test_21_unified_pending_requests_engine_and_online_permission(self):
+        import time as _time
+        from backend.db import SoundStashDB
+
+        self.assertEqual(rc_mod.ADMIN_REQUEST_TTL_SECONDS, 600.0)
+        self.assertIn("online", rc_mod.GUEST_PERMISSION_KEYS)
+        self.assertEqual(len(rc_mod.GUEST_PERMISSION_KEYS), 8)
+
+        with tempfile.TemporaryDirectory(prefix="ss_lot1_req_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "lot1.db")
+            db.upsert_tracks_batch([
+                {"path": str(tmp_path / "SecretRoot" / f"0{i} Song {i}.flac"), "title": f"Song {i}", "artist": "Band", "album": "Record", "duration": 205.0, "track_number": i}
+                for i in range(1, 5)
+            ])
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
+            self.assertEqual(svc._request_ttl, 600.0)
+            svc.set_owner_pin("774411")
+            base = f"http://127.0.0.1:{port}"
+            emitted = []
+            dispatched = []
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                with mock.patch.object(rc_mod, "dispatch_remote_event", side_effect=lambda ev, d: emitted.append((ev, d))), \
+                     mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+                    o_res = svc.check_pin_and_issue_token("774411", "10.0.21.1", nickname="Admin")
+                    # Invité en mode normal : skip_seek=True, online=True, download=False
+                    g_norm = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.21.2", nickname="Alice")
+                    self.assertTrue(g_norm["permissions"]["online"])
+                    self.assertTrue(g_norm["permissions"]["skip_seek"])
+                    self.assertFalse(g_norm["permissions"]["download"])
+
+                    # Passage en mode Jukebox : online=True par défaut, skip_seek=False, download=False
+                    svc.update_jukebox_settings(guest_jukebox_only=True)
+                    g_jb = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.21.3", nickname="Bob")
+                    g_jb2 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.21.4", nickname="Chloe")
+                    self.assertTrue(g_jb["permissions"]["online"])
+                    self.assertFalse(g_jb["permissions"]["skip_seek"])
+                    self.assertFalse(g_jb["permissions"]["download"])
+
+                    o_hdr = {"Authorization": f"Bearer {o_res['token']}"}
+                    gn_hdr = {"Authorization": f"Bearer {g_norm['token']}"}
+                    gb_hdr = {"Authorization": f"Bearer {g_jb['token']}"}
+                    gc_hdr = {"Authorization": f"Bearer {g_jb2['token']}"}
+
+                    # 21A. play_now direct si invité dispose de skip_seek=True (pas de demande Admin)
+                    c_imm, b_imm, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 1}, headers=gn_hdr)
+                    self.assertEqual(c_imm, 200)
+                    j_imm = json.loads(b_imm)
+                    self.assertTrue(j_imm.get("immediate"))
+                    self.assertEqual(svc.get_pending_requests(), [])
+                    self.assertTrue(any(c == "play-track" and p.get("requested_by") == "Alice" for c, p, _ in dispatched))
+
+                    # 21B. play_now si skip_seek=False -> PendingRequest normalisé TTL 600s + anti-spam 409
+                    c_p1, b_p1, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 2}, headers=gb_hdr)
+                    self.assertEqual(c_p1, 200)
+                    j_p1 = json.loads(b_p1)
+                    req_p1 = j_p1["request"]
+                    self.assertEqual(req_p1["kind"], "play_now")
+                    self.assertEqual(req_p1["source"], "local")
+                    self.assertEqual(req_p1["guest_session_id"], g_jb["session_id"])
+                    self.assertEqual(req_p1["guest_name"], "Bob")
+                    self.assertAlmostEqual(req_p1["expires_at"] - req_p1["created_at"], 600.0, delta=2.0)
+                    self.assertNotIn("SecretRoot", json.dumps(req_p1))
+
+                    # 2e demande play_now simultanée du même invité -> 409 request_already_pending
+                    c_dup, b_dup, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 3}, headers=gb_hdr)
+                    self.assertEqual(c_dup, 409)
+                    self.assertEqual(json.loads(b_dup)["error"], "request_already_pending")
+
+                    # 21C. Même invité PEUT créer simultanément 1 demande guest_download (kind différent), mais pas 2
+                    gb_sess = svc.get_token_session(g_jb["token"])
+                    gc_sess = svc.get_token_session(g_jb2["token"])
+                    dl_res = svc.create_guest_download_request(
+                        gb_sess,
+                        source="online",
+                        title="Random Access Memories",
+                        artist="Daft Punk",
+                        album="Random Access Memories",
+                        target_type="album",
+                        track_count=13,
+                        duration_sec=4464.0,
+                        format_name="mp3",
+                        payload={"browse_id": "MPREb_test", "path": "C:\\ShouldBeStripped\\secret.flac"},
+                    )
+                    self.assertTrue(dl_res.get("ok"))
+                    dl_req = dl_res["request"]
+                    self.assertEqual(dl_req["kind"], "guest_download")
+                    self.assertEqual(dl_req["source"], "online")
+                    self.assertEqual(dl_req["target_type"], "album")
+                    self.assertEqual(dl_req["track_count"], 13)
+                    self.assertEqual(dl_req["format"], "mp3")
+                    self.assertNotIn("path", dl_req["payload"])
+                    self.assertNotIn("ShouldBeStripped", json.dumps(dl_req))
+
+                    dl_dup = svc.create_guest_download_request(
+                        gb_sess,
+                        source="local",
+                        track_id=2,
+                        title="Song 2",
+                        artist="Band",
+                    )
+                    self.assertEqual(dl_dup["status_code"], 409)
+                    self.assertEqual(dl_dup["error"], "request_already_pending")
+
+                    # 21D. Exposition pending_requests : Owner LAN + PC OUI, Guest LAN JAMAIS
+                    st_owner = json.loads(_http_req(f"{base}/api/remote/state", headers=o_hdr)[1])
+                    me_owner = json.loads(_http_req(f"{base}/api/me", headers=o_hdr)[1])
+                    st_guest = json.loads(_http_req(f"{base}/api/remote/state", headers=gb_hdr)[1])
+                    me_guest = json.loads(_http_req(f"{base}/api/me", headers=gb_hdr)[1])
+                    self.assertEqual(len(st_owner.get("pending_requests", [])), 2)
+                    self.assertEqual(len(me_owner.get("pending_requests", [])), 2)
+                    self.assertNotIn("pending_requests", st_guest)
+                    self.assertNotIn("pending_requests", me_guest)
+                    pc_state = svc.get_public_state(include_pending_requests=True)
+                    self.assertEqual(len(pc_state.get("pending_requests", [])), 2)
+
+                    # 21E. Annulation par l'invité (DELETE /api/requests/{id}) : 403 pour un autre invité, 200 pour le demandeur
+                    c_del_other, _, _ = _http_req(f"{base}/api/requests/{req_p1['request_id']}", method="DELETE", headers=gc_hdr)
+                    self.assertEqual(c_del_other, 403)
+                    emitted.clear()
+                    c_del_own, b_del_own, _ = _http_req(f"{base}/api/requests/{req_p1['request_id']}", method="DELETE", headers=gb_hdr)
+                    self.assertEqual(c_del_own, 200)
+                    self.assertEqual(json.loads(b_del_own)["decision"], "cancelled")
+                    self.assertTrue(any(
+                        ev == "admin_request_resolved" and d.get("request_id") == req_p1["request_id"] and d.get("decision") == "cancelled"
+                        for ev, d in emitted
+                    ))
+
+                    # 21F. Résolution atomique PC vs Owner LAN sur guest_download + stockage décision approuvée en RAM
+                    c_bad_dec, _, _ = _http_req(
+                        f"{base}/api/requests/{dl_req['request_id']}/resolve",
+                        method="POST",
+                        payload={"decision": "queue"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_bad_dec, 400)
+
+                    # Owner LAN résout le premier -> 200 + grant RAM lié à (request_id, guest_session_id)
+                    c_lan_acc, b_lan_acc, _ = _http_req(
+                        f"{base}/api/requests/{dl_req['request_id']}/resolve",
+                        method="POST",
+                        payload={"decision": "accept"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_lan_acc, 200)
+                    lan_acc_json = json.loads(b_lan_acc)
+                    self.assertEqual(lan_acc_json["status"], "accepted")
+                    self.assertEqual(lan_acc_json["decision"], "accept")
+                    self.assertIsNotNone(svc.get_approved_guest_download(dl_req["request_id"], guest_session_id=g_jb["session_id"]))
+                    self.assertIsNone(svc.get_approved_guest_download(dl_req["request_id"], guest_session_id=g_jb2["session_id"]))
+
+                    # PC tente de résoudre ensuite -> 409 already_resolved
+                    pc_second = svc.resolve_request(dl_req["request_id"], "decline", resolver_role="owner")
+                    self.assertFalse(pc_second["ok"])
+                    self.assertEqual(pc_second["status_code"], 409)
+                    self.assertEqual(pc_second["error"], "already_resolved")
+
+                    # Inverse : PC résout une demande play_now (source="online") en premier, Owner LAN reçoit 409
+                    onl_pn = svc.create_pending_request(
+                        "play_now",
+                        "online",
+                        gc_sess,
+                        title="Instant Crush",
+                        artist="Daft Punk",
+                        payload={"video_id": "a5uQMwRMHcs"},
+                    )
+                    self.assertTrue(onl_pn.get("ok"))
+                    pc_first = svc.resolve_request(onl_pn["request_id"], "accept", resolver_role="owner")
+                    self.assertTrue(pc_first["ok"])
+                    c_lan_second, b_lan_second, _ = _http_req(
+                        f"{base}/api/requests/{onl_pn['request_id']}/resolve",
+                        method="POST",
+                        payload={"decision": "decline"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_lan_second, 409)
+                    self.assertEqual(json.loads(b_lan_second)["error"], "already_resolved")
+
+                    # 21G. 8e permission "online" : PATCH live False -> reflétée sur /api/me & session, puis True -> OK
+                    c_patch_off, b_patch_off, _ = _http_req(
+                        f"{base}/api/guests/{g_jb['session_id']}/permissions",
+                        method="PATCH",
+                        payload={"online": False},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_patch_off, 200)
+                    self.assertFalse(json.loads(b_patch_off)["permissions"]["online"])
+                    me_off = json.loads(_http_req(f"{base}/api/me", headers=gb_hdr)[1])
+                    self.assertFalse(me_off["permissions"]["online"])
+                    self.assertFalse(svc.get_token_session(g_jb["token"])["permissions"]["online"])
+                    chk_online_denied = svc.create_play_now_request(
+                        None,
+                        svc.get_token_session(g_jb["token"]),
+                        source="online",
+                        online_item={"title": "Blocked Online Track", "artist": "Artist", "video_id": "abc123"},
+                    )
+                    self.assertFalse(chk_online_denied["ok"])
+                    self.assertEqual(chk_online_denied["status_code"], 403)
+                    self.assertEqual(chk_online_denied["permission"], "online")
+
+                    c_patch_on, b_patch_on, _ = _http_req(
+                        f"{base}/api/guests/{g_jb['session_id']}/permissions",
+                        method="PATCH",
+                        payload={"online": True},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_patch_on, 200)
+                    self.assertTrue(json.loads(b_patch_on)["permissions"]["online"])
+                    me_on = json.loads(_http_req(f"{base}/api/me", headers=gb_hdr)[1])
+                    self.assertTrue(me_on["permissions"]["online"])
+                    self.assertTrue(svc.get_token_session(g_jb["token"])["permissions"]["online"])
+
+                    # 21H. Purge complète sur disconnect_guests()
+                    p_disc = svc.create_guest_download_request(gb_sess, source="local", track_id=3, title="Song 3", artist="Band")
+                    self.assertTrue(p_disc.get("ok"))
+                    emitted.clear()
+                    svc.disconnect_guests()
+                    self.assertEqual(svc.get_pending_requests(), [])
+                    self.assertEqual(svc._pending_requests[p_disc["request_id"]]["status"], "cancelled")
+                    self.assertTrue(any(
+                        ev == "admin_request_resolved" and d.get("request_id") == p_disc["request_id"] and d.get("decision") == "cancelled"
+                        for ev, d in emitted
+                    ))
+
+                    # 21I. Purge automatique à l'expiration TTL d'une session invité
+                    svc._guest_session_ttl = 0.2
+                    g_exp = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.21.9", nickname="TempGuest")
+                    g_exp_sess = svc.get_token_session(g_exp["token"])
+                    p_exp = svc.create_guest_download_request(g_exp_sess, source="online", title="Temp Track", artist="Artist")
+                    self.assertTrue(p_exp.get("ok"))
+                    emitted.clear()
+                    _time.sleep(0.32)
+                    self.assertEqual(svc.get_pending_requests(), [])
+                    self.assertEqual(svc._pending_requests[p_exp["request_id"]]["status"], "cancelled")
+                    self.assertTrue(any(
+                        ev == "admin_request_resolved" and d.get("request_id") == p_exp["request_id"] and d.get("decision") == "cancelled"
+                        for ev, d in emitted
+                    ))
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
 
 
 if __name__ == "__main__":

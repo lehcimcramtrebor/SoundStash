@@ -413,22 +413,34 @@ function handleWsEvent(data) {
         }
         return;
     }
-    if (data.type === "play_now_request") {
+    if (data.type === "admin_request_created" || data.type === "play_now_request") {
+        const reqPayload = data.data || data;
         if (window.RemoteRequestBanner && typeof window.RemoteRequestBanner.showRequest === "function") {
-            window.RemoteRequestBanner.showRequest(data.data || data);
+            window.RemoteRequestBanner.showRequest(reqPayload);
+        }
+        if (typeof window.upsertRemotePendingRequestUI === "function") {
+            window.upsertRemotePendingRequestUI(reqPayload);
         }
         return;
     }
-    if (data.type === "play_now_resolved") {
+    if (data.type === "admin_request_resolved" || data.type === "play_now_resolved") {
+        const payload = data.data || data;
+        const rid = payload && payload.request_id;
         if (window.RemoteRequestBanner && typeof window.RemoteRequestBanner.dismissRequest === "function") {
-            const payload = data.data || data;
-            window.RemoteRequestBanner.dismissRequest(payload && payload.request_id);
+            window.RemoteRequestBanner.dismissRequest(rid);
+        }
+        if (typeof window.removeRemotePendingRequestUI === "function") {
+            window.removeRemotePendingRequestUI(rid);
         }
         return;
     }
     if (data.type === "remote_guests_changed" || data.type === "remote_jukebox_settings_changed") {
+        const payload = data.data || data;
         if (typeof window.renderRemoteJukeboxUI === "function") {
-            window.renderRemoteJukeboxUI(data.data || data);
+            window.renderRemoteJukeboxUI(payload);
+        }
+        if (payload && Array.isArray(payload.pending_requests) && window.RemoteRequestBanner && typeof window.RemoteRequestBanner.syncPendingList === "function") {
+            window.RemoteRequestBanner.syncPendingList(payload.pending_requests);
         }
         return;
     }

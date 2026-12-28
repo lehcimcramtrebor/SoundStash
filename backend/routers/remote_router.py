@@ -127,8 +127,8 @@ async def patch_remote_guest_permissions(session_id: str, req: RemoteGuestPermis
 
 @router.post("/api/remote/requests/{request_id}/resolve")
 async def resolve_remote_play_now_request(request_id: str, req: RemoteRequestResolveRequest):
-    """Résout une demande invité « Jouer maintenant » depuis le PC (accept | queue | decline)."""
-    res = remote_control_service.resolve_play_now_request(
+    """Résout une demande invité en attente depuis le PC (play_now: accept|queue|decline, guest_download: accept|decline)."""
+    res = remote_control_service.resolve_request(
         request_id=request_id,
         decision=req.decision,
         resolver_role="owner",
@@ -155,6 +155,12 @@ async def remove_remote_queue_request(req: RemoteQueueRemoveRequest):
     if not res.get("ok"):
         raise HTTPException(status_code=int(res.get("status_code", 404)), detail=res.get("detail") or "Demande introuvable.")
     return res
+
+
+@router.get("/api/remote/state")
+async def get_pc_remote_state():
+    """Retourne l'état public courant + les demandes Admin en attente pour le PC (localhost uniquement)."""
+    return remote_control_service.get_public_state(include_pending_requests=True)
 
 
 @router.post("/api/remote/state")

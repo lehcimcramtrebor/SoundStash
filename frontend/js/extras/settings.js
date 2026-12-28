@@ -3448,6 +3448,9 @@ function renderRemoteLanStatusUI(status) {
 
     renderRemoteOwnerUI(status);
     renderRemoteJukeboxUI(status);
+    if (Array.isArray(status.pending_requests) && window.RemoteRequestBanner && typeof window.RemoteRequestBanner.syncPendingList === "function") {
+        window.RemoteRequestBanner.syncPendingList(status.pending_requests);
+    }
 }
 
 const REMOTE_GUEST_PERM_META = [
@@ -3457,8 +3460,109 @@ const REMOTE_GUEST_PERM_META = [
     { key: "radios", i18nKey: "remote.perms.radios", fallback: "Radios" },
     { key: "ambient", i18nKey: "remote.perms.ambient", fallback: "Ambiance" },
     { key: "queue", i18nKey: "remote.perms.queue", fallback: "File" },
-    { key: "download", i18nKey: "remote.perms.download", fallback: "Téléchargement" }
+    { key: "download", i18nKey: "remote.perms.download", fallback: "Téléchargement" },
+    { key: "online", i18nKey: "remote.perms.online", fallback: "En ligne" }
 ];
+
+let _remotePendingRequestsCache = [];
+
+function _formatPendingMmSs(remainingSec) {
+    const s = Math.max(0, Math.ceil(Number(remainingSec) || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+}
+
+function renderRemotePendingRequestsUI(pendingList) {
+    if (Array.isArray(pendingList)) {
+        _remotePendingRequestsCache = pendingList.filter((r) => r && r.request_id && (!r.status || r.status === "pending"));
+    }
+    const sectionEl = document.getElementById("remote-pending-requests-section");
+    const countEl = document.getElementById("remote-pending-requests-count");
+    const listEl = document.getElementById("remote-pending-requests-list");
+    if (countEl) countEl.textContent = String(_remotePendingRequestsCache.length);
+    if (sectionEl) sectionEl.style.display = _remotePendingRequestsCache.length > 0 ? "block" : "none";
+    if (!listEl) return;
+
+    listEl.innerHTML = "";
+    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+    const getSvg = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg : () => "";
+
+    _remotePendingRequestsCache.forEach((req) => {
+        const isDl = String(req.kind || "play_now").toLowerCase() === "guest_download";
+        const isOnline = String(req.source || "local").toLowerCase() === "online";
+        const guestName = String(req.guest_name || req.nickname || "Invité");
+        const srcLabel = isOnline
+            ? _fwTr("remote.request.sourceOnline", "En ligne")
+            : _fwTr("remote.request.sourceLocal", "Local");
+        const kindLabel = isDl
+            ? _fwTr("remote.request.wantsToDownload", "{name} souhaite télécharger", { name: guestName })
+            : _fwTr("remote.request.wantsToPlay", "{name} souhaite jouer maintenant", { name: guestName });
+        const remSec = typeof req.remaining_sec === "number"
+            ? req.remaining_sec
+            : (req.expires_at ? Math.max(0, Math.ceil(Number(req.expires_at) - Date.now() / 1000)) : 600);
+        const subParts = [];
+        if (req.artist) subParts.push(req.artist);
+        if (req.target_type === "album" && Number(req.track_count || 0) > 1) {
+            subParts.push(_fwTr("remote.request.albumTracks", "{n} pistes", { n: req.track_count }));
+        }
+        if (isDl && req.format) {
+            subParts.push(String(req.format).toLowerCase() === "mp3" ? _fwTr("remote.download.formatMp3", "MP3 320k") : _fwTr("remote.download.formatOriginal", "Original"));
+        }
+
+        const acceptLabel = isDl
+            ? _fwTr("remote.request.allowBtn", "Autoriser")
+            : _fwTr("remote.request.acceptBtn", "Accepter");
+        const queueLabel = _fwTr("remote.request.queueBtn", "Mettre en file");
+        const declineLabel = _fwTr("remote.request.declineBtn", "Refuser");
+
+        const card = document.createElement("div");
+        card.className = "remote-pending-req-card";
+        card.setAttribute("data-request-id", String(req.request_id));
+        card.innerHTML = `
+            <div class="remote-pending-req-top">
+                <div class="remote-pending-req-meta">
+                    <div class="remote-request-badge-row">
+                        <span class="remote-request-badge">${getSvg(isDl ? "import" : "play", 12)} <span>${esc(kindLabel)}</span></span>
+                        <span class="remote-req-source-badge${isOnline ? " is-online" : ""}">${esc(srcLabel)}</span>
+                    </div>
+                    <div class="remote-pending-req-title">${esc(req.title || "")}</div>
+                    ${subParts.length ? `<div class="remote-pending-req-sub">${esc(subParts.join(" • "))}</div>` : ""}
+                </div>
+                <span class="remote-guest-ttl">${esc(_formatPendingMmSs(remSec))}</span>
+            </div>
+            <div class="remote-pending-req-actions">
+                <button type="button" class="btn btn-sm btn-primary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="accept">
+                    ${getSvg(isDl ? "check" : "play", 12)} <span>${esc(acceptLabel)}</span>
+                </button>
+                ${isDl ? "" : `<button type="button" class="btn btn-sm btn-secondary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="queue">${getSvg("queue", 12)} <span>${esc(queueLabel)}</span></button>`}
+                <button type="button" class="btn btn-sm btn-secondary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="decline">
+                    ${getSvg("x", 12)} <span>${esc(declineLabel)}</span>
+                </button>
+            </div>
+        `;
+        listEl.appendChild(card);
+    });
+}
+
+function upsertRemotePendingRequestUI(req) {
+    if (!req || !req.request_id) return;
+    const rid = String(req.request_id);
+    _remotePendingRequestsCache = _remotePendingRequestsCache.filter((r) => r && String(r.request_id) !== rid);
+    _remotePendingRequestsCache.push(req);
+    renderRemotePendingRequestsUI(_remotePendingRequestsCache);
+}
+
+function removeRemotePendingRequestUI(requestId) {
+    if (!requestId) return;
+    const rid = String(requestId);
+    _remotePendingRequestsCache = _remotePendingRequestsCache.filter((r) => r && String(r.request_id) !== rid);
+    renderRemotePendingRequestsUI(_remotePendingRequestsCache);
+}
+
+window.renderRemotePendingRequestsUI = renderRemotePendingRequestsUI;
+window.upsertRemotePendingRequestUI = upsertRemotePendingRequestUI;
+window.removeRemotePendingRequestUI = removeRemotePendingRequestUI;
 
 function _formatGuestTtlRemaining(remainingSec) {
     const sec = Math.max(0, parseInt(remainingSec || 0, 10) || 0);
@@ -3481,6 +3585,10 @@ function renderRemoteJukeboxUI(status) {
     }
     if (maxEl && status.remote_guest_max_queue != null) {
         maxEl.value = String(status.remote_guest_max_queue);
+    }
+
+    if (Array.isArray(status.pending_requests)) {
+        renderRemotePendingRequestsUI(status.pending_requests);
     }
 
     const guests = Array.isArray(status.guests) ? status.guests : null;
@@ -3517,10 +3625,12 @@ function renderRemoteJukeboxUI(status) {
         const permChips = REMOTE_GUEST_PERM_META.map((pm) => {
             const on = pm.key === "download" ? Boolean(perms[pm.key] === true) : Boolean(perms[pm.key] !== false);
             const lbl = _fwTr(pm.i18nKey, pm.fallback);
-            const dlIco = (pm.key === "download" && typeof window.getUiIconSvg === "function")
-                ? `${window.getUiIconSvg("import", 11)} `
-                : "";
-            return `<button type="button" class="remote-perm-chip${on ? " is-on" : ""}" data-session-id="${esc(g.session_id)}" data-perm-key="${pm.key}" data-perm-val="${on ? "1" : "0"}" aria-pressed="${on ? "true" : "false"}">${dlIco}${esc(lbl)}</button>`;
+            let chipIco = "";
+            if (typeof window.getUiIconSvg === "function") {
+                if (pm.key === "download") chipIco = `${window.getUiIconSvg("import", 11)} `;
+                else if (pm.key === "online") chipIco = `${window.getUiIconSvg("globe", 11)} `;
+            }
+            return `<button type="button" class="remote-perm-chip${on ? " is-on" : ""}" data-session-id="${esc(g.session_id)}" data-perm-key="${pm.key}" data-perm-val="${on ? "1" : "0"}" aria-pressed="${on ? "true" : "false"}">${chipIco}${esc(lbl)}</button>`;
         }).join("");
 
         row.innerHTML = `
@@ -3869,6 +3979,35 @@ function setupLanRemoteControls() {
             }
         });
     }
+    const pendingListEl = document.getElementById("remote-pending-requests-list");
+    if (pendingListEl && !pendingListEl._soundstashBound) {
+        pendingListEl._soundstashBound = true;
+        pendingListEl.addEventListener("click", async (ev) => {
+            const btn = ev.target && ev.target.closest ? ev.target.closest(".btn-remote-pending-resolve") : null;
+            if (!btn) return;
+            const rid = btn.getAttribute("data-request-id");
+            const dec = btn.getAttribute("data-decision");
+            if (!rid || !dec) return;
+            btn.disabled = true;
+            try {
+                const res = await fetch(`/api/remote/requests/${encodeURIComponent(rid)}/resolve`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ decision: dec })
+                });
+                if (res.ok || res.status === 404 || res.status === 409) {
+                    removeRemotePendingRequestUI(rid);
+                    if (window.RemoteRequestBanner && typeof window.RemoteRequestBanner.dismissRequest === "function") {
+                        window.RemoteRequestBanner.dismissRequest(rid);
+                    }
+                }
+            } catch (e) {
+            } finally {
+                btn.disabled = false;
+            }
+        });
+    }
+
     if (guestsListEl && !guestsListEl._soundstashBound) {
         guestsListEl._soundstashBound = true;
         guestsListEl.addEventListener("click", async (ev) => {

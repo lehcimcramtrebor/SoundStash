@@ -71,7 +71,7 @@ INSTANCE_NAME_MIN_LEN = 2
 INSTANCE_NAME_MAX_LEN = 32
 INSTANCE_ID_RE = re.compile(r"^[0-9A-F]{4,8}$")
 
-GUEST_PERMISSION_KEYS = ("volume", "playback", "skip_seek", "radios", "ambient", "queue", "download")
+GUEST_PERMISSION_KEYS = ("volume", "playback", "skip_seek", "radios", "ambient", "queue", "download", "online")
 GUEST_PERMISSION_KEY_SET = frozenset(GUEST_PERMISSION_KEYS)
 
 DOWNLOAD_TICKET_TTL_SECONDS = 180.0
@@ -316,8 +316,11 @@ GUEST_JUKEBOX_RESTRICTED_COMMANDS = frozenset({
     "play-track",
 })
 
-PLAY_NOW_TIMEOUT_SECONDS = 30.0
+ADMIN_REQUEST_TTL_SECONDS = 600.0  # 10 minutes en RAM
+PLAY_NOW_TIMEOUT_SECONDS = ADMIN_REQUEST_TTL_SECONDS
 PLAY_NOW_DECLINE_COOLDOWN_SECONDS = 120.0
+ADMIN_REQUEST_KINDS = frozenset({"play_now", "guest_download"})
+ADMIN_REQUEST_SOURCES = frozenset({"local", "online"})
 GUEST_MAX_QUEUE_MIN = 1
 GUEST_MAX_QUEUE_MAX = 10
 DEFAULT_GUEST_MAX_QUEUE = 3
@@ -395,7 +398,8 @@ class RemoteControlService:
         db: Any = None,
         playlist_provider: Any = None,
         video_provider: Any = None,
-        play_now_timeout: float = PLAY_NOW_TIMEOUT_SECONDS,
+        play_now_timeout: Optional[float] = None,
+        request_ttl: Optional[float] = None,
         decline_cooldown: float = PLAY_NOW_DECLINE_COOLDOWN_SECONDS,
         guest_session_ttl: float = GUEST_SESSION_TTL_SECONDS,
         ffmpeg_path_override: Any = ...,
@@ -411,7 +415,11 @@ class RemoteControlService:
         self._playlist_provider_override = playlist_provider
         self._video_provider_override = video_provider
         self._video_id_map: Dict[str, Dict[str, Any]] = {}
-        self._play_now_timeout = max(0.05, float(play_now_timeout))
+        eff_ttl = request_ttl if request_ttl is not None else (
+            play_now_timeout if play_now_timeout is not None else ADMIN_REQUEST_TTL_SECONDS
+        )
+        self._request_ttl = max(0.05, float(eff_ttl))
+        self._play_now_timeout = self._request_ttl
         self._decline_cooldown = max(0.0, float(decline_cooldown))
         self._guest_session_ttl = max(0.05, float(guest_session_ttl))
         self._ffmpeg_path_override = ffmpeg_path_override
@@ -438,11 +446,14 @@ class RemoteControlService:
         # Anti-brute-force par IP : ip -> {"failures": int, "locked_until": float}
         self._rate_limits: Dict[str, Dict[str, Any]] = {}
 
-        # Moteur Jukebox Lot 2 : file FIFO nominative, demandes "Jouer maintenant", cooldowns refus
+        # Moteur unifié PendingRequests (RAM, TTL 10 min) + file FIFO Jukebox + décisions approuvées
         self._jukebox_queue: List[Dict[str, Any]] = []
-        self._play_now_requests: Dict[str, Dict[str, Any]] = {}
-        self._play_now_timers: Dict[str, threading.Timer] = {}
+        self._pending_requests: Dict[str, Dict[str, Any]] = {}
+        self._play_now_requests = self._pending_requests  # Alias rétrocompatibilité
+        self._request_timers: Dict[str, threading.Timer] = {}
+        self._play_now_timers = self._request_timers  # Alias rétrocompatibilité
         self._decline_cooldowns: Dict[str, float] = {}
+        self._approved_guest_downloads: Dict[str, Dict[str, Any]] = {}
 
         # État de lecture courant poussé par le PC (strictement assaini pour le LAN)
         self._state: Dict[str, Any] = {
@@ -526,8 +537,9 @@ class RemoteControlService:
                 "ambient": False,
                 "queue": True,
                 "download": False,
+                "online": True,
             }
-        # 'download' vaut TOUJOURS False par défaut pour un nouvel invité (accord explicite de l'hôte)
+        # 'download' vaut TOUJOURS False par défaut pour un nouvel invité ; 'online' vaut True par défaut
         return {
             "volume": True,
             "playback": True,
@@ -536,6 +548,7 @@ class RemoteControlService:
             "ambient": True,
             "queue": True,
             "download": False,
+            "online": True,
         }
 
     def _get_ffmpeg_bin(self) -> Optional[str]:
@@ -847,10 +860,13 @@ class RemoteControlService:
             sanitized_patch[k] = v
 
         expired_sids: List[str] = []
+        expired_cancelled_reqs: List[Dict[str, Any]] = []
         target_nick = ""
         updated_perms: Dict[str, bool] = {}
         with self._lock:
             expired_sids = self._prune_expired_guests_unlocked()
+            if expired_sids:
+                expired_cancelled_reqs = self._cancel_guest_pending_requests_unlocked(set(expired_sids), reason="cancelled")
             target_meta: Optional[Dict[str, Any]] = None
             for meta in self._sessions.values():
                 if str(meta.get("session_id") or "") == clean_sid:
@@ -866,9 +882,8 @@ class RemoteControlService:
                 updated_perms = dict(cur_perms)
                 target_nick = str(target_meta.get("nickname") or "")
 
-        for esid in expired_sids:
-            self._cancel_session_downloads(esid)
-            self._close_ws_by_session_id(esid, code=4401, reason="expired")
+        if expired_sids or expired_cancelled_reqs:
+            self._finalize_expired_guests(expired_sids, expired_cancelled_reqs, notify_overview=False)
 
         if not found:
             return {"ok": False, "status_code": 404, "error": "guest_not_found", "detail": "Invité introuvable ou session expirée."}
@@ -1077,7 +1092,7 @@ class RemoteControlService:
             }
 
     def _prune_expired_guests_unlocked(self, now_ts: Optional[float] = None) -> List[str]:
-        """Supprime les sessions invitées expirées (> TTL 12h) et retourne leurs session_id."""
+        """Supprime les sessions invitées expirées (> TTL 12h) et les autorisations de téléchargement expirées."""
         now = time.time() if now_ts is None else float(now_ts)
         expired_tokens: List[str] = []
         expired_sids: List[str] = []
@@ -1090,7 +1105,94 @@ class RemoteControlService:
                     expired_sids.append(sid)
         for tok in expired_tokens:
             self._sessions.pop(tok, None)
+
+        # Purger les décisions guest_download approuvées expirées
+        for rid in list(self._approved_guest_downloads.keys()):
+            grant = self._approved_guest_downloads.get(rid)
+            if grant and now >= float(grant.get("expires_at") or 0.0):
+                self._approved_guest_downloads.pop(rid, None)
+
         return expired_sids
+
+    def _cancel_guest_pending_requests_unlocked(
+        self,
+        session_ids: Set[str],
+        reason: str = "cancelled",
+    ) -> List[Dict[str, Any]]:
+        """Annule en RAM toutes les demandes pending (et décisions approuvées) des sessions données."""
+        if not session_ids:
+            return []
+        cancelled: List[Dict[str, Any]] = []
+        for req in self._pending_requests.values():
+            if req.get("status") != "pending":
+                continue
+            gsid = str(req.get("guest_session_id") or req.get("session_id") or "")
+            if gsid not in session_ids:
+                continue
+            rid = req["request_id"]
+            self._cancel_play_now_timer_unlocked(rid)
+            req["status"] = reason
+            cancelled.append({
+                "request_id": rid,
+                "kind": req.get("kind", "play_now"),
+                "source": req.get("source", "local"),
+                "status": reason,
+                "decision": reason,
+                "track_id": req.get("track_id"),
+                "title": req.get("title", ""),
+                "artist": req.get("artist", ""),
+                "album": req.get("album", ""),
+                "guest_name": req.get("guest_name", ""),
+                "nickname": req.get("guest_name", ""),
+                "guest_session_id": gsid,
+                "session_id": gsid,
+            })
+        for rid in list(self._approved_guest_downloads.keys()):
+            grant = self._approved_guest_downloads.get(rid)
+            if grant and str(grant.get("guest_session_id") or "") in session_ids:
+                self._approved_guest_downloads.pop(rid, None)
+        return cancelled
+
+    def _broadcast_request_resolved(self, payload: Dict[str, Any], notify_guest: bool = True) -> None:
+        """Diffuse la résolution d'une demande sur PC WS, Owner LAN WS et (optionnel) invité demandeur."""
+        guest_sid = str(payload.get("guest_session_id") or payload.get("session_id") or "")
+        is_play_now = str(payload.get("kind") or "play_now") == "play_now"
+
+        dispatch_remote_event("admin_request_resolved", payload)
+        self._send_ws_filtered({"type": "admin_request_resolved", **payload}, target_role="owner")
+        if notify_guest and guest_sid:
+            self._send_ws_filtered({"type": "admin_request_resolved", **payload}, target_session_id=guest_sid)
+
+        if is_play_now:
+            dispatch_remote_event("play_now_resolved", payload)
+            self._send_ws_filtered({"type": "play_now_resolved", **payload}, target_role="owner")
+            if notify_guest and guest_sid:
+                self._send_ws_filtered({"type": "play_now_resolved", **payload}, target_session_id=guest_sid)
+
+    def _finalize_expired_guests(
+        self,
+        expired_sids: List[str],
+        cancelled_reqs: List[Dict[str, Any]],
+        notify_overview: bool = True,
+    ) -> None:
+        for esid in expired_sids:
+            self._cancel_session_downloads(esid)
+            self._close_ws_by_session_id(esid, code=4401, reason="expired")
+        for cr in cancelled_reqs:
+            self._broadcast_request_resolved(cr, notify_guest=False)
+        if notify_overview and (expired_sids or cancelled_reqs):
+            self._notify_guests_updated()
+
+    def _prune_and_finalize_expired_guests(self, notify_overview: bool = True) -> None:
+        with self._lock:
+            expired_sids = self._prune_expired_guests_unlocked()
+            cancelled_reqs = (
+                self._cancel_guest_pending_requests_unlocked(set(expired_sids), reason="cancelled")
+                if expired_sids
+                else []
+            )
+        if expired_sids or cancelled_reqs:
+            self._finalize_expired_guests(expired_sids, cancelled_reqs, notify_overview=notify_overview)
 
     def get_token_session(self, token: Optional[str]) -> Optional[Dict[str, Any]]:
         """Retourne les métadonnées complètes de session (role, persistent, nickname, session_id, permissions, expires_at) ou None."""
@@ -1103,6 +1205,7 @@ class RemoteControlService:
         now = time.time()
         cand_hash = _hash_owner_token(clean)
         expired_sid: Optional[str] = None
+        cancelled_reqs: List[Dict[str, Any]] = []
         result: Optional[Dict[str, Any]] = None
         with self._lock:
             # 1. Jetons propriétaires persistants (survivent aux redémarrages, jamais expirés par le TTL invité)
@@ -1129,8 +1232,12 @@ class RemoteControlService:
             if now >= exp:
                 self._sessions.pop(clean, None)
                 expired_sid = str(meta.get("session_id") or "") or None
+                if expired_sid:
+                    cancelled_reqs = self._cancel_guest_pending_requests_unlocked({expired_sid}, reason="cancelled")
             else:
                 perms = dict(meta.get("permissions") or self._default_guest_permissions())
+                if "online" not in perms:
+                    perms["online"] = True
                 result = {
                     "role": "guest",
                     "persistent": False,
@@ -1144,8 +1251,7 @@ class RemoteControlService:
                     "instance_id": self._instance_id,
                 }
         if expired_sid:
-            self._cancel_session_downloads(expired_sid)
-            self._close_ws_by_session_id(expired_sid, code=4401, reason="expired")
+            self._finalize_expired_guests([expired_sid], cancelled_reqs, notify_overview=True)
         return result
 
     def get_token_role(self, token: Optional[str]) -> Optional[str]:
@@ -1283,35 +1389,105 @@ class RemoteControlService:
             })
         return guests_list
 
+    @staticmethod
+    def _sanitize_request_payload(raw_payload: Any) -> Dict[str, Any]:
+        """Assainit un payload de demande Admin (JAMAIS aucun chemin disque)."""
+        if not isinstance(raw_payload, dict):
+            return {}
+        out: Dict[str, Any] = {}
+        forbidden = {"path", "filepath", "cover_path", "temp_dir", "file_path", "album_dir"}
+        for k, v in raw_payload.items():
+            if str(k).startswith("_") or str(k).lower() in forbidden:
+                continue
+            if isinstance(v, str):
+                out[k] = v[:500]
+            elif isinstance(v, (bool, int, float)) or v is None:
+                out[k] = v
+            elif isinstance(v, list):
+                out[k] = v[:100]
+            elif isinstance(v, dict):
+                out[k] = RemoteControlService._sanitize_request_payload(v)
+        return out
+
+    @staticmethod
+    def _serialize_pending_request_unlocked(req: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
+        now_ts = time.time() if now is None else float(now)
+        created_at = float(req.get("created_at") or now_ts)
+        expires_at = float(req.get("expires_at") or (created_at + ADMIN_REQUEST_TTL_SECONDS))
+        gsid = str(req.get("guest_session_id") or req.get("session_id") or "")
+        gname = str(req.get("guest_name") or req.get("nickname") or "")
+        return {
+            "request_id": str(req["request_id"]),
+            "kind": str(req.get("kind") or "play_now"),
+            "source": str(req.get("source") or "local"),
+            "guest_session_id": gsid,
+            "session_id": gsid,
+            "guest_name": gname,
+            "nickname": gname,
+            "track_id": req.get("track_id"),
+            "title": str(req.get("title") or ""),
+            "artist": str(req.get("artist") or ""),
+            "album": str(req.get("album") or ""),
+            "cover_url": str(req.get("cover_url") or ""),
+            "track_count": int(req.get("track_count") or 1),
+            "duration_sec": float(req.get("duration_sec") or 0.0),
+            "target_type": str(req.get("target_type") or "track"),
+            "format": str(req.get("format") or "original"),
+            "created_at": created_at,
+            "expires_at": expires_at,
+            "expires_in": max(1, int(round(expires_at - created_at))),
+            "remaining_sec": max(0, int(round(expires_at - now_ts))),
+            "status": str(req.get("status") or "pending"),
+            "payload": dict(req.get("payload") or {}),
+        }
+
     def _get_pending_requests_unlocked(self) -> List[Dict[str, Any]]:
         now = time.time()
         out: List[Dict[str, Any]] = []
-        for req in self._play_now_requests.values():
+        for req in self._pending_requests.values():
             if req.get("status") != "pending":
                 continue
-            out.append({
-                "request_id": req["request_id"],
-                "track_id": req["track_id"],
-                "title": req["title"],
-                "artist": req["artist"],
-                "album": req["album"],
-                "cover_url": req["cover_url"],
-                "nickname": req["nickname"],
-                "session_id": req["session_id"],
-                "created_at": req["created_at"],
-                "expires_at": req["expires_at"],
-                "remaining_sec": max(0, int(round(req["expires_at"] - now))),
-                "status": "pending",
-            })
+            out.append(self._serialize_pending_request_unlocked(req, now=now))
         out.sort(key=lambda r: r.get("created_at", 0.0))
         return out
 
-    def _notify_guests_updated(self) -> None:
+    def get_pending_requests(self) -> List[Dict[str, Any]]:
+        """Retourne les demandes Admin actuellement en attente (après purge des invités expirés)."""
+        self._prune_and_finalize_expired_guests(notify_overview=True)
         with self._lock:
+            return self._get_pending_requests_unlocked()
+
+    def get_approved_guest_download(self, request_id: str, guest_session_id: str) -> Optional[Dict[str, Any]]:
+        """Retourne une autorisation guest_download approuvée en RAM si valide et liée à la bonne session."""
+        clean_rid = str(request_id or "").strip()
+        clean_sid = str(guest_session_id or "").strip()
+        if not clean_rid or not clean_sid:
+            return None
+        now = time.time()
+        with self._lock:
+            grant = self._approved_guest_downloads.get(clean_rid)
+            if not grant:
+                return None
+            if now >= float(grant.get("expires_at") or 0.0):
+                self._approved_guest_downloads.pop(clean_rid, None)
+                return None
+            if str(grant.get("guest_session_id") or "") != clean_sid:
+                return None
+            return dict(grant)
+
+    def _notify_guests_updated(self) -> None:
+        expired_sids: List[str] = []
+        cancelled_reqs: List[Dict[str, Any]] = []
+        with self._lock:
+            expired_sids = self._prune_expired_guests_unlocked()
+            if expired_sids:
+                cancelled_reqs = self._cancel_guest_pending_requests_unlocked(set(expired_sids), reason="cancelled")
             guests = self._build_guests_snapshot_unlocked()
             pending = self._get_pending_requests_unlocked()
             jb_only = bool(self._guest_jukebox_only)
             max_q = int(self._guest_max_queue)
+        if expired_sids or cancelled_reqs:
+            self._finalize_expired_guests(expired_sids, cancelled_reqs, notify_overview=False)
         payload = {
             "guests": guests,
             "pending_requests": pending,
@@ -1322,6 +1498,7 @@ class RemoteControlService:
         self._send_ws_filtered({"type": "guests_updated", **payload}, target_role="owner")
 
     def get_guests_overview(self) -> Dict[str, Any]:
+        self._prune_and_finalize_expired_guests(notify_overview=True)
         with self._lock:
             return {
                 "guests": self._build_guests_snapshot_unlocked(),
@@ -1331,22 +1508,40 @@ class RemoteControlService:
             }
 
     def disconnect_guests(self) -> int:
-        """Révoque uniquement les sessions invités (RAM + WS invités) sans déconnecter les propriétaires."""
+        """Révoque uniquement les sessions invités (RAM + WS invités + demandes pending) sans déconnecter les propriétaires."""
         with self._lock:
             revoked = len(self._sessions)
             sids = [str(m.get("session_id") or "") for m in self._sessions.values() if m.get("session_id")]
             self._sessions.clear()
+            all_pending_sids = {
+                str(r.get("guest_session_id") or r.get("session_id") or "")
+                for r in self._pending_requests.values()
+                if r.get("status") == "pending"
+            } | set(sids)
+            cancelled_reqs = self._cancel_guest_pending_requests_unlocked(all_pending_sids, reason="cancelled")
+            self._approved_guest_downloads.clear()
         for sid in sids:
             self._cancel_session_downloads(sid)
+        for cr in cancelled_reqs:
+            self._broadcast_request_resolved(cr, notify_guest=False)
         self._close_ws_by_role("guest")
         return revoked
 
     def disconnect_all(self) -> int:
-        """Ferme toutes les sessions invitées et connexions WS actives (sans effacer les tokens owner persistés)."""
+        """Ferme toutes les sessions invitées, demandes pending et connexions WS actives (sans effacer les tokens owner persistés)."""
         with self._lock:
             revoked = len(self._sessions)
+            all_pending_sids = {
+                str(r.get("guest_session_id") or r.get("session_id") or "")
+                for r in self._pending_requests.values()
+                if r.get("status") == "pending"
+            }
+            cancelled_reqs = self._cancel_guest_pending_requests_unlocked(all_pending_sids, reason="cancelled")
+            self._approved_guest_downloads.clear()
             self._sessions.clear()
         self._cancel_all_downloads()
+        for cr in cancelled_reqs:
+            self._broadcast_request_resolved(cr, notify_guest=False)
         self._close_ws_by_role(None)
         return revoked
 
@@ -1555,9 +1750,13 @@ class RemoteControlService:
             })
         return out
 
-    def get_public_state(self) -> Dict[str, Any]:
+    def get_public_state(self, include_pending_requests: bool = False) -> Dict[str, Any]:
+        if include_pending_requests:
+            self._prune_and_finalize_expired_guests(notify_overview=True)
         with self._lock:
             snap = dict(self._state)
+            if include_pending_requests:
+                snap["pending_requests"] = self._get_pending_requests_unlocked()
         if not snap.get("radios"):
             snap["radios"] = self._load_fallback_radios()
         return snap
@@ -2371,22 +2570,271 @@ class RemoteControlService:
         if sid:
             for meta in self._sessions.values():
                 if str(meta.get("session_id") or "") == sid:
-                    return dict(meta.get("permissions") or self._default_guest_permissions())
+                    perms = dict(meta.get("permissions") or self._default_guest_permissions())
+                    if "online" not in perms:
+                        perms["online"] = True
+                    return perms
         if isinstance(session.get("permissions"), dict):
-            return {k: bool(session["permissions"].get(k, False)) for k in GUEST_PERMISSION_KEYS}
+            return {
+                k: bool(session["permissions"].get(k, True if k == "online" else False))
+                for k in GUEST_PERMISSION_KEYS
+            }
         return self._default_guest_permissions()
 
-    def create_play_now_request(self, track_id: Any, session: Dict[str, Any]) -> Dict[str, Any]:
+    def create_pending_request(
+        self,
+        kind: str,
+        source: str,
+        session: Dict[str, Any],
+        title: str,
+        artist: str = "",
+        album: str = "",
+        cover_url: str = "",
+        track_count: int = 1,
+        duration_sec: float = 0.0,
+        target_type: str = "track",
+        format_name: str = "original",
+        payload: Optional[Dict[str, Any]] = None,
+        track_id: Any = None,
+        resolved_track: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
-        Owner : joue immédiatement la piste.
-        Guest : crée une demande 'Jouer maintenant' valable 30 s avec 1 demande max en cours + cooldown 120 s après refus.
+        Crée une demande Admin normalisée en RAM (TTL 10 min par défaut) :
+        - Anti-spam : max 1 demande pending simultanée par (guest_session_id, kind) -> HTTP 409 request_already_pending.
+        - Cooldown après refus pour play_now -> HTTP 429 play_now_cooldown.
+        - Diffuse admin_request_created (+ play_now_request si kind=='play_now') sur PC WS et Owner LAN WS.
         """
+        clean_kind = str(kind or "").strip().lower()
+        clean_source = str(source or "local").strip().lower()
+        clean_target = str(target_type or "track").strip().lower()
+        clean_fmt = str(format_name or "original").strip().lower()
+        if clean_kind not in ADMIN_REQUEST_KINDS:
+            return {"ok": False, "status_code": 400, "error": "invalid_request_kind", "detail": "Type de demande invalide."}
+        if clean_source not in ADMIN_REQUEST_SOURCES:
+            return {"ok": False, "status_code": 400, "error": "invalid_request_source", "detail": "Source de demande invalide."}
+        if clean_target not in ("track", "album"):
+            clean_target = "track"
+        if clean_fmt not in ("original", "mp3"):
+            clean_fmt = "original"
+
         role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
         raw_nick = str(session.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
         default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
-        nickname = raw_nick or (default_owner_lbl if role == "owner" else "Invité")
-        session_id = str(session.get("session_id") or "")
+        guest_name = raw_nick or (default_owner_lbl if role == "owner" else "Invité")
+        guest_sid = str(session.get("session_id") or "")
 
+        now_m = time.monotonic()
+        now_ts = time.time()
+        safe_payload = self._sanitize_request_payload(payload)
+
+        with self._lock:
+            if any(
+                r.get("status") == "pending"
+                and str(r.get("guest_session_id") or "") == guest_sid
+                and str(r.get("kind") or "") == clean_kind
+                for r in self._pending_requests.values()
+            ):
+                return {
+                    "ok": False,
+                    "status_code": 409,
+                    "error": "request_already_pending",
+                    "kind": clean_kind,
+                    "detail": "Vous avez déjà une demande de ce type en attente de validation.",
+                }
+
+            if clean_kind == "play_now":
+                cd_until = float(self._decline_cooldowns.get(guest_sid, 0.0))
+                if cd_until > now_m:
+                    retry_after = max(1, int(cd_until - now_m))
+                    return {
+                        "ok": False,
+                        "status_code": 429,
+                        "error": "play_now_cooldown",
+                        "retry_after": retry_after,
+                        "detail": f"Veuillez patienter {retry_after} s avant une nouvelle demande « Jouer maintenant ».",
+                    }
+
+            request_id = secrets.token_hex(8)
+            expires_at = now_ts + self._request_ttl
+            req_record: Dict[str, Any] = {
+                "request_id": request_id,
+                "kind": clean_kind,
+                "source": clean_source,
+                "guest_session_id": guest_sid,
+                "session_id": guest_sid,
+                "guest_name": guest_name,
+                "nickname": guest_name,
+                "track_id": track_id,
+                "title": str(title or "")[:180],
+                "artist": str(artist or "")[:160],
+                "album": str(album or "")[:160],
+                "cover_url": str(cover_url or "")[:500],
+                "track_count": max(1, int(track_count or 1)),
+                "duration_sec": max(0.0, float(duration_sec or 0.0)),
+                "target_type": clean_target,
+                "format": clean_fmt,
+                "created_at": now_ts,
+                "expires_at": expires_at,
+                "status": "pending",
+                "payload": safe_payload,
+                "_resolved_track": resolved_track,
+            }
+            self._pending_requests[request_id] = req_record
+
+            timer = threading.Timer(self._request_ttl, self._expire_pending_request, args=(request_id,))
+            timer.daemon = True
+            self._request_timers[request_id] = timer
+            timer.start()
+
+            req_public = self._serialize_pending_request_unlocked(req_record, now=now_ts)
+
+        dispatch_remote_event("admin_request_created", req_public)
+        self._send_ws_filtered({"type": "admin_request_created", "request": req_public}, target_role="owner")
+        if clean_kind == "play_now":
+            dispatch_remote_event("play_now_request", req_public)
+            self._send_ws_filtered({"type": "play_now_request", "request": req_public}, target_role="owner")
+        self._notify_guests_updated()
+
+        return {
+            "ok": True,
+            "status_code": 200,
+            "status": "pending",
+            "request_id": request_id,
+            "kind": clean_kind,
+            "source": clean_source,
+            "expires_in": req_public["expires_in"],
+            "expires_at": expires_at,
+            "title": req_public["title"],
+            "request": req_public,
+        }
+
+    def create_guest_download_request(
+        self,
+        session: Dict[str, Any],
+        source: str = "local",
+        target_type: str = "track",
+        format_name: str = "original",
+        track_id: Any = None,
+        album: str = "",
+        artist: str = "",
+        title: str = "",
+        cover_url: str = "",
+        track_count: int = 1,
+        duration_sec: float = 0.0,
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Crée une demande d'approbation Admin pour un téléchargement invité « à emporter » (local ou en ligne)."""
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        clean_source = str(source or "local").strip().lower()
+        clean_target = str(target_type or "track").strip().lower()
+        clean_fmt = str(format_name or "original").strip().lower()
+        if clean_source not in ADMIN_REQUEST_SOURCES:
+            return {"ok": False, "status_code": 400, "error": "invalid_request_source", "detail": "Source invalide."}
+        if clean_target not in ("track", "album"):
+            return {"ok": False, "status_code": 400, "error": "invalid_type", "detail": "Type attendu : 'track' ou 'album'."}
+        if clean_fmt not in ("original", "mp3"):
+            return {"ok": False, "status_code": 400, "error": "invalid_format", "detail": "Format attendu : 'original' ou 'mp3'."}
+
+        with self._lock:
+            if self._state.get("partyLocked") and role != "owner":
+                return {
+                    "ok": False,
+                    "status_code": 423,
+                    "party_locked": True,
+                    "error": "party_locked",
+                    "detail": "Mode Soirée actif sur le PC : téléchargements verrouillés.",
+                }
+            perms = self._resolve_guest_permissions_unlocked(session) if role != "owner" else None
+            if role != "owner" and clean_source == "online" and not (perms or {}).get("online", True):
+                return {
+                    "ok": False,
+                    "status_code": 403,
+                    "error": "permission_denied",
+                    "permission": "online",
+                    "detail": "Permission 'online' désactivée par l'hôte.",
+                }
+
+        req_title = str(title or "").strip()
+        req_artist = str(artist or "").strip()
+        req_album = str(album or "").strip()
+        req_cover = str(cover_url or "").strip()
+        req_count = max(1, int(track_count or 1))
+        req_dur = max(0.0, float(duration_sec or 0.0))
+        req_payload = dict(payload or {})
+        resolved_tid = track_id
+
+        if clean_source == "local":
+            if clean_target == "track":
+                rec = self._resolve_track_by_id(track_id)
+                if not rec:
+                    return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Piste introuvable dans la bibliothèque."}
+                resolved_tid = rec["id"]
+                req_title = req_title or str(rec.get("title") or "")
+                req_artist = req_artist or str(rec.get("artist") or "")
+                req_album = req_album or str(rec.get("album") or "")
+                req_cover = req_cover or f"/api/library/cover/{resolved_tid}"
+                req_dur = req_dur or float(rec.get("duration") or 0.0)
+                req_count = 1
+                req_payload.setdefault("track_id", resolved_tid)
+            else:
+                rows = self._query_album_tracks_for_download(album=req_album, artist=req_artist)
+                if not rows:
+                    return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Album introuvable dans la bibliothèque."}
+                req_album = req_album or str(rows[0].get("album") or "")
+                req_artist = req_artist or str(rows[0].get("artist") or "")
+                req_title = req_title or req_album
+                req_cover = req_cover or f"/api/library/cover/{rows[0]['id']}"
+                req_count = len(rows)
+                req_dur = sum(float(r.get("duration") or 0.0) for r in rows)
+                req_payload.setdefault("album", req_album)
+                req_payload.setdefault("artist", req_artist)
+        else:
+            if not req_title:
+                req_title = req_album or "Contenu en ligne"
+
+        req_payload.setdefault("target_type", clean_target)
+        req_payload.setdefault("format", clean_fmt)
+
+        return self.create_pending_request(
+            kind="guest_download",
+            source=clean_source,
+            session=session,
+            title=req_title,
+            artist=req_artist,
+            album=req_album,
+            cover_url=req_cover,
+            track_count=req_count,
+            duration_sec=req_dur,
+            target_type=clean_target,
+            format_name=clean_fmt,
+            payload=req_payload,
+            track_id=resolved_tid,
+        )
+
+    def create_play_now_request(
+        self,
+        track_id: Any = None,
+        session: Optional[Dict[str, Any]] = None,
+        source: str = "local",
+        online_item: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Règle unifiée play_now :
+        - Owner OU invité disposant de skip_seek=True -> lecture immédiate (pas de demande Admin).
+        - Invité sans skip_seek (ex. Mode Jukebox) -> crée une demande PendingRequest (TTL 10 min) si queue=True.
+        """
+        sess = session or {}
+        role = "owner" if str(sess.get("role") or "").lower() == "owner" else "guest"
+        clean_source = str(source or "local").strip().lower()
+        if clean_source not in ADMIN_REQUEST_SOURCES:
+            return {"ok": False, "status_code": 400, "error": "invalid_request_source", "detail": "Source invalide."}
+
+        raw_nick = str(sess.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
+        default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
+        nickname = raw_nick or (default_owner_lbl if role == "owner" else "Invité")
+        session_id = str(sess.get("session_id") or "")
+
+        guest_can_direct_play = False
         with self._lock:
             if self._state.get("partyLocked") and role != "owner":
                 return {
@@ -2397,8 +2845,17 @@ class RemoteControlService:
                     "detail": "Mode Soirée actif sur le PC : commandes verrouillées.",
                 }
             if role != "owner":
-                perms = self._resolve_guest_permissions_unlocked(session)
-                if not perms.get("queue", False):
+                perms = self._resolve_guest_permissions_unlocked(sess)
+                if clean_source == "online" and not perms.get("online", True):
+                    return {
+                        "ok": False,
+                        "status_code": 403,
+                        "error": "permission_denied",
+                        "permission": "online",
+                        "detail": "Permission 'online' désactivée par l'hôte.",
+                    }
+                guest_can_direct_play = bool(perms.get("skip_seek", False))
+                if not guest_can_direct_play and not perms.get("queue", False):
                     return {
                         "ok": False,
                         "status_code": 403,
@@ -2407,14 +2864,85 @@ class RemoteControlService:
                         "detail": "Permission 'queue' désactivée par l'hôte.",
                     }
 
+        # Cas en ligne (play_now source="online")
+        if clean_source == "online":
+            item = online_item if isinstance(online_item, dict) else {}
+            video_id = str(item.get("video_id") or item.get("id") or track_id or "").strip()
+            on_title = str(item.get("title") or "").strip()
+            if not video_id or not on_title:
+                return {"ok": False, "status_code": 400, "error": "invalid_online_item", "detail": "Piste en ligne invalide."}
+            on_artist = str(item.get("artist") or "").strip()
+            on_album = str(item.get("album") or "").strip()
+            on_cover = str(item.get("cover_url") or item.get("thumbnail") or "").strip()
+            on_dur = float(item.get("duration_sec") or item.get("duration") or 0.0)
+            on_url = str(item.get("url") or f"https://www.youtube.com/watch?v={video_id}").strip()
+
+            if role == "owner" or guest_can_direct_play:
+                pc_payload = {
+                    "video_id": video_id,
+                    "title": on_title,
+                    "artist": on_artist,
+                    "album": on_album,
+                    "cover_url": on_cover,
+                    "duration": on_dur,
+                    "url": on_url,
+                    "is_online": True,
+                    "requested_by": nickname,
+                    "requested_by_session_id": session_id,
+                    "requested_by_role": role,
+                }
+                dispatch_remote_command("play-online-track", pc_payload, role=role)
+                self._emit_remote_activity(
+                    actor_name=raw_nick,
+                    actor_role=role,
+                    session_id=session_id,
+                    category="queue",
+                    action="play_track",
+                    detail={"title": on_title, "artist": on_artist, "media_type": "audio", "source": "online"},
+                )
+                return {
+                    "ok": True,
+                    "status_code": 200,
+                    "status": "accepted",
+                    "immediate": True,
+                    "source": "online",
+                    "video_id": video_id,
+                    "title": on_title,
+                }
+
+            return self.create_pending_request(
+                kind="play_now",
+                source="online",
+                session=sess,
+                title=on_title,
+                artist=on_artist,
+                album=on_album,
+                cover_url=on_cover,
+                track_count=1,
+                duration_sec=on_dur,
+                target_type="track",
+                format_name="original",
+                payload={
+                    "video_id": video_id,
+                    "url": on_url,
+                    "title": on_title,
+                    "artist": on_artist,
+                    "album": on_album,
+                    "cover_url": on_cover,
+                    "duration_sec": on_dur,
+                },
+                track_id=video_id,
+            )
+
+        # Cas local (Bibliothèque SQLite)
         resolved = self._resolve_media_by_id(track_id)
         if not resolved:
             return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Piste introuvable dans la bibliothèque."}
         tid = resolved["id"]
         media_type = "video" if str(resolved.get("media_type") or "").lower() == "video" else "audio"
 
-        # Propriétaire -> lecture immédiate sans validation
-        if role == "owner":
+        # Propriétaire OU invité autorisé directement (skip_seek=True) -> lecture immédiate sans validation Admin
+        if role == "owner" or guest_can_direct_play:
             with self._lock:
                 self._jukebox_queue = [it for it in self._jukebox_queue if str(it.get("track_id", "")) != str(tid)]
                 self._state["currentTrackId"] = tid
@@ -2433,13 +2961,13 @@ class RemoteControlService:
                 "is_concert": bool(resolved.get("is_concert", False)),
                 "requested_by": nickname,
                 "requested_by_session_id": session_id,
-                "requested_by_role": "owner",
+                "requested_by_role": role,
                 "remove_duplicate_track_id": tid,
             }
-            dispatch_remote_command("play-track", pc_payload, role="owner")
+            dispatch_remote_command("play-track", pc_payload, role=role)
             self._emit_remote_activity(
                 actor_name=raw_nick,
-                actor_role="owner",
+                actor_role=role,
                 session_id=session_id,
                 category="queue",
                 action="play_track",
@@ -2459,9 +2987,7 @@ class RemoteControlService:
                 "title": str(resolved.get("title") or ""),
             }
 
-        # Invité -> vérifications anti-doublon, 1 demande active max, cooldown 120 s après refus
-        now_m = time.monotonic()
-        now_ts = time.time()
+        # Invité sans skip_seek -> vérifications anti-doublon + création PendingRequest (TTL 10 min)
         with self._lock:
             if self._is_track_currently_playing_unlocked(resolved):
                 return {
@@ -2470,120 +2996,142 @@ class RemoteControlService:
                     "error": "already_playing",
                     "detail": "Ce titre est déjà en cours de lecture.",
                 }
-            if any(
-                r.get("status") == "pending" and str(r.get("session_id") or "") == session_id
-                for r in self._play_now_requests.values()
-            ):
-                return {
-                    "ok": False,
-                    "status_code": 429,
-                    "error": "play_now_pending",
-                    "detail": "Vous avez déjà une demande « Jouer maintenant » en attente de validation.",
-                }
-            cd_until = float(self._decline_cooldowns.get(session_id, 0.0))
-            if cd_until > now_m:
-                retry_after = max(1, int(cd_until - now_m))
-                return {
-                    "ok": False,
-                    "status_code": 429,
-                    "error": "play_now_cooldown",
-                    "retry_after": retry_after,
-                    "detail": f"Veuillez patienter {retry_after} s avant une nouvelle demande « Jouer maintenant ».",
-                }
 
-            request_id = secrets.token_hex(8)
-            expires_at = now_ts + self._play_now_timeout
-            req_record = {
-                "request_id": request_id,
-                "track_id": tid,
-                "title": str(resolved.get("title") or ""),
-                "artist": str(resolved.get("artist") or ""),
-                "album": str(resolved.get("album") or ""),
-                "cover_url": f"/api/library/cover/{tid}",
-                "nickname": nickname,
-                "session_id": session_id,
-                "created_at": now_ts,
-                "expires_at": expires_at,
-                "status": "pending",
-                "_resolved_track": resolved,
-            }
-            self._play_now_requests[request_id] = req_record
-
-            timer = threading.Timer(self._play_now_timeout, self._expire_play_now_request, args=(request_id,))
-            timer.daemon = True
-            self._play_now_timers[request_id] = timer
-            timer.start()
-
-            req_public = {
-                "request_id": request_id,
-                "track_id": tid,
-                "title": req_record["title"],
-                "artist": req_record["artist"],
-                "album": req_record["album"],
-                "cover_url": req_record["cover_url"],
-                "nickname": nickname,
-                "session_id": session_id,
-                "created_at": now_ts,
-                "expires_at": expires_at,
-                "expires_in": int(round(self._play_now_timeout)),
-                "status": "pending",
-            }
-
-        dispatch_remote_event("play_now_request", req_public)
-        self._send_ws_filtered({"type": "play_now_request", "request": req_public}, target_role="owner")
-        return {
-            "ok": True,
-            "status_code": 200,
-            "status": "pending",
-            "request_id": request_id,
-            "expires_in": int(round(self._play_now_timeout)),
-            "title": req_public["title"],
-        }
+        return self.create_pending_request(
+            kind="play_now",
+            source="local",
+            session=sess,
+            title=str(resolved.get("title") or ""),
+            artist=str(resolved.get("artist") or ""),
+            album=str(resolved.get("album") or ""),
+            cover_url=f"/api/library/cover/{tid}",
+            track_count=1,
+            duration_sec=float(resolved.get("duration") or 0.0),
+            target_type="track",
+            format_name="original",
+            payload={"track_id": tid, "media_type": media_type},
+            track_id=tid,
+            resolved_track=resolved,
+        )
 
     def _cancel_play_now_timer_unlocked(self, request_id: str) -> None:
-        t = self._play_now_timers.pop(request_id, None)
+        t = self._request_timers.pop(request_id, None)
         if t is not None:
             try:
                 t.cancel()
             except Exception:
                 pass
 
-    def _expire_play_now_request(self, request_id: str) -> None:
+    def _expire_pending_request(self, request_id: str) -> None:
         with self._lock:
-            req = self._play_now_requests.get(request_id)
+            req = self._pending_requests.get(request_id)
             if not req or req.get("status") != "pending":
                 return
             self._cancel_play_now_timer_unlocked(request_id)
             req["status"] = "expired"
+            gsid = str(req.get("guest_session_id") or req.get("session_id") or "")
+            gname = str(req.get("guest_name") or req.get("nickname") or "")
             payload = {
                 "request_id": request_id,
+                "kind": req.get("kind", "play_now"),
+                "source": req.get("source", "local"),
                 "status": "expired",
                 "decision": "expired",
-                "title": req["title"],
-                "nickname": req["nickname"],
-                "session_id": req["session_id"],
+                "track_id": req.get("track_id"),
+                "title": req.get("title", ""),
+                "artist": req.get("artist", ""),
+                "album": req.get("album", ""),
+                "guest_name": gname,
+                "nickname": gname,
+                "guest_session_id": gsid,
+                "session_id": gsid,
             }
-        dispatch_remote_event("play_now_resolved", payload)
-        self._send_ws_filtered({"type": "play_now_resolved", **payload}, target_role="owner")
-        self._send_ws_filtered({"type": "play_now_resolved", **payload}, target_session_id=payload["session_id"])
+        self._broadcast_request_resolved(payload, notify_guest=True)
+        self._notify_guests_updated()
 
-    def resolve_play_now_request(
+    def _expire_play_now_request(self, request_id: str) -> None:
+        """Alias rétrocompatible vers _expire_pending_request."""
+        self._expire_pending_request(request_id)
+
+    def cancel_pending_request(self, request_id: str, session: Dict[str, Any]) -> Dict[str, Any]:
+        """Permet à un invité d'annuler sa propre demande en attente (vérification stricte guest_session_id)."""
+        clean_id = str(request_id or "").strip()
+        caller_sid = str((session or {}).get("session_id") or "").strip()
+        if not clean_id:
+            return {"ok": False, "status_code": 400, "error": "invalid_request_id", "detail": "Identifiant de demande manquant."}
+
+        with self._lock:
+            req = self._pending_requests.get(clean_id)
+            if not req:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Demande introuvable."}
+            owner_sid = str(req.get("guest_session_id") or req.get("session_id") or "")
+            if not caller_sid or owner_sid != caller_sid:
+                return {
+                    "ok": False,
+                    "status_code": 403,
+                    "error": "forbidden",
+                    "detail": "Vous ne pouvez annuler que vos propres demandes.",
+                }
+            if req.get("status") != "pending":
+                return {
+                    "ok": False,
+                    "status_code": 409,
+                    "error": "already_resolved",
+                    "current_status": req.get("status"),
+                    "detail": "Cette demande a déjà été traitée.",
+                }
+            self._cancel_play_now_timer_unlocked(clean_id)
+            req["status"] = "cancelled"
+            gname = str(req.get("guest_name") or req.get("nickname") or "")
+            res_payload = {
+                "request_id": clean_id,
+                "kind": req.get("kind", "play_now"),
+                "source": req.get("source", "local"),
+                "status": "cancelled",
+                "decision": "cancelled",
+                "track_id": req.get("track_id"),
+                "title": req.get("title", ""),
+                "artist": req.get("artist", ""),
+                "album": req.get("album", ""),
+                "guest_name": gname,
+                "nickname": gname,
+                "guest_session_id": owner_sid,
+                "session_id": owner_sid,
+            }
+
+        self._broadcast_request_resolved(res_payload, notify_guest=True)
+        self._notify_guests_updated()
+        return {"ok": True, "status_code": 200, **res_payload}
+
+    def resolve_request(
         self,
         request_id: str,
         decision: str,
         resolver_role: str = "owner",
     ) -> Dict[str, Any]:
-        """Résolution atomique (premier arrivé gagne) : 'accept' | 'queue' | 'decline'."""
+        """
+        Résolution atomique unifiée (premier arrivé gagne) :
+        - play_now : 'accept' | 'queue' | 'decline'
+        - guest_download : 'accept' | 'decline' (enregistre la décision approuvée en RAM pour le Lot 2)
+        """
         if str(resolver_role or "").lower() != "owner":
             return {"ok": False, "status_code": 403, "error": "forbidden", "detail": "Action réservée au propriétaire."}
         clean_dec = str(decision or "").strip().lower()
-        if clean_dec not in ("accept", "queue", "decline"):
-            return {"ok": False, "status_code": 400, "error": "invalid_decision", "detail": "Décision invalide (accept, queue ou decline)."}
 
         with self._lock:
-            req = self._play_now_requests.get(str(request_id or "").strip())
+            req = self._pending_requests.get(str(request_id or "").strip())
             if not req:
                 return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Demande introuvable."}
+            req_kind = str(req.get("kind") or "play_now")
+            req_source = str(req.get("source") or "local")
+            allowed_decisions = ("accept", "queue", "decline") if req_kind == "play_now" else ("accept", "decline")
+            if clean_dec not in allowed_decisions:
+                return {
+                    "ok": False,
+                    "status_code": 400,
+                    "error": "invalid_decision",
+                    "detail": f"Décision invalide pour '{req_kind}' (attendu : {', '.join(allowed_decisions)}).",
+                }
             if req.get("status") != "pending":
                 return {
                     "ok": False,
@@ -2597,61 +3145,138 @@ class RemoteControlService:
             final_status = status_map[clean_dec]
             req["status"] = final_status
             resolved_track = req.get("_resolved_track")
-            tid = req["track_id"]
+            tid = req.get("track_id")
             media_type = "video" if str((resolved_track or {}).get("media_type") or "").lower() == "video" else "audio"
-            guest_sid = str(req["session_id"])
-            guest_nick = str(req["nickname"])
-            title = str(req["title"])
+            guest_sid = str(req.get("guest_session_id") or req.get("session_id") or "")
+            guest_nick = str(req.get("guest_name") or req.get("nickname") or "")
+            title = str(req.get("title") or "")
+            artist = str(req.get("artist") or "")
+            album = str(req.get("album") or "")
+            req_payload_copy = dict(req.get("payload") or {})
 
-            if clean_dec == "decline":
-                self._decline_cooldowns[guest_sid] = time.monotonic() + self._decline_cooldown
-            elif clean_dec == "accept":
-                # Retirer un éventuel doublon en file avant lecture immédiate
-                self._jukebox_queue = [it for it in self._jukebox_queue if str(it.get("track_id", "")) != str(tid)]
-                self._state["currentTrackId"] = tid
-                self._state["currentRequestedBy"] = guest_nick
+            approved_grant: Optional[Dict[str, Any]] = None
+            if req_kind == "play_now":
+                if clean_dec == "decline":
+                    self._decline_cooldowns[guest_sid] = time.monotonic() + self._decline_cooldown
+                elif clean_dec == "accept" and req_source == "local":
+                    self._jukebox_queue = [it for it in self._jukebox_queue if str(it.get("track_id", "")) != str(tid)]
+                    self._state["currentTrackId"] = tid
+                    self._state["currentRequestedBy"] = guest_nick
+            elif req_kind == "guest_download" and clean_dec == "accept":
+                now_ts = time.time()
+                approved_grant = {
+                    "request_id": req["request_id"],
+                    "guest_session_id": guest_sid,
+                    "guest_name": guest_nick,
+                    "source": req_source,
+                    "target_type": str(req.get("target_type") or "track"),
+                    "format": str(req.get("format") or "original"),
+                    "track_id": tid,
+                    "title": title,
+                    "artist": artist,
+                    "album": album,
+                    "cover_url": str(req.get("cover_url") or ""),
+                    "track_count": int(req.get("track_count") or 1),
+                    "duration_sec": float(req.get("duration_sec") or 0.0),
+                    "payload": req_payload_copy,
+                    "approved_at": now_ts,
+                    "expires_at": now_ts + self._request_ttl,
+                    "consumed": False,
+                }
+                self._approved_guest_downloads[req["request_id"]] = approved_grant
 
-        if clean_dec == "accept" and resolved_track:
-            pc_payload = {
-                "track_id": tid,
-                "path": str(resolved_track["path"]),
-                "title": title,
-                "artist": str(resolved_track.get("artist") or ""),
-                "album": str(resolved_track.get("album") or ""),
-                "duration": float(resolved_track.get("duration") or 0.0),
-                "track_number": resolved_track.get("track_number"),
-                "cover_path": str(resolved_track.get("cover_path") or ""),
-                "media_type": media_type,
-                "is_video": media_type == "video",
-                "is_concert": bool(resolved_track.get("is_concert", False)),
-                "requested_by": guest_nick,
-                "requested_by_session_id": guest_sid,
-                "requested_by_role": "guest",
-                "remove_duplicate_track_id": tid,
-            }
-            dispatch_remote_command("play-track", pc_payload, role="owner")
-        elif clean_dec == "queue" and resolved_track:
-            # Bascule en file Jukebox FIFO (sans être bloquée par le quota invité puisque validée par l'hôte)
-            self._enqueue_jukebox_entry(
-                resolved_track,
-                {"role": "guest", "nickname": guest_nick, "session_id": guest_sid},
-                enforce_guest_rules=False,
-            )
+        # Exécution des effets de bord hors verrou
+        if req_kind == "play_now":
+            if req_source == "local":
+                if clean_dec == "accept" and resolved_track:
+                    pc_payload = {
+                        "track_id": tid,
+                        "path": str(resolved_track["path"]),
+                        "title": title,
+                        "artist": str(resolved_track.get("artist") or ""),
+                        "album": str(resolved_track.get("album") or ""),
+                        "duration": float(resolved_track.get("duration") or 0.0),
+                        "track_number": resolved_track.get("track_number"),
+                        "cover_path": str(resolved_track.get("cover_path") or ""),
+                        "media_type": media_type,
+                        "is_video": media_type == "video",
+                        "is_concert": bool(resolved_track.get("is_concert", False)),
+                        "requested_by": guest_nick,
+                        "requested_by_session_id": guest_sid,
+                        "requested_by_role": "guest",
+                        "remove_duplicate_track_id": tid,
+                    }
+                    dispatch_remote_command("play-track", pc_payload, role="owner")
+                elif clean_dec == "queue" and resolved_track:
+                    self._enqueue_jukebox_entry(
+                        resolved_track,
+                        {"role": "guest", "nickname": guest_nick, "session_id": guest_sid},
+                        enforce_guest_rules=False,
+                    )
+            elif req_source == "online":
+                if clean_dec == "accept":
+                    dispatch_remote_command(
+                        "play-online-track",
+                        {
+                            **req_payload_copy,
+                            "title": title,
+                            "artist": artist,
+                            "album": album,
+                            "is_online": True,
+                            "requested_by": guest_nick,
+                            "requested_by_session_id": guest_sid,
+                            "requested_by_role": "guest",
+                        },
+                        role="owner",
+                    )
+                elif clean_dec == "queue":
+                    dispatch_remote_command(
+                        "queue-online-track",
+                        {
+                            **req_payload_copy,
+                            "title": title,
+                            "artist": artist,
+                            "album": album,
+                            "is_online": True,
+                            "requested_by": guest_nick,
+                            "requested_by_session_id": guest_sid,
+                            "requested_by_role": "guest",
+                        },
+                        role="owner",
+                    )
 
-        res_payload = {
+        res_payload: Dict[str, Any] = {
             "request_id": req["request_id"],
+            "kind": req_kind,
+            "source": req_source,
             "status": final_status,
             "decision": clean_dec,
             "track_id": tid,
             "title": title,
+            "artist": artist,
+            "album": album,
+            "target_type": str(req.get("target_type") or "track"),
+            "format": str(req.get("format") or "original"),
+            "guest_name": guest_nick,
             "nickname": guest_nick,
+            "guest_session_id": guest_sid,
             "session_id": guest_sid,
         }
-        dispatch_remote_event("play_now_resolved", res_payload)
-        self._send_ws_filtered({"type": "play_now_resolved", **res_payload}, target_role="owner")
-        self._send_ws_filtered({"type": "play_now_resolved", **res_payload}, target_session_id=guest_sid)
+        if approved_grant is not None:
+            res_payload["approved_download_ready"] = True
+
+        self._broadcast_request_resolved(res_payload, notify_guest=True)
         self._notify_guests_updated()
         return {"ok": True, "status_code": 200, **res_payload}
+
+    def resolve_play_now_request(
+        self,
+        request_id: str,
+        decision: str,
+        resolver_role: str = "owner",
+    ) -> Dict[str, Any]:
+        """Alias rétrocompatible vers resolve_request."""
+        return self.resolve_request(request_id=request_id, decision=decision, resolver_role=resolver_role)
 
     def kick_guest(self, session_id: str, remove_queued: bool = True) -> Dict[str, Any]:
         """Expulse un invité précis sans perturber les autres invités ni les propriétaires."""
@@ -2676,19 +3301,8 @@ class RemoteControlService:
                 if not kicked_nick:
                     kicked_nick = str(meta.get("nickname") or "")
 
-            # Annuler ses demandes play-now en attente
-            for req in self._play_now_requests.values():
-                if req.get("status") == "pending" and str(req.get("session_id") or "") == clean_sid:
-                    self._cancel_play_now_timer_unlocked(req["request_id"])
-                    req["status"] = "cancelled"
-                    cancelled_reqs.append({
-                        "request_id": req["request_id"],
-                        "status": "cancelled",
-                        "decision": "cancelled",
-                        "title": req["title"],
-                        "nickname": req["nickname"],
-                        "session_id": clean_sid,
-                    })
+            # Annuler toutes ses demandes pending & décisions approuvées en RAM
+            cancelled_reqs = self._cancel_guest_pending_requests_unlocked({clean_sid}, reason="cancelled")
 
             if remove_queued:
                 before = len(self._jukebox_queue)
@@ -2706,8 +3320,7 @@ class RemoteControlService:
         self._cancel_session_downloads(clean_sid)
         self._close_ws_by_session_id(clean_sid, code=4403, reason="kicked")
         for cr in cancelled_reqs:
-            dispatch_remote_event("play_now_resolved", cr)
-            self._send_ws_filtered({"type": "play_now_resolved", **cr}, target_role="owner")
+            self._broadcast_request_resolved(cr, notify_guest=False)
         if remove_queued and removed_queue_count > 0:
             dispatch_remote_command("remove-guest-queue", {"session_id": clean_sid}, role="owner")
             self._broadcast_state_to_mobiles(snapshot)
@@ -3847,7 +4460,7 @@ self.addEventListener("fetch", (event) => {
             sess = service.get_token_session(tok)
             if sess is None:
                 raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
-            return {
+            payload: Dict[str, Any] = {
                 "authenticated": True,
                 "role": sess["role"],
                 "persistent": bool(sess["persistent"]),
@@ -3860,6 +4473,9 @@ self.addEventListener("fetch", (event) => {
                 "instance_id": sess.get("instance_id", ""),
                 "download_transcode_available": service.is_download_transcode_available(),
             }
+            if sess["role"] == "owner":
+                payload["pending_requests"] = service.get_pending_requests()
+            return payload
 
         # --------------------------------------------------------------
         # Explorateur de bibliothèque SQLite en lecture seule (LAN auth)
@@ -4006,10 +4622,8 @@ self.addEventListener("fetch", (event) => {
             authorization: Optional[str] = Header(default=None),
             token: Optional[str] = Query(default=None),
         ):
-            tok = service._extract_token(authorization, token)
-            if not service.validate_token(tok):
-                raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
-            return service.get_public_state()
+            sess = _require_lan_session(authorization, token)
+            return service.get_public_state(include_pending_requests=(sess["role"] == "owner"))
 
         @remote_app.get("/api/remote/cover")
         async def remote_get_cover(
@@ -4170,6 +4784,18 @@ self.addEventListener("fetch", (event) => {
             sess = _require_owner_lan_session(authorization, token)
             return service.clear_queue(role="owner", session=sess)
 
+        @remote_app.delete("/api/requests/{request_id}")
+        async def remote_lan_cancel_request(
+            request_id: str,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            res = service.cancel_pending_request(request_id, sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
         @remote_app.post("/api/requests/{request_id}/resolve")
         async def remote_lan_resolve_request(
             request_id: str,
@@ -4183,7 +4809,7 @@ self.addEventListener("fetch", (event) => {
             except Exception:
                 raise HTTPException(status_code=400, detail="Corps JSON invalide.")
             decision = body.get("decision", "") if isinstance(body, dict) else ""
-            res = service.resolve_play_now_request(request_id, decision, resolver_role="owner")
+            res = service.resolve_request(request_id, decision, resolver_role="owner")
             if not res.get("ok"):
                 return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
             return res
@@ -4296,9 +4922,10 @@ self.addEventListener("fetch", (event) => {
             dispatch_remote_clients_changed(count_now)
             service._notify_guests_updated()
             try:
+                is_owner_ws = sess["role"] == "owner"
                 init_msg: Dict[str, Any] = {
                     "type": "state",
-                    "state": service.get_public_state(),
+                    "state": service.get_public_state(include_pending_requests=is_owner_ws),
                     "role": sess["role"],
                     "session_id": sess["session_id"],
                     "nickname": sess["nickname"],
@@ -4308,7 +4935,7 @@ self.addEventListener("fetch", (event) => {
                     "instance_name": sess.get("instance_name", ""),
                     "instance_id": sess.get("instance_id", ""),
                 }
-                if sess["role"] == "owner":
+                if is_owner_ws:
                     init_msg["guests_overview"] = service.get_guests_overview()
                 await websocket.send_json(init_msg)
                 while True:
@@ -4458,6 +5085,7 @@ self.addEventListener("fetch", (event) => {
         return self.get_status()
 
     def get_status(self) -> Dict[str, Any]:
+        self._prune_and_finalize_expired_guests(notify_overview=False)
         with self._lock:
             lan_ip = detect_lan_ip()
             port = self._port

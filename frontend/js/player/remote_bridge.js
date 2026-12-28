@@ -1006,16 +1006,48 @@
     window.RemoteQrOverlay = RemoteQrOverlay;
 
     // =========================================================
-    // Bannière PC temps réel "Jouer maintenant" (#remote-request-banner)
+    // Bannière PC temps réel unifiée (#remote-request-banner, z-index 340000)
+    // - Supporte play_now (local/online) & guest_download (local/online), TTL 10 min (MM:SS)
+    // - Repli automatique anti-gêne après 12 s en pastille discrète cliquable
     // =========================================================
+    function _formatReqMmSs(totalSec) {
+        const s = Math.max(0, Math.ceil(Number(totalSec) || 0));
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+    }
+
+    function _formatReqDuration(secVal) {
+        const s = Math.max(0, Math.round(Number(secVal) || 0));
+        if (s <= 0) return "";
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        const rem = s % 60;
+        if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+        return `${m}:${String(rem).padStart(2, "0")}`;
+    }
+
     const RemoteRequestBanner = {
+        AUTO_COLLAPSE_MS: 12000,
+        autoCollapseMs: 12000,
         _queue: [],
         _active: null,
         _timer: null,
+        _collapseTimer: null,
+        _isCollapsed: false,
+        _isHovered: false,
         _bound: false,
 
         _getEl() {
             return document.getElementById("remote-request-banner");
+        },
+
+        isCollapsed() {
+            return Boolean(this._isCollapsed);
+        },
+
+        getPendingCount() {
+            return (this._active ? 1 : 0) + this._queue.length;
         },
 
         _bind() {
@@ -1026,49 +1058,232 @@
             const btnAccept = document.getElementById("btn-remote-req-accept");
             const btnQueue = document.getElementById("btn-remote-req-queue");
             const btnDecline = document.getElementById("btn-remote-req-decline");
+            const btnCollapse = document.getElementById("btn-remote-req-collapse");
+            const pill = document.getElementById("remote-request-pill");
+            const card = document.getElementById("remote-request-card");
             if (btnAccept) btnAccept.addEventListener("click", () => this.resolveActive("accept"));
             if (btnQueue) btnQueue.addEventListener("click", () => this.resolveActive("queue"));
             if (btnDecline) btnDecline.addEventListener("click", () => this.resolveActive("decline"));
+            if (btnCollapse) btnCollapse.addEventListener("click", () => this.collapse());
+            if (pill) pill.addEventListener("click", () => this.expand());
+            if (card) {
+                card.addEventListener("mouseenter", () => {
+                    this._isHovered = true;
+                    this._clearCollapseTimer();
+                });
+                card.addEventListener("mouseleave", () => {
+                    this._isHovered = false;
+                    if (this._active && !this._isCollapsed) {
+                        this._scheduleAutoCollapse();
+                    }
+                });
+            }
+        },
+
+        _clearCollapseTimer() {
+            if (this._collapseTimer) {
+                clearTimeout(this._collapseTimer);
+                this._collapseTimer = null;
+            }
+        },
+
+        _scheduleAutoCollapse() {
+            this._clearCollapseTimer();
+            if (!this._active || this._isCollapsed || this._isHovered) return;
+            const delay = Math.max(50, Number(this.autoCollapseMs != null ? this.autoCollapseMs : this.AUTO_COLLAPSE_MS));
+            this._collapseTimer = setTimeout(() => {
+                this._collapseTimer = null;
+                if (this._active && !this._isHovered) {
+                    this.collapse();
+                }
+            }, delay);
+        },
+
+        collapse() {
+            if (!this._active) return false;
+            this._clearCollapseTimer();
+            this._isCollapsed = true;
+            this._syncVisibility();
+            return true;
+        },
+
+        expand() {
+            if (!this._active) return false;
+            this._isCollapsed = false;
+            this._syncVisibility();
+            this._scheduleAutoCollapse();
+            return true;
+        },
+
+        _syncVisibility() {
+            const banner = this._getEl();
+            const card = document.getElementById("remote-request-card");
+            const pill = document.getElementById("remote-request-pill");
+            if (!banner) return;
+            if (!this._active) {
+                banner.style.display = "none";
+                banner.classList.remove("is-collapsed");
+                if (card) card.style.display = "none";
+                if (pill) pill.style.display = "none";
+                return;
+            }
+            banner.style.display = "block";
+            banner.classList.toggle("is-collapsed", this._isCollapsed);
+            if (card) card.style.display = this._isCollapsed ? "none" : "flex";
+            if (pill) pill.style.display = this._isCollapsed ? "inline-flex" : "none";
+            this._updateQueueBadges();
+        },
+
+        _updateQueueBadges() {
+            const total = this.getPendingCount();
+            const qBadge = document.getElementById("remote-req-queue-badge");
+            if (qBadge) {
+                if (total > 1) {
+                    qBadge.textContent = `+${total - 1}`;
+                    qBadge.style.display = "inline-flex";
+                } else {
+                    qBadge.style.display = "none";
+                }
+            }
+            const pillCount = document.getElementById("remote-req-pill-count");
+            if (pillCount) pillCount.textContent = String(total);
+            const pillLabel = document.getElementById("remote-req-pill-label");
+            if (pillLabel) {
+                pillLabel.textContent = total > 1
+                    ? _qrTr("remote.request.pillPlural", "Demandes en attente")
+                    : _qrTr("remote.request.pillSingular", "Demande en attente");
+            }
         },
 
         showRequest(req) {
             if (!req || !req.request_id) return false;
             this._bind();
-            // Éviter les doublons
-            if (this._active && this._active.request_id === req.request_id) return true;
+            if (this._active && this._active.request_id === req.request_id) {
+                this._updateQueueBadges();
+                return true;
+            }
             this._queue = this._queue.filter((r) => r && r.request_id !== req.request_id);
             if (this._active) {
                 this._queue.push(req);
+                this._updateQueueBadges();
                 return true;
             }
+            this._isCollapsed = false;
             this._display(req);
             return true;
+        },
+
+        syncPendingList(list) {
+            const arr = Array.isArray(list) ? list.filter((r) => r && r.request_id && (!r.status || r.status === "pending")) : [];
+            const validIds = new Set(arr.map((r) => String(r.request_id)));
+            this._queue = this._queue.filter((r) => r && validIds.has(String(r.request_id)));
+            if (this._active && !validIds.has(String(this._active.request_id))) {
+                this.dismissRequest(this._active.request_id);
+            }
+            arr.forEach((r) => {
+                if (this._active && String(this._active.request_id) === String(r.request_id)) return;
+                if (this._queue.some((q) => String(q.request_id) === String(r.request_id))) return;
+                this.showRequest(r);
+            });
+            this._updateQueueBadges();
         },
 
         _display(req) {
             this._active = req;
             const banner = this._getEl();
             if (!banner) return;
+            const kind = String(req.kind || "play_now").toLowerCase();
+            const isDownload = kind === "guest_download";
+            const isOnline = String(req.source || "local").toLowerCase() === "online";
+            const guestName = String(req.guest_name || req.nickname || "Invité");
+
+            const kindIconEl = document.getElementById("remote-req-kind-icon");
             const hdrEl = document.getElementById("remote-req-header-text");
+            const srcBadge = document.getElementById("remote-req-source-badge");
             const titleEl = document.getElementById("remote-req-title");
             const artistEl = document.getElementById("remote-req-artist");
+            const metaEl = document.getElementById("remote-req-meta");
             const coverEl = document.getElementById("remote-req-cover");
             const cdEl = document.getElementById("remote-req-countdown");
+            const pillCdEl = document.getElementById("remote-req-pill-countdown");
             const barEl = document.getElementById("remote-req-progress-bar");
+            const acceptIconEl = document.getElementById("remote-req-accept-icon");
+            const acceptLblEl = document.getElementById("remote-req-accept-label");
+            const btnQueue = document.getElementById("btn-remote-req-queue");
 
-            const tpl = _qrTr("remote.request.wantsToPlay", "{name} souhaite jouer maintenant");
-            if (hdrEl) hdrEl.textContent = tpl.replace("{name}", String(req.nickname || "Invité"));
+            if (kindIconEl && typeof window.getUiIconSvg === "function") {
+                kindIconEl.innerHTML = window.getUiIconSvg(isDownload ? "import" : "play", 13);
+            }
+            if (hdrEl) {
+                const tpl = isDownload
+                    ? _qrTr("remote.request.wantsToDownload", "{name} souhaite télécharger")
+                    : _qrTr("remote.request.wantsToPlay", "{name} souhaite jouer maintenant");
+                hdrEl.textContent = tpl.replace("{name}", guestName);
+            }
+            if (srcBadge) {
+                srcBadge.textContent = isOnline
+                    ? _qrTr("remote.request.sourceOnline", "En ligne")
+                    : _qrTr("remote.request.sourceLocal", "Local");
+                srcBadge.classList.toggle("is-online", isOnline);
+            }
             if (titleEl) titleEl.textContent = String(req.title || "Titre");
             if (artistEl) artistEl.textContent = String(req.artist || req.album || "");
-            if (coverEl) coverEl.src = "/static/placeholder-cover.svg";
 
-            const totalSec = Math.max(1, Number(req.expires_in || 30));
+            if (metaEl) {
+                const parts = [];
+                if (req.target_type === "album" && Number(req.track_count || 0) > 1) {
+                    parts.push(
+                        _qrTr("remote.request.albumTracks", "{n} pistes").replace("{n}", String(req.track_count))
+                    );
+                } else if (req.album && req.artist) {
+                    parts.push(String(req.album));
+                }
+                const durTxt = _formatReqDuration(req.duration_sec);
+                if (durTxt) parts.push(durTxt);
+                if (isDownload && req.format) {
+                    parts.push(
+                        String(req.format).toLowerCase() === "mp3"
+                            ? _qrTr("remote.download.formatMp3", "MP3 320k")
+                            : _qrTr("remote.download.formatOriginal", "Original")
+                    );
+                }
+                if (parts.length > 0) {
+                    metaEl.textContent = parts.join(" • ");
+                    metaEl.style.display = "block";
+                } else {
+                    metaEl.textContent = "";
+                    metaEl.style.display = "none";
+                }
+            }
+
+            if (coverEl) {
+                const rawCov = String(req.cover_url || "").trim();
+                const safePcCov = (rawCov.startsWith("https://") || rawCov.startsWith("/api/audio/cover"))
+                    ? rawCov
+                    : "/static/placeholder-cover.svg";
+                coverEl.src = safePcCov;
+            }
+
+            if (acceptIconEl && typeof window.getUiIconSvg === "function") {
+                acceptIconEl.innerHTML = window.getUiIconSvg(isDownload ? "check" : "play", 13);
+            }
+            if (acceptLblEl) {
+                acceptLblEl.textContent = isDownload
+                    ? _qrTr("remote.request.allowBtn", "Autoriser")
+                    : _qrTr("remote.request.acceptBtn", "Accepter");
+            }
+            if (btnQueue) {
+                btnQueue.style.display = isDownload ? "none" : "inline-flex";
+            }
+
+            const totalSec = Math.max(1, Number(req.expires_in || 600));
             const expiresAtMs = req.expires_at ? Number(req.expires_at) * 1000 : (Date.now() + totalSec * 1000);
 
             const updateTick = () => {
                 const remMs = Math.max(0, expiresAtMs - Date.now());
-                const remSec = Math.ceil(remMs / 1000);
-                if (cdEl) cdEl.textContent = `${remSec}s`;
+                const formatted = _formatReqMmSs(remMs / 1000);
+                if (cdEl) cdEl.textContent = formatted;
+                if (pillCdEl) pillCdEl.textContent = formatted;
                 if (barEl) barEl.style.width = `${Math.max(0, Math.min(100, (remMs / (totalSec * 1000)) * 100)).toFixed(1)}%`;
                 if (remMs <= 0) {
                     this.dismissRequest(req.request_id);
@@ -1077,26 +1292,31 @@
 
             if (this._timer) clearInterval(this._timer);
             updateTick();
-            this._timer = setInterval(updateTick, 250);
-            banner.style.display = "block";
+            this._timer = setInterval(updateTick, 500);
+            this._syncVisibility();
+            if (!this._isCollapsed) {
+                this._scheduleAutoCollapse();
+            }
         },
 
         dismissRequest(requestId) {
             const cleanId = String(requestId || "");
-            this._queue = this._queue.filter((r) => r && r.request_id !== cleanId);
-            if (!this._active || (cleanId && this._active.request_id !== cleanId)) {
+            this._queue = this._queue.filter((r) => r && String(r.request_id) !== cleanId);
+            if (!this._active || (cleanId && String(this._active.request_id) !== cleanId)) {
+                this._updateQueueBadges();
                 return false;
             }
             if (this._timer) {
                 clearInterval(this._timer);
                 this._timer = null;
             }
+            this._clearCollapseTimer();
             this._active = null;
             if (this._queue.length > 0) {
                 this._display(this._queue.shift());
             } else {
-                const banner = this._getEl();
-                if (banner) banner.style.display = "none";
+                this._isCollapsed = false;
+                this._syncVisibility();
             }
             return true;
         },

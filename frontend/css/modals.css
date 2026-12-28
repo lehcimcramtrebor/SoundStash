@@ -1508,6 +1508,190 @@ body.settings-modal-open .queue-drawer-body {
     gap: 5px;
 }
 
+.remote-request-banner.is-collapsed {
+    width: auto;
+}
+
+.remote-request-badge-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.remote-req-source-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 0.67rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    background: rgba(148, 163, 184, 0.2);
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.remote-req-source-badge.is-online {
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+    border-color: rgba(59, 130, 246, 0.42);
+}
+
+.remote-req-queue-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.67rem;
+    font-weight: 700;
+    background: rgba(255, 42, 75, 0.22);
+    color: #fda4af;
+}
+
+.remote-request-meta {
+    font-size: 0.74rem;
+    color: #cbd5e1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.remote-request-top-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.remote-req-collapse-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #cbd5e1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.remote-req-collapse-btn:hover {
+    background: rgba(255, 42, 75, 0.24);
+    color: #ffffff;
+}
+
+.remote-request-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    background: rgba(18, 21, 32, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 42, 75, 0.55);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    color: #f8fafc;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.remote-request-pill:hover {
+    transform: translateY(-1px);
+    border-color: var(--accent, #ff2a4b);
+    background: rgba(26, 30, 46, 0.98);
+}
+
+.remote-request-pill-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent, #ff2a4b);
+    box-shadow: 0 0 8px rgba(255, 42, 75, 0.7);
+    flex-shrink: 0;
+}
+
+.remote-request-pill-count {
+    min-width: 20px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--accent, #ff2a4b);
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.remote-request-pill-countdown {
+    font-family: "JetBrains Mono", Consolas, monospace;
+    font-size: 0.76rem;
+    color: #cbd5e1;
+}
+
+.remote-pending-requests-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.remote-pending-req-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 11px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 42, 75, 0.35);
+    background: var(--bg-primary, rgba(255, 255, 255, 0.03));
+}
+
+.remote-pending-req-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.remote-pending-req-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+}
+
+.remote-pending-req-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.remote-pending-req-sub {
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.remote-pending-req-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
 /* Cartes de sections dans les paramètres */
 .settings-section-card {
     background: var(--bg-surface-elevated);

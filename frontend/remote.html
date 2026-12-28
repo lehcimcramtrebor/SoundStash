@@ -557,6 +557,21 @@
             cursor: pointer;
         }
         .owner-guests-btn.visible { display: inline-flex; }
+        .owner-pending-badge {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            min-width: 17px;
+            height: 17px;
+            padding: 0 5px;
+            border-radius: 999px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.68rem;
+            font-weight: 800;
+            margin-left: 2px;
+        }
+        .owner-pending-badge.visible { display: inline-flex; }
         .pwa-install-btn {
             display: none;
             align-items: center;
@@ -583,16 +598,57 @@
         .owner-req-banner.visible { display: flex; }
         .owner-req-top {
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             justify-content: space-between;
             gap: 8px;
         }
-        .owner-req-meta { min-width: 0; flex: 1; }
+        .owner-req-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+        .owner-req-who-row {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+        .owner-req-kind-icon {
+            display: inline-flex;
+            align-items: center;
+            color: var(--accent);
+            flex-shrink: 0;
+        }
         .owner-req-who {
             font-size: 0.75rem;
             font-weight: 700;
             color: var(--accent);
         }
+        .owner-req-source-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 0.65rem;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            background: rgba(148, 163, 184, 0.16);
+            color: #cbd5e1;
+            border: 1px solid rgba(148, 163, 184, 0.28);
+        }
+        .owner-req-source-badge.is-online {
+            background: rgba(56, 189, 248, 0.16);
+            color: #7dd3fc;
+            border-color: rgba(56, 189, 248, 0.38);
+        }
+        .owner-req-queue-badge {
+            display: none;
+            align-items: center;
+            padding: 1px 6px;
+            border-radius: 999px;
+            font-size: 0.66rem;
+            font-weight: 800;
+            background: rgba(255, 42, 75, 0.2);
+            color: #fda4af;
+        }
+        .owner-req-queue-badge.visible { display: inline-flex; }
         .owner-req-track {
             font-size: 0.9rem;
             font-weight: 700;
@@ -600,6 +656,15 @@
             overflow: hidden;
             text-overflow: ellipsis;
         }
+        .owner-req-sub {
+            display: none;
+            font-size: 0.74rem;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .owner-req-sub.visible { display: block; }
         .owner-req-cd {
             font-family: ui-monospace, monospace;
             font-size: 0.78rem;
@@ -613,6 +678,9 @@
             display: grid;
             grid-template-columns: repeat(3, 1fr);
             gap: 6px;
+        }
+        .owner-req-actions.two-cols {
+            grid-template-columns: repeat(2, 1fr);
         }
         .owner-req-btn {
             min-height: 38px;
@@ -628,6 +696,75 @@
             border-color: var(--accent);
             background: var(--accent);
             color: #ffffff;
+        }
+        .owner-pending-section {
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            padding: 10px;
+            border-radius: 12px;
+            background: rgba(255, 42, 75, 0.08);
+            border: 1px solid rgba(255, 42, 75, 0.3);
+        }
+        .owner-pending-section.visible { display: flex; }
+        .owner-pending-hdr {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: #fda4af;
+        }
+        .owner-pending-hdr-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .owner-pending-count {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 6px;
+            border-radius: 999px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.72rem;
+            font-weight: 800;
+        }
+        .owner-pending-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .owner-pending-card {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            padding: 9px 10px;
+            border-radius: 10px;
+            background: var(--bg);
+            border: 1px solid var(--border);
+        }
+        .owner-pending-card-top {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .owner-pending-card-actions {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+        }
+        .owner-pending-card-actions.two-cols {
+            grid-template-columns: repeat(2, 1fr);
+        }
+        .owner-pending-card-actions .owner-req-btn {
+            min-height: 32px;
+            font-size: 0.74rem;
         }
         .rm-requested-by {
             display: none;
@@ -860,7 +997,7 @@
         }
         .owner-perm-grid {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(2, 1fr);
             gap: 6px;
         }
         .owner-perm-btn {
@@ -1411,6 +1548,7 @@
                 <button id="btn-owner-guests" class="owner-guests-btn" type="button" aria-label="Invités">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
                     <span id="owner-guests-btn-count">0</span>
+                    <span id="owner-pending-badge" class="owner-pending-badge" aria-label="Demandes en attente">0</span>
                 </button>
                 <button id="btn-fullscreen" class="microbar-btn fullscreen-btn" type="button" title="Plein écran" aria-label="Plein écran">
                     <svg id="icon-fs-enter" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
@@ -1442,16 +1580,24 @@
             <span id="jukebox-banner-text">Mode Jukebox : explorez la bibliothèque et ajoutez vos titres à la file.</span>
         </div>
 
-        <!-- BANNIÈRE ADMIN OWNER : DEMANDE INVITÉ "JOUER MAINTENANT" -->
+        <!-- BANNIÈRE ADMIN OWNER : DEMANDES INVITÉ (LECTURE INSTANTANÉE / TÉLÉCHARGEMENT) -->
         <div id="owner-request-banner" class="owner-req-banner" role="alertdialog" aria-live="assertive">
             <div class="owner-req-top">
                 <div class="owner-req-meta">
-                    <div id="owner-req-who" class="owner-req-who">Un invité souhaite jouer maintenant</div>
+                    <div class="owner-req-who-row">
+                        <span id="owner-req-kind-icon" class="owner-req-kind-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                        </span>
+                        <div id="owner-req-who" class="owner-req-who">Un invité souhaite jouer maintenant</div>
+                        <span id="owner-req-source-badge" class="owner-req-source-badge">Local</span>
+                        <span id="owner-req-queue-badge" class="owner-req-queue-badge"></span>
+                    </div>
                     <div id="owner-req-track" class="owner-req-track">Titre — Artiste</div>
+                    <div id="owner-req-sub" class="owner-req-sub"></div>
                 </div>
-                <span id="owner-req-cd" class="owner-req-cd">30s</span>
+                <span id="owner-req-cd" class="owner-req-cd">10:00</span>
             </div>
-            <div class="owner-req-actions">
+            <div id="owner-req-actions" class="owner-req-actions">
                 <button type="button" id="owner-req-accept" class="owner-req-btn accept">Accepter</button>
                 <button type="button" id="owner-req-queue" class="owner-req-btn">En file</button>
                 <button type="button" id="owner-req-decline" class="owner-req-btn">Refuser</button>
@@ -1645,6 +1791,16 @@
                         <span id="owner-apply-all-label">Appliquer à tous les invités</span>
                     </button>
                 </div>
+                <div id="owner-pending-section" class="owner-pending-section">
+                    <div class="owner-pending-hdr">
+                        <span class="owner-pending-hdr-left">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                            <span id="owner-pending-title">Demandes en attente</span>
+                        </span>
+                        <span id="owner-pending-count" class="owner-pending-count">0</span>
+                    </div>
+                    <div id="owner-pending-list" class="owner-pending-list"></div>
+                </div>
                 <div id="owner-guests-list" class="list-wrap"></div>
             </div>
         </div>
@@ -1690,7 +1846,7 @@
             })();
             let activeDownloadJob = null;
             let downloadPollTimer = null;
-            const PERM_KEYS = ["volume", "playback", "skip_seek", "radios", "ambient", "queue", "download"];
+            const PERM_KEYS = ["volume", "playback", "skip_seek", "radios", "ambient", "queue", "download", "online"];
             let clientPermissions = {
                 volume: true,
                 playback: true,
@@ -1698,7 +1854,8 @@
                 radios: true,
                 ambient: true,
                 queue: true,
-                download: false
+                download: false,
+                online: true
             };
             let ws = null;
             let reconnectDelay = 1000;
@@ -1712,6 +1869,7 @@
             let ownerPendingRequests = [];
             let ownerReqTimer = null;
             let ownerGuestsData = [];
+            const handledResolvedRequestIds = new Set();
 
             const screenPin = document.getElementById("screen-pin");
             const screenRemote = document.getElementById("screen-remote");
@@ -1742,13 +1900,23 @@
             const pwaInstallLabel = document.getElementById("pwa-install-label");
             let deferredInstallPrompt = null;
             const ownerGuestsBtnCount = document.getElementById("owner-guests-btn-count");
+            const ownerPendingBadge = document.getElementById("owner-pending-badge");
+            const ownerPendingSection = document.getElementById("owner-pending-section");
+            const ownerPendingTitle = document.getElementById("owner-pending-title");
+            const ownerPendingCount = document.getElementById("owner-pending-count");
+            const ownerPendingList = document.getElementById("owner-pending-list");
             const ownerGuestsDrawer = document.getElementById("owner-guests-drawer");
             const ownerGuestsList = document.getElementById("owner-guests-list");
             const ownerToggleJukebox = document.getElementById("owner-toggle-jukebox");
             const ownerReqBanner = document.getElementById("owner-request-banner");
+            const ownerReqKindIcon = document.getElementById("owner-req-kind-icon");
             const ownerReqWho = document.getElementById("owner-req-who");
+            const ownerReqSourceBadge = document.getElementById("owner-req-source-badge");
+            const ownerReqQueueBadge = document.getElementById("owner-req-queue-badge");
             const ownerReqTrack = document.getElementById("owner-req-track");
+            const ownerReqSub = document.getElementById("owner-req-sub");
             const ownerReqCd = document.getElementById("owner-req-cd");
+            const ownerReqActions = document.getElementById("owner-req-actions");
             const toastEl = document.getElementById("rm-toast");
 
             const libSearchInput = document.getElementById("lib-search-input");
@@ -1939,7 +2107,8 @@
                     radios: "Radios",
                     ambient: "Ambiance",
                     queue: "File",
-                    download: "Téléchargement"
+                    download: "Téléchargement",
+                    online: "En ligne"
                 };
                 const mapEn = {
                     volume: "Volume",
@@ -1948,7 +2117,8 @@
                     radios: "Radios",
                     ambient: "Ambient",
                     queue: "Queue",
-                    download: "Download"
+                    download: "Download",
+                    online: "Online"
                 };
                 return (isEn ? mapEn : mapFr)[permKey] || permKey;
             }
@@ -2190,6 +2360,12 @@
                 if (!isOwner && ownerReqBanner) {
                     ownerReqBanner.classList.remove("visible");
                 }
+                if (!isOwner && ownerPendingBadge) {
+                    ownerPendingBadge.classList.remove("visible");
+                }
+                if (!isOwner && ownerPendingSection) {
+                    ownerPendingSection.classList.remove("visible");
+                }
                 if (guestBadge) {
                     const showGuest = !isOwner && Boolean(clientNickname);
                     guestBadge.classList.toggle("visible", showGuest);
@@ -2200,7 +2376,161 @@
                 applyInstanceInfo(instanceName, instanceId);
             }
 
+            function formatCountdownMMSS(remSec) {
+                const s = Math.max(0, Math.ceil(Number(remSec || 0)));
+                const m = Math.floor(s / 60);
+                const r = s % 60;
+                return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r;
+            }
+
+            function buildRequestSubLine(req, isEn) {
+                const parts = [];
+                if (req.album && req.album !== req.title) {
+                    parts.push(String(req.album));
+                }
+                const tc = parseInt(req.track_count || 0, 10) || 0;
+                if (req.target_type === "album" || tc > 1) {
+                    parts.push(tc + (isEn ? " tracks" : " pistes"));
+                }
+                const dur = Number(req.duration_sec || 0);
+                if (Number.isFinite(dur) && dur > 0) {
+                    parts.push(fmtTime(dur));
+                }
+                if (req.kind === "guest_download" && req.format) {
+                    parts.push(req.format === "mp3" ? "MP3 320k" : (isEn ? "Original" : "Original"));
+                }
+                return parts.join(" · ");
+            }
+
+            function syncOwnerPendingRequests(list) {
+                if (clientRole !== "owner" || !Array.isArray(list)) return;
+                const seen = new Set();
+                const cleaned = [];
+                list.forEach(function (r) {
+                    if (!r || !r.request_id || seen.has(r.request_id)) return;
+                    seen.add(r.request_id);
+                    cleaned.push(r);
+                });
+                ownerPendingRequests = cleaned;
+                renderOwnerRequestBanner();
+            }
+
+            function renderOwnerPendingDrawerSection() {
+                if (!ownerPendingSection || !ownerPendingList) return;
+                const count = clientRole === "owner" ? ownerPendingRequests.length : 0;
+                if (ownerPendingBadge) {
+                    ownerPendingBadge.textContent = String(count);
+                    ownerPendingBadge.classList.toggle("visible", count > 0);
+                }
+                if (ownerPendingCount) {
+                    ownerPendingCount.textContent = String(count);
+                }
+                if (count <= 0) {
+                    ownerPendingSection.classList.remove("visible");
+                    ownerPendingList.innerHTML = "";
+                    return;
+                }
+                const isEn = isEnLang();
+                if (ownerPendingTitle) {
+                    ownerPendingTitle.textContent = isEn ? "Pending requests" : "Demandes en attente";
+                }
+                ownerPendingSection.classList.add("visible");
+                ownerPendingList.innerHTML = "";
+                const nowMs = Date.now();
+                ownerPendingRequests.forEach(function (req) {
+                    const isDownload = req.kind === "guest_download";
+                    const isOnline = req.source === "online";
+                    const card = document.createElement("div");
+                    card.className = "owner-pending-card";
+                    card.setAttribute("data-request-id", String(req.request_id));
+
+                    const top = document.createElement("div");
+                    top.className = "owner-pending-card-top";
+
+                    const meta = document.createElement("div");
+                    meta.className = "owner-req-meta";
+
+                    const whoRow = document.createElement("div");
+                    whoRow.className = "owner-req-who-row";
+
+                    const ico = document.createElement("span");
+                    ico.className = "owner-req-kind-icon";
+                    ico.setAttribute("aria-hidden", "true");
+                    ico.innerHTML = isDownload
+                        ? '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+                        : '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+                    whoRow.appendChild(ico);
+
+                    const who = document.createElement("span");
+                    who.className = "owner-req-who";
+                    const guestLabel = req.guest_name || req.nickname || (isEn ? "Guest" : "Invité");
+                    who.textContent = isDownload
+                        ? (guestLabel + (isEn ? " wants to download" : " souhaite télécharger"))
+                        : (guestLabel + (isEn ? " wants to play now" : " souhaite jouer maintenant"));
+                    whoRow.appendChild(who);
+
+                    const srcBadge = document.createElement("span");
+                    srcBadge.className = "owner-req-source-badge" + (isOnline ? " is-online" : "");
+                    srcBadge.textContent = isOnline ? (isEn ? "Online" : "En ligne") : "Local";
+                    whoRow.appendChild(srcBadge);
+
+                    meta.appendChild(whoRow);
+
+                    const trk = document.createElement("div");
+                    trk.className = "owner-req-track";
+                    trk.textContent = (req.title || "") + (req.artist ? " — " + req.artist : "");
+                    meta.appendChild(trk);
+
+                    const subTxt = buildRequestSubLine(req, isEn);
+                    if (subTxt) {
+                        const subEl = document.createElement("div");
+                        subEl.className = "owner-req-sub visible";
+                        subEl.textContent = subTxt;
+                        meta.appendChild(subEl);
+                    }
+                    top.appendChild(meta);
+
+                    const expMs = req.expires_at ? Number(req.expires_at) * 1000 : (nowMs + 600000);
+                    const cd = document.createElement("span");
+                    cd.className = "owner-req-cd";
+                    cd.setAttribute("data-expires-ms", String(expMs));
+                    cd.textContent = formatCountdownMMSS((expMs - nowMs) / 1000);
+                    top.appendChild(cd);
+                    card.appendChild(top);
+
+                    const acts = document.createElement("div");
+                    acts.className = "owner-pending-card-actions" + (isDownload ? " two-cols" : "");
+
+                    const btnAcc = document.createElement("button");
+                    btnAcc.type = "button";
+                    btnAcc.className = "owner-req-btn accept";
+                    btnAcc.textContent = isDownload ? (isEn ? "Allow" : "Autoriser") : (isEn ? "Accept" : "Accepter");
+                    btnAcc.addEventListener("click", function () { resolveOwnerRequest("accept", req.request_id); });
+                    acts.appendChild(btnAcc);
+
+                    if (!isDownload) {
+                        const btnQ = document.createElement("button");
+                        btnQ.type = "button";
+                        btnQ.className = "owner-req-btn";
+                        btnQ.textContent = isEn ? "Queue" : "En file";
+                        btnQ.addEventListener("click", function () { resolveOwnerRequest("queue", req.request_id); });
+                        acts.appendChild(btnQ);
+                    }
+
+                    const btnDec = document.createElement("button");
+                    btnDec.type = "button";
+                    btnDec.className = "owner-req-btn";
+                    btnDec.textContent = isEn ? "Decline" : "Refuser";
+                    btnDec.addEventListener("click", function () { resolveOwnerRequest("decline", req.request_id); });
+                    acts.appendChild(btnDec);
+
+                    card.appendChild(acts);
+                    ownerPendingList.appendChild(card);
+                });
+            }
+
             function renderOwnerRequestBanner() {
+                renderOwnerPendingDrawerSection();
                 if (!ownerReqBanner) return;
                 if (clientRole !== "owner" || !ownerPendingRequests.length) {
                     ownerReqBanner.classList.remove("visible");
@@ -2209,24 +2539,77 @@
                 }
                 const req = ownerPendingRequests[0];
                 const isEn = isEnLang();
+                const isDownload = req.kind === "guest_download";
+                const isOnline = req.source === "online";
+                const guestLabel = req.guest_name || req.nickname || (isEn ? "Guest" : "Invité");
+
+                if (ownerReqKindIcon) {
+                    ownerReqKindIcon.innerHTML = isDownload
+                        ? '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'
+                        : '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
+                }
                 if (ownerReqWho) {
-                    ownerReqWho.textContent = (req.nickname || (isEn ? "Guest" : "Invité")) + (isEn ? " wants to play now" : " souhaite jouer maintenant");
+                    ownerReqWho.textContent = isDownload
+                        ? (guestLabel + (isEn ? " wants to download" : " souhaite télécharger"))
+                        : (guestLabel + (isEn ? " wants to play now" : " souhaite jouer maintenant"));
+                }
+                if (ownerReqSourceBadge) {
+                    ownerReqSourceBadge.textContent = isOnline ? (isEn ? "Online" : "En ligne") : "Local";
+                    ownerReqSourceBadge.classList.toggle("is-online", isOnline);
+                }
+                if (ownerReqQueueBadge) {
+                    const extra = ownerPendingRequests.length - 1;
+                    ownerReqQueueBadge.textContent = "+" + extra;
+                    ownerReqQueueBadge.classList.toggle("visible", extra > 0);
                 }
                 if (ownerReqTrack) {
                     ownerReqTrack.textContent = (req.title || "") + (req.artist ? " — " + req.artist : "");
                 }
-                document.getElementById("owner-req-accept").textContent = isEn ? "Accept" : "Accepter";
-                document.getElementById("owner-req-queue").textContent = isEn ? "Queue" : "En file";
-                document.getElementById("owner-req-decline").textContent = isEn ? "Decline" : "Refuser";
+                if (ownerReqSub) {
+                    const subTxt = buildRequestSubLine(req, isEn);
+                    ownerReqSub.textContent = subTxt;
+                    ownerReqSub.classList.toggle("visible", Boolean(subTxt));
+                }
+
+                const btnAcc = document.getElementById("owner-req-accept");
+                const btnQ = document.getElementById("owner-req-queue");
+                const btnDec = document.getElementById("owner-req-decline");
+                if (btnAcc) btnAcc.textContent = isDownload ? (isEn ? "Allow" : "Autoriser") : (isEn ? "Accept" : "Accepter");
+                if (btnQ) {
+                    btnQ.textContent = isEn ? "Queue" : "En file";
+                    btnQ.style.display = isDownload ? "none" : "";
+                }
+                if (btnDec) btnDec.textContent = isEn ? "Decline" : "Refuser";
+                if (ownerReqActions) ownerReqActions.classList.toggle("two-cols", isDownload);
                 ownerReqBanner.classList.add("visible");
 
-                const expMs = req.expires_at ? Number(req.expires_at) * 1000 : (Date.now() + 30000);
                 function tickCd() {
-                    const rem = Math.max(0, Math.ceil((expMs - Date.now()) / 1000));
-                    if (ownerReqCd) ownerReqCd.textContent = rem + "s";
-                    if (rem <= 0) {
-                        ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== req.request_id; });
+                    const nowMs = Date.now();
+                    let expiredAny = false;
+                    const active = [];
+                    ownerPendingRequests.forEach(function (r) {
+                        const expMs = r.expires_at ? Number(r.expires_at) * 1000 : (nowMs + 600000);
+                        if (expMs <= nowMs) {
+                            expiredAny = true;
+                        } else {
+                            active.push(r);
+                        }
+                    });
+                    if (expiredAny) {
+                        ownerPendingRequests = active;
                         renderOwnerRequestBanner();
+                        return;
+                    }
+                    const head = ownerPendingRequests[0];
+                    if (head && ownerReqCd) {
+                        const headExp = head.expires_at ? Number(head.expires_at) * 1000 : (nowMs + 600000);
+                        ownerReqCd.textContent = formatCountdownMMSS((headExp - nowMs) / 1000);
+                    }
+                    if (ownerPendingList) {
+                        ownerPendingList.querySelectorAll("[data-expires-ms]").forEach(function (el) {
+                            const exp = Number(el.getAttribute("data-expires-ms") || 0);
+                            el.textContent = formatCountdownMMSS((exp - nowMs) / 1000);
+                        });
                     }
                 }
                 if (ownerReqTimer) clearInterval(ownerReqTimer);
@@ -2234,17 +2617,21 @@
                 ownerReqTimer = setInterval(tickCd, 500);
             }
 
-            async function resolveOwnerRequest(decision) {
+            async function resolveOwnerRequest(decision, targetRequestId) {
                 if (clientRole !== "owner" || !ownerPendingRequests.length) return;
-                const req = ownerPendingRequests[0];
+                const reqId = targetRequestId || ownerPendingRequests[0].request_id;
+                if (!reqId) return;
                 try {
-                    await fetch("/api/requests/" + encodeURIComponent(req.request_id) + "/resolve", {
+                    const res = await fetch("/api/requests/" + encodeURIComponent(reqId) + "/resolve", {
                         method: "POST",
                         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
                         body: JSON.stringify({ decision: decision })
                     });
+                    if (res.status === 409) {
+                        showMobileToast(isEnLang() ? "Already handled on another device." : "Déjà traitée sur un autre appareil.");
+                    }
                 } catch (e) {}
-                ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== req.request_id; });
+                ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== reqId; });
                 renderOwnerRequestBanner();
             }
 
@@ -2254,8 +2641,7 @@
                     ownerGuestsData = overview.guests;
                 }
                 if (overview && Array.isArray(overview.pending_requests)) {
-                    ownerPendingRequests = overview.pending_requests.slice();
-                    renderOwnerRequestBanner();
+                    syncOwnerPendingRequests(overview.pending_requests);
                 }
                 if (overview && typeof overview.remote_guest_jukebox_only === "boolean" && ownerToggleJukebox) {
                     ownerToggleJukebox.checked = overview.remote_guest_jukebox_only;
@@ -2388,6 +2774,9 @@
                 clientRole = "guest";
                 clientNickname = "";
                 clientPermissions.download = false;
+                clientPermissions.online = true;
+                ownerPendingRequests = [];
+                renderOwnerRequestBanner();
                 downloadModeActive = false;
                 closeDownloadCard(false);
                 libState.loadedOnce = false;
@@ -2430,6 +2819,9 @@
                         }
                         if (info && typeof info.download_transcode_available === "boolean") {
                             downloadTranscodeAvailable = info.download_transcode_available;
+                        }
+                        if (clientRole === "owner" && info && Array.isArray(info.pending_requests)) {
+                            syncOwnerPendingRequests(info.pending_requests);
                         }
                         updateRoleUI();
                         updateDownloadModeUI(false);
@@ -2579,6 +2971,9 @@
                         if (msg && msg.guests_overview && clientRole === "owner") {
                             renderOwnerGuestsDrawer(msg.guests_overview);
                         }
+                        if (msg && Array.isArray(msg.pending_requests) && clientRole === "owner") {
+                            syncOwnerPendingRequests(msg.pending_requests);
+                        }
                         if (msg && msg.type === "kicked") {
                             showPinScreen(isEnLang() ? "You have been disconnected by the host." : "Vous avez été déconnecté par l'hôte.");
                             return;
@@ -2586,25 +2981,50 @@
                         if (msg && msg.type === "guests_updated" && clientRole === "owner") {
                             renderOwnerGuestsDrawer(msg);
                         }
-                        if (msg && msg.type === "play_now_request" && msg.request && clientRole === "owner") {
+                        if (msg && (msg.type === "admin_request_created" || msg.type === "play_now_request") && msg.request && clientRole === "owner") {
                             ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== msg.request.request_id; });
                             ownerPendingRequests.push(msg.request);
                             renderOwnerRequestBanner();
                         }
-                        if (msg && msg.type === "play_now_resolved") {
+                        if (msg && (msg.type === "admin_request_resolved" || msg.type === "play_now_resolved")) {
+                            const reqId = msg.request_id ? String(msg.request_id) : "";
                             if (clientRole === "owner") {
-                                ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== msg.request_id; });
-                                renderOwnerRequestBanner();
-                            } else if (msg.session_id && msg.session_id === clientSessionId) {
-                                const isEn = isEnLang();
-                                if (msg.status === "accepted") {
-                                    showMobileToast((isEn ? "Accepted! Playing now: " : "Acceptée ! Lecture lancée : ") + (msg.title || ""));
-                                } else if (msg.status === "queued") {
-                                    showMobileToast((isEn ? "Added to Jukebox queue: " : "Ajoutée à la file Jukebox : ") + (msg.title || ""));
-                                } else if (msg.status === "declined") {
-                                    showMobileToast(isEn ? "Request declined by the host." : "Demande refusée par l'hôte.");
-                                } else if (msg.status === "expired") {
-                                    showMobileToast(isEn ? "Request expired (no response)." : "Demande expirée (sans réponse).");
+                                if (reqId) {
+                                    ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== reqId; });
+                                    renderOwnerRequestBanner();
+                                }
+                            } else {
+                                const targetSess = msg.guest_session_id || msg.session_id || "";
+                                if (targetSess && targetSess === clientSessionId) {
+                                    if (reqId && handledResolvedRequestIds.has(reqId)) {
+                                        // Déjà notifié via l'événement unifié admin_request_resolved
+                                    } else {
+                                        if (reqId) {
+                                            handledResolvedRequestIds.add(reqId);
+                                            if (handledResolvedRequestIds.size > 60) {
+                                                handledResolvedRequestIds.clear();
+                                                handledResolvedRequestIds.add(reqId);
+                                            }
+                                        }
+                                        const isEn = isEnLang();
+                                        const stVal = msg.status || msg.decision || "";
+                                        const isDl = msg.kind === "guest_download";
+                                        if (stVal === "accepted" || stVal === "accept") {
+                                            showMobileToast(isDl
+                                                ? ((isEn ? "Download authorized: " : "Téléchargement autorisé : ") + (msg.title || ""))
+                                                : ((isEn ? "Accepted! Playing now: " : "Acceptée ! Lecture lancée : ") + (msg.title || "")));
+                                        } else if (stVal === "queued" || stVal === "queue") {
+                                            showMobileToast((isEn ? "Added to Jukebox queue: " : "Ajoutée à la file Jukebox : ") + (msg.title || ""));
+                                        } else if (stVal === "declined" || stVal === "decline") {
+                                            showMobileToast(isDl
+                                                ? (isEn ? "Download request declined by the host." : "Demande de téléchargement refusée par l'hôte.")
+                                                : (isEn ? "Request declined by the host." : "Demande refusée par l'hôte."));
+                                        } else if (stVal === "expired") {
+                                            showMobileToast(isEn ? "Request expired (no response)." : "Demande expirée (sans réponse).");
+                                        } else if (stVal === "cancelled") {
+                                            showMobileToast(isEn ? "Request cancelled." : "Demande annulée.");
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -2714,6 +3134,9 @@
                 }
                 if (ownerToggleJukebox && isOwner && typeof st.jukeboxOnly === "boolean") {
                     ownerToggleJukebox.checked = st.jukeboxOnly;
+                }
+                if (isOwner && Array.isArray(st.pending_requests)) {
+                    syncOwnerPendingRequests(st.pending_requests);
                 }
 
                 partyBanner.classList.toggle("visible", partyActive);
@@ -2871,7 +3294,8 @@
                     const maxN = data && data.max ? data.max : 3;
                     return isEn ? ("Limit reached (max " + maxN + " queued tracks per guest).") : ("Quota atteint (max " + maxN + " titres en attente par invité).");
                 }
-                if (err === "play_now_pending") return isEn ? "You already have a pending request." : "Vous avez déjà une demande en attente.";
+                if (err === "play_now_pending" || err === "request_already_pending") return isEn ? "You already have a pending request." : "Vous avez déjà une demande en attente.";
+                if (err === "already_resolved") return isEn ? "Request already handled." : "Demande déjà traitée.";
                 if (err === "play_now_cooldown") {
                     const sec = data && data.retry_after ? data.retry_after : 60;
                     return isEn ? ("Please wait " + sec + "s before requesting again.") : ("Patientez " + sec + " s avant une nouvelle demande.");
@@ -3000,6 +3424,8 @@
                             if (res.status === 401) { showPinScreen("Session expirée."); return; }
                             if (!res.ok || !data.ok) {
                                 showMobileToast(formatJukeboxError(data));
+                            } else if (data.immediate) {
+                                showMobileToast((isEn ? "Playing: " : "Lecture lancée : ") + (trk.title || ""));
                             } else {
                                 showMobileToast(isEn ? "Request sent to host..." : "Demande envoyée à l'hôte...");
                             }
@@ -3697,6 +4123,19 @@
                         loadLibraryView(false);
                     }
                 });
+            });
+
+            // Réhydratation automatique après réveil/verrouillage du smartphone
+            document.addEventListener("visibilitychange", function () {
+                if (!document.hidden && token) {
+                    fetchState();
+                    if (clientRole === "owner") {
+                        fetchOwnerGuests();
+                    }
+                    if (!ws || ws.readyState === WebSocket.CLOSED) {
+                        connectWs();
+                    }
+                }
             });
 
             // Charger l'identification multi-PC (/api/info) dès l'ouverture

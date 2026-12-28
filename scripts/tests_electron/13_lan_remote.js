@@ -973,7 +973,7 @@
                     document.getElementById("remote-qr-overlay-instance-id")
                 );
 
-                // Rendu PC des 7 permissions granulaires (dont download=false par défaut) + TTL sur un invité simulé
+                // Rendu PC des 8 permissions granulaires (dont online=true et download=false par défaut) + TTL sur un invité simulé
                 let pcGuestPermsRenderOk = false;
                 if (typeof window.renderRemoteJukeboxUI === "function") {
                     window.renderRemoteJukeboxUI({
@@ -984,15 +984,17 @@
                             nickname: "Clara",
                             queued_count: 1,
                             remaining_sec: 41000,
-                            permissions: { volume: true, playback: false, skip_seek: true, radios: false, ambient: true, queue: true, download: false }
+                            permissions: { volume: true, playback: false, skip_seek: true, radios: false, ambient: true, queue: true, download: false, online: true }
                         }]
                     });
                     const chips = document.querySelectorAll('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"]');
                     const dlChip = document.querySelector('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"][data-perm-key="download"]');
+                    const onlineChip = document.querySelector('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"][data-perm-key="online"]');
                     const ttlEl = document.querySelector("#remote-guests-list .remote-guest-ttl");
                     pcGuestPermsRenderOk = Boolean(
-                        chips.length === 7 &&
+                        chips.length === 8 &&
                         dlChip && dlChip.getAttribute("data-perm-val") === "0" &&
+                        onlineChip && onlineChip.getAttribute("data-perm-val") === "1" &&
                         ttlEl && ttlEl.textContent.includes("11h")
                     );
                     window.renderRemoteJukeboxUI({ remote_guest_jukebox_only: false, remote_guest_max_queue: 3, guests: [] });
@@ -1009,6 +1011,12 @@
                     remoteHtmlText.includes('id="owner-apply-all-btn"') &&
                     remoteHtmlText.includes("permissions_updated") &&
                     remoteHtmlText.includes("/permissions") &&
+                    remoteHtmlText.includes('"online"') &&
+                    remoteHtmlText.includes('id="owner-pending-section"') &&
+                    remoteHtmlText.includes('id="owner-pending-badge"') &&
+                    remoteHtmlText.includes("admin_request_created") &&
+                    remoteHtmlText.includes("admin_request_resolved") &&
+                    remoteHtmlText.includes("visibilitychange") &&
                     remoteHtmlText.includes('id="btn-lib-download-mode"') &&
                     remoteHtmlText.includes('id="btn-dl-fmt-original"') &&
                     remoteHtmlText.includes('id="btn-dl-fmt-mp3"') &&
@@ -1021,7 +1029,7 @@
                 );
 
                 assert(
-                    "Télécommande LAN — Live « En cours » réel, géométrie file PC, Multi-PC, micro-barre, permissions (7 clés) & Mode Téléchargement iOS",
+                    "Télécommande LAN — Live « En cours » réel, géométrie file PC, Multi-PC, micro-barre, permissions (8 clés) & Mode Téléchargement iOS",
                     realNowPlayingLiveOk && queueCardLayoutOk && pcMultiPcDomOk && pcGuestPermsRenderOk && mobileFullscreenPermsOk,
                     JSON.stringify({ realNowPlayingLiveOk, npDiag, queueCardLayoutOk, pcMultiPcDomOk, pcGuestPermsRenderOk, mobileFullscreenPermsOk })
                 );
@@ -1253,5 +1261,143 @@
                 "Télécommande LAN — Radios Web (RadioManager.state -> snapshot dédupliqué, clé rapide, isActive & play-radio)",
                 radiosSnapOk && radiosDedupOk && radiosKeyChangedOk && radiosActiveFlagOk && playRadioDispatchedOk,
                 JSON.stringify({ radiosSnapOk, radiosDedupOk, radiosKeyChangedOk, radiosActiveFlagOk, playRadioDispatchedOk })
+            );
+        }
+
+        // 4.3.15 Lot 1 v8.1 — Bannière unifiée RemoteRequestBanner (play_now + guest_download, repli 12s en pastille, suppression immédiate, Paramètres)
+        {
+            const rrb = window.RemoteRequestBanner;
+            const bannerEl = document.getElementById("remote-request-banner");
+            const cardEl = document.getElementById("remote-request-card");
+            const pillEl = document.getElementById("remote-request-pill");
+            const pillCountEl = document.getElementById("remote-req-pill-count");
+            const sourceBadgeEl = document.getElementById("remote-req-source-badge");
+            const queueBadgeEl = document.getElementById("remote-req-queue-badge");
+            const countdownEl = document.getElementById("remote-req-countdown");
+            const btnQueueEl = document.getElementById("btn-remote-req-queue");
+            const metaEl = document.getElementById("remote-req-meta");
+            const settingsPendingSec = document.getElementById("remote-pending-requests-section");
+            const settingsPendingList = document.getElementById("remote-pending-requests-list");
+
+            const prevAutoCollapseMs = rrb ? rrb.autoCollapseMs : 12000;
+            let playNowRenderOk = false;
+            let autoCollapsePillOk = false;
+            let guestDownloadRenderOk = false;
+            let immediateDismissOk = false;
+            let settingsPendingOk = false;
+            let bannerAboveAmbientOk = false;
+
+            try {
+                if (rrb && bannerEl) {
+                    const zBanner = parseInt(window.getComputedStyle(bannerEl).zIndex || "0", 10) || 0;
+                    const ambEl = document.getElementById("ambient-overlay");
+                    const zAmb = ambEl ? (parseInt(window.getComputedStyle(ambEl).zIndex || "0", 10) || 0) : 0;
+                    bannerAboveAmbientOk = zBanner >= 340000 && zBanner > zAmb;
+
+                    rrb.syncPendingList([]);
+                    rrb.autoCollapseMs = 80;
+                    const expSec = (Date.now() / 1000) + 595;
+
+                    // 1. Demande play_now en ligne + 2e demande guest_download
+                    const reqPlayNow = {
+                        request_id: "req_e2e_pn_1",
+                        kind: "play_now",
+                        source: "online",
+                        guest_session_id: "sess_e2e_1",
+                        guest_name: "Lina",
+                        title: "Veridis Quo",
+                        artist: "Daft Punk",
+                        album: "Discovery",
+                        target_type: "track",
+                        duration_sec: 344,
+                        expires_at: expSec
+                    };
+                    const reqGuestDl = {
+                        request_id: "req_e2e_dl_2",
+                        kind: "guest_download",
+                        source: "online",
+                        guest_session_id: "sess_e2e_2",
+                        guest_name: "Noah",
+                        title: "Discovery",
+                        artist: "Daft Punk",
+                        album: "Discovery",
+                        target_type: "album",
+                        track_count: 14,
+                        duration_sec: 3660,
+                        format: "mp3",
+                        expires_at: expSec
+                    };
+
+                    rrb.showRequest(reqPlayNow);
+                    rrb.showRequest(reqGuestDl);
+
+                    playNowRenderOk = Boolean(
+                        bannerEl.style.display !== "none" &&
+                        cardEl && cardEl.style.display === "flex" &&
+                        !bannerEl.classList.contains("is-collapsed") &&
+                        sourceBadgeEl && sourceBadgeEl.classList.contains("is-online") &&
+                        queueBadgeEl && queueBadgeEl.style.display !== "none" && queueBadgeEl.textContent.includes("+1") &&
+                        countdownEl && /^\d{2}:\d{2}$/.test(countdownEl.textContent.trim()) &&
+                        btnQueueEl && btnQueueEl.style.display !== "none"
+                    );
+
+                    // 2. Repli automatique en pastille discrète avec compteur 2, puis réouverture au clic
+                    await new Promise((r) => setTimeout(r, 150));
+                    const collapsedNow = Boolean(
+                        bannerEl.classList.contains("is-collapsed") &&
+                        rrb.isCollapsed() &&
+                        pillEl && pillCountEl && pillCountEl.textContent.trim() === "2"
+                    );
+                    if (pillEl) pillEl.click();
+                    const expandedBack = Boolean(!bannerEl.classList.contains("is-collapsed") && !rrb.isCollapsed());
+                    autoCollapsePillOk = collapsedNow && expandedBack;
+
+                    // 3. Suppression immédiate de la 1re demande (admin_request_resolved) -> bascule propre sur guest_download
+                    rrb.dismissRequest("req_e2e_pn_1");
+                    guestDownloadRenderOk = Boolean(
+                        bannerEl.style.display !== "none" &&
+                        cardEl && cardEl.style.display === "flex" &&
+                        rrb.getPendingCount() === 1 &&
+                        btnQueueEl && btnQueueEl.style.display === "none" &&
+                        metaEl && metaEl.textContent.includes("14") && metaEl.textContent.includes("MP3 320k")
+                    );
+
+                    // 4. Suppression immédiate de la 2e demande -> disparition complète sans fantôme
+                    rrb.dismissRequest("req_e2e_dl_2");
+                    immediateDismissOk = Boolean(
+                        bannerEl.style.display === "none" &&
+                        !bannerEl.classList.contains("is-collapsed") &&
+                        rrb.getPendingCount() === 0
+                    );
+
+                    // 5. Section Paramètres « Demandes en attente »
+                    if (typeof window.upsertRemotePendingRequestUI === "function" && typeof window.removeRemotePendingRequestUI === "function") {
+                        window.upsertRemotePendingRequestUI(reqGuestDl);
+                        const renderedInSettings = Boolean(
+                            settingsPendingSec && settingsPendingSec.style.display !== "none" &&
+                            settingsPendingList && settingsPendingList.querySelector('[data-request-id="req_e2e_dl_2"]')
+                        );
+                        window.removeRemotePendingRequestUI("req_e2e_dl_2");
+                        const clearedInSettings = Boolean(
+                            settingsPendingSec && settingsPendingSec.style.display === "none" &&
+                            settingsPendingList && settingsPendingList.children.length === 0
+                        );
+                        settingsPendingOk = renderedInSettings && clearedInSettings;
+                    }
+                }
+            } finally {
+                if (rrb) {
+                    rrb.autoCollapseMs = prevAutoCollapseMs;
+                    rrb.syncPendingList([]);
+                }
+                if (typeof window.renderRemotePendingRequestsUI === "function") {
+                    window.renderRemotePendingRequestsUI([]);
+                }
+            }
+
+            assert(
+                "Télécommande LAN — Bannière unifiée 10 min (play_now & guest_download, repli pastille, suppression immédiate & Paramètres)",
+                bannerAboveAmbientOk && playNowRenderOk && autoCollapsePillOk && guestDownloadRenderOk && immediateDismissOk && settingsPendingOk,
+                JSON.stringify({ bannerAboveAmbientOk, playNowRenderOk, autoCollapsePillOk, guestDownloadRenderOk, immediateDismissOk, settingsPendingOk })
             );
         }
