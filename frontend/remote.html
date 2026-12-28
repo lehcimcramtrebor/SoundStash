@@ -3899,7 +3899,10 @@
                     }
                 });
             }
-            document.getElementById("btn-logout").addEventListener("click", function () { showPinScreen(""); });
+            document.getElementById("btn-logout").addEventListener("click", function () {
+                try { fetch("/api/remote/logout", { method: "POST" }).catch(function () {}); } catch (e) {}
+                showPinScreen("");
+            });
             document.getElementById("owner-req-accept").addEventListener("click", function () { resolveOwnerRequest("accept"); });
             document.getElementById("owner-req-queue").addEventListener("click", function () { resolveOwnerRequest("queue"); });
             document.getElementById("owner-req-decline").addEventListener("click", function () { resolveOwnerRequest("decline"); });

@@ -166,6 +166,33 @@ elif os.environ.get("YTM_TEMP_DIR"):
 else:
     TEMP_DOWNLOAD_DIR = (CONFIG_DIR if _is_packaged else PROJECT_ROOT) / "temp_downloads"
 
+# Dossier tampon 100 % isolé pour les téléchargements invités « à emporter » (frère de temp_downloads,
+# jamais enfant de temp_downloads ni de library_dir, jamais ajouté à _get_allowed_media_roots, zéro persistance)
+TEMP_GUEST_EXPORTS_DIR = CONFIG_DIR / "temp_guest_exports"
+
+
+def cleanup_guest_exports_dir(fast: bool = False, target_dir: Optional[Path] = None) -> bool:
+    """
+    Supprime intégralement le dossier temporaire isolé des exports invités (zéro persistance).
+    En mode fast=True (arrêt rapide Electron <= 500 ms), aucun time.sleep n'est effectué.
+    """
+    root = Path(target_dir) if target_dir is not None else TEMP_GUEST_EXPORTS_DIR
+    if not root.exists():
+        return True
+    if fast:
+        shutil.rmtree(str(root), ignore_errors=True)
+        return not root.exists()
+
+    for attempt in range(3):
+        try:
+            shutil.rmtree(str(root), ignore_errors=False)
+            return True
+        except Exception:
+            if attempt < 2:
+                time.sleep(0.05 * (attempt + 1))
+    shutil.rmtree(str(root), ignore_errors=True)
+    return not root.exists()
+
 # Cache persistant pour les extraits et vidéos (ne pollue pas temp_downloads)
 if os.environ.get("SOUNDSTASH_CACHE_DIR"):
     PREVIEW_CACHE_DIR = Path(os.environ["SOUNDSTASH_CACHE_DIR"]).resolve() / "previews"

@@ -21,7 +21,8 @@
     "!*.db",
     "!*.db-wal",
     "!*.db-shm",
-    "!soundstash.db*"
+    "!soundstash.db*",
+    "!temp_guest_exports/**"
   ],
   "extraResources": [
     {

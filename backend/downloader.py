@@ -229,6 +229,8 @@ class DownloadManager:
         self._retry_r2_backoff: float = 4.0
         self._stdout_watchdog_timeout: float = 180.0
         self._progress_broadcast_interval: float = 0.25
+        # Callbacks isolés pour les téléchargements invités silencieux (hors JSON de la file Atelier)
+        self._task_callbacks: dict[str, dict[str, Optional[Callable]]] = {}
 
     def notify_cookie_refresh_result(self, refreshed: bool, reason: str = "") -> None:
         """Réveille une tâche en pause suite au résultat du rafraîchissement automatique côté Electron."""
@@ -272,11 +274,12 @@ class DownloadManager:
         self._cookie_refresh_in_flight = True
         try:
             logger.info(f"[Cookies Auto-Refresh] Demande de renouvellement automatique au client Electron (task={task.get('id')})")
-            await self.broadcast("log", {
-                "text": "[SoundStash] ⏳ Session YouTube expirée : tentative de renouvellement automatique des cookies...",
-                "progress": None,
-                "task_id": task.get("id")
-            })
+            if not task.get("silent_guest_job"):
+                await self.broadcast("log", {
+                    "text": "[SoundStash] ⏳ Session YouTube expirée : tentative de renouvellement automatique des cookies...",
+                    "progress": None,
+                    "task_id": task.get("id")
+                })
             await self.broadcast("cookie_refresh_request", {
                 "task_id": task.get("id"),
                 "album_title": album_display_title,
@@ -309,12 +312,73 @@ class DownloadManager:
             except Exception as e:
                 logger.error(f"Broadcast WebSocket: {e}")
 
+    async def _broadcast_task(self, task: Optional[dict], event_type: str, data: dict):
+        """Diffuse un événement Atelier uniquement si la tâche n'est pas un job invité silencieux."""
+        if task is not None and task.get("silent_guest_job"):
+            return
+        await self.broadcast(event_type, data)
+
+    async def _emit_task_progress(self, task: Optional[dict], payload: dict) -> None:
+        if not task:
+            return
+        cbs = self._task_callbacks.get(str(task.get("id") or ""))
+        cb = cbs.get("on_progress") if cbs else None
+        if cb is None:
+            return
+        try:
+            res = cb(payload)
+            if asyncio.iscoroutine(res):
+                await res
+        except Exception as e:
+            logger.debug(f"Callback on_progress ({task.get('id')}): {e}")
+
+    async def _emit_task_done(self, task: Optional[dict], payload: dict) -> None:
+        if not task or task.get("_done_emitted"):
+            return
+        task["_done_emitted"] = True
+        cbs = self._task_callbacks.pop(str(task.get("id") or ""), None)
+        cb = cbs.get("on_done") if cbs else None
+        if cb is None:
+            return
+        try:
+            res = cb(payload)
+            if asyncio.iscoroutine(res):
+                await res
+        except Exception as e:
+            logger.debug(f"Callback on_done ({task.get('id')}): {e}")
+
+    def _emit_task_done_sync(self, task: Optional[dict], payload: dict) -> None:
+        """Variante synchrone sûre lorsque la tâche est retirée de la file avant démarrage."""
+        if not task or task.get("_done_emitted"):
+            return
+        task["_done_emitted"] = True
+        cbs = self._task_callbacks.pop(str(task.get("id") or ""), None)
+        cb = cbs.get("on_done") if cbs else None
+        if cb is None:
+            return
+        try:
+            res = cb(payload)
+            if asyncio.iscoroutine(res):
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(res)
+                except RuntimeError:
+                    res.close()
+        except Exception as e:
+            logger.debug(f"Callback on_done sync ({task.get('id')}): {e}")
+
     def get_queue_state(self) -> dict:
+        visible_queue = [t for t in self.queue if not t.get("silent_guest_job")]
+        visible_current = (
+            None
+            if (self.current_task is not None and self.current_task.get("silent_guest_job"))
+            else self.current_task
+        )
         return {
-            "is_downloading": self.is_downloading,
-            "current": self.current_task,
-            "queue": list(self.queue),
-            "queue_count": len(self.queue)
+            "is_downloading": bool(self.is_downloading and visible_current is not None),
+            "current": visible_current,
+            "queue": visible_queue,
+            "queue_count": len(visible_queue)
         }
 
     async def broadcast_queue(self):
@@ -336,12 +400,17 @@ class DownloadManager:
         thumbnail_url: Optional[str] = None,
         video_quality: Optional[str] = None,
         is_external: bool = False,
-        custom_year: Optional[str] = None
+        custom_year: Optional[str] = None,
+        target_parent_dir: Optional[Path] = None,
+        silent_guest_job: bool = False,
+        on_progress: Optional[Callable] = None,
+        on_done: Optional[Callable] = None
     ) -> dict:
         clean_art = clean_artist_name(custom_artist) if custom_artist else None
         effective_title = (title or custom_album or origin_album or "").strip()
+        task_id = uuid.uuid4().hex[:8]
         task = {
-            "id": uuid.uuid4().hex[:8],
+            "id": task_id,
             "url": url,
             "title": effective_title,
             "format": audio_format,
@@ -357,8 +426,15 @@ class DownloadManager:
             "origin_album": origin_album,
             "thumbnail_url": thumbnail_url,
             "is_external": is_external,
+            "target_parent_dir": str(Path(target_parent_dir).resolve()) if target_parent_dir is not None else None,
+            "silent_guest_job": bool(silent_guest_job),
             "status": "queued"
         }
+        if on_progress is not None or on_done is not None:
+            self._task_callbacks[task_id] = {
+                "on_progress": on_progress,
+                "on_done": on_done,
+            }
         self.queue.append(task)
 
         # Si le worker ne tourne pas actuellement, on le démarre
@@ -366,7 +442,8 @@ class DownloadManager:
             loop = asyncio.get_running_loop()
             if not self.is_downloading or self.worker_task is None or self.worker_task.done():
                 self.worker_task = loop.create_task(self._process_queue())
-            loop.create_task(self.broadcast_queue())
+            if not silent_guest_job:
+                loop.create_task(self.broadcast_queue())
         except RuntimeError:
             pass
 
@@ -377,18 +454,64 @@ class DownloadManager:
             "is_downloading": self.is_downloading
         }
 
+    def enqueue_download_threadsafe(self, *args, timeout: float = 10.0, **kwargs) -> dict:
+        """
+        Ordonnance proprement enqueue_download sur ws_manager.main_loop lorsqu'appelé
+        depuis un autre thread / une autre boucle (ex. serveur LAN :8766).
+        """
+        from backend import ws_manager as _ws_mod
+
+        main_loop = getattr(_ws_mod, "main_loop", None)
+        try:
+            running_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            running_loop = None
+
+        if main_loop is not None and main_loop.is_running() and running_loop is not main_loop:
+            async def _do_enqueue() -> dict:
+                return self.enqueue_download(*args, **kwargs)
+
+            fut = asyncio.run_coroutine_threadsafe(_do_enqueue(), main_loop)
+            return fut.result(timeout=timeout)
+
+        return self.enqueue_download(*args, **kwargs)
+
+    def cancel_download_threadsafe(self, task_id: str, timeout: float = 5.0) -> bool:
+        """
+        Ordonnance proprement cancel_download(task_id) sur ws_manager.main_loop
+        lorsqu'appelé depuis le thread LAN (:8766) ou un worker.
+        """
+        from backend import ws_manager as _ws_mod
+
+        main_loop = getattr(_ws_mod, "main_loop", None)
+        try:
+            running_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            running_loop = None
+
+        if main_loop is not None and main_loop.is_running() and running_loop is not main_loop:
+            async def _do_cancel() -> bool:
+                return self.cancel_download(task_id)
+
+            fut = asyncio.run_coroutine_threadsafe(_do_cancel(), main_loop)
+            return bool(fut.result(timeout=timeout))
+
+        return self.cancel_download(task_id)
+
     async def _process_queue(self):
         self.is_downloading = True
         set_download_lock_state(True, "File d'attente de téléchargement active")
-        completed_non_cancelled = 0
+        completed_public_non_cancelled = 0
         try:
             while self.queue:
                 task = self.queue.pop(0)
+                is_silent = bool(task.get("silent_guest_job"))
                 self.current_task = task
                 task["status"] = "downloading"
                 task_title = task.get("custom_album") or task.get("title") or task.get("url") or "Tâche"
                 set_download_lock_state(True, f"Téléchargement : {task_title}")
-                await self.broadcast_queue()
+                if not is_silent:
+                    await self.broadcast_queue()
 
                 task_res = None
                 try:
@@ -397,15 +520,25 @@ class DownloadManager:
                     logger.error(f"Erreur inattendue lors de l'exécution du téléchargement pour {task_title} : {task_err}", exc_info=True)
                     task["status"] = "error"
                     task["error"] = str(task_err)
-                    await self.broadcast("status", {
-                        "status": "error",
-                        "message": f"Erreur lors du téléchargement : {task_err}",
+                    await self._emit_task_done(task, {
+                        "success": False,
+                        "output_dir": None,
+                        "album": None,
+                        "error": str(task_err),
+                        "reason": "exception",
+                        "cancelled": False,
                         "task_id": task.get("id")
                     })
+                    if not is_silent:
+                        await self.broadcast("status", {
+                            "status": "error",
+                            "message": f"Erreur lors du téléchargement : {task_err}",
+                            "task_id": task.get("id")
+                        })
 
                 was_cancelled = bool(task.get("_cancelled") or (isinstance(task_res, dict) and task_res.get("cancelled")))
-                if not was_cancelled:
-                    completed_non_cancelled += 1
+                if not was_cancelled and not is_silent:
+                    completed_public_non_cancelled += 1
 
                 self.current_task = None
                 if self.queue:
@@ -418,22 +551,24 @@ class DownloadManager:
                         )
                         cooldown = config.cooldown_album if task_was_playlist else config.cooldown_single
                         if cooldown > 0:
-                            await self.broadcast("status", {
-                                "status": "info",
-                                "message": f"⏳ Pause anti rate-limit : {cooldown}s avant le prochain téléchargement...",
-                                "task_id": task["id"]
-                            })
+                            if not is_silent:
+                                await self.broadcast("status", {
+                                    "status": "info",
+                                    "message": f"⏳ Pause anti rate-limit : {cooldown}s avant le prochain téléchargement...",
+                                    "task_id": task["id"]
+                                })
                             logger.info(f"Cooldown {cooldown}s avant prochain téléchargement (type={'playlist/album' if task_was_playlist else 'single'})")
                             await asyncio.sleep(cooldown)
-                    await self.broadcast_queue()
+                    if not is_silent or any(not t.get("silent_guest_job") for t in self.queue):
+                        await self.broadcast_queue()
 
         finally:
             self.is_downloading = False
             self.current_task = None
             self.current_process = None
             set_download_lock_state(False)
-            await self.broadcast_queue()
-            if completed_non_cancelled > 0:
+            if completed_public_non_cancelled > 0:
+                await self.broadcast_queue()
                 await self.broadcast("status", {
                     "status": "queue_completed",
                     "message": "Tous les téléchargements de la file d'attente sont terminés !"
@@ -599,7 +734,16 @@ class DownloadManager:
         task["status"] = "cancelled"
         self.current_album_dir = None
         logger.info(f"Téléchargement annulé et staging purgé | task={task.get('id')} | url={task.get('url')}")
-        await self.broadcast("status", {
+        await self._emit_task_done(task, {
+            "success": False,
+            "output_dir": None,
+            "album": None,
+            "error": "Téléchargement annulé.",
+            "reason": "cancelled",
+            "cancelled": True,
+            "task_id": task["id"]
+        })
+        await self._broadcast_task(task, "status", {
             "status": "cancelled",
             "message": "Téléchargement annulé.",
             "task_id": task["id"],
@@ -689,7 +833,14 @@ class DownloadManager:
             elif is_progress_frame:
                 last_progress_emit = now_mono
 
-            await self.broadcast("log", {
+            if progress_info:
+                await self._emit_task_progress(task, {
+                    "stage": "downloading",
+                    "task_id": task["id"],
+                    **progress_info
+                })
+
+            await self._broadcast_task(task, "log", {
                 "text": decoded_line,
                 "progress": progress_info,
                 "is_progress": is_progress_frame,
@@ -727,7 +878,7 @@ class DownloadManager:
                         f"— terminaison forcée du sous-processus (task={task.get('id')})."
                     )
                     self._kill_process_tree(process)
-                    await self.broadcast("log", {
+                    await self._broadcast_task(task, "log", {
                         "text": f"[SoundStash] ⚠️ Délai d'inactivité dépassé ({int(self._stdout_watchdog_timeout)}s) — arrêt du processus bloqué.",
                         "progress": None,
                         "is_progress": False,
@@ -848,11 +999,19 @@ class DownloadManager:
         effective_cookies = None if skip_cookies else get_effective_cookies_file()
 
         self.current_album_dir = None
-        base_temp_dir = Path(config.temp_download_dir)
-        base_temp_dir.mkdir(parents=True, exist_ok=True)
-        is_external = bool(task.get("is_external"))
-        final_parent_dir = (base_temp_dir / "_external") if is_external else base_temp_dir
-        final_parent_dir.mkdir(parents=True, exist_ok=True)
+        raw_target_parent = task.get("target_parent_dir")
+        is_isolated_target = bool(raw_target_parent)
+        if is_isolated_target:
+            base_temp_dir = Path(raw_target_parent).resolve()
+            base_temp_dir.mkdir(parents=True, exist_ok=True)
+            is_external = False
+            final_parent_dir = base_temp_dir
+        else:
+            base_temp_dir = Path(config.temp_download_dir)
+            base_temp_dir.mkdir(parents=True, exist_ok=True)
+            is_external = bool(task.get("is_external"))
+            final_parent_dir = (base_temp_dir / "_external") if is_external else base_temp_dir
+            final_parent_dir.mkdir(parents=True, exist_ok=True)
 
         # Isolation physique complète en staging caché (.downloading/<task_id>/)
         staging_root = base_temp_dir / STAGING_DIR_NAME / str(task["id"])
@@ -872,7 +1031,7 @@ class DownloadManager:
         browse_id = extract_ytm_browse_id(url)
         if browse_id and not task.get("ytm_info"):
             try:
-                await self.broadcast("log", {
+                await self._broadcast_task(task, "log", {
                     "text": f"[SoundStash] Analyse de la discographie ({browse_id})...",
                     "progress": None
                 })
@@ -904,12 +1063,12 @@ class DownloadManager:
                     for tr in active_tracks:
                         bf.write(f"https://www.youtube.com/watch?v={tr['video_id']}\n")
                 batch_file_path = batch_file
-                await self.broadcast("log", {
+                await self._broadcast_task(task, "log", {
                     "text": f"[SoundStash] {len(active_tracks)} pistes officielles actives resolues dans la playlist.",
                     "progress": None
                 })
             elif not task_is_playlist:
-                await self.broadcast("log", {
+                await self._broadcast_task(task, "log", {
                     "text": f"[SoundStash] Album officiel résolu : {ytm_info.get('title') or browse_id or task.get('custom_album') or 'Album'} ({len(ytm_info['tracks'])} pistes).",
                     "progress": None
                 })
@@ -1077,7 +1236,12 @@ class DownloadManager:
             cmd_args += ['--cookies', str(effective_cookies)]
             logger.info(f"Authentification YouTube active via cookies : '{effective_cookies.name}'")
 
-        await self.broadcast("status", {
+        await self._emit_task_progress(task, {
+            "stage": "started",
+            "percent": 0.0,
+            "task_id": task["id"]
+        })
+        await self._broadcast_task(task, "status", {
             "status": "started",
             "message": f"Démarrage via {script_name} : {url}",
             "task_id": task["id"],
@@ -1125,7 +1289,7 @@ class DownloadManager:
                             return aborted
                         if refreshed:
                             logger.info(f"[Cookies Auto-Refresh] Reprise automatique du téléchargement avec cookies neufs : {url}")
-                            await self.broadcast("log", {
+                            await self._broadcast_task(task, "log", {
                                 "text": "[SoundStash] ✓ Session YouTube renouvelée automatiquement. Reprise du téléchargement en qualité maximale...",
                                 "progress": None,
                                 "task_id": task["id"]
@@ -1139,7 +1303,7 @@ class DownloadManager:
                     task["_cookies_fallback_tried"] = True
                     task["_skip_cookies"] = True
                     logger.warning(f"Cookies de session YouTube expirés. Repli automatique en accès public standard pour : {url}")
-                    await self.broadcast("log", {
+                    await self._broadcast_task(task, "log", {
                         "text": "[SoundStash] ⚠️ Cookies expirés rejetés par YouTube. Nouvelle tentative automatique en accès anonyme standard...",
                         "progress": None,
                         "task_id": task["id"]
@@ -1158,7 +1322,7 @@ class DownloadManager:
                         })
                     except Exception:
                         pass
-                    await self.broadcast("status", {
+                    await self._broadcast_task(task, "status", {
                         "status": "warning",
                         "reason": "cookies_expired",
                         "message": "Votre session YouTube (cookies.txt) a expiré. Poursuite du téléchargement en accès standard.",
@@ -1193,7 +1357,7 @@ class DownloadManager:
                             return aborted
 
                         retry_label = f"Rattrapage piste {idx_r1}/{total_r1} (#{tr['expected_num']:02d} — {tr['title']})..."
-                        await self.broadcast("status", {
+                        await self._broadcast_task(task, "status", {
                             "status": "retry",
                             "message": retry_label,
                             "retry_attempt": 1,
@@ -1202,7 +1366,7 @@ class DownloadManager:
                             "track_number": tr["expected_num"],
                             "task_id": task["id"]
                         })
-                        await self.broadcast("log", {
+                        await self._broadcast_task(task, "log", {
                             "text": f"[SoundStash] 🔄 {retry_label}",
                             "progress": None,
                             "is_progress": False,
@@ -1247,7 +1411,7 @@ class DownloadManager:
                         if refreshed:
                             r2_cookies = get_effective_cookies_file()
                             can_run_r2 = True
-                            await self.broadcast("log", {
+                            await self._broadcast_task(task, "log", {
                                 "text": "[SoundStash] ✓ Session YouTube renouvelée automatiquement. 2e passe de rattrapage en cours...",
                                 "progress": None,
                                 "is_progress": False,
@@ -1257,7 +1421,7 @@ class DownloadManager:
                             task["_cookies_fallback_tried"] = True
                             r2_cookies = None
                             can_run_r2 = True
-                            await self.broadcast("log", {
+                            await self._broadcast_task(task, "log", {
                                 "text": "[SoundStash] ⚠️ Repli en accès anonyme pour le 2e essai des pistes manquantes...",
                                 "progress": None,
                                 "is_progress": False,
@@ -1271,7 +1435,7 @@ class DownloadManager:
                                     return aborted
 
                                 retry2_label = f"Rattrapage (2e essai) piste {idx_r2}/{total_r2} (#{tr['expected_num']:02d} — {tr['title']})..."
-                                await self.broadcast("status", {
+                                await self._broadcast_task(task, "status", {
                                     "status": "retry",
                                     "message": retry2_label,
                                     "retry_attempt": 2,
@@ -1280,7 +1444,7 @@ class DownloadManager:
                                     "track_number": tr["expected_num"],
                                     "task_id": task["id"]
                                 })
-                                await self.broadcast("log", {
+                                await self._broadcast_task(task, "log", {
                                     "text": f"[SoundStash] 🔄 {retry2_label}",
                                     "progress": None,
                                     "is_progress": False,
@@ -1318,7 +1482,7 @@ class DownloadManager:
                     if len(still_missing_avail) == 0:
                         error_403_count = 0
                         logger.info(f"[Rattrapage] 100 % des {len(missing_avail)} piste(s) ratée(s) récupérées avec succès.")
-                        await self.broadcast("log", {
+                        await self._broadcast_task(task, "log", {
                             "text": f"[SoundStash] ✓ Rattrapage automatique réussi : {len(missing_avail)} piste(s) récupérée(s).",
                             "progress": None,
                             "is_progress": False,
@@ -1383,7 +1547,16 @@ class DownloadManager:
                     logger.error(f"Détails yt-dlp ({url}) : {' || '.join(diag)}")
 
                 await asyncio.to_thread(safe_rmtree, staging_root)
-                await self.broadcast("status", {
+                await self._emit_task_done(task, {
+                    "success": False,
+                    "output_dir": None,
+                    "album": None,
+                    "error": err_msg,
+                    "reason": err_reason,
+                    "cancelled": False,
+                    "task_id": task["id"]
+                })
+                await self._broadcast_task(task, "status", {
                     "status": "error",
                     "reason": err_reason,
                     "message": err_msg,
@@ -1396,7 +1569,7 @@ class DownloadManager:
                 part_msg = "Certaines pistes de la sélection étaient indisponibles sur la source. Finalisation et retaggage des pistes récupérées..."
                 if bot_detected:
                     part_msg = "Certaines pistes ont été bloquées par la protection anti-bot YouTube. Finalisation des pistes récupérées..."
-                await self.broadcast("status", {
+                await self._broadcast_task(task, "status", {
                     "status": "info",
                     "message": part_msg,
                     "task_id": task["id"]
@@ -1451,15 +1624,31 @@ class DownloadManager:
                         logger.warning(f"Sauvegarde .album_meta.json: {e}")
 
                 if auto_retag:
-                    await self.broadcast("status", {
+                    await self._emit_task_progress(task, {
+                        "stage": "tagging",
+                        "percent": 92.0,
+                        "task_id": task["id"]
+                    })
+                    await self._broadcast_task(task, "status", {
                         "status": "tagging",
                         "message": f"Uniformisation des tags & Année officielle (Kid3) : {album_dir.name}...",
                         "task_id": task["id"]
                     })
+                    uni_custom_album = task.get("custom_album")
+                    uni_album_type = "video" if is_video else None
+                    uni_manual_edit = False
+                    # Sur dossier isolé invité : préserver le nom d'album d'origine pour un single (ne pas écraser par "Singles & Rips")
+                    if (is_isolated_target or task.get("silent_guest_job")) and is_single and not is_video:
+                        orig_alb = str(task.get("origin_album") or "").strip()
+                        if orig_alb and not is_empty_or_na(orig_alb):
+                            uni_custom_album = orig_alb
+                            uni_album_type = "single"
+                            uni_manual_edit = True
+
                     uniformize_res = await asyncio.to_thread(
                         uniformize_album,
                         album_dir=album_dir,
-                        custom_album=task.get("custom_album"),
+                        custom_album=uni_custom_album,
                         custom_artist=clean_artist_name(task.get("custom_artist")) if task.get("custom_artist") else None,
                         custom_year=task.get("custom_year"),
                         rename_files=True,
@@ -1467,20 +1656,21 @@ class DownloadManager:
                         clean_titles=clean_titles,
                         is_playlist=task_is_playlist,
                         origin_album=task.get("origin_album"),
-                        custom_album_type="video" if is_video else None,
-                        allow_dedup=True
+                        custom_album_type=uni_album_type,
+                        allow_dedup=True,
+                        manual_edit=uni_manual_edit
                     )
                     if uniformize_res.get("success") and uniformize_res.get("album_dir"):
                         album_dir = Path(uniformize_res["album_dir"])
                         self.current_album_dir = album_dir
                         if uniformize_res.get("year"):
-                            await self.broadcast("log", {
+                            await self._broadcast_task(task, "log", {
                                 "text": f"⚡ [SoundStash] Année officielle originale automatiquement appliquée : {uniformize_res['year']}",
                                 "progress": None
                             })
                             if task.get("ytm_info"):
                                 task["ytm_info"]["year"] = uniformize_res["year"]
-                    await self.broadcast("tag_result", uniformize_res)
+                    await self._broadcast_task(task, "tag_result", uniformize_res)
 
                 if (aborted := await self._abort_if_cancelled(task, staging_root)) is not None:
                     return aborted
@@ -1528,7 +1718,16 @@ class DownloadManager:
                         "Vérifiez que l'URL est accessible et que les contenus sont disponibles dans votre région."
                     )
                     logger.error(f"Phantom folder — 0 fichier audio téléchargé | url={url}")
-                await self.broadcast("status", {
+                await self._emit_task_done(task, {
+                    "success": False,
+                    "output_dir": None,
+                    "album": None,
+                    "error": err_msg,
+                    "reason": "no_audio",
+                    "cancelled": False,
+                    "task_id": task["id"]
+                })
+                await self._broadcast_task(task, "status", {
                     "status": "error",
                     "message": err_msg,
                     "task_id": task["id"],
@@ -1536,7 +1735,7 @@ class DownloadManager:
                 })
                 return {"success": False, "message": err_msg}
 
-            # ── Promotion atomique finale : .downloading/<task_id>/<Album> → temp_downloads/<Album> ──
+            # ── Promotion atomique finale : .downloading/<task_id>/<Album> → final_parent_dir/<Album> ──
             old_staged_dir = album_dir
             final_album_dir = await asyncio.to_thread(
                 self._promote_staged_album,
@@ -1560,8 +1759,22 @@ class DownloadManager:
             track_count = len(album_data.get("tracks", [])) if album_data else 0
             logger.info(f"Téléchargement terminé | album='{album_data.get('album_name', '?')}' | {track_count} piste(s) | path='{final_album_dir}' | url={url}")
 
-            await self.broadcast("temp_updated", {"timestamp": time.time()})
-            await self.broadcast("status", {
+            await self._emit_task_progress(task, {
+                "stage": "done",
+                "percent": 100.0,
+                "task_id": task["id"]
+            })
+            await self._emit_task_done(task, {
+                "success": True,
+                "output_dir": final_album_dir,
+                "album": album_data,
+                "warning": warning_msg,
+                "error": None,
+                "cancelled": False,
+                "task_id": task["id"]
+            })
+            await self._broadcast_task(task, "temp_updated", {"timestamp": time.time()})
+            await self._broadcast_task(task, "status", {
                 "status": "finished",
                 "message": "Téléchargement terminé dans le dossier temporaire !",
                 "album": album_data,
@@ -1570,7 +1783,7 @@ class DownloadManager:
                 "remaining_in_queue": len(self.queue)
             })
 
-            return {"success": True, "album": album_data, "warning": warning_msg}
+            return {"success": True, "album": album_data, "output_dir": str(final_album_dir), "warning": warning_msg}
 
         except Exception as e:
             if task.get("_cancelled"):
@@ -1587,7 +1800,16 @@ class DownloadManager:
                 await asyncio.to_thread(safe_rmtree, staging_root)
             except Exception:
                 pass
-            await self.broadcast("status", {
+            await self._emit_task_done(task, {
+                "success": False,
+                "output_dir": None,
+                "album": None,
+                "error": str(e),
+                "reason": "exception",
+                "cancelled": False,
+                "task_id": task["id"]
+            })
+            await self._broadcast_task(task, "status", {
                 "status": "error",
                 "message": str(e),
                 "task_id": task["id"],
@@ -1630,7 +1852,20 @@ class DownloadManager:
         return False
 
     def cancel_all(self) -> bool:
+        pending_removed = list(self.queue)
         self.queue.clear()
+        for t in pending_removed:
+            t["_cancelled"] = True
+            t["status"] = "cancelled"
+            self._emit_task_done_sync(t, {
+                "success": False,
+                "output_dir": None,
+                "album": None,
+                "error": "Téléchargement annulé.",
+                "reason": "cancelled",
+                "cancelled": True,
+                "task_id": t.get("id")
+            })
         canceled = self.cancel_current()
         try:
             loop = asyncio.get_running_loop()
@@ -1640,16 +1875,32 @@ class DownloadManager:
         return canceled
 
     def remove_from_queue(self, task_id: str) -> bool:
-        initial_len = len(self.queue)
+        removed_tasks = [t for t in self.queue if t.get("id") == task_id]
+        if not removed_tasks:
+            return False
         self.queue = [t for t in self.queue if t.get("id") != task_id]
-        removed = len(self.queue) < initial_len
-        if removed:
+        any_public = False
+        for t in removed_tasks:
+            t["_cancelled"] = True
+            t["status"] = "cancelled"
+            if not t.get("silent_guest_job"):
+                any_public = True
+            self._emit_task_done_sync(t, {
+                "success": False,
+                "output_dir": None,
+                "album": None,
+                "error": "Téléchargement annulé.",
+                "reason": "cancelled",
+                "cancelled": True,
+                "task_id": t.get("id")
+            })
+        if any_public:
             try:
                 loop = asyncio.get_running_loop()
                 loop.create_task(self.broadcast_queue())
             except RuntimeError:
                 pass
-        return removed
+        return True
 
     def cancel_download(self, task_id: str) -> bool:
         """Annule une tâche qu'elle soit en cours de téléchargement actif ou en attente dans la file."""

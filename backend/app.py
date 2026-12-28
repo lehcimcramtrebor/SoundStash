@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.responses import Response
 
-from backend.config import APP_VERSION, FRONTEND_DIR, config
+from backend.config import APP_VERSION, FRONTEND_DIR, cleanup_guest_exports_dir, config
 from backend.db import close_all_connections as close_sqlite_connections
 from backend.deps import sync_portable_storage_managers
 from backend.downloader import cleanup_orphan_staging_dirs, download_manager
@@ -64,6 +64,10 @@ async def app_startup_sync_watcher():
             logger.info(f"Nettoyage au démarrage : {purged_staging} dossier(s) de staging orphelin(s) purgé(s).")
     except Exception as e:
         logger.debug(f"Erreur nettoyage staging au démarrage: {e}")
+    try:
+        await asyncio.to_thread(cleanup_guest_exports_dir)
+    except Exception as e:
+        logger.debug(f"Erreur nettoyage temp_guest_exports au démarrage: {e}")
     if not library_watcher.is_alive():
         library_watcher.start()
     if getattr(config, "auto_update_yt_dlp", True):
@@ -118,6 +122,10 @@ async def app_shutdown_sync_watcher():
         pass
     try:
         close_sqlite_connections()
+    except Exception:
+        pass
+    try:
+        cleanup_guest_exports_dir(fast=True)
     except Exception:
         pass
 

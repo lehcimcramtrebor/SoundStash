@@ -28,6 +28,7 @@ __pycache__/
 
 # Téléchargements temporaires et médias volatils
 temp_downloads/
+temp_guest_exports/
 cover.jpg
 t.jpg
 

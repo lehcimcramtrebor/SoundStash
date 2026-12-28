@@ -693,6 +693,11 @@ async def graceful_shutdown_endpoint():
         await asyncio.sleep(0.1)
 
     still_busy = bool(is_library_syncing() or is_video_syncing() or is_migrating() or download_manager.is_downloading)
+    try:
+        from backend.config import cleanup_guest_exports_dir
+        await asyncio.to_thread(cleanup_guest_exports_dir)
+    except Exception:
+        pass
     elapsed = time.time() - start_time
     logger.info(f"🛑 Arrêt propre terminé en {elapsed:.2f}s (opérations résiduelles: {still_busy})")
     return {
@@ -790,5 +795,11 @@ async def prepare_graceful_backend_shutdown(request: Request):
         await asyncio.to_thread(close_sqlite_connections)
     except Exception:
         pass
+    guest_exports_cleaned = False
+    try:
+        from backend.config import cleanup_guest_exports_dir
+        guest_exports_cleaned = bool(cleanup_guest_exports_dir(fast=True))
+    except Exception:
+        pass
 
-    return {"ok": True, "wal_checkpointed": True}
+    return {"ok": True, "wal_checkpointed": True, "guest_exports_cleaned": guest_exports_cleaned}

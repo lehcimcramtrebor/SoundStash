@@ -1406,8 +1406,10 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 dl_url = j_prep["download_url"]
                 self.assertNotIn(g_res["token"], dl_url)
 
-                # Téléchargement sans Bearer token dans l'URL
-                with urllib.request.urlopen(f"{base}{dl_url}", timeout=4.0) as resp:
+                # Téléchargement avec le cookie HttpOnly de la session demandeuse (sans Bearer dans l'URL)
+                g_cookie_hdr = {"Cookie": f"{rc_mod.REMOTE_SESSION_COOKIE_NAME}={svc.sign_session_cookie_value(g_res['session_id'])}"}
+                dl_req_1 = urllib.request.Request(f"{base}{dl_url}", headers=g_cookie_hdr)
+                with urllib.request.urlopen(dl_req_1, timeout=4.0) as resp:
                     self.assertEqual(resp.status, 200)
                     raw_dl = resp.read()
                     self.assertEqual(raw_dl, t1_bytes)
@@ -1419,7 +1421,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertIn("no-store", resp.headers.get("Cache-Control", ""))
 
                 # 17D. Ticket strictement à usage unique -> 2e appel refusé (410)
-                c_reuse, _, _ = _http_req(f"{base}{dl_url}")
+                c_reuse, _, _ = _http_req(f"{base}{dl_url}", headers=g_cookie_hdr)
                 self.assertEqual(c_reuse, 410)
 
                 # 17E. Téléchargement d'un album complet en .zip (ZIP_STORED, noms propres, zéro chemin disque, nettoyage temp)
@@ -1449,7 +1451,8 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     _time.sleep(0.05)
                 self.assertIsNotNone(zip_url, "Le job album .zip n'est pas passé à ready")
 
-                with urllib.request.urlopen(f"{base}{zip_url}", timeout=5.0) as resp:
+                zip_req_1 = urllib.request.Request(f"{base}{zip_url}", headers=g_cookie_hdr)
+                with urllib.request.urlopen(zip_req_1, timeout=5.0) as resp:
                     self.assertEqual(resp.status, 200)
                     zip_bytes = resp.read()
                     self.assertIn("application/zip", resp.headers.get("Content-Type", ""))
@@ -1563,10 +1566,13 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             base = f"http://127.0.0.1:{port}"
             try:
                 self.assertTrue(svc.start(port=port)["running"])
-                o_tok = svc.check_pin_and_issue_token("778800", "10.0.12.2")["token"]
+                o_res18 = svc.check_pin_and_issue_token("778800", "10.0.12.2")
+                o_tok = o_res18["token"]
                 g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.12.3", nickname="Sam")
                 o_hdr = {"Authorization": f"Bearer {o_tok}"}
                 g_hdr = {"Authorization": f"Bearer {g_res['token']}"}
+                o_cookie_hdr = {"Cookie": f"{rc_mod.REMOTE_SESSION_COOKIE_NAME}={svc.sign_session_cookie_value(o_res18['session_id'])}"}
+                g_cookie_hdr18 = {"Cookie": f"{rc_mod.REMOTE_SESSION_COOKIE_NAME}={svc.sign_session_cookie_value(g_res['session_id'])}"}
                 self.assertEqual(
                     _http_req(f"{base}/api/guests/{g_res['session_id']}/permissions", method="PATCH", payload={"download": True}, headers=o_hdr)[0],
                     200,
@@ -1591,7 +1597,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                                 break
                             _time.sleep(0.05)
                         self.assertIsNotNone(url1)
-                        with urllib.request.urlopen(f"{base}{url1}", timeout=4.0) as resp:
+                        with urllib.request.urlopen(urllib.request.Request(f"{base}{url1}", headers=o_cookie_hdr), timeout=4.0) as resp:
                             self.assertEqual(resp.read(), mp3_bytes)
 
                     # Conversion réelle WAV -> MP3 320 kbps via ffmpeg
@@ -1612,7 +1618,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                         self.assertNotEqual(jst2["status"], "error")
                         _time.sleep(0.08)
                     self.assertIsNotNone(url2)
-                    with urllib.request.urlopen(f"{base}{url2}", timeout=5.0) as resp:
+                    with urllib.request.urlopen(urllib.request.Request(f"{base}{url2}", headers=o_cookie_hdr), timeout=5.0) as resp:
                         self.assertEqual(resp.status, 200)
                         self.assertEqual(resp.headers.get("Content-Type"), "audio/mpeg")
                         encoded_bytes = resp.read()
@@ -1632,7 +1638,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     _http_req(f"{base}/api/guests/{g_res['session_id']}/permissions", method="PATCH", payload={"download": False}, headers=o_hdr)[0],
                     200,
                 )
-                c_after_rev, _, _ = _http_req(f"{base}{revoked_url}")
+                c_after_rev, _, _ = _http_req(f"{base}{revoked_url}", headers=g_cookie_hdr18)
                 self.assertIn(c_after_rev, (403, 410))
 
                 # 18D. Réactiver download puis expulser l'invité -> ticket invalidé immédiatement
@@ -1652,7 +1658,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     _http_req(f"{base}/api/guests/{g_res['session_id']}/kick", method="POST", payload={"remove_queued": True}, headers=o_hdr)[0],
                     200,
                 )
-                c_after_kick, _, _ = _http_req(f"{base}{kicked_url}")
+                c_after_kick, _, _ = _http_req(f"{base}{kicked_url}", headers=g_cookie_hdr18)
                 self.assertIn(c_after_kick, (403, 410))
             finally:
                 svc.stop(timeout=3.0)
@@ -1705,10 +1711,11 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 1}}, headers=g_hdr)[0], 200)
 
                     # 19C. Téléchargement piste originale -> download_start (format="original")
+                    o_cookie_19 = {"Cookie": f"{rc_mod.REMOTE_SESSION_COOKIE_NAME}={svc.sign_session_cookie_value(o_res['session_id'])}"}
                     c_d1, b_d1, _ = _http_req(f"{base}/api/library/download/prepare", method="POST", payload={"type": "track", "track_id": 1, "format": "original"}, headers=o_hdr)
                     self.assertEqual(c_d1, 200)
                     dl1_url = json.loads(b_d1)["download_url"]
-                    with urllib.request.urlopen(f"{base}{dl1_url}", timeout=4.0) as resp:
+                    with urllib.request.urlopen(urllib.request.Request(f"{base}{dl1_url}", headers=o_cookie_19), timeout=4.0) as resp:
                         self.assertEqual(resp.status, 200)
                         _ = resp.read()
                     self.assertTrue(any(
@@ -1729,7 +1736,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                             break
                         _time.sleep(0.05)
                     self.assertIsNotNone(zip_url)
-                    with urllib.request.urlopen(f"{base}{zip_url}", timeout=4.0) as resp:
+                    with urllib.request.urlopen(urllib.request.Request(f"{base}{zip_url}", headers=o_cookie_19), timeout=4.0) as resp:
                         self.assertEqual(resp.status, 200)
                         _ = resp.read()
                     log_now = svc.get_activity_log()
@@ -2150,6 +2157,367 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             finally:
                 svc.stop(timeout=3.0)
                 db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 22. Lot 2 v8.1 : Multi-loop ytm_client, DownloadManager isolé silencieux,
+    #     TEMP_GUEST_EXPORTS_DIR confiné, cookie HttpOnly strict, grant approuvé & triple purge
+    # ------------------------------------------------------------------
+    def test_22_lot2_isolated_guest_exports_httponly_cookie_and_multiloop(self):
+        import asyncio as _asyncio
+        import io as _io
+        import threading as _threading
+        import time as _time
+        import zipfile as _zf
+        from types import SimpleNamespace as _SNS
+        from backend import config as cfg_mod
+        from backend import deps as deps_mod
+        from backend import downloader as dl_mod
+        from backend import ws_manager as ws_mod
+        from backend import ytm_client as ytm_mod
+        from backend.db import SoundStashDB
+        from backend.routers import system_router as sys_router
+
+        # 22A. Multi-loop get_ytm_http_client() : 2 event loops distinctes -> 2 httpx.AsyncClient distincts sans écrasement
+        clients_by_thread: dict[str, list] = {"t1": [], "t2": []}
+        barrier = _threading.Barrier(2)
+
+        def _loop_worker(key: str):
+            loop = _asyncio.new_event_loop()
+            _asyncio.set_event_loop(loop)
+            async def _probe():
+                c_a = ytm_mod.get_ytm_http_client()
+                barrier.wait(timeout=5.0)
+                c_b = ytm_mod.get_ytm_http_client()
+                clients_by_thread[key].extend([c_a, c_b])
+                await ytm_mod.close_ytm_http_client(close_all_loops=False)
+            try:
+                loop.run_until_complete(_probe())
+            finally:
+                loop.close()
+
+        th1 = _threading.Thread(target=_loop_worker, args=("t1",))
+        th2 = _threading.Thread(target=_loop_worker, args=("t2",))
+        th1.start()
+        th2.start()
+        th1.join(timeout=8.0)
+        th2.join(timeout=8.0)
+        self.assertEqual(len(clients_by_thread["t1"]), 2)
+        self.assertEqual(len(clients_by_thread["t2"]), 2)
+        self.assertIs(clients_by_thread["t1"][0], clients_by_thread["t1"][1])
+        self.assertIs(clients_by_thread["t2"][0], clients_by_thread["t2"][1])
+        self.assertIsNot(clients_by_thread["t1"][0], clients_by_thread["t2"][0])
+
+        with tempfile.TemporaryDirectory(prefix="ss_lot2_") as tmp:
+            tmp_path = Path(tmp)
+            guest_root = tmp_path / "temp_guest_exports"
+            sas_dir = tmp_path / "temp_downloads"
+            lib_dir = tmp_path / "library"
+            sas_dir.mkdir(parents=True, exist_ok=True)
+            lib_dir.mkdir(parents=True, exist_ok=True)
+
+            # 22B. _is_guest_export_file_allowed & confinement (TEMP_GUEST_EXPORTS_DIR JAMAIS dans _get_allowed_media_roots)
+            allowed_roots = deps_mod._get_allowed_media_roots(include_video=True)
+            self.assertNotIn(cfg_mod.TEMP_GUEST_EXPORTS_DIR.resolve(), allowed_roots)
+            self.assertNotIn(guest_root.resolve(), allowed_roots)
+
+            job_a_dir = guest_root / "job_alpha_01"
+            job_b_dir = guest_root / "job_beta_02"
+            job_a_dir.mkdir(parents=True, exist_ok=True)
+            job_b_dir.mkdir(parents=True, exist_ok=True)
+            ok_file = job_a_dir / "track.m4a"
+            ok_file.write_bytes(b"FAKEAUDIO")
+            other_job_file = job_b_dir / "other.m4a"
+            other_job_file.write_bytes(b"OTHER")
+            lib_file = lib_dir / "song.flac"
+            lib_file.write_bytes(b"FLACDATA")
+
+            self.assertTrue(rc_mod._is_guest_export_file_allowed(ok_file, "job_alpha_01", guest_exports_root=guest_root))
+            self.assertFalse(rc_mod._is_guest_export_file_allowed(other_job_file, "job_alpha_01", guest_exports_root=guest_root))
+            self.assertFalse(rc_mod._is_guest_export_file_allowed(lib_file, "job_alpha_01", guest_exports_root=guest_root))
+            self.assertFalse(rc_mod._is_guest_export_file_allowed(ok_file, "../job_alpha_01", guest_exports_root=guest_root))
+            self.assertFalse(rc_mod._is_guest_export_file_allowed(job_a_dir / ".." / "job_beta_02" / "other.m4a", "job_alpha_01", guest_exports_root=guest_root))
+
+            # 22C. DownloadManager avec target_parent_dir + silent_guest_job=True + enqueue_download_threadsafe
+            isolated_dm_target = guest_root / "job_dm_isolated"
+            isolated_dm_target.mkdir(parents=True, exist_ok=True)
+            dm = dl_mod.DownloadManager()
+            ws_broadcasts = []
+            dm.set_log_callback(lambda msg: ws_broadcasts.append(msg))
+            progress_events = []
+            done_events = []
+            done_evt = _threading.Event()
+            uni_calls = []
+
+            async def _fake_run_ytdlp(cmd_args, task, effective_cookies):
+                # Simuler l'écriture d'une piste dans le staging isolé
+                out_idx = cmd_args.index("-o") + 1
+                out_tmpl = cmd_args[out_idx]
+                staging_album = Path(out_tmpl).parent
+                staging_album.mkdir(parents=True, exist_ok=True)
+                (staging_album / "01 Instant Crush.m4a").write_bytes(b"\x00\x00\x00\x18ftypM4A " + b"A" * 64)
+                return {
+                    "returncode": 0, "timed_out": False, "cookie_expired": False,
+                    "bot_detected": False, "error_403_count": 0, "js_challenge_failed": False,
+                    "errors": [], "warnings": [],
+                }
+
+            def _fake_uniformize(**kwargs):
+                uni_calls.append(kwargs)
+                return {"success": True, "album_dir": str(kwargs["album_dir"])}
+
+            def _fake_get_album_info(alb_dir):
+                files = [p for p in Path(alb_dir).glob("*.m4a")]
+                return {
+                    "album_name": "Random Access Memories",
+                    "album_artist": "Daft Punk",
+                    "tracks": [{"title": "Instant Crush", "path": str(files[0])}] if files else [],
+                }
+
+            bg_loop = _asyncio.new_event_loop()
+            loop_ready = _threading.Event()
+
+            def _run_bg_loop():
+                _asyncio.set_event_loop(bg_loop)
+                loop_ready.set()
+                bg_loop.run_forever()
+
+            bg_th = _threading.Thread(target=_run_bg_loop, daemon=True)
+            bg_th.start()
+            loop_ready.wait(timeout=3.0)
+            old_main_loop = ws_mod.main_loop
+            ws_mod.main_loop = bg_loop
+            old_cfg_temp = cfg_mod.config.temp_download_dir
+            cfg_mod.config.temp_download_dir = str(sas_dir)
+            try:
+                with mock.patch.object(dm, "_run_ytdlp_subprocess", side_effect=_fake_run_ytdlp), \
+                     mock.patch.object(dl_mod, "uniformize_album", side_effect=_fake_uniformize), \
+                     mock.patch.object(dl_mod, "get_album_info", side_effect=_fake_get_album_info), \
+                     mock.patch.object(dl_mod, "consolidate_album_cover"):
+                    enq_res = dm.enqueue_download_threadsafe(
+                        url="https://music.youtube.com/watch?v=a5uQMwRMHcs",
+                        title="Instant Crush",
+                        custom_artist="Daft Punk",
+                        origin_album="Random Access Memories",
+                        target_parent_dir=isolated_dm_target,
+                        silent_guest_job=True,
+                        on_progress=lambda p: progress_events.append(p),
+                        on_done=lambda d: (done_events.append(d), done_evt.set()),
+                    )
+                    self.assertTrue(enq_res.get("success"))
+                    self.assertTrue(done_evt.wait(timeout=8.0), "on_done n'a pas été appelé")
+            finally:
+                cfg_mod.config.temp_download_dir = old_cfg_temp
+                ws_mod.main_loop = old_main_loop
+                bg_loop.call_soon_threadsafe(bg_loop.stop)
+                bg_th.join(timeout=3.0)
+                bg_loop.close()
+
+            self.assertEqual(len(done_events), 1)
+            self.assertTrue(done_events[0]["success"])
+            out_dir_dm = Path(done_events[0]["output_dir"]).resolve()
+            self.assertTrue(out_dir_dm.is_relative_to(isolated_dm_target.resolve()))
+            self.assertEqual(list(sas_dir.iterdir()), [], "temp_downloads ne doit subir aucune écriture")
+            self.assertEqual(ws_broadcasts, [], "Zéro broadcast Atelier pour un silent_guest_job")
+            self.assertTrue(len(progress_events) >= 2)
+            # Single avec origin_album connu -> custom_album=origin_album, custom_album_type="single", manual_edit=True
+            self.assertEqual(len(uni_calls), 1)
+            self.assertEqual(uni_calls[0]["custom_album"], "Random Access Memories")
+            self.assertEqual(uni_calls[0]["custom_album_type"], "single")
+            self.assertTrue(uni_calls[0]["manual_edit"])
+
+            # 22D. Cookie HttpOnly strict sur /api/remote/auth, /api/me & /api/library/download/file/{ticket}
+            #      + consommation via approved_request_id alors que perms["download"] == False + purge immédiate
+            alb_dir = lib_dir / "Daft" / "Discovery"
+            alb_dir.mkdir(parents=True, exist_ok=True)
+            t1_path = alb_dir / "01 - One More Time.flac"
+            t1_path.write_bytes(b"fLaC" + b"\x01" * 128)
+            db = SoundStashDB(tmp_path / "lot2.db")
+            db.upsert_tracks_batch([
+                {"path": str(t1_path), "title": "One More Time", "artist": "Daft", "album": "Discovery", "duration": 320.0, "track_number": 1},
+            ])
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=tmp_path / "owner.json",
+                db=db,
+                guest_exports_dir=guest_root,
+            )
+            svc.set_owner_pin("332211")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+
+                # Auth via HTTP -> vérifier Set-Cookie HttpOnly + SameSite=lax (en-têtes insensibles à la casse)
+                def _get_hdr_ci(hdict: dict, name: str) -> str:
+                    low = name.lower()
+                    for k, v in hdict.items():
+                        if str(k).lower() == low:
+                            return str(v)
+                    return ""
+
+                c_auth_o, b_auth_o, h_auth_o = _http_req(
+                    f"{base}/api/remote/auth",
+                    method="POST",
+                    payload={"pin": "332211", "nickname": "Owner"},
+                )
+                self.assertEqual(c_auth_o, 200)
+                set_cookie_o = _get_hdr_ci(h_auth_o, "Set-Cookie")
+                self.assertIn(f"{rc_mod.REMOTE_SESSION_COOKIE_NAME}=", set_cookie_o)
+                self.assertIn("httponly", set_cookie_o.lower())
+                self.assertIn("samesite=lax", set_cookie_o.lower())
+                o_tok = json.loads(b_auth_o)["token"]
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+
+                # GET /api/me rafraîchit également le cookie HttpOnly
+                c_me_o, _, h_me_o = _http_req(f"{base}/api/me", headers=o_hdr)
+                self.assertEqual(c_me_o, 200)
+                self.assertIn(f"{rc_mod.REMOTE_SESSION_COOKIE_NAME}=", _get_hdr_ci(h_me_o, "Set-Cookie"))
+
+                c_auth_g1, b_auth_g1, h_auth_g1 = _http_req(
+                    f"{base}/api/remote/auth",
+                    method="POST",
+                    payload={"pin": svc.get_pin(), "nickname": "GuestOne"},
+                )
+                self.assertEqual(c_auth_g1, 200)
+                g1_json = json.loads(b_auth_g1)
+                g1_cookie_pair = _get_hdr_ci(h_auth_g1, "Set-Cookie").split(";", 1)[0]
+                g1_hdr = {"Authorization": f"Bearer {g1_json['token']}"}
+
+                c_auth_g2, b_auth_g2, h_auth_g2 = _http_req(
+                    f"{base}/api/remote/auth",
+                    method="POST",
+                    payload={"pin": svc.get_pin(), "nickname": "GuestTwo"},
+                )
+                self.assertEqual(c_auth_g2, 200)
+                g2_json = json.loads(b_auth_g2)
+                g2_cookie_pair = _get_hdr_ci(h_auth_g2, "Set-Cookie").split(";", 1)[0]
+                g2_hdr = {"Authorization": f"Bearer {g2_json['token']}"}
+
+                # GuestOne a download=False : demande guest_download -> Owner approuve -> export isolé .zip
+                self.assertFalse(g1_json["permissions"]["download"])
+                g1_sess = svc.get_token_session(g1_json["token"])
+                req_dl = svc.create_guest_download_request(
+                    g1_sess,
+                    source="online",
+                    target_type="album",
+                    format_name="original",
+                    title="Discovery",
+                    artist="Daft",
+                    album="Discovery",
+                    track_count=2,
+                )
+                self.assertTrue(req_dl.get("ok"))
+                req_dl_id = req_dl["request_id"]
+                c_res, _, _ = _http_req(
+                    f"{base}/api/requests/{req_dl_id}/resolve",
+                    method="POST",
+                    payload={"decision": "accept"},
+                    headers=o_hdr,
+                )
+                self.assertEqual(c_res, 200)
+
+                class _FakeExportDM:
+                    def enqueue_download_threadsafe(self, **kw):
+                        target_dir = Path(kw["target_parent_dir"])
+                        alb_out = target_dir / "Daft - Discovery"
+                        alb_out.mkdir(parents=True, exist_ok=True)
+                        (alb_out / "01 One More Time.m4a").write_bytes(b"TRACK1_DATA")
+                        (alb_out / "02 Aerodynamic.m4a").write_bytes(b"TRACK2_DATA")
+                        (alb_out / "cover.jpg").write_bytes(b"\xff\xd8\xff\xe0COVER")
+                        on_done = kw.get("on_done")
+                        if on_done:
+                            on_done({"success": True, "output_dir": alb_out, "cancelled": False})
+                        return {"success": True, "task": {"id": "fake_dm_1"}}
+
+                start_res = svc.start_online_guest_export_job(
+                    session=g1_sess,
+                    owner_token=g1_json["token"],
+                    url="https://music.youtube.com/browse/MPREb_test",
+                    target_type="album",
+                    format_name="original",
+                    title="Discovery",
+                    artist="Daft",
+                    album="Discovery",
+                    approved_request_id=req_dl_id,
+                    download_mgr=_FakeExportDM(),
+                )
+                self.assertTrue(start_res.get("ok"))
+                exp_jid = start_res["job_id"]
+                exp_job_dir = guest_root / exp_jid
+
+                dl_url = None
+                for _ in range(50):
+                    c_st, b_st, _ = _http_req(f"{base}/api/library/download/status/{exp_jid}", headers=g1_hdr)
+                    self.assertEqual(c_st, 200)
+                    jst = json.loads(b_st)
+                    if jst["status"] == "ready":
+                        dl_url = jst["download_url"]
+                        break
+                    _time.sleep(0.05)
+                self.assertIsNotNone(dl_url)
+
+                # Statut refusé à GuestTwo (403) ; Owner ne reçoit pas le download_url d'un autre appareil
+                self.assertEqual(_http_req(f"{base}/api/library/download/status/{exp_jid}", headers=g2_hdr)[0], 403)
+                c_own_st, b_own_st, _ = _http_req(f"{base}/api/library/download/status/{exp_jid}", headers=o_hdr)
+                self.assertEqual(c_own_st, 200)
+                self.assertIsNone(json.loads(b_own_st)["download_url"])
+
+                # Ticket sans cookie -> 403 session_mismatch ; cookie GuestTwo -> 403 session_mismatch
+                c_no_ck, b_no_ck, _ = _http_req(f"{base}{dl_url}")
+                self.assertEqual(c_no_ck, 403)
+                self.assertEqual(json.loads(b_no_ck)["error"], "session_mismatch")
+
+                c_wrong_ck, b_wrong_ck, _ = _http_req(f"{base}{dl_url}", headers={"Cookie": g2_cookie_pair})
+                self.assertEqual(c_wrong_ck, 403)
+                self.assertEqual(json.loads(b_wrong_ck)["error"], "session_mismatch")
+
+                # Cookie GuestOne -> 200 malgré perms["download"] == False (via approved_request_id)
+                req_ok = urllib.request.Request(f"{base}{dl_url}", headers={"Cookie": g1_cookie_pair})
+                with urllib.request.urlopen(req_ok, timeout=5.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    zip_data = resp.read()
+                with _zf.ZipFile(_io.BytesIO(zip_data), "r") as zf:
+                    names = zf.namelist()
+                    self.assertIn("01 One More Time.m4a", names)
+                    self.assertIn("02 Aerodynamic.m4a", names)
+                    self.assertIn("cover.jpg", names)
+                    for inf in zf.infolist():
+                        self.assertEqual(inf.compress_type, _zf.ZIP_STORED)
+
+                # Suppression immédiate du dossier isolé après transfert (BackgroundTask)
+                for _ in range(30):
+                    if not exp_job_dir.exists():
+                        break
+                    _time.sleep(0.05)
+                self.assertFalse(exp_job_dir.exists(), "Le dossier temp_guest_exports/<job_id> doit être supprimé après livraison")
+
+                # Garde-fou disque 1 Go -> HTTP 507
+                with mock.patch.object(rc_mod, "_get_dir_size_bytes", return_value=rc_mod.GUEST_EXPORT_MAX_DISK_BYTES):
+                    r_507 = svc.start_online_guest_export_job(
+                        session=svc.get_token_session(o_tok),
+                        owner_token=o_tok,
+                        url="https://music.youtube.com/watch?v=abc",
+                    )
+                    self.assertFalse(r_507["ok"])
+                    self.assertEqual(r_507["status_code"], 507)
+            finally:
+                svc.stop(timeout=3.0)
+                db.close_all_connections()
+
+            # 22E. Triple purge : cleanup_guest_exports_dir(fast=True) + ordre impératif POST /api/system/shutdown
+            (guest_root / "leftover_dir").mkdir(parents=True, exist_ok=True)
+            (guest_root / "leftover_dir" / "junk.m4a").write_bytes(b"JUNK")
+            self.assertTrue(cfg_mod.cleanup_guest_exports_dir(fast=True, target_dir=guest_root))
+            self.assertFalse(guest_root.exists())
+
+            call_order = []
+            with mock.patch.object(sys_router, "close_sqlite_connections", side_effect=lambda: call_order.append("sqlite")), \
+                 mock.patch.object(cfg_mod, "cleanup_guest_exports_dir", side_effect=lambda fast=False: (call_order.append(f"guest_clean_fast={fast}"), True)[1]):
+                sd_res = _asyncio.run(sys_router.prepare_graceful_backend_shutdown(_SNS(client=_SNS(host="127.0.0.1"))))
+            self.assertTrue(sd_res.get("ok"))
+            self.assertTrue(sd_res.get("wal_checkpointed"))
+            self.assertTrue(sd_res.get("guest_exports_cleaned"))
+            self.assertEqual(call_order, ["sqlite", "guest_clean_fast=True"])
 
 
 if __name__ == "__main__":

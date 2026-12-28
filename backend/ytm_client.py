@@ -1,8 +1,10 @@
 import asyncio
 from collections import OrderedDict
 import re
+import threading
 import urllib.parse
 import unicodedata
+import weakref
 from typing import Optional, List, Dict, Any
 import httpx
 
@@ -26,48 +28,92 @@ YTM_HEADERS = {
     "Content-Type": "application/json"
 }
 
-# --- Client HTTP asynchrone mutualisé (par boucle d'événements) ---
-_SHARED_YTM_CLIENT: Optional[httpx.AsyncClient] = None
-_SHARED_YTM_CLIENT_LOOP: Optional[asyncio.AbstractEventLoop] = None
+# --- Clients HTTP asynchrones mutualisés, isolés par boucle d'événements ---
+_YTM_CLIENTS_BY_LOOP: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = weakref.WeakKeyDictionary()
+_YTM_CLIENTS_LOCK = threading.Lock()
+_FALLBACK_YTM_CLIENT: Optional[httpx.AsyncClient] = None
+
+
+def _build_ytm_async_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        timeout=httpx.Timeout(15.0, connect=6.0),
+        limits=httpx.Limits(max_connections=24, max_keepalive_connections=12)
+    )
 
 
 def get_ytm_http_client() -> httpx.AsyncClient:
     """
     Retourne un client httpx.AsyncClient partagé et persistant (keep-alive TLS)
-    lié à la boucle d'événements asyncio courante.
+    strictement isolé par boucle d'événements asyncio courante (main_loop :8000 vs _server_loop :8766).
     """
-    global _SHARED_YTM_CLIENT, _SHARED_YTM_CLIENT_LOOP
+    global _FALLBACK_YTM_CLIENT
     try:
         current_loop = asyncio.get_running_loop()
     except RuntimeError:
         current_loop = None
 
-    if (
-        _SHARED_YTM_CLIENT is not None
-        and not _SHARED_YTM_CLIENT.is_closed
-        and (_SHARED_YTM_CLIENT_LOOP is None or _SHARED_YTM_CLIENT_LOOP is current_loop)
-    ):
-        if _SHARED_YTM_CLIENT_LOOP is None and current_loop is not None:
-            _SHARED_YTM_CLIENT_LOOP = current_loop
-        return _SHARED_YTM_CLIENT
+    with _YTM_CLIENTS_LOCK:
+        if current_loop is not None:
+            client = _YTM_CLIENTS_BY_LOOP.get(current_loop)
+            if client is not None and not client.is_closed:
+                return client
+            client = _build_ytm_async_client()
+            _YTM_CLIENTS_BY_LOOP[current_loop] = client
+            return client
 
-    _SHARED_YTM_CLIENT = httpx.AsyncClient(
-        timeout=httpx.Timeout(15.0, connect=6.0),
-        limits=httpx.Limits(max_connections=24, max_keepalive_connections=12)
-    )
-    _SHARED_YTM_CLIENT_LOOP = current_loop
-    return _SHARED_YTM_CLIENT
+        if _FALLBACK_YTM_CLIENT is not None and not _FALLBACK_YTM_CLIENT.is_closed:
+            return _FALLBACK_YTM_CLIENT
+        _FALLBACK_YTM_CLIENT = _build_ytm_async_client()
+        return _FALLBACK_YTM_CLIENT
 
 
-async def close_ytm_http_client() -> None:
-    """Ferme proprement le client HTTP partagé à l'arrêt de l'application."""
-    global _SHARED_YTM_CLIENT, _SHARED_YTM_CLIENT_LOOP
-    client = _SHARED_YTM_CLIENT
-    _SHARED_YTM_CLIENT = None
-    _SHARED_YTM_CLIENT_LOOP = None
-    if client is not None and not client.is_closed:
+async def close_ytm_http_client(close_all_loops: bool = True) -> None:
+    """
+    Ferme proprement le client HTTP de la boucle courante (et, lors du shutdown global,
+    planifie la fermeture de ceux éventuellement associés à d'autres boucles encore actives).
+    """
+    global _FALLBACK_YTM_CLIENT
+    try:
+        current_loop = asyncio.get_running_loop()
+    except RuntimeError:
+        current_loop = None
+
+    to_close_here: List[httpx.AsyncClient] = []
+    other_loop_clients: List[tuple[asyncio.AbstractEventLoop, httpx.AsyncClient]] = []
+
+    with _YTM_CLIENTS_LOCK:
+        if current_loop is not None:
+            cur_client = _YTM_CLIENTS_BY_LOOP.pop(current_loop, None)
+            if cur_client is not None and not cur_client.is_closed:
+                to_close_here.append(cur_client)
+
+        if close_all_loops:
+            for loop_ref, client in list(_YTM_CLIENTS_BY_LOOP.items()):
+                _YTM_CLIENTS_BY_LOOP.pop(loop_ref, None)
+                if client is None or client.is_closed:
+                    continue
+                if loop_ref is current_loop:
+                    to_close_here.append(client)
+                elif loop_ref.is_running() and not loop_ref.is_closed():
+                    other_loop_clients.append((loop_ref, client))
+                else:
+                    to_close_here.append(client)
+
+            if _FALLBACK_YTM_CLIENT is not None:
+                if not _FALLBACK_YTM_CLIENT.is_closed:
+                    to_close_here.append(_FALLBACK_YTM_CLIENT)
+                _FALLBACK_YTM_CLIENT = None
+
+    for client in to_close_here:
         try:
             await client.aclose()
+        except Exception:
+            pass
+
+    for loop_ref, client in other_loop_clients:
+        try:
+            fut = asyncio.run_coroutine_threadsafe(client.aclose(), loop_ref)
+            fut.result(timeout=1.5)
         except Exception:
             pass
 
