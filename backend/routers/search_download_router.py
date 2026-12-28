@@ -3,6 +3,7 @@ from backend.logger import get_logger
 import asyncio
 import json
 import re
+from typing import Optional
 from fastapi import Query
 from backend.config import YT_DLP_PATH
 from backend.downloader import download_manager
@@ -64,9 +65,19 @@ async def trigger_download(req: DownloadRequest):
     return res
 
 
-@router.get("/api/search")
-async def search_endpoint(query: str = Query(..., min_length=1), filter_type: str = "all"):
-    clean_q = query.strip()
+async def search_online_catalog(
+    query: str,
+    filter_type: str = "all",
+    continuation: Optional[str] = None,
+) -> dict:
+    """
+    Service réutilisable de recherche en ligne (YouTube Music Innertube + fallback yt-dlp).
+    Utilisé par l'Atelier PC (/api/search) et par la Télécommande LAN (/api/online/search).
+    """
+    clean_q = (query or "").strip()
+    clean_cont = (continuation or "").strip()
+    if clean_cont:
+        return await search_ytm_continuation(clean_cont, filter_type=filter_type, query=clean_q)
     if not clean_q:
         return {"results": [], "continuation": None}
 
@@ -183,6 +194,7 @@ async def search_endpoint(query: str = Query(..., min_length=1), filter_type: st
                 "title": title,
                 "artist": uploader,
                 "duration": duration_str,
+                "duration_sec": float(duration_sec) if isinstance(duration_sec, (int, float)) else None,
                 "url": url,
                 "thumbnail": thumb_url,
                 "type": item_type,
@@ -194,6 +206,11 @@ async def search_endpoint(query: str = Query(..., min_length=1), filter_type: st
         return {"results": [], "continuation": None, "error": "La recherche a expiré."}
     except Exception as e:
         return {"results": [], "continuation": None, "error": f"Erreur lors de la recherche : {str(e)}"}
+
+
+@router.get("/api/search")
+async def search_endpoint(query: str = Query(..., min_length=1), filter_type: str = "all"):
+    return await search_online_catalog(query=query, filter_type=filter_type)
 
 
 @router.get("/api/search/more")
@@ -244,15 +261,14 @@ async def get_artist_discography(
         return {"results": [], "artist": artist_name, "error": str(e), "official": True}
 
 
-@router.get("/api/album/preview")
-async def preview_album_endpoint(url: str = Query(..., min_length=1)):
+async def preview_online_album(url_or_id: str, enrich_owned: bool = True) -> dict:
     """
-    Inspecte un album ou une playlist pour :
-    1. Obtenir la liste exacte des pistes officielles
-    2. Détecter si certaines pistes sont grisées, supprimées ou indisponibles
-    3. Préparer les IDs pour la pré-écoute
+    Service réutilisable d'aperçu d'album / playlist en ligne (Innertube + fallback yt-dlp).
+    Utilisé par /api/album/preview (Atelier PC) et /api/online/album (Télécommande LAN).
     """
-    clean_url = url.strip()
+    clean_url = (url_or_id or "").strip()
+    if not clean_url:
+        return {"success": False, "message": "Identifiant ou URL d'album manquant."}
 
     # 1. Essai prioritaire via YouTube Music Innertube pour playlists et albums
     browse_id = extract_ytm_browse_id(clean_url)
@@ -260,23 +276,32 @@ async def preview_album_endpoint(url: str = Query(..., min_length=1)):
         try:
             ytm_data = await browse_ytm_innertube(browse_id)
             if ytm_data and ytm_data.get("tracks"):
-                match_counts = smart_matcher.enrich_preview_tracks(
-                    ytm_data["tracks"],
-                    album_artist=ytm_data.get("artist") or "",
-                    album_title=ytm_data.get("title") or ""
-                )
-                ytm_data["owned_tracks_count"] = match_counts["owned_count"]
-                ytm_data["diff_duration_tracks_count"] = match_counts["different_duration_count"]
-                ytm_data["diff_version_tracks_count"] = match_counts["different_version_count"]
-                ytm_data["suspicious_artist_tracks_count"] = match_counts["suspicious_artist_count"]
-                ytm_data["missing_for_album_count"] = match_counts.get("missing_for_album_count", 0)
-                ytm_data["matched_album_name"] = match_counts.get("matched_album_name")
-                ytm_data["total_matched_tracks_count"] = match_counts["total_matched"]
+                if enrich_owned:
+                    match_counts = smart_matcher.enrich_preview_tracks(
+                        ytm_data["tracks"],
+                        album_artist=ytm_data.get("artist") or "",
+                        album_title=ytm_data.get("title") or ""
+                    )
+                    ytm_data["owned_tracks_count"] = match_counts["owned_count"]
+                    ytm_data["diff_duration_tracks_count"] = match_counts["different_duration_count"]
+                    ytm_data["diff_version_tracks_count"] = match_counts["different_version_count"]
+                    ytm_data["suspicious_artist_tracks_count"] = match_counts["suspicious_artist_count"]
+                    ytm_data["missing_for_album_count"] = match_counts.get("missing_for_album_count", 0)
+                    ytm_data["matched_album_name"] = match_counts.get("matched_album_name")
+                    ytm_data["total_matched_tracks_count"] = match_counts["total_matched"]
                 return ytm_data
         except Exception as e:
-            print(f"Erreur InnerTube browse preview ({browse_id}): {e}")
+            logger.debug(f"Erreur InnerTube browse preview ({browse_id}): {e}")
 
     # 2. Fallback via yt-dlp pour les autres URLs (YouTube standard, etc.)
+    target_url = clean_url
+    if not target_url.startswith("http"):
+        if target_url.startswith("MPREb_"):
+            target_url = f"https://music.youtube.com/browse/{target_url}"
+        else:
+            lid = target_url[2:] if target_url.startswith("VL") else target_url
+            target_url = f"https://music.youtube.com/playlist?list={lid}"
+
     cmd = [
         YT_DLP_PATH,
         "--flat-playlist",
@@ -285,7 +310,7 @@ async def preview_album_endpoint(url: str = Query(..., min_length=1)):
         "--no-warnings",
         "--ignore-errors",
         "--yes-playlist",
-        clean_url
+        target_url
     ]
 
     try:
@@ -302,6 +327,8 @@ async def preview_album_endpoint(url: str = Query(..., min_length=1)):
         data = json.loads(stdout.decode("utf-8", errors="ignore"))
         album_title = data.get("title") or "Album / Playlist"
         album_artist = clean_artist_name(data.get("uploader") or data.get("channel") or "Artiste inconnu")
+        thumbs = data.get("thumbnails") or []
+        album_thumb = thumbs[-1].get("url") if thumbs else (data.get("thumbnail") or "")
 
         entries = data.get("entries") or []
         if not entries and data.get("id"):
@@ -317,6 +344,7 @@ async def preview_album_endpoint(url: str = Query(..., min_length=1)):
                     "title": f"Piste {idx:02d} (Indisponible)",
                     "artist": album_artist,
                     "duration": None,
+                    "duration_sec": None,
                     "is_available": False,
                     "video_id": None
                 })
@@ -348,8 +376,9 @@ async def preview_album_endpoint(url: str = Query(..., min_length=1)):
                 "track_number": idx,
                 "title": track_title or f"Piste {idx:02d}",
                 "artist": track_artist,
-                "album": entry.get("album"),
+                "album": entry.get("album") or album_title,
                 "duration": dur_str,
+                "duration_sec": float(duration_sec) if isinstance(duration_sec, (int, float)) else None,
                 "is_available": is_available,
                 "video_id": track_id if is_available else None
             })
@@ -357,31 +386,44 @@ async def preview_album_endpoint(url: str = Query(..., min_length=1)):
         total_tracks = len(tracks)
         missing_count = total_tracks - available_count
 
-        match_counts = smart_matcher.enrich_preview_tracks(
-            tracks,
-            album_artist=album_artist,
-            album_title=album_title
-        )
-
-        return {
+        result_payload = {
             "success": True,
             "title": album_title,
             "artist": album_artist,
+            "thumbnail": album_thumb,
             "total_tracks": total_tracks,
             "available_tracks": available_count,
             "missing_count": missing_count,
-            "owned_tracks_count": match_counts["owned_count"],
-            "diff_duration_tracks_count": match_counts["different_duration_count"],
-            "diff_version_tracks_count": match_counts["different_version_count"],
-            "suspicious_artist_tracks_count": match_counts["suspicious_artist_count"],
-            "missing_for_album_count": match_counts.get("missing_for_album_count", 0),
-            "matched_album_name": match_counts.get("matched_album_name"),
-            "total_matched_tracks_count": match_counts["total_matched"],
             "is_complete": missing_count == 0,
             "tracks": tracks
         }
+        if enrich_owned:
+            match_counts = smart_matcher.enrich_preview_tracks(
+                tracks,
+                album_artist=album_artist,
+                album_title=album_title
+            )
+            result_payload["owned_tracks_count"] = match_counts["owned_count"]
+            result_payload["diff_duration_tracks_count"] = match_counts["different_duration_count"]
+            result_payload["diff_version_tracks_count"] = match_counts["different_version_count"]
+            result_payload["suspicious_artist_tracks_count"] = match_counts["suspicious_artist_count"]
+            result_payload["missing_for_album_count"] = match_counts.get("missing_for_album_count", 0)
+            result_payload["matched_album_name"] = match_counts.get("matched_album_name")
+            result_payload["total_matched_tracks_count"] = match_counts["total_matched"]
+        return result_payload
     except Exception as e:
         return {"success": False, "message": str(e)}
+
+
+@router.get("/api/album/preview")
+async def preview_album_endpoint(url: str = Query(..., min_length=1)):
+    """
+    Inspecte un album ou une playlist pour :
+    1. Obtenir la liste exacte des pistes officielles
+    2. Détecter si certaines pistes sont grisées, supprimées ou indisponibles
+    3. Préparer les IDs pour la pré-écoute
+    """
+    return await preview_online_album(url_or_id=url, enrich_owned=True)
 
 
 @router.get("/api/queue")

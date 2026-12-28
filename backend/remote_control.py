@@ -15,11 +15,12 @@ Architecture de sécurité :
 from __future__ import annotations
 
 import asyncio
-from collections import deque
+from collections import OrderedDict, deque
 import ctypes
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import mimetypes
 import os
@@ -92,6 +93,13 @@ DOWNLOAD_FFMPEG_TIMEOUT = 180.0
 GUEST_EXPORT_MAX_DISK_BYTES = 1024 * 1024 * 1024  # 1 Go global sur temp_guest_exports/
 GUEST_EXPORT_MAX_ACTIVE_PER_SESSION = 1
 GUEST_EXPORT_MAX_ACTIVE_GLOBAL = 2
+ONLINE_CACHE_MAX_ENTRIES = 64
+ONLINE_CACHE_TTL_SECONDS = 300.0
+REMOTE_COVER_CACHE_MAX_ENTRIES = 16
+REMOTE_COVER_CACHE_TTL_SECONDS = 300.0
+REMOTE_COVER_MAX_BYTES = 5 * 1024 * 1024  # 5 Mo max pour vignette en ligne proxifiée
+REMOTE_COVER_ALLOWED_DOMAINS = ("ytimg.com", "googleusercontent.com", "ggpht.com")
+_SAFE_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,32}$")
 REMOTE_SESSION_COOKIE_NAME = "ss_remote_sid"
 _SAFE_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _GUEST_EXPORT_AUDIO_EXTS = frozenset({
@@ -117,6 +125,79 @@ _AUDIO_MIME_MAP: Dict[str, str] = {
     ".aif": "audio/aiff",
     ".zip": "application/zip",
 }
+
+
+def _validate_remote_cover_url(raw_url: Any) -> Optional[str]:
+    """
+    Valide strictement une URL de jaquette en ligne avant proxy /api/remote/cover :
+    - HTTPS uniquement, sans identifiants, hôte public (protection SSRF)
+    - Liste blanche stricte de domaines de vignettes YouTube / Google (ytimg.com, googleusercontent.com, ggpht.com)
+    """
+    if not raw_url or not isinstance(raw_url, str):
+        return None
+    clean = raw_url.strip()
+    if len(clean) > 1000:
+        return None
+    try:
+        parsed = urllib.parse.urlparse(clean)
+    except Exception:
+        return None
+    if parsed.scheme != "https" or not parsed.hostname:
+        return None
+    if parsed.username or parsed.password:
+        return None
+    host = parsed.hostname.strip().lower().rstrip(".")
+    if not host or host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
+        return None
+    try:
+        ipaddress.ip_address(host)
+        return None  # Jamais d'IP littérale
+    except ValueError:
+        pass
+    if not any(host == dom or host.endswith("." + dom) for dom in REMOTE_COVER_ALLOWED_DOMAINS):
+        return None
+    return clean
+
+
+def _parse_duration_to_sec(raw_val: Any) -> float:
+    if isinstance(raw_val, (int, float)) and raw_val >= 0:
+        return float(raw_val)
+    if isinstance(raw_val, str):
+        s = raw_val.strip()
+        if not s:
+            return 0.0
+        parts = s.split(":")
+        if all(p.isdigit() for p in parts):
+            if len(parts) == 2:
+                return float(int(parts[0]) * 60 + int(parts[1]))
+            if len(parts) == 3:
+                return float(int(parts[0]) * 3600 + int(parts[1]) * 60 + int(parts[2]))
+    return 0.0
+
+
+def _build_safe_youtube_url(raw_url: Any = "", video_id: Any = "", browse_id: Any = "") -> Optional[str]:
+    """Valide ou reconstruit une URL YouTube / YouTube Music sûre (jamais d'hôte tiers arbitraire)."""
+    vid = str(video_id or "").strip()
+    bid = str(browse_id or "").strip()
+    u = str(raw_url or "").strip()
+    if u:
+        try:
+            parsed = urllib.parse.urlparse(u)
+            host = (parsed.hostname or "").strip().lower()
+            if parsed.scheme in ("https", "http") and (
+                host == "youtube.com" or host.endswith(".youtube.com") or host == "youtu.be"
+            ):
+                return u
+        except Exception:
+            pass
+    if bid and re.fullmatch(r"[A-Za-z0-9_-]{6,80}", bid):
+        if bid.startswith("MPREb_"):
+            return f"https://music.youtube.com/browse/{bid}"
+        lid = bid[2:] if bid.startswith("VL") else bid
+        return f"https://music.youtube.com/playlist?list={lid}"
+    if vid and _SAFE_VIDEO_ID_RE.fullmatch(vid):
+        return f"https://music.youtube.com/watch?v={vid}"
+    return None
 
 
 def _is_guest_export_file_allowed(
@@ -463,6 +544,8 @@ class RemoteControlService:
         guest_session_ttl: float = GUEST_SESSION_TTL_SECONDS,
         ffmpeg_path_override: Any = ...,
         guest_exports_dir: Optional[Path | str] = None,
+        temp_download_dir: Optional[Path | str] = None,
+        download_manager_override: Any = None,
     ):
         self._lock = threading.RLock()
         self._port = int(port) if (1024 <= int(port) <= 65535) else DEFAULT_REMOTE_PORT
@@ -484,7 +567,17 @@ class RemoteControlService:
         self._guest_session_ttl = max(0.05, float(guest_session_ttl))
         self._ffmpeg_path_override = ffmpeg_path_override
         self._guest_exports_dir_override: Optional[Path] = Path(guest_exports_dir).resolve() if guest_exports_dir is not None else None
+        self._temp_download_dir_override: Optional[Path] = Path(temp_download_dir).resolve() if temp_download_dir is not None else None
+        self._download_manager_override: Any = download_manager_override
         self._cookie_secret: bytes = secrets.token_bytes(32)
+
+        # Cache mémoire borné pour la recherche & aperçus d'albums en ligne (max 64 entrées, TTL 5 min)
+        self._online_cache: "OrderedDict[str, Tuple[float, Any]]" = OrderedDict()
+        # Cache mémoire borné pour le proxy de jaquettes en ligne (/api/remote/cover)
+        self._remote_cover_cache: "OrderedDict[str, Tuple[float, bytes, str]]" = OrderedDict()
+        self._current_cover_remote_url: Optional[str] = None
+        # Map RAM opaque sas_id -> Path (confinée strictement dans temp_download_dir, jamais de chemin Windows exposé)
+        self._sas_id_map: Dict[str, Path] = {}
 
         # Moteur de téléchargement LAN (tâches de préparation & tickets jetables à usage unique)
         self._download_jobs: Dict[str, Dict[str, Any]] = {}
@@ -1658,6 +1751,7 @@ class RemoteControlService:
             str(payload.get("cover_path") or "").strip(),
             str(payload.get("track_path") or "").strip(),
         )
+        raw_remote_cov = _validate_remote_cover_url(payload.get("cover_remote_url"))
         with self._lock:
             same_cov_key = (cov_key == self._last_cover_lookup_key)
             cached_cover = self._current_cover_path
@@ -1737,9 +1831,11 @@ class RemoteControlService:
                 guests_changed = len(self._jukebox_queue) != before_len
 
             prev_cover = self._current_cover_path
+            prev_remote_cov = self._current_cover_remote_url
             self._current_cover_path = cover_file
+            self._current_cover_remote_url = None if cover_file is not None else raw_remote_cov
             cover_ver = int(self._state.get("coverVersion", 0))
-            if cover_file != prev_cover:
+            if cover_file != prev_cover or self._current_cover_remote_url != prev_remote_cov:
                 cover_ver += 1
 
             self._state = {
@@ -1756,7 +1852,7 @@ class RemoteControlService:
                 "radios": safe_radios,
                 "ambientActive": bool(payload.get("ambientActive", False)),
                 "partyLocked": bool(payload.get("partyLocked", False)),
-                "hasCover": cover_file is not None,
+                "hasCover": (cover_file is not None) or (self._current_cover_remote_url is not None),
                 "coverVersion": cover_ver,
                 "lang": "en" if str(payload.get("lang") or "").lower() == "en" else "fr",
                 "jukeboxOnly": bool(self._guest_jukebox_only),
@@ -2659,6 +2755,7 @@ class RemoteControlService:
         payload: Optional[Dict[str, Any]] = None,
         track_id: Any = None,
         resolved_track: Optional[Dict[str, Any]] = None,
+        owner_token: str = "",
     ) -> Dict[str, Any]:
         """
         Crée une demande Admin normalisée en RAM (TTL 10 min par défaut) :
@@ -2740,6 +2837,7 @@ class RemoteControlService:
                 "status": "pending",
                 "payload": safe_payload,
                 "_resolved_track": resolved_track,
+                "_owner_token": str(owner_token or ""),
             }
             self._pending_requests[request_id] = req_record
 
@@ -2784,6 +2882,7 @@ class RemoteControlService:
         track_count: int = 1,
         duration_sec: float = 0.0,
         payload: Optional[Dict[str, Any]] = None,
+        owner_token: str = "",
     ) -> Dict[str, Any]:
         """Crée une demande d'approbation Admin pour un téléchargement invité « à emporter » (local ou en ligne)."""
         role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
@@ -2871,6 +2970,7 @@ class RemoteControlService:
             format_name=clean_fmt,
             payload=req_payload,
             track_id=resolved_tid,
+            owner_token=owner_token,
         )
 
     def create_play_now_request(
@@ -3214,6 +3314,10 @@ class RemoteControlService:
             title = str(req.get("title") or "")
             artist = str(req.get("artist") or "")
             album = str(req.get("album") or "")
+            req_target_type = str(req.get("target_type") or "track")
+            req_format = str(req.get("format") or "original")
+            req_cover_url = str(req.get("cover_url") or "")
+            req_owner_token = str(req.get("_owner_token") or "")
             req_payload_copy = dict(req.get("payload") or {})
 
             approved_grant: Optional[Dict[str, Any]] = None
@@ -3276,14 +3380,17 @@ class RemoteControlService:
                         enforce_guest_rules=False,
                     )
             elif req_source == "online":
+                is_alb_req = (req_target_type == "album") and isinstance(req_payload_copy.get("tracks"), list) and len(req_payload_copy.get("tracks")) > 0
                 if clean_dec == "accept":
+                    cmd_name = "play-online-album" if is_alb_req else "play-online-track"
                     dispatch_remote_command(
-                        "play-online-track",
+                        cmd_name,
                         {
                             **req_payload_copy,
                             "title": title,
                             "artist": artist,
                             "album": album,
+                            "cover_url": req_cover_url,
                             "is_online": True,
                             "requested_by": guest_nick,
                             "requested_by_session_id": guest_sid,
@@ -3292,13 +3399,15 @@ class RemoteControlService:
                         role="owner",
                     )
                 elif clean_dec == "queue":
+                    cmd_name = "queue-online-album" if is_alb_req else "queue-online-track"
                     dispatch_remote_command(
-                        "queue-online-track",
+                        cmd_name,
                         {
                             **req_payload_copy,
                             "title": title,
                             "artist": artist,
                             "album": album,
+                            "cover_url": req_cover_url,
                             "is_online": True,
                             "requested_by": guest_nick,
                             "requested_by_session_id": guest_sid,
@@ -3306,6 +3415,34 @@ class RemoteControlService:
                         },
                         role="owner",
                     )
+
+        auto_started_job: Optional[Dict[str, Any]] = None
+        if (
+            req_kind == "guest_download"
+            and req_source == "online"
+            and clean_dec == "accept"
+            and approved_grant is not None
+            and req_payload_copy.get("auto_start_on_accept")
+            and req_payload_copy.get("url")
+        ):
+            live_guest_sess = self.get_token_session(req_owner_token) if req_owner_token else None
+            if live_guest_sess is not None:
+                start_res = self.start_online_guest_export_job(
+                    session=live_guest_sess,
+                    owner_token=req_owner_token,
+                    url=str(req_payload_copy.get("url") or ""),
+                    target_type=req_target_type,
+                    format_name=req_format,
+                    title=title,
+                    artist=artist,
+                    album=album,
+                    origin_album=str(req_payload_copy.get("origin_album") or album or ""),
+                    thumbnail_url=str(req_payload_copy.get("thumbnail_url") or req_cover_url or ""),
+                    custom_year=str(req_payload_copy.get("year") or ""),
+                    approved_request_id=req["request_id"],
+                )
+                if start_res.get("ok"):
+                    auto_started_job = start_res
 
         res_payload: Dict[str, Any] = {
             "request_id": req["request_id"],
@@ -3317,8 +3454,8 @@ class RemoteControlService:
             "title": title,
             "artist": artist,
             "album": album,
-            "target_type": str(req.get("target_type") or "track"),
-            "format": str(req.get("format") or "original"),
+            "target_type": req_target_type,
+            "format": req_format,
             "guest_name": guest_nick,
             "nickname": guest_nick,
             "guest_session_id": guest_sid,
@@ -3326,6 +3463,9 @@ class RemoteControlService:
         }
         if approved_grant is not None:
             res_payload["approved_download_ready"] = True
+        if auto_started_job is not None:
+            res_payload["job_id"] = auto_started_job["job_id"]
+            res_payload["status_url"] = f"/api/library/download/status/{auto_started_job['job_id']}"
 
         self._broadcast_request_resolved(res_payload, notify_guest=True)
         self._notify_guests_updated()
@@ -4541,7 +4681,7 @@ class RemoteControlService:
                         cur["status"] = "error"
                         cur["error"] = str(res_info.get("error") or "Échec du téléchargement en ligne.")
 
-        dm = download_mgr
+        dm = download_mgr if download_mgr is not None else self._download_manager_override
         if dm is None:
             from backend.downloader import download_manager as _default_dm
             dm = _default_dm
@@ -4805,6 +4945,979 @@ class RemoteControlService:
             detail=dl_act_detail,
         )
         return out_info
+
+    # ------------------------------------------------------------------
+    # Onglet « En ligne » LAN : Cache mémoire, Recherche, Écoute, Proxy cover & Sas Propriétaire
+    # ------------------------------------------------------------------
+
+    def _get_temp_download_dir(self) -> Path:
+        if self._temp_download_dir_override is not None:
+            return self._temp_download_dir_override
+        return Path(config.temp_download_dir).resolve()
+
+    def _online_cache_get(self, key: str) -> Any:
+        now = time.monotonic()
+        with self._lock:
+            entry = self._online_cache.get(key)
+            if entry is None:
+                return None
+            exp_m, val = entry
+            if now >= exp_m:
+                self._online_cache.pop(key, None)
+                return None
+            self._online_cache.move_to_end(key)
+            return val
+
+    def _online_cache_set(self, key: str, value: Any) -> None:
+        exp_m = time.monotonic() + ONLINE_CACHE_TTL_SECONDS
+        with self._lock:
+            self._online_cache[key] = (exp_m, value)
+            self._online_cache.move_to_end(key)
+            while len(self._online_cache) > ONLINE_CACHE_MAX_ENTRIES:
+                self._online_cache.popitem(last=False)
+
+    async def fetch_proxied_remote_cover(self, raw_url: Optional[str]) -> Optional[Tuple[bytes, str]]:
+        """
+        Proxifie une jaquette en ligne validée (HTTPS + whitelist ytimg/googleusercontent/ggpht + 5 Mo max)
+        avec cache mémoire borné (16 images, 5 min) pour /api/remote/cover.
+        """
+        clean_url = _validate_remote_cover_url(raw_url)
+        if not clean_url:
+            return None
+        now = time.monotonic()
+        with self._lock:
+            cached = self._remote_cover_cache.get(clean_url)
+            if cached is not None:
+                exp_m, data_b, mime_s = cached
+                if now < exp_m:
+                    self._remote_cover_cache.move_to_end(clean_url)
+                    return data_b, mime_s
+                self._remote_cover_cache.pop(clean_url, None)
+
+        try:
+            from backend.ytm_client import get_ytm_http_client
+            client = get_ytm_http_client()
+            resp = await client.get(clean_url, follow_redirects=False, timeout=8.0)
+            if resp.status_code != 200:
+                return None
+            ctype = str(resp.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+            if not ctype.startswith("image/"):
+                return None
+            raw_bytes = resp.content
+            if not raw_bytes or len(raw_bytes) > REMOTE_COVER_MAX_BYTES:
+                return None
+        except Exception:
+            return None
+
+        with self._lock:
+            self._remote_cover_cache[clean_url] = (now + REMOTE_COVER_CACHE_TTL_SECONDS, raw_bytes, ctype)
+            self._remote_cover_cache.move_to_end(clean_url)
+            while len(self._remote_cover_cache) > REMOTE_COVER_CACHE_MAX_ENTRIES:
+                self._remote_cover_cache.popitem(last=False)
+        return raw_bytes, ctype
+
+    def _check_online_guest_access(
+        self,
+        session: Dict[str, Any],
+        require_queue: bool = False,
+        reject_video: bool = False,
+        is_video_req: bool = False,
+    ) -> Optional[Dict[str, Any]]:
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        if role == "owner":
+            return None
+        with self._lock:
+            party_locked = bool(self._state.get("partyLocked"))
+            perms = self._resolve_guest_permissions_unlocked(session)
+        if party_locked:
+            return {
+                "ok": False,
+                "status_code": 423,
+                "party_locked": True,
+                "error": "party_locked",
+                "detail": "Mode Soirée actif sur le PC : accès en ligne verrouillé.",
+            }
+        if not perms.get("online", True):
+            return {
+                "ok": False,
+                "status_code": 403,
+                "error": "permission_denied",
+                "permission": "online",
+                "detail": "Permission 'online' désactivée par l'hôte.",
+            }
+        if require_queue and not perms.get("queue", False):
+            return {
+                "ok": False,
+                "status_code": 403,
+                "error": "permission_denied",
+                "permission": "queue",
+                "detail": "Permission 'queue' désactivée par l'hôte.",
+            }
+        if reject_video and is_video_req:
+            return {
+                "ok": False,
+                "status_code": 403,
+                "error": "video_not_allowed",
+                "detail": "Les clips vidéo en ligne sont réservés au propriétaire.",
+            }
+        return None
+
+    @staticmethod
+    def _is_online_video_item(item: Dict[str, Any]) -> bool:
+        t = str(item.get("type") or "").strip().lower()
+        return t == "video" or bool(item.get("is_video")) or bool(item.get("is_concert"))
+
+    async def online_search(
+        self,
+        query: str,
+        type_filter: str = "all",
+        continuation: str = "",
+        session: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Recherche en ligne silencieuse (cache 5 min / 64 entrées + filtrage strict par rôle)."""
+        sess = session or {}
+        role = "owner" if str(sess.get("role") or "").lower() == "owner" else "guest"
+        raw_type = str(type_filter or "all").strip().lower()
+        type_map = {
+            "all": "all",
+            "albums": "album",
+            "album": "album",
+            "songs": "track",
+            "song": "track",
+            "tracks": "track",
+            "track": "track",
+            "videos": "video",
+            "video": "video",
+        }
+        if raw_type not in type_map:
+            return {"ok": False, "status_code": 400, "error": "invalid_type", "detail": "Filtre attendu : all, albums, songs ou videos."}
+        mapped_filter = type_map[raw_type]
+
+        denied = self._check_online_guest_access(
+            sess,
+            reject_video=True,
+            is_video_req=(mapped_filter == "video"),
+        )
+        if denied is not None:
+            return denied
+
+        clean_q = str(query or "").strip()
+        clean_cont = str(continuation or "").strip()
+        if not clean_q and not clean_cont:
+            return {"ok": True, "status_code": 200, "results": [], "continuation": None, "type": raw_type, "cached": False}
+
+        cache_key = f"search:{role}:{mapped_filter}:{clean_q.lower()}:{clean_cont}"
+        cached = self._online_cache_get(cache_key)
+        if cached is not None:
+            return {"ok": True, "status_code": 200, **cached, "cached": True}
+
+        from backend.routers.search_download_router import search_online_catalog
+        raw_res = await search_online_catalog(query=clean_q, filter_type=mapped_filter, continuation=clean_cont or None)
+        raw_items = raw_res.get("results") if isinstance(raw_res, dict) else []
+        if not isinstance(raw_items, list):
+            raw_items = []
+
+        sanitized: List[Dict[str, Any]] = []
+        for it in raw_items:
+            if not isinstance(it, dict):
+                continue
+            is_vid = self._is_online_video_item(it)
+            if role != "owner" and is_vid:
+                continue
+            item_id = str(it.get("id") or it.get("video_id") or it.get("browse_id") or "").strip()
+            browse_id = str(it.get("browse_id") or (item_id if item_id.startswith(("MPREb_", "VL", "OLAK", "PL")) else "")).strip()
+            video_id = str(it.get("video_id") or (item_id if not browse_id else "")).strip()
+            cov = _validate_remote_cover_url(it.get("thumbnail") or it.get("cover_url")) or ""
+            dur_raw = it.get("duration_sec") if it.get("duration_sec") is not None else it.get("duration")
+            sanitized.append({
+                "id": item_id,
+                "video_id": video_id or None,
+                "browse_id": browse_id or None,
+                "title": str(it.get("title") or "")[:180],
+                "artist": str(it.get("artist") or "")[:160],
+                "album": str(it.get("album") or "")[:160],
+                "year": str(it.get("year") or "")[:16],
+                "type": str(it.get("type") or "track").lower(),
+                "duration": it.get("duration"),
+                "duration_sec": _parse_duration_to_sec(dur_raw),
+                "cover_url": cov,
+                "url": str(it.get("url") or ""),
+                "is_video": is_vid,
+            })
+
+        payload_out = {
+            "results": sanitized,
+            "continuation": raw_res.get("continuation") if isinstance(raw_res, dict) else None,
+            "type": raw_type,
+        }
+        if isinstance(raw_res, dict) and raw_res.get("error"):
+            payload_out["error"] = str(raw_res["error"])
+        else:
+            self._online_cache_set(cache_key, payload_out)
+        return {"ok": True, "status_code": 200, **payload_out, "cached": False}
+
+    async def online_album_preview(
+        self,
+        album_ref: str,
+        session: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Aperçu d'un album en ligne (cache 5 min / 64 entrées, pistes normalisées)."""
+        sess = session or {}
+        denied = self._check_online_guest_access(sess)
+        if denied is not None:
+            return denied
+
+        clean_ref = str(album_ref or "").strip()
+        if not clean_ref:
+            return {"ok": False, "status_code": 400, "error": "missing_album_id", "detail": "Identifiant ou URL d'album manquant."}
+
+        safe_url = _build_safe_youtube_url(raw_url=clean_ref if clean_ref.startswith("http") else "", browse_id="" if clean_ref.startswith("http") else clean_ref)
+        if not safe_url:
+            return {"ok": False, "status_code": 400, "error": "invalid_album_id", "detail": "Identifiant ou URL YouTube Music invalide."}
+
+        cache_key = f"album:{clean_ref}"
+        cached = self._online_cache_get(cache_key)
+        if cached is not None:
+            return {"ok": True, "status_code": 200, **cached, "cached": True}
+
+        from backend.routers.search_download_router import preview_online_album
+        data = await preview_online_album(safe_url, enrich_owned=False)
+        if not isinstance(data, dict) or not data.get("tracks"):
+            return {
+                "ok": False,
+                "status_code": 404,
+                "error": "album_not_found",
+                "detail": str((data or {}).get("message") or "Album en ligne introuvable."),
+            }
+
+        alb_title = str(data.get("title") or "")[:180]
+        alb_artist = str(data.get("artist") or "")[:160]
+        alb_year = str(data.get("year") or "")[:16]
+        alb_cov = _validate_remote_cover_url(data.get("thumbnail") or data.get("cover_url")) or ""
+
+        norm_tracks: List[Dict[str, Any]] = []
+        for idx, tr in enumerate(data.get("tracks") or [], start=1):
+            if not isinstance(tr, dict):
+                continue
+            vid = str(tr.get("video_id") or "").strip()
+            is_avail = bool(tr.get("is_available", bool(vid))) and bool(vid)
+            t_cov = _validate_remote_cover_url(tr.get("thumbnail") or tr.get("cover_url")) or alb_cov or (
+                f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else ""
+            )
+            dur_sec = _parse_duration_to_sec(tr.get("duration_sec") if tr.get("duration_sec") is not None else tr.get("duration"))
+            norm_tracks.append({
+                "track_number": int(tr.get("track_number") or idx),
+                "video_id": vid or None,
+                "title": str(tr.get("title") or f"Track {idx:02d}")[:180],
+                "artist": str(tr.get("artist") or alb_artist)[:160],
+                "album": str(tr.get("album") or alb_title)[:160],
+                "duration": tr.get("duration"),
+                "duration_sec": dur_sec,
+                "cover_url": t_cov,
+                "is_available": is_avail,
+            })
+
+        out_payload = {
+            "id": clean_ref,
+            "browse_id": clean_ref if not clean_ref.startswith("http") else None,
+            "url": safe_url,
+            "title": alb_title,
+            "artist": alb_artist,
+            "year": alb_year,
+            "cover_url": alb_cov,
+            "total_tracks": len(norm_tracks),
+            "available_tracks": sum(1 for t in norm_tracks if t["is_available"]),
+            "tracks": norm_tracks,
+        }
+        self._online_cache_set(cache_key, out_payload)
+        return {"ok": True, "status_code": 200, **out_payload, "cached": False}
+
+    def _normalize_online_tracks_from_body(self, body: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+        """Extrait et valide (target_type, tracks[]) depuis un corps JSON /api/online/queue ou /play-now."""
+        target_type = "album" if str(body.get("target_type") or "").strip().lower() == "album" else "track"
+        alb_title = str(body.get("album") or body.get("title") or "")[:180]
+        alb_artist = str(body.get("artist") or "")[:160]
+        alb_cov = _validate_remote_cover_url(body.get("cover_url") or body.get("thumbnail")) or ""
+
+        raw_tracks = body.get("tracks")
+        norm: List[Dict[str, Any]] = []
+        if isinstance(raw_tracks, list) and raw_tracks:
+            target_type = "album"
+            for idx, tr in enumerate(raw_tracks[:80], start=1):
+                if not isinstance(tr, dict):
+                    continue
+                vid = str(tr.get("video_id") or tr.get("id") or "").strip()
+                if not vid or not _SAFE_VIDEO_ID_RE.fullmatch(vid):
+                    continue
+                t_cov = _validate_remote_cover_url(tr.get("cover_url") or tr.get("thumbnail")) or alb_cov or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                norm.append({
+                    "video_id": vid,
+                    "title": str(tr.get("title") or f"Track {idx:02d}")[:180],
+                    "artist": str(tr.get("artist") or alb_artist)[:160],
+                    "album": str(tr.get("album") or alb_title)[:160],
+                    "duration_sec": _parse_duration_to_sec(tr.get("duration_sec") if tr.get("duration_sec") is not None else tr.get("duration")),
+                    "track_number": int(tr.get("track_number") or idx),
+                    "cover_url": t_cov,
+                })
+        else:
+            vid = str(body.get("video_id") or body.get("id") or "").strip()
+            if vid and _SAFE_VIDEO_ID_RE.fullmatch(vid):
+                t_cov = alb_cov or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+                norm.append({
+                    "video_id": vid,
+                    "title": str(body.get("title") or "Track")[:180],
+                    "artist": alb_artist,
+                    "album": str(body.get("album") or "")[:160],
+                    "duration_sec": _parse_duration_to_sec(body.get("duration_sec") if body.get("duration_sec") is not None else body.get("duration")),
+                    "track_number": body.get("track_number"),
+                    "cover_url": t_cov,
+                })
+        return target_type, norm
+
+    def online_queue(self, body: Dict[str, Any], session: Dict[str, Any]) -> Dict[str, Any]:
+        """Ajoute une piste ou un album en ligne à la file PC (silencieux, sans ouvrir l'Atelier)."""
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        is_vid_req = self._is_online_video_item(body)
+        denied = self._check_online_guest_access(session, require_queue=True, reject_video=True, is_video_req=is_vid_req)
+        if denied is not None:
+            return denied
+
+        target_type, tracks = self._normalize_online_tracks_from_body(body)
+        if not tracks:
+            return {"ok": False, "status_code": 400, "error": "invalid_video_id", "detail": "Identifiant de piste en ligne invalide."}
+
+        raw_nick = str(session.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
+        default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
+        nick = raw_nick or (default_owner_lbl if role == "owner" else "Invité")
+        sid = str(session.get("session_id") or "")
+        req_id = secrets.token_hex(8)
+        now_m = time.monotonic()
+
+        with self._lock:
+            if role != "owner":
+                guest_queued = sum(1 for it in self._jukebox_queue if str(it.get("requested_by_session_id") or "") == sid)
+                if guest_queued >= self._guest_max_queue:
+                    return {
+                        "ok": False,
+                        "status_code": 429,
+                        "error": "guest_queue_limit",
+                        "max": self._guest_max_queue,
+                        "detail": f"Quota atteint (max {self._guest_max_queue} titres en attente par invité).",
+                    }
+                first_yt_id = f"yt:{tracks[0]['video_id']}"
+                if any(str(it.get("track_id") or "") == first_yt_id for it in self._jukebox_queue):
+                    return {
+                        "ok": False,
+                        "status_code": 409,
+                        "error": "duplicate_track",
+                        "detail": "Ce titre est déjà dans la file d'attente.",
+                    }
+            self._jukebox_queue.append({
+                "request_id": req_id,
+                "track_id": f"yt:{tracks[0]['video_id']}",
+                "title": tracks[0]["title"],
+                "artist": tracks[0]["artist"],
+                "requested_by": nick,
+                "requested_by_session_id": sid,
+                "requested_by_role": role,
+                "_added_mono": now_m,
+            })
+
+        if target_type == "album" and len(tracks) > 1:
+            dispatch_remote_command(
+                "queue-online-album",
+                {
+                    "request_id": req_id,
+                    "title": str(body.get("title") or body.get("album") or tracks[0]["album"] or "Album")[:180],
+                    "album": str(body.get("album") or body.get("title") or tracks[0]["album"] or "")[:180],
+                    "artist": str(body.get("artist") or tracks[0]["artist"] or "")[:160],
+                    "cover_url": _validate_remote_cover_url(body.get("cover_url") or body.get("thumbnail")) or tracks[0]["cover_url"],
+                    "tracks": tracks,
+                    "is_online": True,
+                    "requested_by": nick,
+                    "requested_by_session_id": sid,
+                    "requested_by_role": role,
+                },
+                role=role,
+            )
+            act_title = str(body.get("title") or body.get("album") or tracks[0]["title"])
+        else:
+            tr0 = tracks[0]
+            dispatch_remote_command(
+                "queue-online-track",
+                {
+                    **tr0,
+                    "request_id": req_id,
+                    "is_online": True,
+                    "requested_by": nick,
+                    "requested_by_session_id": sid,
+                    "requested_by_role": role,
+                },
+                role=role,
+            )
+            act_title = tr0["title"]
+
+        self._emit_remote_activity(
+            actor_name=raw_nick,
+            actor_role=role,
+            session_id=sid,
+            category="queue",
+            action="queue_track",
+            detail={"title": act_title, "artist": tracks[0]["artist"], "source": "online"},
+        )
+        self._notify_guests_updated()
+        return {"ok": True, "status_code": 200, "request_id": req_id, "target_type": target_type, "queued_count": len(tracks)}
+
+    def online_play_now(self, body: Dict[str, Any], session: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Lecture instantanée d'une piste ou d'un album en ligne :
+        - Owner OU invité avec online=True & skip_seek=True -> exécution directe (play-online-track/album).
+        - Invité avec online=True, queue=True & skip_seek=False -> PendingRequest(kind='play_now', source='online').
+        """
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        is_vid_req = self._is_online_video_item(body)
+        denied = self._check_online_guest_access(session, reject_video=True, is_video_req=is_vid_req)
+        if denied is not None:
+            return denied
+
+        target_type, tracks = self._normalize_online_tracks_from_body(body)
+        if not tracks:
+            return {"ok": False, "status_code": 400, "error": "invalid_video_id", "detail": "Identifiant de piste en ligne invalide."}
+
+        guest_can_direct = False
+        if role != "owner":
+            with self._lock:
+                perms = self._resolve_guest_permissions_unlocked(session)
+            guest_can_direct = bool(perms.get("skip_seek", False))
+            if not guest_can_direct and not perms.get("queue", False):
+                return {
+                    "ok": False,
+                    "status_code": 403,
+                    "error": "permission_denied",
+                    "permission": "queue",
+                    "detail": "Permission 'queue' désactivée par l'hôte.",
+                }
+
+        raw_nick = str(session.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
+        default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
+        nick = raw_nick or (default_owner_lbl if role == "owner" else "Invité")
+        sid = str(session.get("session_id") or "")
+        alb_title = str(body.get("album") or body.get("title") or tracks[0]["album"] or "")[:180]
+        alb_artist = str(body.get("artist") or tracks[0]["artist"] or "")[:160]
+        alb_cov = _validate_remote_cover_url(body.get("cover_url") or body.get("thumbnail")) or tracks[0]["cover_url"]
+
+        if role == "owner" or guest_can_direct:
+            if target_type == "album" and len(tracks) > 1:
+                dispatch_remote_command(
+                    "play-online-album",
+                    {
+                        "title": str(body.get("title") or alb_title or "Album")[:180],
+                        "album": alb_title,
+                        "artist": alb_artist,
+                        "cover_url": alb_cov,
+                        "tracks": tracks,
+                        "is_online": True,
+                        "requested_by": nick,
+                        "requested_by_session_id": sid,
+                        "requested_by_role": role,
+                    },
+                    role=role,
+                )
+                act_title = str(body.get("title") or alb_title or tracks[0]["title"])
+            else:
+                tr0 = tracks[0]
+                dispatch_remote_command(
+                    "play-online-track",
+                    {
+                        **tr0,
+                        "is_online": True,
+                        "requested_by": nick,
+                        "requested_by_session_id": sid,
+                        "requested_by_role": role,
+                    },
+                    role=role,
+                )
+                act_title = tr0["title"]
+
+            self._emit_remote_activity(
+                actor_name=raw_nick,
+                actor_role=role,
+                session_id=sid,
+                category="queue",
+                action="play_track",
+                detail={"title": act_title, "artist": alb_artist, "source": "online"},
+            )
+            return {
+                "ok": True,
+                "status_code": 200,
+                "status": "accepted",
+                "immediate": True,
+                "target_type": target_type,
+                "title": act_title,
+            }
+
+        total_dur = sum(float(t.get("duration_sec") or 0.0) for t in tracks)
+        req_payload: Dict[str, Any] = (
+            {"tracks": tracks, "album": alb_title, "artist": alb_artist, "cover_url": alb_cov}
+            if (target_type == "album" and len(tracks) > 1)
+            else dict(tracks[0])
+        )
+        return self.create_pending_request(
+            kind="play_now",
+            source="online",
+            session=session,
+            title=str(body.get("title") or (alb_title if target_type == "album" else tracks[0]["title"])),
+            artist=alb_artist,
+            album=alb_title,
+            cover_url=alb_cov,
+            track_count=len(tracks),
+            duration_sec=total_dur,
+            target_type=target_type,
+            format_name="original",
+            payload=req_payload,
+            track_id=f"yt:{tracks[0]['video_id']}",
+        )
+
+    def online_download_request(
+        self,
+        body: Dict[str, Any],
+        session: Dict[str, Any],
+        owner_token: str,
+    ) -> Dict[str, Any]:
+        """
+        Téléchargement invité « à emporter » depuis l'onglet En ligne (audio uniquement pour invité) :
+        - Invité sans permission 'download' -> PendingRequest(kind='guest_download', source='online')
+          qui démarre automatiquement start_online_guest_export_job dès validation Admin.
+        - Invité avec 'download'=True ou Owner -> démarre directement start_online_guest_export_job.
+        """
+        role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
+        is_vid_req = self._is_online_video_item(body)
+        denied = self._check_online_guest_access(session, reject_video=True, is_video_req=is_vid_req)
+        if denied is not None:
+            return denied
+
+        target_type = "album" if str(body.get("target_type") or "").strip().lower() == "album" else "track"
+        clean_fmt = str(body.get("format") or "original").strip().lower()
+        if clean_fmt not in ("original", "mp3"):
+            return {"ok": False, "status_code": 400, "error": "invalid_format", "detail": "Format attendu : 'original' ou 'mp3'."}
+        if clean_fmt == "mp3" and not self.is_download_transcode_available():
+            return {"ok": False, "status_code": 400, "error": "transcode_unavailable", "detail": "Conversion MP3 indisponible (ffmpeg introuvable)."}
+
+        safe_url = _build_safe_youtube_url(
+            raw_url=body.get("url", ""),
+            video_id=body.get("video_id", ""),
+            browse_id=body.get("browse_id", ""),
+        )
+        if not safe_url:
+            return {"ok": False, "status_code": 400, "error": "invalid_url", "detail": "URL ou identifiant YouTube Music invalide."}
+
+        title = str(body.get("title") or body.get("album") or "Audio")[:180]
+        artist = str(body.get("artist") or "")[:160]
+        album = str(body.get("album") or (title if target_type == "album" else ""))[:160]
+        origin_album = str(body.get("origin_album") or album or "")[:160]
+        cover_url = _validate_remote_cover_url(body.get("cover_url") or body.get("thumbnail")) or ""
+        year_str = str(body.get("year") or "")[:16]
+        track_count = max(1, int(body.get("track_count") or 1))
+        duration_sec = _parse_duration_to_sec(body.get("duration_sec") if body.get("duration_sec") is not None else body.get("duration"))
+
+        has_direct_download = (role == "owner")
+        if role != "owner":
+            with self._lock:
+                perms = self._resolve_guest_permissions_unlocked(session)
+            has_direct_download = bool(perms.get("download", False))
+
+        if has_direct_download:
+            started = self.start_online_guest_export_job(
+                session=session,
+                owner_token=owner_token,
+                url=safe_url,
+                target_type=target_type,
+                format_name=clean_fmt,
+                title=title,
+                artist=artist,
+                album=album,
+                origin_album=origin_album,
+                thumbnail_url=cover_url,
+                custom_year=year_str,
+            )
+            if not started.get("ok"):
+                return started
+            return {
+                "ok": True,
+                "status_code": 200,
+                "status": "started",
+                "job_id": started["job_id"],
+                "status_url": f"/api/library/download/status/{started['job_id']}",
+                "format": clean_fmt,
+            }
+
+        req_res = self.create_guest_download_request(
+            session=session,
+            source="online",
+            target_type=target_type,
+            format_name=clean_fmt,
+            album=album,
+            artist=artist,
+            title=title,
+            cover_url=cover_url,
+            track_count=track_count,
+            duration_sec=duration_sec,
+            payload={
+                "url": safe_url,
+                "video_id": str(body.get("video_id") or "").strip() or None,
+                "browse_id": str(body.get("browse_id") or "").strip() or None,
+                "origin_album": origin_album,
+                "thumbnail_url": cover_url,
+                "year": year_str,
+                "auto_start_on_accept": True,
+            },
+            owner_token=owner_token,
+        )
+        if not req_res.get("ok"):
+            return req_res
+        return {
+            "ok": True,
+            "status_code": 200,
+            "status": "pending_approval",
+            "request_id": req_res["request_id"],
+            "expires_at": req_res["expires_at"],
+            "expires_in": req_res["expires_in"],
+            "request": req_res["request"],
+        }
+
+    # ------------------------------------------------------------------
+    # Parcours Propriétaire Sas (temp_downloads) -> Édition rapide -> Intégration Bibliothèque
+    # ------------------------------------------------------------------
+
+    def _register_sas_path(self, album_path: Path) -> str:
+        resolved = Path(album_path).resolve()
+        sas_id = hmac.new(self._cookie_secret, str(resolved).lower().encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+        with self._lock:
+            self._sas_id_map[sas_id] = resolved
+        return sas_id
+
+    def _resolve_sas_dir(self, sas_id: str) -> Optional[Path]:
+        clean_id = str(sas_id or "").strip()
+        if not clean_id or not re.fullmatch(r"[0-9a-f]{16}", clean_id):
+            return None
+        temp_root = self._get_temp_download_dir()
+        ext_root = (temp_root / "_external").resolve()
+        hors_root = (temp_root / "_Hors_Analyse").resolve()
+        staging_root = (temp_root / ".downloading").resolve()
+        with self._lock:
+            cand = self._sas_id_map.get(clean_id)
+        if cand is None or not cand.exists() or not cand.is_dir():
+            return None
+        resolved = cand.resolve()
+        if (
+            resolved in (temp_root, ext_root, hors_root, staging_root)
+            or resolved.is_relative_to(staging_root)
+            or not resolved.is_relative_to(temp_root)
+        ):
+            return None
+        return resolved
+
+    def owner_enqueue_online_download(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Propriétaire uniquement : envoie un téléchargement (album, piste ou clip) vers le vrai Sas temp_downloads."""
+        safe_url = _build_safe_youtube_url(
+            raw_url=body.get("url", ""),
+            video_id=body.get("video_id", ""),
+            browse_id=body.get("browse_id", ""),
+        )
+        if not safe_url:
+            return {"ok": False, "status_code": 400, "error": "invalid_url", "detail": "URL ou identifiant YouTube invalide."}
+
+        fmt = str(body.get("format") or getattr(config, "default_format", "m4a")).strip().lower()
+        if fmt not in ("m4a", "mp3", "ogg", "vorbis", "aac", "mp4"):
+            fmt = getattr(config, "default_format", "m4a")
+        dm = self._download_manager_override
+        if dm is None:
+            from backend.downloader import download_manager as _dm
+            dm = _dm
+
+        enq = dm.enqueue_download_threadsafe(
+            url=safe_url,
+            title=str(body.get("title") or "").strip() or None,
+            audio_format=fmt,
+            audio_quality=str(body.get("quality") or getattr(config, "default_quality", "auto")),
+            auto_retag=bool(body.get("auto_retag", getattr(config, "auto_retag", True))),
+            naming_pattern=str(getattr(config, "naming_pattern", "{track:02d} {title}")),
+            clean_titles=bool(getattr(config, "clean_titles", True)),
+            is_playlist=body.get("is_playlist"),
+            custom_album=str(body.get("album") or body.get("custom_album") or "").strip() or None,
+            custom_artist=str(body.get("artist") or body.get("custom_artist") or "").strip() or None,
+            origin_album=str(body.get("origin_album") or "").strip() or None,
+            thumbnail_url=_validate_remote_cover_url(body.get("thumbnail_url") or body.get("cover_url")),
+            video_quality=str(body.get("video_quality") or getattr(config, "default_video_quality", "1080p")),
+            custom_year=str(body.get("year") or body.get("custom_year") or "").strip() or None,
+            silent_guest_job=False,
+        )
+        task_obj = enq.get("task") if isinstance(enq, dict) else {}
+        return {
+            "ok": True,
+            "status_code": 200,
+            "task_id": str((task_obj or {}).get("id") or ""),
+            "status": "queued",
+            "queue_count": int(enq.get("queue_count", 0)) if isinstance(enq, dict) else 0,
+        }
+
+    def owner_list_sas(self) -> Dict[str, Any]:
+        """Propriétaire uniquement : liste les tâches DownloadManager et les albums du Sas (sas_id opaques, 0 chemin)."""
+        from backend.deps import _scan_albums_in_dir
+        temp_root = self._get_temp_download_dir()
+        regular = _scan_albums_in_dir(temp_root, is_external=False) if temp_root.is_dir() else []
+        ext_dir = temp_root / "_external"
+        ext_list = _scan_albums_in_dir(ext_dir, is_external=True) if ext_dir.is_dir() else []
+        combined = regular + ext_list
+        combined.sort(key=lambda a: a.get("mtime", 0), reverse=True)
+
+        albums_out: List[Dict[str, Any]] = []
+        valid_ids: Set[str] = set()
+        for item in combined:
+            raw_p = item.get("path")
+            if not raw_p:
+                continue
+            p_obj = Path(raw_p).resolve()
+            if not p_obj.is_relative_to(temp_root):
+                continue
+            sas_id = self._register_sas_path(p_obj)
+            valid_ids.add(sas_id)
+            albums_out.append({
+                "sas_id": sas_id,
+                "album": str(item.get("album_name") or item.get("title") or item.get("name") or ""),
+                "artist": str(item.get("album_artist") or item.get("artist") or ""),
+                "year": str(item.get("year") or ""),
+                "genre": str(item.get("genre") or ""),
+                "album_type": str(item.get("album_type") or ("video" if item.get("is_video") else "album")),
+                "track_count": int(item.get("track_count") or 0),
+                "has_cover": bool(item.get("has_cover")),
+                "cover_url": f"/api/owner/sas/{sas_id}/cover" if item.get("has_cover") else None,
+                "is_video": bool(item.get("is_video")),
+                "is_external": bool(item.get("is_external")),
+                "mtime": float(item.get("mtime") or 0.0),
+            })
+
+        with self._lock:
+            for old_id in list(self._sas_id_map.keys()):
+                if old_id not in valid_ids:
+                    self._sas_id_map.pop(old_id, None)
+
+        dm = self._download_manager_override
+        if dm is None:
+            from backend.downloader import download_manager as _dm
+            dm = _dm
+        q_state = dm.get_queue_state() if hasattr(dm, "get_queue_state") else {}
+
+        def _sanitize_task(t: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+            if not isinstance(t, dict):
+                return None
+            return {
+                "task_id": str(t.get("id") or ""),
+                "title": str(t.get("custom_album") or t.get("title") or "")[:160],
+                "artist": str(t.get("custom_artist") or "")[:120],
+                "format": str(t.get("format") or ""),
+                "status": str(t.get("status") or "queued"),
+            }
+
+        return {
+            "ok": True,
+            "status_code": 200,
+            "tasks": {
+                "is_downloading": bool(q_state.get("is_downloading", False)),
+                "current": _sanitize_task(q_state.get("current")),
+                "queue": [_sanitize_task(t) for t in (q_state.get("queue") or []) if isinstance(t, dict)],
+            },
+            "albums": albums_out,
+        }
+
+    def owner_get_sas_detail(self, sas_id: str) -> Dict[str, Any]:
+        """Propriétaire uniquement : détail complet d'un album du Sas (sans aucun chemin disque)."""
+        album_dir = self._resolve_sas_dir(sas_id)
+        if album_dir is None:
+            return {"ok": False, "status_code": 404, "error": "sas_not_found", "detail": "Album introuvable dans le Sas."}
+        from backend.tagger import get_album_info
+        info = get_album_info(album_dir)
+        tracks_out: List[Dict[str, Any]] = []
+        for idx, tr in enumerate(info.get("tracks") or [], start=1):
+            if not isinstance(tr, dict):
+                continue
+            tracks_out.append({
+                "track_number": tr.get("track_number") or idx,
+                "title": str(tr.get("title") or ""),
+                "artist": str(tr.get("artist") or info.get("album_artist") or ""),
+                "duration": tr.get("duration") or "",
+                "filename": str(tr.get("filename") or Path(str(tr.get("path") or "")).name),
+            })
+        has_cov = bool(info.get("cover_art"))
+        return {
+            "ok": True,
+            "status_code": 200,
+            "sas_id": sas_id,
+            "album": str(info.get("album_name") or ""),
+            "artist": str(info.get("album_artist") or ""),
+            "year": str(info.get("year") or ""),
+            "genre": str(info.get("genre") or ""),
+            "album_type": str(info.get("album_type") or "album"),
+            "track_count": len(tracks_out),
+            "has_cover": has_cov,
+            "cover_url": f"/api/owner/sas/{sas_id}/cover" if has_cov else None,
+            "is_video": bool(info.get("is_video", False)),
+            "tracks": tracks_out,
+        }
+
+    def owner_get_sas_cover(self, sas_id: str) -> Optional[Path]:
+        album_dir = self._resolve_sas_dir(sas_id)
+        if album_dir is None:
+            return None
+        for cname in ("cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "folder.jpg", "folder.png"):
+            cand = album_dir / cname
+            if cand.is_file():
+                resolved = cand.resolve()
+                if resolved.is_relative_to(album_dir):
+                    return resolved
+        for img in album_dir.iterdir():
+            if img.is_file() and img.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp"):
+                resolved = img.resolve()
+                if resolved.is_relative_to(album_dir):
+                    return resolved
+        return None
+
+    def owner_patch_sas_tags(self, sas_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Propriétaire uniquement : édition rapide des métadonnées clés d'un album du Sas (409 FILE_LOCKED si verrouillé)."""
+        album_dir = self._resolve_sas_dir(sas_id)
+        if album_dir is None:
+            return {"ok": False, "status_code": 404, "error": "sas_not_found", "detail": "Album introuvable dans le Sas."}
+
+        from backend.deps import ALL_SUPPORTED_MEDIA, _collect_album_media_files
+        from backend.tagger import clean_artist_name, invalidate_album_cache, uniformize_album
+        from backend.tagger_pkg.fs_utils import check_writable_media_files
+        from backend.ws_manager import dispatch_temp_updated
+
+        media_files = _collect_album_media_files(album_dir, ALL_SUPPORTED_MEDIA)
+        locked = check_writable_media_files(media_files)
+        if locked:
+            return {
+                "ok": False,
+                "status_code": 409,
+                "error": "FILE_LOCKED",
+                "locked_files": locked,
+                "detail": f"Fichier(s) verrouillé(s) en écriture : {', '.join(locked)}",
+            }
+
+        custom_album = str(body.get("album")).strip() if body.get("album") is not None else None
+        raw_artist = str(body.get("artist")).strip() if body.get("artist") is not None else None
+        custom_artist = clean_artist_name(raw_artist) if raw_artist else None
+        custom_year = str(body.get("year")).strip() if body.get("year") is not None else None
+        custom_genre = str(body.get("genre")).strip() if body.get("genre") is not None else None
+        custom_type = str(body.get("album_type")).strip().lower() if body.get("album_type") is not None else None
+
+        res = uniformize_album(
+            album_dir=album_dir,
+            custom_album=custom_album,
+            custom_artist=custom_artist,
+            custom_year=custom_year,
+            custom_genre=custom_genre,
+            rename_files=True,
+            clean_titles=getattr(config, "clean_titles", True),
+            custom_album_type=custom_type,
+            allow_dedup=False,
+            manual_edit=True,
+        )
+        if not res.get("success"):
+            err_code = res.get("error_code") or "retag_failed"
+            status_c = 409 if err_code == "FILE_LOCKED" else 500
+            return {
+                "ok": False,
+                "status_code": status_c,
+                "error": err_code,
+                "detail": str(res.get("message") or "Échec de la mise à jour des tags."),
+            }
+
+        new_dir = Path(res.get("album_dir") or album_dir).resolve()
+        invalidate_album_cache(album_dir)
+        invalidate_album_cache(new_dir)
+        new_sas_id = self._register_sas_path(new_dir)
+        if new_sas_id != sas_id:
+            with self._lock:
+                self._sas_id_map.pop(sas_id, None)
+        try:
+            dispatch_temp_updated()
+        except Exception:
+            pass
+
+        detail = self.owner_get_sas_detail(new_sas_id)
+        detail["previous_sas_id"] = sas_id
+        return detail
+
+    def owner_integrate_sas_album(self, sas_id: str, body: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Propriétaire uniquement : intègre un album du Sas vers library_dir via export_album() (0 chemin Windows exposé)."""
+        album_dir = self._resolve_sas_dir(sas_id)
+        if album_dir is None:
+            return {"ok": False, "status_code": 404, "error": "sas_not_found", "detail": "Album introuvable dans le Sas."}
+
+        payload = body if isinstance(body, dict) else {}
+        from backend.tagger import clean_artist_name, export_album
+        from backend.ws_manager import dispatch_library_updated, dispatch_temp_updated
+
+        raw_artist = str(payload.get("artist")).strip() if payload.get("artist") is not None else None
+        delete_temp = bool(payload.get("delete_temp", getattr(config, "delete_temp_after_export", True)))
+        res = export_album(
+            album_dir=album_dir,
+            delete_temp=delete_temp,
+            custom_album=str(payload.get("album")).strip() if payload.get("album") is not None else None,
+            custom_artist=clean_artist_name(raw_artist) if raw_artist else None,
+            custom_year=str(payload.get("year")).strip() if payload.get("year") is not None else None,
+            custom_genre=str(payload.get("genre")).strip() if payload.get("genre") is not None else None,
+            custom_album_type=str(payload.get("album_type")).strip().lower() if payload.get("album_type") is not None else None,
+            conflict_policy=str(payload.get("conflict_policy") or getattr(config, "smart_export_conflict_policy", "merge")),
+        )
+        if not res.get("success"):
+            return {
+                "ok": False,
+                "status_code": 500,
+                "error": "integrate_failed",
+                "detail": str(res.get("message") or "Échec de l'intégration dans la bibliothèque."),
+            }
+
+        if delete_temp or not album_dir.exists():
+            with self._lock:
+                self._sas_id_map.pop(sas_id, None)
+        try:
+            dispatch_library_updated()
+            dispatch_temp_updated()
+        except Exception:
+            pass
+        return {
+            "ok": True,
+            "status_code": 200,
+            "sas_id": sas_id,
+            "integrated": True,
+            "message": str(res.get("message") or "Album intégré dans la bibliothèque."),
+        }
+
+    def owner_delete_sas_album(self, sas_id: str) -> Dict[str, Any]:
+        """Propriétaire uniquement : supprime proprement un album du Sas (confiné dans temp_download_dir)."""
+        album_dir = self._resolve_sas_dir(sas_id)
+        if album_dir is None:
+            return {"ok": False, "status_code": 404, "error": "sas_not_found", "detail": "Album introuvable dans le Sas."}
+        from backend.tagger import delete_temp_album
+        from backend.ws_manager import dispatch_temp_updated
+
+        res = delete_temp_album(album_dir)
+        if not res.get("success"):
+            return {
+                "ok": False,
+                "status_code": 500,
+                "error": "delete_failed",
+                "detail": str(res.get("message") or "Impossible de supprimer cet album du Sas."),
+            }
+        with self._lock:
+            self._sas_id_map.pop(sas_id, None)
+        try:
+            dispatch_temp_updated()
+        except Exception:
+            pass
+        return {"ok": True, "status_code": 200, "sas_id": sas_id, "deleted": True}
 
     # ------------------------------------------------------------------
     # Mini-application FastAPI isolée (LAN uniquement)
@@ -5189,14 +6302,24 @@ self.addEventListener("fetch", (event) => {
                 raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
             with service._lock:
                 cover_p = service._current_cover_path
-            if cover_p is None or not cover_p.is_file():
-                return Response(status_code=204)
-            mime, _ = mimetypes.guess_type(str(cover_p))
-            return FileResponse(
-                path=str(cover_p),
-                media_type=mime or "image/jpeg",
-                headers={"Cache-Control": "no-cache, must-revalidate"},
-            )
+                remote_cov_url = service._current_cover_remote_url
+            if cover_p is not None and cover_p.is_file():
+                mime, _ = mimetypes.guess_type(str(cover_p))
+                return FileResponse(
+                    path=str(cover_p),
+                    media_type=mime or "image/jpeg",
+                    headers={"Cache-Control": "no-cache, must-revalidate"},
+                )
+            if remote_cov_url:
+                proxied = await service.fetch_proxied_remote_cover(remote_cov_url)
+                if proxied is not None:
+                    img_bytes, img_mime = proxied
+                    return Response(
+                        content=img_bytes,
+                        media_type=img_mime,
+                        headers={"Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff"},
+                    )
+            return Response(status_code=204)
 
         @remote_app.post("/api/library/download/prepare")
         async def remote_library_download_prepare(
@@ -5452,6 +6575,218 @@ self.addEventListener("fetch", (event) => {
                 apply_to_existing=apply_existing,
             )
             return service.get_guests_overview()
+
+        # --------------------------------------------------------------
+        # Onglet « En ligne » LAN : Recherche, Aperçu, Écoute & Export invité
+        # --------------------------------------------------------------
+
+        @remote_app.get("/api/online/search")
+        async def remote_online_search(
+            q: str = Query(default=""),
+            type: str = Query(default="all"),
+            continuation: str = Query(default=""),
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            res = await service.online_search(query=q, type_filter=type, continuation=continuation, session=sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.get("/api/online/album")
+        async def remote_online_album(
+            id: str = Query(default=""),
+            browse_id: str = Query(default=""),
+            url: str = Query(default=""),
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            ref = (id or browse_id or url or "").strip()
+            res = await service.online_album_preview(album_ref=ref, session=sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.post("/api/online/queue")
+        async def remote_online_queue(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Objet JSON attendu.")
+            res = service.online_queue(body, sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.post("/api/online/play-now")
+        async def remote_online_play_now(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Objet JSON attendu.")
+            res = service.online_play_now(body, sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.post("/api/online/download")
+        async def remote_online_download(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            tok = service._extract_token(authorization, token)
+            sess = service.get_token_session(tok)
+            if sess is None:
+                raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Objet JSON attendu.")
+            res = await asyncio.to_thread(service.online_download_request, body, sess, tok or "")
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.post("/api/online/download/{job_id}/cancel")
+        async def remote_online_download_cancel(
+            job_id: str,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            sess = _require_lan_session(authorization, token)
+            res = await asyncio.to_thread(service.cancel_download_job, job_id, sess)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
+            return res
+
+        # --------------------------------------------------------------
+        # Parcours Propriétaire uniquement : Sas (temp_downloads) & Intégration Bibliothèque
+        # --------------------------------------------------------------
+
+        @remote_app.post("/api/owner/online/download")
+        async def remote_owner_online_download(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Objet JSON attendu.")
+            res = await asyncio.to_thread(service.owner_enqueue_online_download, body)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.get("/api/owner/sas")
+        async def remote_owner_sas_list(
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            return await asyncio.to_thread(service.owner_list_sas)
+
+        @remote_app.get("/api/owner/sas/{sas_id}")
+        async def remote_owner_sas_detail(
+            sas_id: str,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            res = await asyncio.to_thread(service.owner_get_sas_detail, sas_id)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
+            return res
+
+        @remote_app.get("/api/owner/sas/{sas_id}/cover")
+        async def remote_owner_sas_cover(
+            sas_id: str,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            cov_p = await asyncio.to_thread(service.owner_get_sas_cover, sas_id)
+            if cov_p is None or not cov_p.is_file():
+                return Response(status_code=404)
+            mime, _ = mimetypes.guess_type(str(cov_p))
+            return FileResponse(
+                path=str(cov_p),
+                media_type=mime or "image/jpeg",
+                headers={"Cache-Control": "no-cache, must-revalidate"},
+            )
+
+        @remote_app.patch("/api/owner/sas/{sas_id}/tags")
+        async def remote_owner_sas_patch_tags(
+            sas_id: str,
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Objet JSON attendu.")
+            res = await asyncio.to_thread(service.owner_patch_sas_tags, sas_id, body)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.post("/api/owner/sas/{sas_id}/integrate")
+        async def remote_owner_sas_integrate(
+            sas_id: str,
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            body: Dict[str, Any] = {}
+            try:
+                parsed = await request.json()
+                if isinstance(parsed, dict):
+                    body = parsed
+            except Exception:
+                pass
+            res = await asyncio.to_thread(service.owner_integrate_sas_album, sas_id, body)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
+            return res
+
+        @remote_app.delete("/api/owner/sas/{sas_id}")
+        async def remote_owner_sas_delete(
+            sas_id: str,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            res = await asyncio.to_thread(service.owner_delete_sas_album, sas_id)
+            if not res.get("ok"):
+                return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
+            return res
 
         @remote_app.post("/api/remote/command")
         async def remote_post_command(

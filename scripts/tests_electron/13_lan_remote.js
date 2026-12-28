@@ -1401,3 +1401,149 @@
                 JSON.stringify({ bannerAboveAmbientOk, playNowRenderOk, autoCollapsePillOk, guestDownloadRenderOk, immediateDismissOk, settingsPendingOk })
             );
         }
+
+        // 4.3.16 Lot 3 v8.1 — Écoute silencieuse en ligne via RemoteBridge (zéro bascule vue PC, zéro modale, prefetch & cover_remote_url)
+        {
+            const rb = window.RemoteBridge;
+            const ap = window.AudioPlayer;
+            const origView = ap ? ap.currentView : null;
+            const origQueue = ap && Array.isArray(ap.userQueue) ? ap.userQueue.slice() : [];
+            const origCurTrack = ap ? ap.currentTrack : null;
+            const origCurQueueTrack = ap ? ap.currentQueueTrack : null;
+            const origFromQueue = ap ? ap.currentTrackIsFromQueue : false;
+            const origPlayQueueTrack = ap ? ap.playQueueTrack : null;
+            const origPlayOnlineAlbum = ap ? ap.playOnlineAlbum : null;
+            const origPlayOnlineTrack = ap ? ap.playOnlineTrack : null;
+            const origEnterPlayerMode = window.enterPlayerMode;
+            const origCloseWorkshop = window.closeWorkshopDrawer;
+            const origPrefetch = window.prefetchOnlineTrack;
+            const origParty = window.isPartyLockActive;
+
+            let playOnlineTrackOk = false;
+            let queueOnlineTrackOk = false;
+            let playOnlineAlbumOk = false;
+            let queueOnlineAlbumOk = false;
+            let noForbiddenCallsOk = false;
+            let coverRemoteUrlOk = false;
+
+            const playedTracks = [];
+            const prefetchedIds = [];
+            const forbiddenCalls = [];
+
+            try {
+                if (rb && ap) {
+                    window.isPartyLockActive = false;
+                    ap.userQueue = [];
+                    const startView = ap.currentView;
+
+                    ap.playQueueTrack = (trk) => {
+                        playedTracks.push(trk);
+                        ap.currentTrack = trk;
+                        ap.currentQueueTrack = trk;
+                        ap.currentTrackIsFromQueue = true;
+                    };
+                    ap.playOnlineAlbum = () => { forbiddenCalls.push("playOnlineAlbum"); };
+                    ap.playOnlineTrack = () => { forbiddenCalls.push("playOnlineTrack"); };
+                    window.enterPlayerMode = () => { forbiddenCalls.push("enterPlayerMode"); };
+                    window.closeWorkshopDrawer = () => { forbiddenCalls.push("closeWorkshopDrawer"); };
+                    window.prefetchOnlineTrack = (vid) => { prefetchedIds.push(vid); };
+
+                    // 1. play-online-track
+                    const r1 = rb.handleCommand("play-online-track", {
+                        video_id: "a5uQMwRMHcs",
+                        title: "Instant Crush",
+                        artist: "Daft Punk",
+                        album: "Random Access Memories",
+                        duration_sec: 337,
+                        cover_url: "https://i.ytimg.com/vi/a5uQMwRMHcs/hqdefault.jpg",
+                        requested_by: "Nora"
+                    }, "guest");
+                    const p1 = playedTracks[0];
+                    playOnlineTrackOk = Boolean(
+                        r1 && p1 && p1.is_online === true &&
+                        p1.video_id === "a5uQMwRMHcs" &&
+                        p1.filepath === "" &&
+                        p1.stream_url === "/api/stream?id=a5uQMwRMHcs" &&
+                        prefetchedIds.includes("a5uQMwRMHcs")
+                    );
+
+                    // Vérifier que buildStateSnapshot() expose cover_remote_url pour /api/remote/cover
+                    const snap = rb.buildStateSnapshot();
+                    coverRemoteUrlOk = Boolean(
+                        snap && snap.cover_remote_url === "https://i.ytimg.com/vi/a5uQMwRMHcs/hqdefault.jpg"
+                    );
+
+                    // 2. queue-online-track
+                    const r2 = rb.handleCommand("queue-online-track", {
+                        video_id: "5NV6Rdv1a3I",
+                        title: "Get Lucky",
+                        artist: "Daft Punk",
+                        requested_by: "Nora"
+                    }, "guest");
+                    queueOnlineTrackOk = Boolean(
+                        r2 && ap.userQueue.length === 1 &&
+                        ap.userQueue[0].is_online === true &&
+                        ap.userQueue[0].video_id === "5NV6Rdv1a3I"
+                    );
+
+                    // 3. play-online-album (piste 1 en lecture, pistes 2..N en tête de userQueue)
+                    ap.userQueue = [];
+                    playedTracks.length = 0;
+                    const r3 = rb.handleCommand("play-online-album", {
+                        title: "Discovery",
+                        artist: "Daft Punk",
+                        tracks: [
+                            { video_id: "FGBhQbmPwH8", title: "One More Time" },
+                            { video_id: "L93-7vRfxNs", title: "Aerodynamic" },
+                            { video_id: "4whD6uAryMs", title: "Digital Love" }
+                        ]
+                    }, "owner");
+                    playOnlineAlbumOk = Boolean(
+                        r3 && playedTracks.length === 1 &&
+                        playedTracks[0].video_id === "FGBhQbmPwH8" &&
+                        ap.userQueue.length === 2 &&
+                        ap.userQueue[0].video_id === "L93-7vRfxNs" &&
+                        ap.userQueue[1].video_id === "4whD6uAryMs"
+                    );
+
+                    // 4. queue-online-album
+                    ap.userQueue = [];
+                    const r4 = rb.handleCommand("queue-online-album", {
+                        title: "Homework",
+                        artist: "Daft Punk",
+                        tracks: [
+                            { video_id: "yca6UsllwYs", title: "Around the World" },
+                            { video_id: "mmi60Bd4jSs", title: "Da Funk" }
+                        ]
+                    }, "guest");
+                    queueOnlineAlbumOk = Boolean(
+                        r4 && ap.userQueue.length === 2 &&
+                        ap.userQueue[0].video_id === "yca6UsllwYs" &&
+                        ap.userQueue[1].video_id === "mmi60Bd4jSs"
+                    );
+
+                    noForbiddenCallsOk = Boolean(forbiddenCalls.length === 0 && ap.currentView === startView);
+                }
+            } finally {
+                if (ap) {
+                    ap.userQueue = origQueue;
+                    ap.currentTrack = origCurTrack;
+                    ap.currentQueueTrack = origCurQueueTrack;
+                    ap.currentTrackIsFromQueue = origFromQueue;
+                    if (origPlayQueueTrack) ap.playQueueTrack = origPlayQueueTrack;
+                    if (origPlayOnlineAlbum) ap.playOnlineAlbum = origPlayOnlineAlbum;
+                    if (origPlayOnlineTrack) ap.playOnlineTrack = origPlayOnlineTrack;
+                    if (origView !== null) ap.currentView = origView;
+                }
+                window.enterPlayerMode = origEnterPlayerMode;
+                window.closeWorkshopDrawer = origCloseWorkshop;
+                window.prefetchOnlineTrack = origPrefetch;
+                window.isPartyLockActive = origParty;
+            }
+
+            assert(
+                "Télécommande LAN — Écoute silencieuse en ligne (play/queue track & album, zéro bascule UI PC, prefetch & cover_remote_url)",
+                playOnlineTrackOk && queueOnlineTrackOk && playOnlineAlbumOk && queueOnlineAlbumOk && noForbiddenCallsOk && coverRemoteUrlOk,
+                JSON.stringify({ playOnlineTrackOk, queueOnlineTrackOk, playOnlineAlbumOk, queueOnlineAlbumOk, noForbiddenCallsOk, coverRemoteUrlOk, forbiddenCalls })
+            );
+        }

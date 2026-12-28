@@ -140,6 +140,7 @@
             let album = "";
             let trackPath = "";
             let coverPath = "";
+            let coverRemoteUrl = "";
             let currentTrackId = null;
             let currentRequestedBy = null;
 
@@ -153,14 +154,19 @@
                 trackPath = String(trk.filepath || trk.path || "").trim();
                 const covUrl = trk.cover_url || (ap.currentAlbum ? ap.currentAlbum.cover_url : "") || "";
                 coverPath = this._extractCoverPathFromUrl(covUrl);
-                if (typeof trk.track_id === "string" && trk.track_id.startsWith("v_")) {
+                if (!coverPath && typeof covUrl === "string" && covUrl.trim().startsWith("https://")) {
+                    coverRemoteUrl = covUrl.trim();
+                }
+                if (typeof trk.track_id === "string" && (trk.track_id.startsWith("v_") || trk.track_id.startsWith("yt:"))) {
                     currentTrackId = trk.track_id;
                 } else if (trk.track_id != null && Number.isFinite(Number(trk.track_id))) {
                     currentTrackId = Number(trk.track_id);
-                } else if (typeof trk.id === "string" && trk.id.startsWith("v_")) {
+                } else if (typeof trk.id === "string" && (trk.id.startsWith("v_") || trk.id.startsWith("yt:"))) {
                     currentTrackId = trk.id;
                 } else if (trk.id != null && Number.isFinite(Number(trk.id))) {
                     currentTrackId = Number(trk.id);
+                } else if (trk.is_online && trk.video_id) {
+                    currentTrackId = `yt:${String(trk.video_id).trim()}`;
                 }
                 currentRequestedBy = (typeof trk.requested_by === "string" && trk.requested_by.trim())
                     ? trk.requested_by.trim()
@@ -266,6 +272,7 @@
                 album,
                 track_path: trackPath,
                 cover_path: coverPath,
+                cover_remote_url: coverRemoteUrl,
                 isPlaying: Boolean(ap.isPlaying),
                 isRadio,
                 currentTime: curTime,
@@ -442,10 +449,13 @@
             const activeRadObj = isRadio ? (ap.currentRadio || (rm && rm.state ? rm.state.currentStation : null)) : null;
             const activeRadId = activeRadObj ? String(activeRadObj.stationuuid || activeRadObj.id || activeRadObj.url || activeRadObj.name || "") : "";
             const curReqBy = (!isRadio && trk && trk.requested_by) ? String(trk.requested_by) : "";
+            const curCovRemote = (!isRadio && trk && typeof trk.cover_url === "string" && trk.cover_url.startsWith("https://"))
+                ? trk.cover_url
+                : "";
             const jbSig = Array.isArray(ap.userQueue)
                 ? ap.userQueue.map((it) => (it && it.request_id) ? it.request_id : "").join(",")
                 : "";
-            return `${title}|${artist}|${Boolean(ap.isPlaying)}|${isRadio}|${ap.volume}|${Boolean(ap.isMuted)}|${ambientActive}|${partyLocked}|${qLen}|${pLen}|${curIdx}|${Boolean(ap.currentTrackIsFromQueue)}|${rLen}|${rSig}|${activeRadId}|${lang}|${curReqBy}|${jbSig}`;
+            return `${title}|${artist}|${Boolean(ap.isPlaying)}|${isRadio}|${ap.volume}|${Boolean(ap.isMuted)}|${ambientActive}|${partyLocked}|${qLen}|${pLen}|${curIdx}|${Boolean(ap.currentTrackIsFromQueue)}|${rLen}|${rSig}|${activeRadId}|${lang}|${curReqBy}|${curCovRemote}|${jbSig}`;
         },
 
         pushState(force = false) {
@@ -547,6 +557,46 @@
             if (!fp) return "";
             const idx = Math.max(fp.lastIndexOf("/"), fp.lastIndexOf("\\"));
             return idx > 0 ? fp.slice(0, idx) : "";
+        },
+
+        _buildOnlineTrackObj(rawItem, defaults = {}) {
+            if (!rawItem || typeof rawItem !== "object") return null;
+            const vid = String(rawItem.video_id || rawItem.id || "").trim();
+            if (!vid) return null;
+            const title = String(rawItem.title || defaults.title || "Track").trim();
+            const artist = String(rawItem.artist || defaults.artist || "").trim();
+            const album = String(rawItem.album || defaults.album || "").trim();
+            const rawCov = String(rawItem.cover_url || rawItem.thumbnail || defaults.cover_url || "").trim();
+            const coverUrl = rawCov.startsWith("https://")
+                ? rawCov
+                : `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg`;
+            const durNum = Number(rawItem.duration_sec != null ? rawItem.duration_sec : (rawItem.duration || 0));
+            const reqBy = (typeof defaults.requested_by === "string" && defaults.requested_by.trim())
+                ? defaults.requested_by.trim()
+                : null;
+            return {
+                id: `yt:${vid}`,
+                track_id: `yt:${vid}`,
+                video_id: vid,
+                is_online: true,
+                request_id: rawItem.request_id || defaults.request_id || null,
+                requested_by: reqBy,
+                requested_by_session_id: defaults.requested_by_session_id || null,
+                requested_by_role: defaults.requested_by_role || "guest",
+                isJukeboxRequest: Boolean(defaults.isJukeboxRequest || rawItem.request_id || defaults.request_id || reqBy),
+                title,
+                artist,
+                album,
+                duration: Number.isFinite(durNum) && durNum > 0 ? durNum : 0,
+                track_number: rawItem.track_number != null ? rawItem.track_number : null,
+                filepath: "",
+                path: "",
+                rel_path: "",
+                type: "audio",
+                is_video: false,
+                stream_url: `/api/stream?id=${encodeURIComponent(vid)}`,
+                cover_url: coverUrl
+            };
         },
 
         handleCommand(cmd, payload = null, role = "guest") {
@@ -748,6 +798,77 @@
                 }
                 if (typeof ap.playQueueTrack === "function") {
                     ap.playQueueTrack(trackObj);
+                    this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
+                    return true;
+                }
+                return false;
+            }
+            if (cmd === "queue-online-track" || cmd === "play-online-track") {
+                if (!payload || typeof payload !== "object") return false;
+                const trackObj = this._buildOnlineTrackObj(payload, {
+                    requested_by: payload.requested_by,
+                    requested_by_session_id: payload.requested_by_session_id,
+                    requested_by_role: payload.requested_by_role || role || "guest",
+                    request_id: payload.request_id || null,
+                    isJukeboxRequest: cmd === "queue-online-track" || Boolean(payload.request_id || payload.requested_by)
+                });
+                if (!trackObj) return false;
+                if (typeof window.prefetchOnlineTrack === "function") {
+                    try { window.prefetchOnlineTrack(trackObj.video_id); } catch (e) {}
+                }
+                if (cmd === "queue-online-track") {
+                    this.enqueueJukeboxTrack(trackObj);
+                    this._refreshPcNowPlayingUI({ queueChanged: true });
+                    return true;
+                }
+                if (Array.isArray(ap.userQueue)) {
+                    ap.userQueue = ap.userQueue.filter((it) => !it || String(it.video_id || "") !== trackObj.video_id);
+                }
+                if (typeof ap.playQueueTrack === "function") {
+                    ap.playQueueTrack(trackObj);
+                    this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
+                    return true;
+                }
+                return false;
+            }
+            if (cmd === "queue-online-album" || cmd === "play-online-album") {
+                if (!payload || typeof payload !== "object" || !Array.isArray(payload.tracks) || payload.tracks.length === 0) {
+                    return false;
+                }
+                const defaults = {
+                    album: payload.album || payload.title || "",
+                    artist: payload.artist || "",
+                    cover_url: payload.cover_url || payload.thumbnail || "",
+                    requested_by: payload.requested_by,
+                    requested_by_session_id: payload.requested_by_session_id,
+                    requested_by_role: payload.requested_by_role || role || "guest",
+                    request_id: payload.request_id || null,
+                    isJukeboxRequest: cmd === "queue-online-album" || Boolean(payload.request_id || payload.requested_by)
+                };
+                const builtTracks = payload.tracks
+                    .map((tr) => this._buildOnlineTrackObj(tr, defaults))
+                    .filter(Boolean);
+                if (!builtTracks.length) return false;
+
+                if (typeof window.prefetchOnlineTrack === "function") {
+                    try { window.prefetchOnlineTrack(builtTracks[0].video_id); } catch (e) {}
+                }
+                if (cmd === "queue-online-album") {
+                    builtTracks.forEach((tr) => this.enqueueJukeboxTrack(tr));
+                    this._refreshPcNowPlayingUI({ queueChanged: true });
+                    return true;
+                }
+                // Lecture immédiate de la 1re piste + insertion ordonnée des suivantes en tête de userQueue (zéro bascule UI PC)
+                if (typeof ap.playQueueTrack === "function") {
+                    const [firstTrack, ...restTracks] = builtTracks;
+                    if (!Array.isArray(ap.userQueue)) ap.userQueue = [];
+                    if (restTracks.length > 0) {
+                        ap.userQueue.unshift(...restTracks);
+                        if (typeof window.prefetchOnlineTrack === "function") {
+                            try { window.prefetchOnlineTrack(restTracks[0].video_id); } catch (e) {}
+                        }
+                    }
+                    ap.playQueueTrack(firstTrack);
                     this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
                     return true;
                 }

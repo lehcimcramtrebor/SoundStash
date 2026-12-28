@@ -2519,6 +2519,427 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             self.assertTrue(sd_res.get("guest_exports_cleaned"))
             self.assertEqual(call_order, ["sqlite", "guest_clean_fast=True"])
 
+    # ------------------------------------------------------------------
+    # 23. Lot 3 v8.1 : Routes LAN « En ligne », filtrage par rôle, cache,
+    #     export invité auto-démarré sur accept, proxy cover sécurisé & Sas Propriétaire
+    # ------------------------------------------------------------------
+    def test_23_lot3_online_routes_guest_export_cover_proxy_and_owner_sas(self):
+        import time as _time
+        from types import SimpleNamespace as _SNS
+        from backend import ytm_client as ytm_mod
+        from backend.routers import search_download_router as sd_router
+
+        with tempfile.TemporaryDirectory(prefix="ss_lot3_") as tmp:
+            tmp_path = Path(tmp)
+            guest_root = tmp_path / "temp_guest_exports"
+            sas_root = tmp_path / "SecretSasRoot"
+            lib_root = tmp_path / "SecretLibRoot"
+            sas_root.mkdir(parents=True, exist_ok=True)
+            lib_root.mkdir(parents=True, exist_ok=True)
+
+            # Créer 2 dossiers albums dans le Sas isolé pour tester GET/PATCH/INTEGRATE/DELETE
+            alb1 = sas_root / "Daft Punk - Discovery"
+            alb1.mkdir(parents=True, exist_ok=True)
+            (alb1 / "01 One More Time.m4a").write_bytes(b"\x00\x00\x00\x18ftypM4A " + b"A" * 64)
+            (alb1 / "cover.jpg").write_bytes(b"\xff\xd8\xff\xe0FAKEJPG")
+
+            alb2 = sas_root / "Justice - Cross"
+            alb2.mkdir(parents=True, exist_ok=True)
+            (alb2 / "01 Genesis.m4a").write_bytes(b"\x00\x00\x00\x18ftypM4A " + b"B" * 64)
+
+            dm_enqueued = []
+            dm_cancelled = []
+
+            class _FakeDM:
+                def enqueue_download_threadsafe(self, **kw):
+                    dm_enqueued.append(kw)
+                    tid = f"dm_{len(dm_enqueued)}"
+                    if kw.get("silent_guest_job") and kw.get("target_parent_dir"):
+                        if kw.get("url", "").endswith("HOLD"):
+                            return {"success": True, "task": {"id": tid}, "queue_count": 1}
+                        tdir = Path(kw["target_parent_dir"]) / "Artist - Single"
+                        tdir.mkdir(parents=True, exist_ok=True)
+                        (tdir / "01 Instant Crush.m4a").write_bytes(b"GUEST_ONLINE_TRACK")
+                        if kw.get("on_done"):
+                            kw["on_done"]({"success": True, "output_dir": tdir, "cancelled": False})
+                    return {"success": True, "task": {"id": tid}, "queue_count": 1}
+
+                def cancel_download_threadsafe(self, task_id):
+                    dm_cancelled.append(task_id)
+                    return True
+
+                def get_queue_state(self):
+                    return {"is_downloading": False, "current": None, "queue": []}
+
+            fake_dm = _FakeDM()
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=tmp_path / "owner.json",
+                guest_exports_dir=guest_root,
+                temp_download_dir=sas_root,
+                download_manager_override=fake_dm,
+            )
+            svc.set_owner_pin("665544")
+            base = f"http://127.0.0.1:{port}"
+
+            def _get_hdr_ci(hdict: dict, name: str) -> str:
+                low = name.lower()
+                for k, v in hdict.items():
+                    if str(k).lower() == low:
+                        return str(v)
+                return ""
+
+            search_calls = []
+
+            async def _fake_search_catalog(query, filter_type="all", continuation=None):
+                search_calls.append((query, filter_type, continuation))
+                return {
+                    "results": [
+                        {
+                            "id": "a5uQMwRMHcs",
+                            "title": "Instant Crush",
+                            "artist": "Daft Punk",
+                            "album": "Random Access Memories",
+                            "type": "track",
+                            "duration": "5:37",
+                            "thumbnail": "https://i.ytimg.com/vi/a5uQMwRMHcs/hqdefault.jpg",
+                            "url": "https://music.youtube.com/watch?v=a5uQMwRMHcs",
+                        },
+                        {
+                            "id": "MPREb_testAlb1",
+                            "title": "Random Access Memories",
+                            "artist": "Daft Punk",
+                            "type": "album",
+                            "year": "2013",
+                            "thumbnail": "https://lh3.googleusercontent.com/fake_cover",
+                            "url": "https://music.youtube.com/browse/MPREb_testAlb1",
+                        },
+                        {
+                            "id": "vidClip12345",
+                            "title": "Instant Crush (Official Video)",
+                            "artist": "Daft Punk",
+                            "type": "video",
+                            "duration": "5:39",
+                            "thumbnail": "https://i.ytimg.com/vi/vidClip12345/hqdefault.jpg",
+                            "url": "https://www.youtube.com/watch?v=vidClip12345",
+                        },
+                    ],
+                    "continuation": "next_tok_1",
+                }
+
+            preview_calls = []
+
+            async def _fake_preview_album(url_or_id, enrich_owned=True):
+                preview_calls.append(url_or_id)
+                return {
+                    "success": True,
+                    "title": "Random Access Memories",
+                    "artist": "Daft Punk",
+                    "year": "2013",
+                    "thumbnail": "https://lh3.googleusercontent.com/ram_cov",
+                    "tracks": [
+                        {"track_number": 1, "video_id": "a5uQMwRMHcs", "title": "Instant Crush", "artist": "Daft Punk", "duration": "5:37", "is_available": True},
+                        {"track_number": 2, "video_id": "5NV6Rdv1a3I", "title": "Get Lucky", "artist": "Daft Punk", "duration": "6:09", "is_available": True},
+                    ],
+                }
+
+            dispatched = []
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+
+                # Auth Owner + Guest1 (normal: skip_seek=True, online=True) + Guest2 (Jukebox: skip_seek=False, online=True)
+                _, b_o, _ = _http_req(f"{base}/api/remote/auth", method="POST", payload={"pin": "665544", "nickname": "Admin"})
+                o_tok = json.loads(b_o)["token"]
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+
+                _, b_g1, h_g1 = _http_req(f"{base}/api/remote/auth", method="POST", payload={"pin": svc.get_pin(), "nickname": "Nora"})
+                g1_j = json.loads(b_g1)
+                g1_hdr = {"Authorization": f"Bearer {g1_j['token']}"}
+                g1_cookie = _get_hdr_ci(h_g1, "Set-Cookie").split(";", 1)[0]
+
+                svc.update_jukebox_settings(guest_jukebox_only=True)
+                _, b_g2, h_g2 = _http_req(f"{base}/api/remote/auth", method="POST", payload={"pin": svc.get_pin(), "nickname": "Theo"})
+                g2_j = json.loads(b_g2)
+                g2_hdr = {"Authorization": f"Bearer {g2_j['token']}"}
+                g2_cookie = _get_hdr_ci(h_g2, "Set-Cookie").split(";", 1)[0]
+
+                with mock.patch.object(sd_router, "search_online_catalog", side_effect=_fake_search_catalog), \
+                     mock.patch.object(sd_router, "preview_online_album", side_effect=_fake_preview_album), \
+                     mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+
+                    # 23A. /api/online/search : filtrage strict vidéos pour invité, cache actif, vidéos OK pour Owner
+                    c_gs, b_gs, _ = _http_req(f"{base}/api/online/search?q=daft+punk&type=all", headers=g1_hdr)
+                    self.assertEqual(c_gs, 200)
+                    j_gs = json.loads(b_gs)
+                    self.assertFalse(j_gs["cached"])
+                    self.assertEqual([r["type"] for r in j_gs["results"]], ["track", "album"])
+
+                    # 2e appel identique -> servi depuis le cache mémoire
+                    c_gs2, b_gs2, _ = _http_req(f"{base}/api/online/search?q=daft+punk&type=all", headers=g1_hdr)
+                    self.assertEqual(c_gs2, 200)
+                    self.assertTrue(json.loads(b_gs2)["cached"])
+                    self.assertEqual(len(search_calls), 1)
+
+                    # Invité bloqué sur type=videos (403)
+                    c_gvid, b_gvid, _ = _http_req(f"{base}/api/online/search?q=daft&type=videos", headers=g1_hdr)
+                    self.assertEqual(c_gvid, 403)
+                    self.assertEqual(json.loads(b_gvid)["error"], "video_not_allowed")
+
+                    # Owner autorisé sur type=videos
+                    c_ovid, b_ovid, _ = _http_req(f"{base}/api/online/search?q=daft&type=videos", headers=o_hdr)
+                    self.assertEqual(c_ovid, 200)
+                    self.assertTrue(any(r["type"] == "video" for r in json.loads(b_ovid)["results"]))
+
+                    # Permission online=False bloque invité sur /api/online/search & /api/online/album
+                    self.assertEqual(
+                        _http_req(f"{base}/api/guests/{g1_j['session_id']}/permissions", method="PATCH", payload={"online": False}, headers=o_hdr)[0],
+                        200,
+                    )
+                    self.assertEqual(_http_req(f"{base}/api/online/search?q=test&type=songs", headers=g1_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/online/album?id=MPREb_testAlb1", headers=g1_hdr)[0], 403)
+                    self.assertEqual(
+                        _http_req(f"{base}/api/guests/{g1_j['session_id']}/permissions", method="PATCH", payload={"online": True}, headers=o_hdr)[0],
+                        200,
+                    )
+
+                    # /api/online/album + cache hit
+                    c_alb1, b_alb1, _ = _http_req(f"{base}/api/online/album?id=MPREb_testAlb1", headers=g1_hdr)
+                    self.assertEqual(c_alb1, 200)
+                    j_alb1 = json.loads(b_alb1)
+                    self.assertEqual(len(j_alb1["tracks"]), 2)
+                    self.assertEqual(j_alb1["tracks"][0]["duration_sec"], 337.0)
+                    c_alb2, b_alb2, _ = _http_req(f"{base}/api/online/album?id=MPREb_testAlb1", headers=g1_hdr)
+                    self.assertTrue(json.loads(b_alb2)["cached"])
+                    self.assertEqual(len(preview_calls), 1)
+
+                    # 23B. /api/online/play-now & /api/online/queue
+                    # Invité skip_seek=True -> exécution directe
+                    dispatched.clear()
+                    c_pn_imm, b_pn_imm, _ = _http_req(
+                        f"{base}/api/online/play-now",
+                        method="POST",
+                        payload={"video_id": "a5uQMwRMHcs", "title": "Instant Crush", "artist": "Daft Punk"},
+                        headers=g1_hdr,
+                    )
+                    self.assertEqual(c_pn_imm, 200)
+                    self.assertTrue(json.loads(b_pn_imm)["immediate"])
+                    self.assertEqual(dispatched[-1][0], "play-online-track")
+
+                    # Invité clip vidéo refusé (403)
+                    c_vid_q, _, _ = _http_req(
+                        f"{base}/api/online/queue",
+                        method="POST",
+                        payload={"video_id": "vidClip12345", "title": "Clip", "type": "video", "is_video": True},
+                        headers=g1_hdr,
+                    )
+                    self.assertEqual(c_vid_q, 403)
+
+                    # Invité skip_seek=False (Jukebox) -> PendingRequest(source="online") -> accept => play-online-album
+                    dispatched.clear()
+                    c_pn_jb, b_pn_jb, _ = _http_req(
+                        f"{base}/api/online/play-now",
+                        method="POST",
+                        payload={
+                            "target_type": "album",
+                            "title": "RAM",
+                            "artist": "Daft Punk",
+                            "tracks": [
+                                {"video_id": "a5uQMwRMHcs", "title": "Instant Crush"},
+                                {"video_id": "5NV6Rdv1a3I", "title": "Get Lucky"},
+                            ],
+                        },
+                        headers=g2_hdr,
+                    )
+                    self.assertEqual(c_pn_jb, 200)
+                    req_onl_id = json.loads(b_pn_jb)["request_id"]
+                    self.assertEqual(dispatched, [])
+                    c_res_acc, _, _ = _http_req(
+                        f"{base}/api/requests/{req_onl_id}/resolve",
+                        method="POST",
+                        payload={"decision": "accept"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_res_acc, 200)
+                    self.assertEqual(dispatched[-1][0], "play-online-album")
+
+                    # Résolution "queue" -> queue-online-track
+                    dispatched.clear()
+                    c_pn_q, b_pn_q, _ = _http_req(
+                        f"{base}/api/online/play-now",
+                        method="POST",
+                        payload={"video_id": "5NV6Rdv1a3I", "title": "Get Lucky", "artist": "Daft Punk"},
+                        headers=g2_hdr,
+                    )
+                    req_q_id = json.loads(b_pn_q)["request_id"]
+                    self.assertEqual(
+                        _http_req(f"{base}/api/requests/{req_q_id}/resolve", method="POST", payload={"decision": "queue"}, headers=o_hdr)[0],
+                        200,
+                    )
+                    self.assertEqual(dispatched[-1][0], "queue-online-track")
+
+                    # 23C. /api/online/download invité (download=False -> pending_approval -> accept auto-start -> cookie -> purge)
+                    c_odl, b_odl, _ = _http_req(
+                        f"{base}/api/online/download",
+                        method="POST",
+                        payload={
+                            "target_type": "track",
+                            "format": "original",
+                            "video_id": "a5uQMwRMHcs",
+                            "title": "Instant Crush",
+                            "artist": "Daft Punk",
+                            "origin_album": "Random Access Memories",
+                        },
+                        headers=g2_hdr,
+                    )
+                    self.assertEqual(c_odl, 200)
+                    j_odl = json.loads(b_odl)
+                    self.assertEqual(j_odl["status"], "pending_approval")
+                    dl_req_id = j_odl["request_id"]
+
+                    c_odl_acc, b_odl_acc, _ = _http_req(
+                        f"{base}/api/requests/{dl_req_id}/resolve",
+                        method="POST",
+                        payload={"decision": "accept"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_odl_acc, 200)
+                    j_odl_acc = json.loads(b_odl_acc)
+                    auto_job_id = j_odl_acc.get("job_id")
+                    self.assertTrue(auto_job_id, "L'acceptation Admin doit auto-démarrer le job d'export invité")
+                    auto_job_dir = guest_root / auto_job_id
+
+                    dl_url = None
+                    for _ in range(50):
+                        jst = json.loads(_http_req(f"{base}/api/library/download/status/{auto_job_id}", headers=g2_hdr)[1])
+                        if jst["status"] == "ready":
+                            dl_url = jst["download_url"]
+                            break
+                        _time.sleep(0.05)
+                    self.assertIsNotNone(dl_url)
+
+                    req_file = urllib.request.Request(f"{base}{dl_url}", headers={"Cookie": g2_cookie})
+                    with urllib.request.urlopen(req_file, timeout=5.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.read(), b"GUEST_ONLINE_TRACK")
+
+                    for _ in range(30):
+                        if not auto_job_dir.exists():
+                            break
+                        _time.sleep(0.05)
+                    self.assertFalse(auto_job_dir.exists())
+                    self.assertEqual(list(lib_root.iterdir()), [], "library_dir doit rester intact")
+
+                    # Annulation propre via /api/online/download/{job_id}/cancel
+                    c_hold, b_hold, _ = _http_req(
+                        f"{base}/api/online/download",
+                        method="POST",
+                        payload={"target_type": "track", "format": "original", "url": "https://music.youtube.com/watch?v=TESTHOLD", "title": "Hold"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_hold, 200)
+                    hold_jid = json.loads(b_hold)["job_id"]
+                    hold_dir = guest_root / hold_jid
+                    self.assertTrue(hold_dir.exists())
+                    with mock.patch("backend.downloader.download_manager", fake_dm):
+                        c_can, _, _ = _http_req(f"{base}/api/online/download/{hold_jid}/cancel", method="POST", headers=o_hdr)
+                    self.assertEqual(c_can, 200)
+                    self.assertFalse(hold_dir.exists())
+                    self.assertTrue(len(dm_cancelled) >= 1)
+
+                    # 23D. Proxy /api/remote/cover pour piste en ligne (whitelist ytimg/googleusercontent, rejet SSRF)
+                    self.assertIsNone(rc_mod._validate_remote_cover_url("http://127.0.0.1/secret.jpg"))
+                    self.assertIsNone(rc_mod._validate_remote_cover_url("https://192.168.1.10/a.jpg"))
+                    self.assertIsNone(rc_mod._validate_remote_cover_url("https://evil.example/a.jpg"))
+                    self.assertIsNotNone(rc_mod._validate_remote_cover_url("https://i.ytimg.com/vi/a5uQMwRMHcs/hqdefault.jpg"))
+                    self.assertIsNotNone(rc_mod._validate_remote_cover_url("https://lh3.googleusercontent.com/abc"))
+
+                    svc.update_state_from_pc({"title": "Evil", "cover_remote_url": "https://evil.example/a.jpg"})
+                    self.assertFalse(svc.get_public_state()["hasCover"])
+                    self.assertEqual(_http_req(f"{base}/api/remote/cover", headers=o_hdr)[0], 204)
+
+                    class _FakeHttpClient:
+                        async def get(self, url, follow_redirects=False, timeout=8.0):
+                            return _SNS(status_code=200, headers={"content-type": "image/jpeg"}, content=b"\xff\xd8\xff\xe0REMOTE_THUMB")
+
+                    svc.update_state_from_pc({"title": "Online", "cover_remote_url": "https://i.ytimg.com/vi/a5uQMwRMHcs/hqdefault.jpg"})
+                    self.assertTrue(svc.get_public_state()["hasCover"])
+                    with mock.patch.object(ytm_mod, "get_ytm_http_client", return_value=_FakeHttpClient()):
+                        with urllib.request.urlopen(urllib.request.Request(f"{base}/api/remote/cover", headers=o_hdr), timeout=4.0) as resp:
+                            self.assertEqual(resp.status, 200)
+                            self.assertEqual(resp.headers.get("Content-Type"), "image/jpeg")
+                            self.assertEqual(resp.read(), b"\xff\xd8\xff\xe0REMOTE_THUMB")
+
+                    # 23E. Parcours Owner Sas (strict 403 invité, 0 chemin Windows, enqueue/list/detail/cover/patch/integrate/delete)
+                    self.assertEqual(_http_req(f"{base}/api/owner/online/download", method="POST", payload={"video_id": "a5uQMwRMHcs"}, headers=g1_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/owner/sas", headers=g1_hdr)[0], 403)
+
+                    c_odm, b_odm, _ = _http_req(
+                        f"{base}/api/owner/online/download",
+                        method="POST",
+                        payload={"video_id": "a5uQMwRMHcs", "title": "Instant Crush", "artist": "Daft Punk", "format": "m4a"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_odm, 200)
+                    self.assertEqual(json.loads(b_odm)["status"], "queued")
+
+                    c_sas, b_sas, _ = _http_req(f"{base}/api/owner/sas", headers=o_hdr)
+                    self.assertEqual(c_sas, 200)
+                    self.assertNotIn("SecretSasRoot", b_sas)
+                    self.assertNotIn(":\\", b_sas)
+                    sas_albums = json.loads(b_sas)["albums"]
+                    self.assertEqual(len(sas_albums), 2)
+                    sas_id_1 = next(a["sas_id"] for a in sas_albums if "Discovery" in a["album"])
+                    sas_id_2 = next(a["sas_id"] for a in sas_albums if "Cross" in a["album"])
+
+                    # Invité 403 sur detail, cover, patch, integrate, delete
+                    self.assertEqual(_http_req(f"{base}/api/owner/sas/{sas_id_1}", headers=g1_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/owner/sas/{sas_id_1}/cover", headers=g1_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/owner/sas/{sas_id_1}/tags", method="PATCH", payload={"year": "2001"}, headers=g1_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/owner/sas/{sas_id_1}/integrate", method="POST", payload={}, headers=g1_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/owner/sas/{sas_id_1}", method="DELETE", headers=g1_hdr)[0], 403)
+
+                    # Owner detail + cover
+                    c_det, b_det, _ = _http_req(f"{base}/api/owner/sas/{sas_id_1}", headers=o_hdr)
+                    self.assertEqual(c_det, 200)
+                    self.assertNotIn("SecretSasRoot", b_det)
+                    self.assertEqual(len(json.loads(b_det)["tracks"]), 1)
+                    with urllib.request.urlopen(urllib.request.Request(f"{base}/api/owner/sas/{sas_id_1}/cover", headers=o_hdr), timeout=4.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertEqual(resp.read(), b"\xff\xd8\xff\xe0FAKEJPG")
+
+                    # Owner PATCH tags : 409 FILE_LOCKED si verrouillé, puis 200
+                    with mock.patch("backend.tagger_pkg.fs_utils.check_writable_media_files", return_value=["01 One More Time.m4a"]):
+                        c_lock, b_lock, _ = _http_req(f"{base}/api/owner/sas/{sas_id_1}/tags", method="PATCH", payload={"year": "2001"}, headers=o_hdr)
+                    self.assertEqual(c_lock, 409)
+                    self.assertEqual(json.loads(b_lock)["error"], "FILE_LOCKED")
+
+                    with mock.patch("backend.tagger_pkg.fs_utils.check_writable_media_files", return_value=[]), \
+                         mock.patch("backend.tagger.uniformize_album", return_value={"success": True, "album_dir": str(alb1)}), \
+                         mock.patch("backend.ws_manager.dispatch_temp_updated"):
+                        c_pt, b_pt, _ = _http_req(f"{base}/api/owner/sas/{sas_id_1}/tags", method="PATCH", payload={"album": "Discovery", "year": "2001", "genre": "Electronic"}, headers=o_hdr)
+                    self.assertEqual(c_pt, 200)
+                    self.assertNotIn("SecretSasRoot", b_pt)
+
+                    # Owner POST integrate
+                    with mock.patch("backend.tagger.export_album", return_value={"success": True, "message": "Exporté"}) as m_exp, \
+                         mock.patch("backend.ws_manager.dispatch_library_updated"), \
+                         mock.patch("backend.ws_manager.dispatch_temp_updated"):
+                        c_int, b_int, _ = _http_req(f"{base}/api/owner/sas/{sas_id_1}/integrate", method="POST", payload={"delete_temp": True}, headers=o_hdr)
+                    self.assertEqual(c_int, 200)
+                    self.assertTrue(json.loads(b_int)["integrated"])
+                    self.assertNotIn("SecretSasRoot", b_int)
+                    self.assertTrue(m_exp.called)
+
+                    # Owner DELETE sas album 2
+                    with mock.patch("backend.ws_manager.dispatch_temp_updated"):
+                        c_del, b_del, _ = _http_req(f"{base}/api/owner/sas/{sas_id_2}", method="DELETE", headers=o_hdr)
+                    self.assertEqual(c_del, 200)
+                    self.assertTrue(json.loads(b_del)["deleted"])
+                    self.assertFalse(alb2.exists())
+            finally:
+                svc.stop(timeout=3.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
