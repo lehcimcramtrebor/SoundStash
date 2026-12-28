@@ -23,7 +23,7 @@ from backend.logger import get_logger
 
 logger = get_logger(__name__)
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 _ACTIVE_DB_INSTANCES: "weakref.WeakSet[SoundStashDB]" = weakref.WeakSet()
 _REGISTRY_LOCK = threading.Lock()
@@ -48,6 +48,7 @@ _TRACK_CORE_COLUMNS = (
     "lufs",
     "gain_db",
     "audio_hash",
+    "lyrics_offset_ms",
     "extra_json",
 )
 
@@ -89,7 +90,30 @@ CREATE TABLE IF NOT EXISTS tracks (
     lufs REAL,
     gain_db REAL,
     audio_hash TEXT,
+    lyrics_offset_ms INTEGER NOT NULL DEFAULT 0,
     extra_json TEXT
+);
+
+CREATE TABLE IF NOT EXISTS lyrics_cache (
+    track_key TEXT PRIMARY KEY,
+    path TEXT NOT NULL DEFAULT '',
+    artist TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    album TEXT NOT NULL DEFAULT '',
+    duration REAL NOT NULL DEFAULT 0.0,
+    status TEXT NOT NULL DEFAULT 'not_found',
+    synced INTEGER NOT NULL DEFAULT 0,
+    source TEXT NOT NULL DEFAULT 'none',
+    lines_json TEXT NOT NULL DEFAULT '[]',
+    plain_text TEXT NOT NULL DEFAULT '',
+    updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lyrics_offsets (
+    track_key TEXT PRIMARY KEY,
+    path TEXT NOT NULL DEFAULT '',
+    offset_ms INTEGER NOT NULL DEFAULT 0,
+    updated_at REAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS albums (
@@ -353,27 +377,34 @@ class SoundStashDB:
                 f"attendue ({SCHEMA_VERSION}) dans {self.db_path}."
             )
         else:
-            # S'assurer que toutes les tables/index v1 existent (ex: base vide ayant déjà user_version=1)
+            # S'assurer que toutes les tables/index et colonnes v2 existent
             conn.execute("BEGIN IMMEDIATE")
             try:
                 for stmt in _SCHEMA_V1_SQL.strip().split(";"):
                     s = stmt.strip()
                     if s:
                         conn.execute(s)
+                self._ensure_tracks_lyrics_column(conn)
                 conn.execute("COMMIT")
             except Exception:
                 conn.execute("ROLLBACK")
                 raise
 
+    def _ensure_tracks_lyrics_column(self, conn: sqlite3.Connection) -> None:
+        cols = {str(r["name"]).lower() for r in conn.execute("PRAGMA table_info(tracks)").fetchall()}
+        if "lyrics_offset_ms" not in cols:
+            conn.execute("ALTER TABLE tracks ADD COLUMN lyrics_offset_ms INTEGER NOT NULL DEFAULT 0")
+
     def _migrate_schema(self, conn: sqlite3.Connection, current_version: int) -> None:
-        """Point d'extension pour les futures migrations incrémentales de schéma."""
+        """Migrations incrémentales de schéma SQLite (v1 -> v2 : cache paroles & lyrics_offset_ms)."""
         conn.execute("BEGIN IMMEDIATE")
         try:
-            # Les migrations futures (v1 -> v2, etc.) seront ajoutées ici.
             for stmt in _SCHEMA_V1_SQL.strip().split(";"):
                 s = stmt.strip()
                 if s:
                     conn.execute(s)
+            if current_version < 2:
+                self._ensure_tracks_lyrics_column(conn)
             conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.execute("COMMIT")
             logger.info(f"Migration schéma SQLite {current_version} -> {SCHEMA_VERSION} terminée.")
@@ -1305,6 +1336,232 @@ class SoundStashDB:
                 conn.execute(f"DELETE FROM tracks WHERE path IN ({placeholders})", chunk)
 
         self._run_write_tx(_op)
+
+    # ------------------------------------------------------------------
+    # Cache Paroles & Offsets Individuels Persistants (lyrics_offset_ms)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def clamp_lyrics_offset_ms(offset_ms: Any) -> int:
+        try:
+            val = int(round(float(offset_ms)))
+        except (ValueError, TypeError):
+            val = 0
+        return max(-15000, min(15000, val))
+
+    def get_lyrics_cache(self, track_key: str) -> Optional[Dict[str, Any]]:
+        clean_key = str(track_key or "").strip()
+        if not clean_key:
+            return None
+        conn = self.get_connection()
+        row = conn.execute(
+            """
+            SELECT track_key, path, artist, title, album, duration,
+                   status, synced, source, lines_json, plain_text, updated_at
+            FROM lyrics_cache WHERE track_key = ?
+            """,
+            (clean_key,),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            lines = json.loads(row["lines_json"] or "[]")
+            if not isinstance(lines, list):
+                lines = []
+        except Exception:
+            lines = []
+        status = str(row["status"] or "not_found")
+        return {
+            "track_key": str(row["track_key"]),
+            "path": str(row["path"] or ""),
+            "artist": str(row["artist"] or ""),
+            "title": str(row["title"] or ""),
+            "album": str(row["album"] or ""),
+            "duration": float(row["duration"] or 0.0),
+            "status": status,
+            "found": status == "found",
+            "instrumental": status == "instrumental",
+            "synced": bool(row["synced"]),
+            "source": str(row["source"] or "none"),
+            "lines": lines,
+            "plain_text": str(row["plain_text"] or ""),
+            "updated_at": float(row["updated_at"] or 0.0),
+            "cached": True,
+        }
+
+    def set_lyrics_cache(self, track_key: str, entry: Dict[str, Any]) -> None:
+        clean_key = str(track_key or "").strip()
+        if not clean_key or not isinstance(entry, dict):
+            return
+        status = str(entry.get("status") or ("found" if entry.get("found") else ("instrumental" if entry.get("instrumental") else "not_found")))
+        if status not in ("found", "instrumental", "not_found"):
+            status = "not_found"
+        lines = entry.get("lines") if isinstance(entry.get("lines"), list) else []
+        try:
+            lines_json = json.dumps(lines, ensure_ascii=False, separators=(",", ":"))
+        except Exception:
+            lines_json = "[]"
+        now_ts = time.time()
+        params = (
+            clean_key,
+            normalize_db_path(entry.get("path")) if entry.get("path") else "",
+            str(entry.get("artist") or "")[:300],
+            str(entry.get("title") or "")[:300],
+            str(entry.get("album") or "")[:300],
+            float(entry.get("duration") or 0.0),
+            status,
+            1 if entry.get("synced") else 0,
+            str(entry.get("source") or "none")[:64],
+            lines_json,
+            str(entry.get("plain_text") or ""),
+            now_ts,
+        )
+
+        def _op(conn: sqlite3.Connection) -> None:
+            conn.execute(
+                """
+                INSERT INTO lyrics_cache (
+                    track_key, path, artist, title, album, duration,
+                    status, synced, source, lines_json, plain_text, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(track_key) DO UPDATE SET
+                    path = excluded.path,
+                    artist = excluded.artist,
+                    title = excluded.title,
+                    album = excluded.album,
+                    duration = excluded.duration,
+                    status = excluded.status,
+                    synced = excluded.synced,
+                    source = excluded.source,
+                    lines_json = excluded.lines_json,
+                    plain_text = excluded.plain_text,
+                    updated_at = excluded.updated_at
+                """,
+                params,
+            )
+
+        self._run_write_tx(_op)
+
+    def delete_lyrics_cache(self, track_key: str) -> bool:
+        clean_key = str(track_key or "").strip()
+        if not clean_key:
+            return False
+
+        def _op(conn: sqlite3.Connection) -> bool:
+            cur = conn.execute("DELETE FROM lyrics_cache WHERE track_key = ?", (clean_key,))
+            return cur.rowcount > 0
+
+        return bool(self._run_write_tx(_op))
+
+    def clear_lyrics_cache(self) -> int:
+        def _op(conn: sqlite3.Connection) -> int:
+            cur = conn.execute("DELETE FROM lyrics_cache")
+            return int(cur.rowcount or 0)
+
+        return int(self._run_write_tx(_op))
+
+    def get_lyrics_cache_stats(self) -> Dict[str, int]:
+        conn = self.get_connection()
+        row = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total,
+                SUM(CASE WHEN status = 'found' THEN 1 ELSE 0 END) AS found_cnt,
+                SUM(CASE WHEN status = 'instrumental' THEN 1 ELSE 0 END) AS inst_cnt,
+                SUM(CASE WHEN status = 'not_found' THEN 1 ELSE 0 END) AS nf_cnt
+            FROM lyrics_cache
+            """
+        ).fetchone()
+        off_tracks = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM tracks WHERE COALESCE(lyrics_offset_ms, 0) != 0"
+        ).fetchone()
+        off_extra = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM lyrics_offsets WHERE COALESCE(offset_ms, 0) != 0"
+        ).fetchone()
+        total = int((row["total"] if row else 0) or 0)
+        found_cnt = int((row["found_cnt"] if row else 0) or 0)
+        inst_cnt = int((row["inst_cnt"] if row else 0) or 0)
+        nf_cnt = int((row["nf_cnt"] if row else 0) or 0)
+        return {
+            "total": total,
+            "count": found_cnt,
+            "found": found_cnt,
+            "instrumental": inst_cnt,
+            "not_found": nf_cnt,
+            "offsets_count": max(
+                int((off_tracks["cnt"] if off_tracks else 0) or 0),
+                int((off_extra["cnt"] if off_extra else 0) or 0),
+            ),
+        }
+
+    def get_track_lyrics_offset(self, track_key: str = "", path: str = "") -> int:
+        conn = self.get_connection()
+        norm_path = normalize_db_path(path) if path else ""
+        if norm_path:
+            row = conn.execute(
+                "SELECT lyrics_offset_ms FROM tracks WHERE path = ?",
+                (norm_path,),
+            ).fetchone()
+            if row is None:
+                row = conn.execute(
+                    "SELECT lyrics_offset_ms FROM tracks WHERE path = ? COLLATE NOCASE",
+                    (norm_path,),
+                ).fetchone()
+            if row is not None and row["lyrics_offset_ms"] is not None:
+                return int(row["lyrics_offset_ms"])
+        clean_key = str(track_key or "").strip()
+        if clean_key:
+            row2 = conn.execute(
+                "SELECT offset_ms FROM lyrics_offsets WHERE track_key = ?",
+                (clean_key,),
+            ).fetchone()
+            if row2 is not None and row2["offset_ms"] is not None:
+                return int(row2["offset_ms"])
+        return 0
+
+    def set_track_lyrics_offset(self, track_key: str, offset_ms: Any, path: str = "") -> int:
+        clamped = self.clamp_lyrics_offset_ms(offset_ms)
+        clean_key = str(track_key or "").strip()
+        norm_path = normalize_db_path(path) if path else ""
+        now_ts = time.time()
+
+        def _op(conn: sqlite3.Connection) -> int:
+            if norm_path:
+                cur = conn.execute(
+                    "UPDATE tracks SET lyrics_offset_ms = ? WHERE path = ?",
+                    (clamped, norm_path),
+                )
+                if cur.rowcount == 0:
+                    conn.execute(
+                        "UPDATE tracks SET lyrics_offset_ms = ? WHERE path = ? COLLATE NOCASE",
+                        (clamped, norm_path),
+                    )
+            if clean_key:
+                if clamped == 0:
+                    conn.execute("DELETE FROM lyrics_offsets WHERE track_key = ?", (clean_key,))
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO lyrics_offsets (track_key, path, offset_ms, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(track_key) DO UPDATE SET
+                            path = excluded.path,
+                            offset_ms = excluded.offset_ms,
+                            updated_at = excluded.updated_at
+                        """,
+                        (clean_key, norm_path, clamped, now_ts),
+                    )
+            return clamped
+
+        return int(self._run_write_tx(_op))
+
+    def reset_all_lyrics_offsets(self) -> int:
+        def _op(conn: sqlite3.Connection) -> int:
+            c1 = conn.execute("UPDATE tracks SET lyrics_offset_ms = 0 WHERE COALESCE(lyrics_offset_ms, 0) != 0")
+            c2 = conn.execute("DELETE FROM lyrics_offsets")
+            return max(int(c1.rowcount or 0), int(c2.rowcount or 0))
+
+        return int(self._run_write_tx(_op))
 
     def delete_album_and_tracks(self, folder_path: Path | str) -> int:
         """Supprime un album et toutes ses pistes associées dans SQLite."""

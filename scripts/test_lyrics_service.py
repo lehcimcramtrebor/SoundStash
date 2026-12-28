@@ -228,6 +228,184 @@ class TestLyricsService(unittest.TestCase):
             {"found": False, "synced": False, "source": "none", "lines": [], "plain_text": ""},
         )
 
+    # ------------------------------------------------------------------
+    # 5. Cascade Cache SQLite -> Local -> LRCLIB & coupure mode 100 % local
+    # ------------------------------------------------------------------
+    def test_05_cascade_cache_local_lrclib_and_offline_block(self):
+        import asyncio
+        from backend.db import SoundStashDB
+
+        db = SoundStashDB(self.root / "lyrics_test.db")
+        try:
+            class _FakeResp:
+                def __init__(self, status_code: int, payload):
+                    self.status_code = status_code
+                    self._payload = payload
+
+                def json(self):
+                    return self._payload
+
+            calls = []
+
+            class _FakeClient:
+                def __init__(self, handler):
+                    self._handler = handler
+
+                async def get(self, url, params=None, headers=None):
+                    calls.append((url, dict(params or {})))
+                    return self._handler(url, params or {})
+
+            # 5A. online_enabled=False bloque strictement tout appel réseau vers LRCLIB
+            fake_cli = _FakeClient(lambda u, p: _FakeResp(200, {"syncedLyrics": "[00:01.00]Should not be fetched"}))
+            res_off = asyncio.run(ls.resolve_track_lyrics(
+                artist="Daft Punk",
+                title="Around the World",
+                album="Homework",
+                duration=240,
+                video_id="yt_vid_01",
+                online_enabled=False,
+                db=db,
+                http_client=fake_cli,
+            ))
+            self.assertFalse(res_off["found"])
+            self.assertEqual(len(calls), 0, "Aucun appel réseau sortant ne doit avoir lieu quand online_enabled=False")
+
+            # 5B. online_enabled=True interroge LRCLIB, sauvegarde en cache SQLite, puis 2e lecture 100 % hors-ligne
+            fake_cli_ok = _FakeClient(lambda u, p: _FakeResp(200, {
+                "syncedLyrics": "[00:02.00]Around the world\n[00:06.50]Around the world",
+                "plainLyrics": "Around the world",
+                "instrumental": False,
+            }))
+            res_lrc = asyncio.run(ls.resolve_track_lyrics(
+                artist="Daft Punk",
+                title="Around the World",
+                album="Homework",
+                duration=240,
+                video_id="yt_vid_01",
+                online_enabled=True,
+                db=db,
+                http_client=fake_cli_ok,
+            ))
+            self.assertTrue(res_lrc["found"])
+            self.assertTrue(res_lrc["synced"])
+            self.assertEqual(res_lrc["source"], "lrclib")
+            self.assertFalse(res_lrc["cached"])
+            self.assertEqual(len(calls), 1)
+
+            # 2e lecture même avec online_enabled=False -> instantanée depuis cache SQLite (0 nouvel appel réseau)
+            calls.clear()
+            res_cached = asyncio.run(ls.resolve_track_lyrics(
+                artist="Daft Punk",
+                title="Around the World",
+                album="Homework",
+                duration=240,
+                video_id="yt_vid_01",
+                online_enabled=False,
+                db=db,
+                http_client=fake_cli_ok,
+            ))
+            self.assertTrue(res_cached["found"])
+            self.assertTrue(res_cached["cached"])
+            self.assertEqual(len(calls), 0)
+
+            # 5C. Cache négatif : 404 LRCLIB -> caché pour éviter les requêtes répétées, mais force_refresh=True réessaye
+            calls.clear()
+            fake_cli_404 = _FakeClient(lambda u, p: _FakeResp(404, {}))
+            res_nf1 = asyncio.run(ls.resolve_track_lyrics(
+                artist="Unknown",
+                title="No Lyrics Song",
+                video_id="yt_nf_01",
+                online_enabled=True,
+                db=db,
+                http_client=fake_cli_404,
+            ))
+            self.assertFalse(res_nf1["found"])
+            self.assertEqual(res_nf1["status"], "not_found")
+            first_calls = len(calls)
+            self.assertGreaterEqual(first_calls, 1)
+
+            calls.clear()
+            res_nf2 = asyncio.run(ls.resolve_track_lyrics(
+                artist="Unknown",
+                title="No Lyrics Song",
+                video_id="yt_nf_01",
+                online_enabled=True,
+                db=db,
+                http_client=fake_cli_404,
+            ))
+            self.assertTrue(res_nf2["cached"])
+            self.assertEqual(len(calls), 0, "Le cache négatif doit bloquer les appels répétés")
+
+            # force_refresh=True contourne le cache négatif
+            res_nf_force = asyncio.run(ls.resolve_track_lyrics(
+                artist="Unknown",
+                title="No Lyrics Song",
+                video_id="yt_nf_01",
+                force_refresh=True,
+                online_enabled=True,
+                db=db,
+                http_client=fake_cli_ok,
+            ))
+            self.assertTrue(res_nf_force["found"])
+            self.assertGreaterEqual(len(calls), 1)
+        finally:
+            db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 6. Offset individuel persistant (tracks.lyrics_offset_ms), isolation & maintenance cache
+    # ------------------------------------------------------------------
+    def test_06_per_track_offset_isolation_and_maintenance(self):
+        import asyncio
+        from backend.db import SoundStashDB
+
+        db = SoundStashDB(self.root / "offset_test.db")
+        try:
+            t1 = self.root / "01 Track A.mp3"
+            t2 = self.root / "02 Track B.mp3"
+            t1.write_bytes(b"FAKE1")
+            t2.write_bytes(b"FAKE2")
+            (self.root / "01 Track A.lrc").write_text("[00:05.00]Line A\n", encoding="utf-8")
+            (self.root / "02 Track B.lrc").write_text("[00:05.00]Line B\n", encoding="utf-8")
+
+            db.upsert_tracks_batch([
+                {"path": str(t1), "title": "Track A", "artist": "Band", "album": "LP", "duration": 180.0},
+                {"path": str(t2), "title": "Track B", "artist": "Band", "album": "LP", "duration": 200.0},
+            ])
+
+            k1 = ls.build_lyrics_track_key(path=str(t1))
+            k2 = ls.build_lyrics_track_key(path=str(t2))
+
+            # Modifier l'offset uniquement sur Track A -> Track B doit rester à 0
+            saved = db.set_track_lyrics_offset(k1, 350, str(t1))
+            self.assertEqual(saved, 350)
+            self.assertEqual(db.get_track_lyrics_offset(k1, str(t1)), 350)
+            self.assertEqual(db.get_track_lyrics_offset(k2, str(t2)), 0)
+
+            # Une ré-indexation (upsert_tracks_batch) NE DOIT PAS écraser tracks.lyrics_offset_ms
+            db.upsert_tracks_batch([
+                {"path": str(t1), "title": "Track A (Remastered)", "artist": "Band", "album": "LP", "duration": 180.0},
+            ])
+            self.assertEqual(db.get_track_lyrics_offset(k1, str(t1)), 350)
+
+            # Résolution des 2 pistes -> chacune récupère son propre offset
+            r1 = asyncio.run(ls.resolve_track_lyrics(path=str(t1), title="Track A", artist="Band", online_enabled=False, db=db))
+            r2 = asyncio.run(ls.resolve_track_lyrics(path=str(t2), title="Track B", artist="Band", online_enabled=False, db=db))
+            self.assertEqual(r1["offset_ms"], 350)
+            self.assertEqual(r2["offset_ms"], 0)
+
+            stats = db.get_lyrics_cache_stats()
+            self.assertEqual(stats["count"], 2)
+            self.assertEqual(stats["offsets_count"], 1)
+
+            # Réinitialisation de tous les décalages + vidage du cache
+            db.reset_all_lyrics_offsets()
+            self.assertEqual(db.get_track_lyrics_offset(k1, str(t1)), 0)
+            cleared = db.clear_lyrics_cache()
+            self.assertEqual(cleared, 2)
+            self.assertEqual(db.get_lyrics_cache_stats()["count"], 0)
+        finally:
+            db.close_all_connections()
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

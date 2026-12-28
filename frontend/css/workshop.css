@@ -242,7 +242,7 @@ body.player-mode-active .workshop-drawer-header .nav-tabs {
 }
 
 .workshop-drawer-body::-webkit-scrollbar {
-    width: 8px;
+    width: 4px;
 }
 
 .workshop-drawer-body::-webkit-scrollbar-track {
@@ -251,7 +251,7 @@ body.player-mode-active .workshop-drawer-header .nav-tabs {
 
 .workshop-drawer-body::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb, rgba(255, 255, 255, 0.18));
-    border-radius: 4px;
+    border-radius: 999px;
 }
 
 .workshop-drawer-body::-webkit-scrollbar-thumb:hover {

@@ -615,6 +615,24 @@
             border-bottom: 1px solid rgba(255, 42, 75, 0.45);
         }
         .owner-req-banner.visible { display: flex; }
+        .owner-req-banner.pulse-alert {
+            animation: ownerReqPulse 0.9s ease-out;
+        }
+        @keyframes ownerReqPulse {
+            0% { box-shadow: 0 0 0 0 rgba(255, 42, 75, 0.65); }
+            100% { box-shadow: 0 0 0 14px rgba(255, 42, 75, 0); }
+        }
+        body.has-fullscreen-overlay .owner-req-banner.visible,
+        body:has(#remote-lyrics-overlay.visible, #owner-sas-edit-modal.visible) .owner-req-banner.visible {
+            position: fixed;
+            top: calc(8px + env(safe-area-inset-top, 0px));
+            left: 10px;
+            right: 10px;
+            z-index: 1650;
+            border-radius: 14px;
+            border: 1px solid rgba(255, 42, 75, 0.6);
+            box-shadow: 0 16px 38px rgba(0, 0, 0, 0.72);
+        }
         .owner-req-top {
             display: flex;
             align-items: flex-start;
@@ -1570,7 +1588,7 @@
             opacity: 0;
             pointer-events: none;
             transition: opacity 0.2s ease, transform 0.2s ease;
-            z-index: 999;
+            z-index: 1700;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -1593,50 +1611,7 @@
             flex-shrink: 0;
         }
 
-        /* Mode Téléchargement Bibliothèque (v8.0) */
-        .lib-dl-toggle-row {
-            display: none;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-        }
-        .lib-dl-toggle-row.visible { display: flex; }
-        .lib-dl-toggle-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 7px;
-            min-height: 36px;
-            padding: 0 12px;
-            border-radius: 999px;
-            border: 1px solid var(--border);
-            background: var(--card);
-            color: var(--text);
-            font-size: 0.8rem;
-            font-weight: 700;
-            cursor: pointer;
-        }
-        .lib-dl-toggle-btn.active {
-            border-color: var(--accent);
-            background: var(--accent-soft);
-            color: #ffffff;
-        }
-        .lib-dl-panel {
-            display: none;
-            flex-direction: column;
-            gap: 8px;
-            padding: 10px 12px;
-            border-radius: 12px;
-            background: var(--card-alt);
-            border: 1px solid rgba(255, 42, 75, 0.35);
-        }
-        .lib-dl-panel.visible { display: flex; }
-        .lib-dl-panel-top {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
+        /* Sélecteur de format & boutons d'export Bibliothèque / En ligne (v8.1.0) */
         .lib-dl-format-seg {
             display: inline-grid;
             grid-template-columns: repeat(2, 1fr);
@@ -1738,8 +1713,16 @@
             box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
             flex-direction: column;
             gap: 9px;
+            opacity: 1;
+            transform: translateY(0);
+            transition: opacity 220ms ease, transform 220ms ease;
         }
         .dl-progress-card.visible { display: flex; }
+        .dl-progress-card.fade-out {
+            opacity: 0;
+            transform: translateY(8px);
+            pointer-events: none;
+        }
         .dl-card-top {
             display: flex;
             align-items: center;
@@ -1774,6 +1757,9 @@
         .dl-card-sub {
             font-size: 0.76rem;
             color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         .dl-bar-track {
             width: 100%;
@@ -1821,7 +1807,56 @@
             font-size: 0.78rem;
             font-weight: 600;
             cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
         }
+        .dl-cancel-btn.is-close {
+            width: 30px;
+            height: 30px;
+            min-height: 30px;
+            padding: 0;
+            border-radius: 999px;
+            background: transparent;
+            border-color: rgba(255, 255, 255, 0.14);
+            color: var(--muted);
+        }
+        .dl-cancel-btn.is-close:hover {
+            color: var(--text);
+            border-color: rgba(255, 255, 255, 0.28);
+        }
+        .album-fmt-row {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding-top: 8px;
+            border-top: 1px solid var(--border);
+            font-size: 0.73rem;
+            color: var(--muted);
+        }
+        .album-fmt-row.visible { display: flex; }
+        .tracks-fmt-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 10px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            background: var(--card);
+            font-size: 0.73rem;
+            color: var(--muted);
+        }
+        .tracks-fmt-bar.visible { display: flex; }
+        .lib-album-actions {
+            display: none;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .lib-album-actions.visible { display: flex; }
 
         /* Bannière de reconnexion non bloquante & Overlay Session terminée (v8.1.0) */
         .reconnecting-banner {
@@ -1937,6 +1972,194 @@
             transition: opacity 0.18s ease;
         }
         .session-ended-feedback.visible { opacity: 1; }
+
+        /* Bouton Paroles discret & Vue Plein Écran Paroles Mobile */
+        .player-extra-actions {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .player-extra-actions > .ambient-toggle-btn {
+            flex: 1;
+            min-width: 0;
+        }
+        .rm-lyrics-btn {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            min-height: 46px;
+            padding: 0 16px;
+            border-radius: 14px;
+            border: 1px solid rgba(255, 42, 75, 0.42);
+            background: rgba(255, 42, 75, 0.14);
+            color: #f8fafc;
+            font-size: 0.88rem;
+            font-weight: 700;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background 0.16s ease, transform 0.12s ease;
+        }
+        .rm-lyrics-btn.visible { display: inline-flex; }
+        .rm-lyrics-btn:active { transform: scale(0.97); }
+        .remote-lyrics-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1350;
+            background: rgba(8, 10, 18, 0.94);
+            backdrop-filter: blur(22px) saturate(160%);
+            -webkit-backdrop-filter: blur(22px) saturate(160%);
+            flex-direction: column;
+            color: #f8fafc;
+        }
+        .remote-lyrics-overlay.visible {
+            display: flex;
+        }
+        .rm-lyrics-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(13, 15, 26, 0.72);
+            flex-shrink: 0;
+        }
+        .rm-lyrics-back-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            min-height: 38px;
+            padding: 0 12px;
+            border-radius: 11px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.08);
+            color: #f8fafc;
+            font-size: 0.86rem;
+            font-weight: 700;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .rm-lyrics-back-btn:active { background: rgba(255, 255, 255, 0.16); }
+        .rm-lyrics-track-meta {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .rm-lyrics-track-title {
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: #f8fafc;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .rm-lyrics-track-artist {
+            font-size: 0.76rem;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .rm-lyrics-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 28px 20px calc(40px + env(safe-area-inset-bottom, 0px));
+            scroll-behavior: smooth;
+            -webkit-overflow-scrolling: touch;
+        }
+        .rm-lyrics-lines {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 14px;
+            max-width: 560px;
+            margin: 0 auto;
+            padding: 18vh 0 28vh;
+        }
+        .rm-lyrics-line {
+            width: 100%;
+            text-align: center;
+            font-size: 1.06rem;
+            font-weight: 500;
+            line-height: 1.5;
+            color: rgba(226, 232, 240, 0.44);
+            padding: 6px 10px;
+            border-radius: 12px;
+            transition: color 0.2s ease, transform 0.2s ease, font-size 0.2s ease, background 0.2s ease;
+            word-break: break-word;
+        }
+        .rm-lyrics-line.past {
+            color: rgba(203, 213, 225, 0.34);
+        }
+        .rm-lyrics-line.active {
+            color: #ffffff;
+            font-size: 1.32rem;
+            font-weight: 800;
+            background: rgba(255, 255, 255, 0.08);
+            text-shadow: 0 2px 16px rgba(0, 0, 0, 0.55);
+        }
+        .rm-lyrics-plain {
+            max-width: 560px;
+            margin: 0 auto;
+            text-align: center;
+            white-space: pre-wrap;
+            word-break: break-word;
+            font-size: 1.04rem;
+            line-height: 1.7;
+            color: rgba(248, 250, 252, 0.92);
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        .rm-lyrics-empty {
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: var(--muted);
+            font-size: 0.94rem;
+            padding: 24px;
+        }
+        .rm-lyrics-owner-bar {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(13, 15, 26, 0.86);
+            flex-shrink: 0;
+        }
+        .rm-lyrics-owner-bar.visible { display: flex; }
+        .rm-lyrics-off-btn {
+            min-width: 40px;
+            min-height: 36px;
+            padding: 0 10px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.07);
+            color: #f8fafc;
+            font-size: 0.84rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .rm-lyrics-off-val {
+            min-width: 72px;
+            min-height: 36px;
+            padding: 0 10px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.05);
+            color: #f8fafc;
+            font-size: 0.82rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            cursor: pointer;
+        }
     </style>
 </head>
 <body>
@@ -2106,12 +2329,20 @@
                 <input id="rm-vol" class="vol-slider" type="range" min="0" max="1" step="0.02" value="0.85" aria-label="Volume">
             </div>
 
-            <button id="rm-btn-ambient" class="ambient-toggle-btn" type="button">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
-                </svg>
-                <span id="rm-ambient-label">Mode Ambiance</span>
-            </button>
+            <div class="player-extra-actions">
+                <button id="rm-btn-ambient" class="ambient-toggle-btn" type="button">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>
+                    </svg>
+                    <span id="rm-ambient-label">Mode Ambiance</span>
+                </button>
+                <button id="rm-btn-lyrics" class="rm-lyrics-btn" type="button" aria-label="Paroles">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 6h16"/><path d="M4 11h12"/><path d="M4 16h8"/><path d="M18 15v5a2 2 0 1 1-2-2h2"/><path d="M18 15l3-1"/>
+                    </svg>
+                    <span id="rm-lyrics-btn-label">Paroles</span>
+                </button>
+            </div>
 
             <!-- SECTION À SUIVRE (FILE D'ATTENTE INTÉGRÉE DANS LECTEUR) -->
             <div id="rm-queue-section" class="queue-section-box">
@@ -2140,29 +2371,6 @@
         <!-- ONGLET BIBLIOTHÈQUE -->
         <section id="pane-library" class="tab-pane">
             <div class="lib-wrap">
-                <div id="lib-dl-toggle-row" class="lib-dl-toggle-row">
-                    <button type="button" id="btn-lib-download-mode" class="lib-dl-toggle-btn" aria-pressed="false">
-                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                        <span id="lib-dl-toggle-label">Mode Téléchargement</span>
-                    </button>
-                </div>
-
-                <div id="lib-dl-panel" class="lib-dl-panel">
-                    <div class="lib-dl-panel-top">
-                        <div class="lib-dl-format-seg" role="group" aria-label="Format">
-                            <button type="button" id="btn-dl-fmt-original" class="lib-dl-fmt-btn active" data-dlfmt="original">Original</button>
-                            <button type="button" id="btn-dl-fmt-mp3" class="lib-dl-fmt-btn" data-dlfmt="mp3">MP3 320k</button>
-                        </div>
-                        <button type="button" id="btn-lib-dl-exit" class="lib-dl-exit-btn">
-                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                            <span id="lib-dl-exit-label">Quitter</span>
-                        </button>
-                    </div>
-                    <div id="lib-dl-ios-hint" class="lib-dl-ios-hint">
-                        Sur iPhone/iPad, les fichiers arrivent dans l'appli Fichiers (Téléchargements). Utilisez VLC pour enchaîner tout un album.
-                    </div>
-                </div>
-
                 <div class="lib-search-row">
                     <span class="lib-search-icon" aria-hidden="true">
                         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -2180,16 +2388,46 @@
                     <button type="button" class="lib-subtab-btn" data-libview="videos" id="lib-tab-videos">Vidéos</button>
                 </div>
 
-                <div id="lib-breadcrumb" class="lib-breadcrumb">
-                    <button type="button" id="lib-back-btn" class="lib-back-btn">
-                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
-                        <span id="lib-back-label">Retour</span>
-                    </button>
-                    <span id="lib-crumb-title" class="lib-crumb-title"></span>
-                    <button type="button" id="lib-crumb-dl-album" class="lib-crumb-dl-btn">
-                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                        <span id="lib-crumb-dl-label">.zip</span>
-                    </button>
+                <div id="lib-breadcrumb" class="lib-breadcrumb" style="flex-direction:column;align-items:stretch;gap:8px;">
+                    <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                        <button type="button" id="lib-back-btn" class="lib-back-btn">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                            <span id="lib-back-label">Retour</span>
+                        </button>
+                        <span id="lib-crumb-title" class="lib-crumb-title"></span>
+                    </div>
+                    <div id="lib-album-actions" class="lib-album-actions">
+                        <button type="button" id="lib-crumb-play-album" class="online-album-act-btn primary" data-action="play-album">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                            <span id="lib-crumb-play-label">Lire</span>
+                        </button>
+                        <button type="button" id="lib-crumb-queue-album" class="online-album-act-btn" data-action="queue-album" data-perm="queue">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                            <span id="lib-crumb-queue-label">File</span>
+                        </button>
+                        <button type="button" id="lib-crumb-dl-album" class="online-album-act-btn" data-action="download-album">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                            <span id="lib-crumb-dl-label">Téléch. l'album</span>
+                        </button>
+                    </div>
+                    <div id="lib-album-fmt-row" class="album-fmt-row">
+                        <span id="lib-album-fmt-label">Format :</span>
+                        <div class="lib-dl-format-seg" role="group" aria-label="Format">
+                            <button type="button" id="btn-dl-fmt-original" class="lib-dl-fmt-btn active" data-fmt-choice="original">Original</button>
+                            <button type="button" id="btn-dl-fmt-mp3" class="lib-dl-fmt-btn" data-fmt-choice="mp3">MP3 320k</button>
+                        </div>
+                    </div>
+                    <div id="lib-dl-ios-hint" class="lib-dl-ios-hint">
+                        Sur iPhone/iPad, les fichiers arrivent dans l'appli Fichiers (Téléchargements). Utilisez VLC pour enchaîner tout un album.
+                    </div>
+                </div>
+
+                <div id="lib-tracks-fmt-bar" class="tracks-fmt-bar">
+                    <span id="lib-tracks-fmt-label">Format :</span>
+                    <div class="lib-dl-format-seg" role="group" aria-label="Format">
+                        <button type="button" class="lib-dl-fmt-btn active" data-fmt-choice="original">Original</button>
+                        <button type="button" class="lib-dl-fmt-btn" data-fmt-choice="mp3">MP3 320k</button>
+                    </div>
                 </div>
 
                 <div id="lib-list" class="list-wrap"></div>
@@ -2253,14 +2491,6 @@
                         <button type="button" class="online-filter-btn owner-only" data-onltype="videos" id="online-filter-videos">Clips vidéo</button>
                     </div>
 
-                    <div class="online-dl-fmt-bar">
-                        <span id="online-dl-fmt-label">Format export mobile :</span>
-                        <div class="lib-dl-format-seg" role="group" aria-label="Format">
-                            <button type="button" id="btn-onl-fmt-original" class="lib-dl-fmt-btn active" data-onlfmt="original">Original</button>
-                            <button type="button" id="btn-onl-fmt-mp3" class="lib-dl-fmt-btn" data-onlfmt="mp3">MP3 320k</button>
-                        </div>
-                    </div>
-
                     <!-- Fil d'Ariane + actions globales album en ligne -->
                     <div id="online-album-crumb" class="lib-breadcrumb" style="flex-direction:column;align-items:stretch;gap:8px;">
                         <div style="display:flex;align-items:center;gap:8px;">
@@ -2271,6 +2501,21 @@
                             <span id="online-album-title" class="lib-crumb-title"></span>
                         </div>
                         <div id="online-album-actions" class="online-album-actions"></div>
+                        <div id="online-album-fmt-row" class="album-fmt-row">
+                            <span id="online-dl-fmt-label">Format :</span>
+                            <div class="lib-dl-format-seg" role="group" aria-label="Format">
+                                <button type="button" id="btn-onl-fmt-original" class="lib-dl-fmt-btn active" data-onlfmt="original" data-fmt-choice="original">Original</button>
+                                <button type="button" id="btn-onl-fmt-mp3" class="lib-dl-fmt-btn" data-onlfmt="mp3" data-fmt-choice="mp3">MP3 320k</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="online-tracks-fmt-bar" class="tracks-fmt-bar">
+                        <span id="online-tracks-fmt-label">Format :</span>
+                        <div class="lib-dl-format-seg" role="group" aria-label="Format">
+                            <button type="button" class="lib-dl-fmt-btn active" data-fmt-choice="original">Original</button>
+                            <button type="button" class="lib-dl-fmt-btn" data-fmt-choice="mp3">MP3 320k</button>
+                        </div>
                     </div>
 
                     <div id="online-results-list" class="list-wrap"></div>
@@ -2426,6 +2671,26 @@
         </nav>
     </div>
 
+    <!-- VUE PLEIN ÉCRAN PAROLES MOBILE (Lecture seule stricte pour les invités) -->
+    <div id="remote-lyrics-overlay" class="remote-lyrics-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="rm-lyrics-track-title">
+        <div class="rm-lyrics-header">
+            <button id="btn-rm-lyrics-back" class="rm-lyrics-back-btn" type="button">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                <span id="rm-lyrics-back-label">Retour</span>
+            </button>
+            <div class="rm-lyrics-track-meta">
+                <div id="rm-lyrics-track-title" class="rm-lyrics-track-title">Paroles</div>
+                <div id="rm-lyrics-track-artist" class="rm-lyrics-track-artist"></div>
+            </div>
+        </div>
+        <div id="rm-lyrics-body" class="rm-lyrics-body"></div>
+        <div id="rm-lyrics-owner-bar" class="rm-lyrics-owner-bar" aria-hidden="true">
+            <button id="btn-rm-lyrics-off-minus" class="rm-lyrics-off-btn" type="button" aria-label="-100 ms">-100 ms</button>
+            <button id="btn-rm-lyrics-off-val" class="rm-lyrics-off-val" type="button" aria-label="Reset offset">0 ms</button>
+            <button id="btn-rm-lyrics-off-plus" class="rm-lyrics-off-btn" type="button" aria-label="+100 ms">+100 ms</button>
+        </div>
+    </div>
+
     <!-- OVERLAY BLOQUANT SESSION TERMINÉE / CONNEXION PERDUE (v8.1.0) -->
     <div id="session-ended-overlay" class="session-ended-overlay" role="alertdialog" aria-modal="true" aria-hidden="true" aria-labelledby="session-ended-title" aria-describedby="session-ended-subtitle">
         <div class="session-ended-card">
@@ -2474,7 +2739,6 @@
             let instanceName = "SoundStash";
             let instanceId = "";
             let downloadTranscodeAvailable = true;
-            let downloadModeActive = false;
             let downloadFormat = (function () {
                 try {
                     const saved = localStorage.getItem(DL_FORMAT_STORAGE_KEY);
@@ -2485,11 +2749,14 @@
             })();
             let activeDownloadJob = null;
             let downloadPollTimer = null;
-            const PERM_KEYS = ["volume", "playback", "skip_seek", "radios", "ambient", "queue", "download", "online"];
+            let downloadAutoCloseTimer = null;
+            let downloadFadeOutTimer = null;
+            const PERM_KEYS = ["volume", "playback", "skip_seek", "direct_play", "radios", "ambient", "queue", "download", "online"];
             let clientPermissions = {
                 volume: true,
                 playback: true,
                 skip_seek: true,
+                direct_play: true,
                 radios: true,
                 ambient: true,
                 queue: true,
@@ -2539,6 +2806,23 @@
             let resumeCheckBusy = false;
             let lastCoverVer = -1;
             let isSeeking = false;
+            let seekGuardUntil = 0;
+            let pendingSeekTargetSec = null;
+
+            function isRemoteSeekGuarded(incomingSec) {
+                if (isSeeking) return true;
+                if (seekGuardUntil > 0) {
+                    if (pendingSeekTargetSec !== null && Math.abs(incomingSec - pendingSeekTargetSec) <= 2.0) {
+                        seekGuardUntil = 0;
+                        pendingSeekTargetSec = null;
+                        return false;
+                    }
+                    if (Date.now() < seekGuardUntil) return true;
+                    seekGuardUntil = 0;
+                    pendingSeekTargetSec = null;
+                }
+                return false;
+            }
             let isDraggingQueue = false;
             let pendingQueueState = null;
             let currentState = null;
@@ -2547,6 +2831,18 @@
             let ownerReqTimer = null;
             let ownerGuestsData = [];
             const handledResolvedRequestIds = new Set();
+            const seenOwnerCreatedRequestIds = new Set();
+            const resolvingOwnerRequestIds = new Set();
+
+            function syncFullscreenOverlayBodyClass() {
+                const lyrEl = document.getElementById("remote-lyrics-overlay");
+                const sasModalEl = document.getElementById("owner-sas-edit-modal");
+                const active = Boolean(
+                    (lyrEl && lyrEl.classList.contains("visible")) ||
+                    (sasModalEl && sasModalEl.classList.contains("visible"))
+                );
+                document.body.classList.toggle("has-fullscreen-overlay", active);
+            }
 
             const screenPin = document.getElementById("screen-pin");
             const screenRemote = document.getElementById("screen-remote");
@@ -2613,14 +2909,9 @@
             const libCrumbTitle = document.getElementById("lib-crumb-title");
             const libListEl = document.getElementById("lib-list");
             const libLoadMoreBtn = document.getElementById("lib-load-more");
-            const libDlToggleRow = document.getElementById("lib-dl-toggle-row");
-            const btnLibDownloadMode = document.getElementById("btn-lib-download-mode");
-            const libDlToggleLabel = document.getElementById("lib-dl-toggle-label");
-            const libDlPanel = document.getElementById("lib-dl-panel");
-            const btnDlFmtOriginal = document.getElementById("btn-dl-fmt-original");
-            const btnDlFmtMp3 = document.getElementById("btn-dl-fmt-mp3");
-            const btnLibDlExit = document.getElementById("btn-lib-dl-exit");
             const libDlIosHint = document.getElementById("lib-dl-ios-hint");
+            const libCrumbPlayAlbumBtn = document.getElementById("lib-crumb-play-album");
+            const libCrumbQueueAlbumBtn = document.getElementById("lib-crumb-queue-album");
             const libCrumbDlAlbumBtn = document.getElementById("lib-crumb-dl-album");
             const dlProgressCard = document.getElementById("dl-progress-card");
             const dlCardTitle = document.getElementById("dl-card-title");
@@ -2633,9 +2924,10 @@
 
             const libState = {
                 loadedOnce: false,
-                rootTab: "artists", // artists | albums | playlists
+                rootTab: "artists", // artists | albums | playlists | videos
                 searchQuery: "",
                 stack: [], // [{ kind: 'artist-albums'|'album-tracks'|'playlist-tracks', label, artist, album, playlistId }]
+                hasFlatAudioTracks: false,
                 offset: 0,
                 hasMore: false,
                 loading: false,
@@ -2709,6 +3001,25 @@
             const iconVolOn = document.getElementById("rm-icon-vol-on");
             const iconVolOff = document.getElementById("rm-icon-vol-off");
             const btnAmbient = document.getElementById("rm-btn-ambient");
+            const btnRemoteLyrics = document.getElementById("rm-btn-lyrics");
+            const rmLyricsBtnLabel = document.getElementById("rm-lyrics-btn-label");
+            const remoteLyricsOverlay = document.getElementById("remote-lyrics-overlay");
+            const btnRmLyricsBack = document.getElementById("btn-rm-lyrics-back");
+            const rmLyricsBackLabel = document.getElementById("rm-lyrics-back-label");
+            const rmLyricsTrackTitle = document.getElementById("rm-lyrics-track-title");
+            const rmLyricsTrackArtist = document.getElementById("rm-lyrics-track-artist");
+            const rmLyricsBody = document.getElementById("rm-lyrics-body");
+            const rmLyricsOwnerBar = document.getElementById("rm-lyrics-owner-bar");
+            const btnRmLyricsOffMinus = document.getElementById("btn-rm-lyrics-off-minus");
+            const btnRmLyricsOffVal = document.getElementById("btn-rm-lyrics-off-val");
+            const btnRmLyricsOffPlus = document.getElementById("btn-rm-lyrics-off-plus");
+            let rmLyricsOpen = false;
+            let rmLyricsRenderedId = "";
+            let rmLyricsActiveIdx = -1;
+            let rmLyricsUserScrollAt = 0;
+            let rmLyricsClockTimer = null;
+            let rmLastTickAtMs = 0;
+            let rmLastTickPosSec = 0;
             const btnStopRadio = document.getElementById("rm-btn-stop-radio");
             const queueListEl = document.getElementById("rm-queue-list");
             const radiosListEl = document.getElementById("rm-radios-list");
@@ -2791,6 +3102,7 @@
                     volume: "Volume",
                     playback: "Lect./Pause",
                     skip_seek: "Suiv./Préc.",
+                    direct_play: "Lecture directe",
                     radios: "Radios",
                     ambient: "Ambiance",
                     queue: "File",
@@ -2801,6 +3113,7 @@
                     volume: "Volume",
                     playback: "Play/Pause",
                     skip_seek: "Skip/Seek",
+                    direct_play: "Direct play",
                     radios: "Radios",
                     ambient: "Ambient",
                     queue: "Queue",
@@ -2810,14 +3123,80 @@
                 return (isEn ? mapEn : mapFr)[permKey] || permKey;
             }
 
+            function canDownloadLibrary() {
+                if (!token) return false;
+                // L'Admin pilote exclusivement le PC (pas de transfert vers smartphone ni de format export mobile)
+                if (clientRole === "owner") return false;
+                return !(currentState && currentState.partyLocked);
+            }
+
+            function setDlButtonAsClose() {
+                if (!dlBtnCancel) return;
+                const isEn = isEnLang();
+                dlBtnCancel.classList.add("is-close");
+                dlBtnCancel.setAttribute("aria-label", isEn ? "Close" : "Fermer");
+                dlBtnCancel.setAttribute("title", isEn ? "Close" : "Fermer");
+                dlBtnCancel.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>';
+                dlBtnCancel.style.display = "inline-flex";
+            }
+
+            function setDlButtonAsCancel() {
+                if (!dlBtnCancel) return;
+                const isEn = isEnLang();
+                dlBtnCancel.classList.remove("is-close");
+                dlBtnCancel.textContent = isEn ? "Cancel" : "Annuler";
+                dlBtnCancel.setAttribute("aria-label", isEn ? "Cancel" : "Annuler");
+                dlBtnCancel.setAttribute("title", isEn ? "Cancel" : "Annuler");
+                dlBtnCancel.style.display = "inline-flex";
+            }
+
+            function clearDownloadAutoClose() {
+                if (downloadAutoCloseTimer) { clearTimeout(downloadAutoCloseTimer); downloadAutoCloseTimer = null; }
+                if (downloadFadeOutTimer) { clearTimeout(downloadFadeOutTimer); downloadFadeOutTimer = null; }
+                if (dlProgressCard) dlProgressCard.classList.remove("fade-out");
+            }
+
+            function scheduleDownloadAutoClose(delayMs) {
+                clearDownloadAutoClose();
+                const wait = Math.max(300, Number(delayMs) || 3000);
+                downloadAutoCloseTimer = setTimeout(function () {
+                    downloadAutoCloseTimer = null;
+                    if (!dlProgressCard) { closeDownloadCard(false); return; }
+                    dlProgressCard.classList.add("fade-out");
+                    downloadFadeOutTimer = setTimeout(function () {
+                        downloadFadeOutTimer = null;
+                        closeDownloadCard(false);
+                    }, 240);
+                }, wait);
+            }
+
+            function syncAllFormatButtons() {
+                if (!downloadTranscodeAvailable && downloadFormat === "mp3") {
+                    downloadFormat = "original";
+                }
+                const isEn = isEnLang();
+                document.querySelectorAll("[data-fmt-choice], [data-dlfmt], [data-onlfmt]").forEach(function (btn) {
+                    const fmt = btn.getAttribute("data-fmt-choice") || btn.getAttribute("data-dlfmt") || btn.getAttribute("data-onlfmt");
+                    if (fmt !== "original" && fmt !== "mp3") return;
+                    btn.classList.toggle("active", downloadFormat === fmt);
+                    if (fmt === "mp3") {
+                        btn.disabled = !downloadTranscodeAvailable;
+                        btn.title = downloadTranscodeAvailable
+                            ? "MP3 320 kbps"
+                            : (isEn ? "ffmpeg unavailable on host PC" : "ffmpeg indisponible sur le PC hôte");
+                    }
+                });
+            }
+
             function closeDownloadCard(cancelOnServer) {
+                clearDownloadAutoClose();
                 if (downloadPollTimer) {
                     clearInterval(downloadPollTimer);
                     downloadPollTimer = null;
                 }
                 const jobToCancel = activeDownloadJob;
                 activeDownloadJob = null;
-                if (dlProgressCard) dlProgressCard.classList.remove("visible");
+                if (dlProgressCard) dlProgressCard.classList.remove("visible", "fade-out");
                 if (dlSaveLink) {
                     dlSaveLink.classList.remove("visible");
                     dlSaveLink.setAttribute("href", "#");
@@ -2849,16 +3228,13 @@
                     dlCardSub.textContent = isOnlineGuestExport
                         ? (isEn ? "Queued on host PC..." : "En file sur le PC hôte…")
                         : (fmt === "mp3"
-                            ? (isEn ? "Encoding..." : "Encodage…")
-                            : (isEn ? "Packaging..." : "Préparation…"));
+                            ? (isEn ? "Converting to MP3 320k..." : "Conversion MP3 320k…")
+                            : (isEn ? "Preparing..." : "Préparation…"));
                 }
                 if (dlBarTrack) dlBarTrack.style.display = "block";
                 if (dlBarFill) dlBarFill.style.width = "6%";
                 if (dlSaveLink) dlSaveLink.classList.remove("visible");
-                if (dlBtnCancel) {
-                    dlBtnCancel.textContent = isEn ? "Cancel" : "Annuler";
-                    dlBtnCancel.style.display = "inline-flex";
-                }
+                setDlButtonAsCancel();
                 downloadPollTimer = setInterval(function () {
                     pollDownloadJobStatus(jobId);
                 }, 700);
@@ -2867,55 +3243,49 @@
 
             function updateDownloadModeUI(reloadLibIfNeeded) {
                 const isEn = isEnLang();
-                const canDownload = hasPerm("download");
-                if (!canDownload && downloadModeActive) {
-                    downloadModeActive = false;
-                    if (activeDownloadJob && !activeDownloadJob.isOnlineGuestExport) {
-                        closeDownloadCard(true);
-                    }
-                }
+                const isOwner = clientRole === "owner";
+                const canDownload = canDownloadLibrary();
+                const canQueue = isOwner || hasPerm("queue");
+                const canPlay = isOwner || !(currentState && currentState.partyLocked);
                 if (!canDownload && activeDownloadJob && !activeDownloadJob.isOnlineGuestExport) {
                     closeDownloadCard(false);
                 }
-                if (!downloadTranscodeAvailable && downloadFormat === "mp3") {
-                    downloadFormat = "original";
-                }
-                if (libDlToggleRow) libDlToggleRow.classList.toggle("visible", canDownload);
-                if (btnLibDownloadMode) {
-                    btnLibDownloadMode.classList.toggle("active", Boolean(canDownload && downloadModeActive));
-                    btnLibDownloadMode.setAttribute("aria-pressed", (canDownload && downloadModeActive) ? "true" : "false");
-                }
-                if (libDlToggleLabel) {
-                    libDlToggleLabel.textContent = isEn ? "Download Mode" : "Mode Téléchargement";
-                }
-                const exitLbl = document.getElementById("lib-dl-exit-label");
-                if (exitLbl) exitLbl.textContent = isEn ? "Exit" : "Quitter";
-                if (libDlPanel) {
-                    libDlPanel.classList.toggle("visible", Boolean(canDownload && downloadModeActive));
-                }
-                if (btnDlFmtOriginal) {
-                    btnDlFmtOriginal.classList.toggle("active", downloadFormat === "original");
-                    btnDlFmtOriginal.textContent = isEn ? "Original" : "Original";
-                }
-                if (btnDlFmtMp3) {
-                    btnDlFmtMp3.classList.toggle("active", downloadFormat === "mp3");
-                    btnDlFmtMp3.disabled = !downloadTranscodeAvailable;
-                    btnDlFmtMp3.title = downloadTranscodeAvailable
-                        ? "MP3 320 kbps"
-                        : (isEn ? "ffmpeg unavailable on host PC" : "ffmpeg indisponible sur le PC hôte");
+                syncAllFormatButtons();
+                const top = libState.stack.length ? libState.stack[libState.stack.length - 1] : null;
+                const isAlbumView = Boolean(!libState.searchQuery && top && top.kind === "album-tracks");
+                const libAlbumActions = document.getElementById("lib-album-actions");
+                const libAlbumFmtRow = document.getElementById("lib-album-fmt-row");
+                const libTracksFmtBar = document.getElementById("lib-tracks-fmt-bar");
+                if (libAlbumActions) libAlbumActions.classList.toggle("visible", isAlbumView);
+                if (libAlbumFmtRow) libAlbumFmtRow.classList.toggle("visible", Boolean(canDownload && isAlbumView));
+                if (libTracksFmtBar) {
+                    libTracksFmtBar.classList.toggle("visible", Boolean(canDownload && !isAlbumView && libState.hasFlatAudioTracks));
                 }
                 if (libDlIosHint) {
                     libDlIosHint.textContent = isEn
                         ? "On iPhone/iPad, files save to the Files app (Downloads). Use VLC to play a full album back-to-back."
                         : "Sur iPhone/iPad, les fichiers arrivent dans l'appli Fichiers (Téléchargements). Utilisez VLC pour enchaîner tout un album.";
-                    libDlIosHint.classList.toggle("visible", Boolean(canDownload && downloadModeActive && isIosDevice()));
+                    libDlIosHint.classList.toggle("visible", Boolean(canDownload && isAlbumView && isIosDevice()));
                 }
-                const top = libState.stack.length ? libState.stack[libState.stack.length - 1] : null;
+                const libAlbFmtLbl = document.getElementById("lib-album-fmt-label");
+                if (libAlbFmtLbl) libAlbFmtLbl.textContent = isEn ? "Format:" : "Format :";
+                const libTrkFmtLbl = document.getElementById("lib-tracks-fmt-label");
+                if (libTrkFmtLbl) libTrkFmtLbl.textContent = isEn ? "Format:" : "Format :";
+                if (libCrumbPlayAlbumBtn) {
+                    libCrumbPlayAlbumBtn.disabled = !canPlay;
+                    const pl = document.getElementById("lib-crumb-play-label");
+                    if (pl) pl.textContent = isEn ? "Play" : "Lire";
+                }
+                if (libCrumbQueueAlbumBtn) {
+                    libCrumbQueueAlbumBtn.disabled = !canQueue;
+                    const ql = document.getElementById("lib-crumb-queue-label");
+                    if (ql) ql.textContent = isEn ? "Queue" : "File";
+                }
                 if (libCrumbDlAlbumBtn) {
-                    const showCrumbDl = Boolean(canDownload && downloadModeActive && !libState.searchQuery && top && top.kind === "album-tracks");
-                    libCrumbDlAlbumBtn.classList.toggle("visible", showCrumbDl);
+                    libCrumbDlAlbumBtn.style.display = canDownload ? "" : "none";
+                    libCrumbDlAlbumBtn.disabled = !canDownload;
                     const cl = document.getElementById("lib-crumb-dl-label");
-                    if (cl) cl.textContent = isEn ? "Album (.zip)" : "Album (.zip)";
+                    if (cl) cl.textContent = isEn ? "Download album" : "Téléch. l'album";
                 }
                 if (reloadLibIfNeeded && libState.loadedOnce) {
                     loadLibraryView(false);
@@ -2923,7 +3293,7 @@
             }
 
             async function startLibraryDownload(opts) {
-                if (!token || !hasPerm("download")) return;
+                if (!token || !canDownloadLibrary()) return;
                 const isEn = isEnLang();
                 const fmt = (downloadFormat === "mp3" && downloadTranscodeAvailable) ? "mp3" : "original";
                 const body = { type: opts.type, format: fmt };
@@ -2981,10 +3351,7 @@
                     if (dlBarTrack) dlBarTrack.style.display = "block";
                     if (dlBarFill) dlBarFill.style.width = "6%";
                     if (dlSaveLink) dlSaveLink.classList.remove("visible");
-                    if (dlBtnCancel) {
-                        dlBtnCancel.textContent = isEn ? "Cancel" : "Annuler";
-                        dlBtnCancel.style.display = "inline-flex";
-                    }
+                    setDlButtonAsCancel();
 
                     downloadPollTimer = setInterval(function () {
                         pollDownloadJobStatus(data.job_id);
@@ -3014,27 +3381,38 @@
                     const tot = Math.max(1, Number(st.total || 1));
 
                     if (st.status === "preparing") {
-                        const rawPct = typeof st.percent === "number" && Number.isFinite(st.percent)
-                            ? Math.round(st.percent)
-                            : Math.round((prog / tot) * 100);
-                        const pct = Math.max(6, Math.min(98, rawPct));
+                        clearDownloadAutoClose();
+                        const trkIdx = Math.max(0, Number(st.current_track_index || 0));
+                        const trkTot = Math.max(0, Number(st.total_tracks || st.total || 0));
+                        const trkTitle = String(st.current_track_title || "").trim();
+                        const phase = String(st.phase || st.stage || "").toLowerCase();
+                        const rawPct = (typeof st.progress_percent === "number" && Number.isFinite(st.progress_percent))
+                            ? Math.round(st.progress_percent)
+                            : ((typeof st.percent === "number" && Number.isFinite(st.percent))
+                                ? Math.round(st.percent)
+                                : Math.round((prog / tot) * 100));
+                        const pct = Math.max(4, Math.min(99, rawPct));
                         if (dlBarFill) dlBarFill.style.width = pct + "%";
                         if (dlCardSub) {
-                            const stg = String(st.stage || "").toLowerCase();
-                            if (activeDownloadJob && activeDownloadJob.isOnlineGuestExport) {
-                                if (stg === "queued") {
-                                    dlCardSub.textContent = isEn ? "Queued on host PC..." : "En file sur le PC hôte…";
-                                } else if (stg === "tagging") {
-                                    dlCardSub.textContent = isEn ? "Auto-tagging tracks..." : "Auto-tag des pistes…";
-                                } else if (stg === "packaging") {
-                                    dlCardSub.textContent = isEn ? ("Packaging " + prog + " / " + tot + "...") : ("Empaquetage " + prog + " / " + tot + "…");
-                                } else {
-                                    dlCardSub.textContent = (isEn ? "Downloading (" : "Téléchargement (") + pct + "%)…";
-                                }
+                            const effectiveTot = trkTot || tot;
+                            if (effectiveTot > 1 && phase === "zipping" && (!trkTitle || trkIdx >= effectiveTot)) {
+                                dlCardSub.textContent = isEn
+                                    ? ("Creating ZIP (" + effectiveTot + " tracks)...")
+                                    : ("Création du ZIP (" + effectiveTot + " pistes)…");
+                            } else if (effectiveTot > 1 && trkIdx >= 1) {
+                                dlCardSub.textContent = isEn
+                                    ? ("Track " + trkIdx + " / " + effectiveTot + (trkTitle ? " — " + trkTitle : ""))
+                                    : ("Piste " + trkIdx + " / " + effectiveTot + (trkTitle ? " — " + trkTitle : ""));
+                            } else if (phase === "converting") {
+                                dlCardSub.textContent = isEn ? "Converting to MP3 320k..." : "Conversion MP3 320k…";
+                            } else if (phase === "queued") {
+                                dlCardSub.textContent = isEn ? "Queued on host PC..." : "En file sur le PC hôte…";
+                            } else if (phase === "tagging") {
+                                dlCardSub.textContent = isEn ? "Auto-tagging tracks..." : "Auto-tag des pistes…";
+                            } else if (trkTitle) {
+                                dlCardSub.textContent = (isEn ? "Preparing — " : "Préparation — ") + trkTitle;
                             } else {
-                                dlCardSub.textContent = st.format === "mp3"
-                                    ? (isEn ? "Encoding " + prog + " / " + tot + "..." : "Encodage " + prog + " / " + tot + "…")
-                                    : (isEn ? "Packaging " + prog + " / " + tot + "..." : "Préparation " + prog + " / " + tot + "…");
+                                dlCardSub.textContent = (isEn ? "Preparing (" : "Préparation (") + pct + "%)…";
                             }
                         }
                         return;
@@ -3046,10 +3424,9 @@
                         if (dlBarFill) dlBarFill.style.width = "100%";
                         if (dlBarTrack) dlBarTrack.style.display = "none";
                         const sz = formatBytesHuman(st.size_bytes);
-                        if (dlBtnCancel) {
-                            dlBtnCancel.textContent = isEn ? "Close" : "Fermer";
-                        }
+                        setDlButtonAsClose();
                         if (isIosDevice()) {
+                            clearDownloadAutoClose();
                             if (dlCardSub) {
                                 dlCardSub.textContent = isEn
                                     ? "Tap below to save in Files"
@@ -3063,7 +3440,7 @@
                             }
                         } else {
                             // Sur Android / Desktop (hors iOS), le téléchargement est lancé automatiquement :
-                            // masquer #dl-save-link pour éviter un second clic sur un ticket à usage unique déjà consommé (410).
+                            // auto-fermeture douce après 3 s.
                             if (dlCardSub) {
                                 dlCardSub.textContent = (isEn ? "Download started" : "Téléchargement lancé") + (sz ? " (" + sz + ")" : "");
                             }
@@ -3073,13 +3450,19 @@
                                 dlSaveLink.removeAttribute("download");
                             }
                             window.location.assign(st.download_url);
+                            scheduleDownloadAutoClose(3000);
                         }
                         return;
                     }
 
                     if (st.status === "error") {
-                        closeDownloadCard(false);
-                        showMobileToast(st.error || (isEn ? "Download preparation failed." : "Échec de préparation du téléchargement."));
+                        // Ne jamais auto-fermer en cas d'erreur : laisser l'utilisateur lire et fermer manuellement.
+                        clearDownloadAutoClose();
+                        if (dlBarTrack) dlBarTrack.style.display = "none";
+                        setDlButtonAsClose();
+                        if (dlCardSub) {
+                            dlCardSub.textContent = st.error || (isEn ? "Download preparation failed." : "Échec de préparation du téléchargement.");
+                        }
                         return;
                     }
 
@@ -3281,6 +3664,7 @@
             }
 
             function renderOwnerRequestBanner() {
+                syncFullscreenOverlayBodyClass();
                 renderOwnerPendingDrawerSection();
                 if (!ownerReqBanner) return;
                 if (clientRole !== "owner" || !ownerPendingRequests.length) {
@@ -3370,20 +3754,39 @@
 
             async function resolveOwnerRequest(decision, targetRequestId) {
                 if (clientRole !== "owner" || !ownerPendingRequests.length) return;
-                const reqId = targetRequestId || ownerPendingRequests[0].request_id;
-                if (!reqId) return;
+                const reqId = String(targetRequestId || (ownerPendingRequests[0] && ownerPendingRequests[0].request_id) || "").trim();
+                if (!reqId || resolvingOwnerRequestIds.has(reqId)) return;
+                resolvingOwnerRequestIds.add(reqId);
+                const bannerBtns = ownerReqBanner ? Array.from(ownerReqBanner.querySelectorAll("button")) : [];
+                const cardBtns = ownerPendingList
+                    ? Array.from(ownerPendingList.querySelectorAll('.owner-pending-card[data-request-id="' + reqId.replace(/"/g, "") + '"] button'))
+                    : [];
+                bannerBtns.concat(cardBtns).forEach(function (b) { b.disabled = true; });
+                let shouldDropLocal = false;
                 try {
                     const res = await fetch("/api/requests/" + encodeURIComponent(reqId) + "/resolve", {
                         method: "POST",
                         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
                         body: JSON.stringify({ decision: decision })
                     });
-                    if (res.status === 409) {
+                    if (res.ok || res.status === 404) {
+                        shouldDropLocal = true;
+                    } else if (res.status === 409) {
+                        shouldDropLocal = true;
                         showMobileToast(isEnLang() ? "Already handled on another device." : "Déjà traitée sur un autre appareil.");
+                    } else {
+                        showMobileToast(isEnLang() ? "Unable to process request right now." : "Impossible de traiter la demande pour le moment.");
                     }
-                } catch (e) {}
-                ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== reqId; });
-                renderOwnerRequestBanner();
+                } catch (e) {
+                    showMobileToast(isEnLang() ? "Network error while sending decision." : "Erreur réseau lors de l'envoi de la décision.");
+                } finally {
+                    resolvingOwnerRequestIds.delete(reqId);
+                    bannerBtns.concat(cardBtns).forEach(function (b) { b.disabled = false; });
+                }
+                if (shouldDropLocal) {
+                    ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== reqId; });
+                    renderOwnerRequestBanner();
+                }
             }
 
             function renderOwnerGuestsDrawer(overview) {
@@ -3609,6 +4012,7 @@
             function stopAllBackgroundTimers() {
                 clearGraceReconnect();
                 stopHeartbeat();
+                if (typeof stopRemoteLyricsClock === "function") stopRemoteLyricsClock();
                 closeDownloadCard(false);
                 if (typeof stopSasPolling === "function") stopSasPolling();
                 if (ownerReqTimer) { clearInterval(ownerReqTimer); ownerReqTimer = null; }
@@ -3678,6 +4082,7 @@
                 renderOwnerRequestBanner();
                 if (ownerGuestsDrawer) ownerGuestsDrawer.classList.remove("visible");
                 if (ownerSasEditModal) ownerSasEditModal.classList.remove("visible");
+                if (typeof closeRemoteLyricsOverlay === "function") closeRemoteLyricsOverlay();
                 if (sessionEndedFeedback) {
                     sessionEndedFeedback.textContent = "";
                     sessionEndedFeedback.classList.remove("visible");
@@ -3853,6 +4258,7 @@
             function showPinScreen(msg) {
                 stopAllBackgroundTimers();
                 hideSessionEndedOverlay();
+                if (typeof closeRemoteLyricsOverlay === "function") closeRemoteLyricsOverlay();
                 if (ws) {
                     ws._intentionalClose = true;
                     try { ws.close(); } catch (e) {}
@@ -3866,7 +4272,6 @@
                 clientPermissions.online = true;
                 ownerPendingRequests = [];
                 renderOwnerRequestBanner();
-                downloadModeActive = false;
                 libState.loadedOnce = false;
                 updateRoleUI();
                 clearAllStoredTokens();
@@ -4040,6 +4445,14 @@
                             handleSessionEnded(reason);
                             return;
                         }
+                        if (msg && msg.type === "playback_error") {
+                            const isEnErr = isEnLang();
+                            const errPrefix = msg.title ? (String(msg.title) + " — ") : "";
+                            const errTxt = isEnErr
+                                ? (errPrefix + "Unable to play this audio stream on PC.")
+                                : (errPrefix + String(msg.message || "Impossible de lire ce flux audio sur le PC."));
+                            showMobileToast(errTxt);
+                        }
                         if (msg && msg.role) {
                             clientRole = msg.role === "owner" ? "owner" : "guest";
                             if (msg.session_id) clientSessionId = String(msg.session_id);
@@ -4072,9 +4485,33 @@
                             renderOwnerGuestsDrawer(msg);
                         }
                         if (msg && (msg.type === "admin_request_created" || msg.type === "play_now_request") && msg.request && clientRole === "owner") {
-                            ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== msg.request.request_id; });
+                            const incomingId = String(msg.request.request_id || "");
+                            const isBrandNew = incomingId && !seenOwnerCreatedRequestIds.has(incomingId)
+                                && !ownerPendingRequests.some(function (r) { return r.request_id === incomingId; });
+                            if (incomingId) {
+                                seenOwnerCreatedRequestIds.add(incomingId);
+                                if (seenOwnerCreatedRequestIds.size > 80) {
+                                    seenOwnerCreatedRequestIds.clear();
+                                    seenOwnerCreatedRequestIds.add(incomingId);
+                                }
+                            }
+                            ownerPendingRequests = ownerPendingRequests.filter(function (r) { return r.request_id !== incomingId; });
                             ownerPendingRequests.push(msg.request);
                             renderOwnerRequestBanner();
+                            if (isBrandNew) {
+                                if (ownerReqBanner) {
+                                    ownerReqBanner.classList.remove("pulse-alert");
+                                    void ownerReqBanner.offsetWidth;
+                                    ownerReqBanner.classList.add("pulse-alert");
+                                }
+                                const isEnReq = isEnLang();
+                                const gWho = msg.request.guest_name || msg.request.nickname || (isEnReq ? "Guest" : "Invité");
+                                const isDlReq = msg.request.kind === "guest_download";
+                                const alertTxt = isDlReq
+                                    ? (gWho + (isEnReq ? " requests a download: " : " demande un téléchargement : ") + (msg.request.title || ""))
+                                    : (gWho + (isEnReq ? " wants to play: " : " souhaite écouter : ") + (msg.request.title || ""));
+                                showMobileToast(alertTxt);
+                            }
                         }
                         if (msg && (msg.type === "admin_request_resolved" || msg.type === "play_now_resolved")) {
                             const reqId = msg.request_id ? String(msg.request_id) : "";
@@ -4122,9 +4559,11 @@
                             }
                         }
                         if (msg && msg.type === "state" && msg.state) {
+                            rmLastTickAtMs = Date.now();
+                            rmLastTickPosSec = Number(msg.state.currentTime || 0);
                             renderState(msg.state);
                         } else if (msg && msg.type === "tick" && currentState) {
-                            currentState.currentTime = Number(msg.currentTime || 0);
+                            const incomingSec = Number(msg.currentTime || 0);
                             if (typeof msg.duration === "number" && Number.isFinite(msg.duration)) {
                                 currentState.duration = msg.duration;
                             }
@@ -4133,13 +4572,21 @@
                                 iconPlay.style.display = currentState.isPlaying ? "none" : "block";
                                 iconPause.style.display = currentState.isPlaying ? "block" : "none";
                             }
-                            if (!currentState.isRadio && !isSeeking) {
-                                const dur = Number(currentState.duration || 0);
-                                const cur = Number(currentState.currentTime || 0);
-                                const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
-                                seekEl.value = pct.toFixed(1);
-                                curTimeEl.textContent = fmtTime(cur);
-                                durTimeEl.textContent = fmtTime(dur);
+                            const guarded = !currentState.isRadio && isRemoteSeekGuarded(incomingSec);
+                            if (!guarded) {
+                                currentState.currentTime = incomingSec;
+                                rmLastTickAtMs = Date.now();
+                                rmLastTickPosSec = incomingSec;
+                                if (!currentState.isRadio) {
+                                    const dur = Number(currentState.duration || 0);
+                                    const pct = dur > 0 ? Math.max(0, Math.min(100, (incomingSec / dur) * 100)) : 0;
+                                    seekEl.value = pct.toFixed(1);
+                                    curTimeEl.textContent = fmtTime(incomingSec);
+                                    durTimeEl.textContent = fmtTime(dur);
+                                }
+                            }
+                            if (rmLyricsOpen && typeof syncRemoteLyricsTime === "function") {
+                                syncRemoteLyricsTime(false);
                             }
                         }
                     } catch (e) {}
@@ -4211,6 +4658,11 @@
                 if (libSearchInput) libSearchInput.placeholder = isEn ? "Search track, artist, album..." : "Rechercher un titre, artiste, album...";
                 if (libLoadMoreBtn) libLoadMoreBtn.textContent = isEn ? "Load more" : "Charger plus";
                 document.getElementById("rm-ambient-label").textContent = isEn ? "Ambient Mode" : "Mode Ambiance";
+                if (rmLyricsBtnLabel) rmLyricsBtnLabel.textContent = isEn ? "Lyrics" : "Paroles";
+                if (rmLyricsBackLabel) rmLyricsBackLabel.textContent = isEn ? "Back" : "Retour";
+                if (typeof updateRemoteLyricsFromState === "function") {
+                    updateRemoteLyricsFromState(st);
+                }
                 const isOwner = clientRole === "owner";
                 if (st.instance_name || st.instance_id) {
                     applyInstanceInfo(st.instance_name, st.instance_id);
@@ -4274,17 +4726,21 @@
 
                 const dur = Number(st.duration || 0);
                 const cur = Number(st.currentTime || 0);
-                if (!isSeeking) {
-                    if (st.isRadio) {
+                if (st.isRadio) {
+                    if (!isSeeking) {
                         seekEl.value = 100;
                         curTimeEl.textContent = "LIVE";
                         durTimeEl.textContent = "";
-                    } else {
-                        const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
-                        seekEl.value = pct.toFixed(1);
-                        curTimeEl.textContent = fmtTime(cur);
-                        durTimeEl.textContent = fmtTime(dur);
                     }
+                } else if (!isRemoteSeekGuarded(cur)) {
+                    const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+                    seekEl.value = pct.toFixed(1);
+                    curTimeEl.textContent = fmtTime(cur);
+                    durTimeEl.textContent = fmtTime(dur);
+                    rmLastTickPosSec = cur;
+                    rmLastTickAtMs = Date.now();
+                } else {
+                    currentState.currentTime = rmLastTickPosSec;
                 }
 
                 volEl.value = String(typeof st.volume === "number" ? st.volume : 0.85);
@@ -4415,19 +4871,84 @@
                 return (data && data.detail) || (isEn ? "Action unavailable." : "Action impossible.");
             }
 
+            async function sendLibraryPlayNow(payload, displayLabel) {
+                const isEn = isEnLang();
+                try {
+                    const res = await fetch("/api/library/play-now", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    if (!res.ok || !data.ok) {
+                        showMobileToast(formatJukeboxError(data));
+                    } else if (data.immediate) {
+                        showMobileToast((isEn ? "Starting on PC: " : "Envoi au PC : ") + (displayLabel || data.title || ""));
+                    } else if (data.request_id) {
+                        if (typeof setGuestPendingRequest === "function") {
+                            setGuestPendingRequest({
+                                request_id: data.request_id,
+                                kind: "play_now",
+                                title: displayLabel || data.title || "",
+                                artist: payload.artist || "",
+                                expires_at: data.expires_at
+                            });
+                        }
+                        showMobileToast(isEn ? "Request sent to host..." : "Demande envoyée à l'hôte...");
+                    }
+                } catch (e) {
+                    showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                }
+            }
+
+            async function sendLibraryQueueAlbum(album, artist) {
+                const isEn = isEnLang();
+                try {
+                    const res = await fetch("/api/remote/command", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
+                        body: JSON.stringify({ cmd: "queue-album", payload: { album: album || "", artist: artist || "" } })
+                    });
+                    const data = await res.json().catch(function () { return {}; });
+                    if (res.status === 401) { showPinScreen("Session expirée."); return; }
+                    if (!res.ok || !data.ok) {
+                        showMobileToast(formatJukeboxError(data));
+                    } else {
+                        showMobileToast((isEn ? "Added to queue: " : "Ajouté à la file : ") + (album || "Album"));
+                    }
+                } catch (e) {
+                    showMobileToast(isEn ? "Network error." : "Erreur réseau.");
+                }
+            }
+
             function renderLibTrackRow(trk) {
                 const isEn = isEnLang();
-                const canQueueNow = hasPerm("queue");
+                const isOwner = clientRole === "owner";
+                const canQueueNow = isOwner || hasPerm("queue");
+                const canPlayNow = isOwner || !(currentState && currentState.partyLocked);
+                const isVideo = trk.media_type === "video";
                 const row = document.createElement("div");
                 row.className = "lib-row";
-                row.appendChild(makeCoverThumb(trk.id));
+                const thumb = makeCoverThumb(trk.id);
+                row.appendChild(thumb);
 
                 const main = document.createElement("div");
                 main.className = "list-item-main";
+                if (canPlayNow) {
+                    thumb.style.cursor = "pointer";
+                    main.style.cursor = "pointer";
+                    const triggerRowPlay = function () {
+                        if (!canPlayNow) return;
+                        sendLibraryPlayNow({ track_id: trk.id, artist: trk.artist || "" }, trk.title || "Track");
+                    };
+                    thumb.addEventListener("click", triggerRowPlay);
+                    main.addEventListener("click", triggerRowPlay);
+                }
                 const t = document.createElement("div");
                 t.className = "list-item-title";
                 t.textContent = trk.title || "Track";
-                if (trk.media_type === "video") {
+                if (isVideo) {
                     const vb = document.createElement("span");
                     vb.className = "lib-video-badge";
                     vb.innerHTML = '<svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg><span>' + (trk.resolution || (isEn ? "Video" : "Vidéo")) + '</span>';
@@ -4444,31 +4965,18 @@
                 const actions = document.createElement("div");
                 actions.className = "lib-track-actions";
 
-                // En Mode Téléchargement (audio uniquement) : remplacer File/Lire par le bouton Télécharger
-                if (downloadModeActive && hasPerm("download") && trk.media_type !== "video") {
-                    const btnDl = document.createElement("button");
-                    btnDl.type = "button";
-                    btnDl.className = "lib-action-btn primary";
-                    btnDl.title = isEn ? "Download track" : "Télécharger le titre";
-                    btnDl.setAttribute("aria-label", btnDl.title);
-                    btnDl.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
-                    btnDl.addEventListener("click", function () {
-                        startLibraryDownload({ type: "track", track_id: trk.id, label: trk.title || "Track" });
-                    });
-                    actions.appendChild(btnDl);
-                    row.appendChild(actions);
-                    return row;
-                }
-
+                // 1. Mise en file (+)
                 const btnQueue = document.createElement("button");
                 btnQueue.type = "button";
                 btnQueue.className = "lib-action-btn";
+                btnQueue.setAttribute("data-action", "queue");
                 btnQueue.setAttribute("data-perm", "queue");
                 btnQueue.disabled = !canQueueNow;
                 btnQueue.title = isEn ? "Add to queue" : "Ajouter à la file";
                 btnQueue.setAttribute("aria-label", btnQueue.title);
-                btnQueue.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-                btnQueue.addEventListener("click", async function () {
+                btnQueue.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
+                btnQueue.addEventListener("click", async function (ev) {
+                    ev.stopPropagation();
                     btnQueue.disabled = true;
                     try {
                         const res = await fetch("/api/remote/command", {
@@ -4486,62 +4994,47 @@
                     } catch (e) {
                         showMobileToast(isEn ? "Network error." : "Erreur réseau.");
                     } finally {
-                        btnQueue.disabled = !hasPerm("queue");
+                        btnQueue.disabled = !(clientRole === "owner" || hasPerm("queue"));
                     }
                 });
                 actions.appendChild(btnQueue);
 
-                if (clientRole === "owner") {
-                    const btnPlay = document.createElement("button");
-                    btnPlay.type = "button";
-                    btnPlay.className = "lib-action-btn primary";
-                    btnPlay.title = isEn ? "Play now" : "Lire maintenant";
-                    btnPlay.setAttribute("aria-label", btnPlay.title);
-                    btnPlay.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
-                    btnPlay.addEventListener("click", async function () {
-                        try {
-                            const res = await fetch("/api/library/play-now", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-                                body: JSON.stringify({ track_id: trk.id })
-                            });
-                            if (res.ok) showMobileToast((isEn ? "Playing: " : "Lecture lancée : ") + (trk.title || ""));
-                        } catch (e) {}
+                // 2. Lire direct (▶) — direct si owner ou direct_play=True, demande Admin sinon (indépendant de File/queue)
+                const btnPlay = document.createElement("button");
+                btnPlay.type = "button";
+                btnPlay.className = "lib-action-btn" + (isOwner ? " primary" : "");
+                btnPlay.setAttribute("data-action", "play");
+                btnPlay.disabled = !canPlayNow;
+                btnPlay.title = (isOwner || hasPerm("direct_play"))
+                    ? (isEn ? "Play now" : "Lire maintenant")
+                    : (isEn ? "Request play now" : "Demander la lecture");
+                btnPlay.setAttribute("aria-label", btnPlay.title);
+                btnPlay.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
+                btnPlay.addEventListener("click", async function (ev) {
+                    ev.stopPropagation();
+                    btnPlay.disabled = true;
+                    try {
+                        await sendLibraryPlayNow({ track_id: trk.id, artist: trk.artist || "" }, trk.title || "Track");
+                    } finally {
+                        btnPlay.disabled = !(clientRole === "owner" || !(currentState && currentState.partyLocked));
+                    }
+                });
+                actions.appendChild(btnPlay);
+
+                // 3. Télécharger sur mobile (↓) — libre et direct en Bibliothèque pour tous (audio uniquement)
+                if (canDownloadLibrary() && !isVideo) {
+                    const btnDl = document.createElement("button");
+                    btnDl.type = "button";
+                    btnDl.className = "lib-action-btn";
+                    btnDl.setAttribute("data-action", "download");
+                    btnDl.title = isEn ? "Download to my phone" : "Télécharger sur mon mobile";
+                    btnDl.setAttribute("aria-label", btnDl.title);
+                    btnDl.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
+                    btnDl.addEventListener("click", function (ev) {
+                        ev.stopPropagation();
+                        startLibraryDownload({ type: "track", track_id: trk.id, label: trk.title || "Track" });
                     });
-                    actions.appendChild(btnPlay);
-                } else {
-                    const btnReq = document.createElement("button");
-                    btnReq.type = "button";
-                    btnReq.className = "lib-action-btn";
-                    btnReq.setAttribute("data-perm", "queue");
-                    btnReq.disabled = !canQueueNow;
-                    btnReq.title = isEn ? "Request play now" : "Demander maintenant";
-                    btnReq.setAttribute("aria-label", btnReq.title);
-                    btnReq.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>';
-                    btnReq.addEventListener("click", async function () {
-                        btnReq.disabled = true;
-                        try {
-                            const res = await fetch("/api/library/play-now", {
-                                method: "POST",
-                                headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
-                                body: JSON.stringify({ track_id: trk.id })
-                            });
-                            const data = await res.json().catch(function () { return {}; });
-                            if (res.status === 401) { showPinScreen("Session expirée."); return; }
-                            if (!res.ok || !data.ok) {
-                                showMobileToast(formatJukeboxError(data));
-                            } else if (data.immediate) {
-                                showMobileToast((isEn ? "Playing: " : "Lecture lancée : ") + (trk.title || ""));
-                            } else {
-                                showMobileToast(isEn ? "Request sent to host..." : "Demande envoyée à l'hôte...");
-                            }
-                        } catch (e) {
-                            showMobileToast(isEn ? "Network error." : "Erreur réseau.");
-                        } finally {
-                            btnReq.disabled = !hasPerm("queue");
-                        }
-                    });
-                    actions.appendChild(btnReq);
+                    actions.appendChild(btnDl);
                 }
 
                 row.appendChild(actions);
@@ -4586,42 +5079,6 @@
                     libState.stack.push({ kind: "album-tracks", label: alb.album, artist: alb.artist, album: alb.album });
                     loadLibraryView(false);
                 };
-
-                if (downloadModeActive && hasPerm("download")) {
-                    const row = document.createElement("div");
-                    row.className = "lib-row lib-row-album-dl";
-                    const mainBtn = document.createElement("button");
-                    mainBtn.type = "button";
-                    mainBtn.className = "lib-row-album-main";
-                    mainBtn.appendChild(makeCoverThumb(alb.cover_track_id));
-                    const main = document.createElement("div");
-                    main.className = "list-item-main";
-                    const t = document.createElement("div");
-                    t.className = "list-item-title";
-                    t.textContent = alb.album || "Album";
-                    const s = document.createElement("div");
-                    s.className = "list-item-sub";
-                    const yr = alb.year ? " (" + alb.year + ")" : "";
-                    s.textContent = (alb.artist || "") + yr + " · " + alb.track_count + (isEn ? " tracks" : " pistes");
-                    main.appendChild(t);
-                    main.appendChild(s);
-                    mainBtn.appendChild(main);
-                    mainBtn.addEventListener("click", openAlbum);
-                    row.appendChild(mainBtn);
-
-                    const dlBtn = document.createElement("button");
-                    dlBtn.type = "button";
-                    dlBtn.className = "lib-action-btn primary";
-                    dlBtn.title = isEn ? "Download album (.zip)" : "Télécharger l'album (.zip)";
-                    dlBtn.setAttribute("aria-label", dlBtn.title);
-                    dlBtn.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg><span>.zip</span>';
-                    dlBtn.addEventListener("click", function (ev) {
-                        ev.stopPropagation();
-                        startLibraryDownload({ type: "album", album: alb.album, artist: alb.artist, label: alb.album || "Album" });
-                    });
-                    row.appendChild(dlBtn);
-                    return row;
-                }
 
                 const btn = document.createElement("button");
                 btn.type = "button";
@@ -4672,6 +5129,7 @@
                 libState.loading = true;
                 if (!append) {
                     libState.offset = 0;
+                    libState.hasFlatAudioTracks = false;
                     libListEl.innerHTML = "";
                     libLoadMoreBtn.classList.remove("visible");
                 }
@@ -4703,6 +5161,9 @@
                             data.albums.forEach(function (al) { libListEl.appendChild(renderLibAlbumRow(al)); });
                         }
                         const tracks = Array.isArray(data.tracks) ? data.tracks : [];
+                        if (tracks.some(function (tr) { return tr && tr.media_type !== "video"; })) {
+                            libState.hasFlatAudioTracks = true;
+                        }
                         if (!append && tracks.length) {
                             const lbl = document.createElement("div");
                             lbl.className = "lib-section-label";
@@ -4737,6 +5198,9 @@
                         const data = await apiLibFetch("/api/library/playlists/" + encodeURIComponent(top.playlistId || ""));
                         if (!data) return;
                         const items = Array.isArray(data.tracks) ? data.tracks : [];
+                        if (items.some(function (tr) { return tr && tr.media_type !== "video"; })) {
+                            libState.hasFlatAudioTracks = true;
+                        }
                         items.forEach(function (tr) { libListEl.appendChild(renderLibTrackRow(tr)); });
                         libState.hasMore = false;
                     } else if (libState.rootTab === "artists") {
@@ -4778,6 +5242,7 @@
                     }
                     libLoadMoreBtn.classList.toggle("visible", libState.hasMore);
                     libState.loadedOnce = true;
+                    updateDownloadModeUI(false);
                 } finally {
                     libState.loading = false;
                 }
@@ -5092,29 +5557,31 @@
                     loadLibraryView(true);
                 });
             }
-            if (btnLibDownloadMode) {
-                btnLibDownloadMode.addEventListener("click", function () {
-                    if (!hasPerm("download")) return;
-                    downloadModeActive = !downloadModeActive;
-                    updateDownloadModeUI(true);
-                });
-            }
-            if (btnLibDlExit) {
-                btnLibDlExit.addEventListener("click", function () {
-                    downloadModeActive = false;
-                    updateDownloadModeUI(true);
-                });
-            }
-            [btnDlFmtOriginal, btnDlFmtMp3].forEach(function (btn) {
-                if (!btn) return;
+            document.querySelectorAll("[data-fmt-choice], [data-dlfmt], [data-onlfmt]").forEach(function (btn) {
                 btn.addEventListener("click", function () {
                     if (btn.disabled) return;
-                    const fmt = btn.getAttribute("data-dlfmt") === "mp3" ? "mp3" : "original";
+                    const raw = btn.getAttribute("data-fmt-choice") || btn.getAttribute("data-dlfmt") || btn.getAttribute("data-onlfmt");
+                    const fmt = raw === "mp3" ? "mp3" : "original";
                     downloadFormat = fmt;
                     try { localStorage.setItem(DL_FORMAT_STORAGE_KEY, fmt); } catch (e) {}
+                    syncAllFormatButtons();
                     updateDownloadModeUI(false);
                 });
             });
+            if (libCrumbPlayAlbumBtn) {
+                libCrumbPlayAlbumBtn.addEventListener("click", function () {
+                    const top = libState.stack.length ? libState.stack[libState.stack.length - 1] : null;
+                    if (!top || top.kind !== "album-tracks") return;
+                    sendLibraryPlayNow({ target_type: "album", album: top.album || "", artist: top.artist || "" }, top.album || "Album");
+                });
+            }
+            if (libCrumbQueueAlbumBtn) {
+                libCrumbQueueAlbumBtn.addEventListener("click", function () {
+                    const top = libState.stack.length ? libState.stack[libState.stack.length - 1] : null;
+                    if (!top || top.kind !== "album-tracks") return;
+                    sendLibraryQueueAlbum(top.album || "", top.artist || "");
+                });
+            }
             if (libCrumbDlAlbumBtn) {
                 libCrumbDlAlbumBtn.addEventListener("click", function () {
                     const top = libState.stack.length ? libState.stack[libState.stack.length - 1] : null;
@@ -5139,13 +5606,37 @@
                 sendCommand("volume", parseFloat(volEl.value));
             });
             seekEl.addEventListener("pointerdown", function () { isSeeking = true; });
-            seekEl.addEventListener("pointerup", function () { isSeeking = false; });
+            seekEl.addEventListener("mousedown", function () { isSeeking = true; });
+            seekEl.addEventListener("touchstart", function () { isSeeking = true; }, { passive: true });
+            seekEl.addEventListener("pointercancel", function () { isSeeking = false; });
+            seekEl.addEventListener("pointerup", function () {
+                seekGuardUntil = Math.max(seekGuardUntil, Date.now() + 250);
+                isSeeking = false;
+            });
+            seekEl.addEventListener("input", function () {
+                isSeeking = true;
+                if (!currentState || currentState.isRadio) return;
+                const dur = Number(currentState.duration || 0);
+                if (dur > 0) {
+                    const sec = (parseFloat(seekEl.value) / 100) * dur;
+                    curTimeEl.textContent = fmtTime(sec);
+                }
+            });
             seekEl.addEventListener("change", function () {
                 isSeeking = false;
                 if (!currentState || currentState.isRadio) return;
                 const dur = Number(currentState.duration || 0);
                 if (dur > 0) {
-                    const sec = (parseFloat(seekEl.value) / 100) * dur;
+                    const sec = Math.max(0, Math.min(dur, (parseFloat(seekEl.value) / 100) * dur));
+                    seekGuardUntil = Date.now() + 1200;
+                    pendingSeekTargetSec = sec;
+                    currentState.currentTime = sec;
+                    rmLastTickPosSec = sec;
+                    rmLastTickAtMs = Date.now();
+                    curTimeEl.textContent = fmtTime(sec);
+                    if (rmLyricsOpen && typeof syncRemoteLyricsTime === "function") {
+                        syncRemoteLyricsTime(true);
+                    }
                     sendCommand("seek", sec);
                 }
             });
@@ -5306,10 +5797,29 @@
             let ownerSasPollTimer = null;
 
             function syncOnlineFormatButtons() {
-                if (btnOnlFmtOriginal) btnOnlFmtOriginal.classList.toggle("active", downloadFormat === "original");
-                if (btnOnlFmtMp3) {
-                    btnOnlFmtMp3.classList.toggle("active", downloadFormat === "mp3");
-                    btnOnlFmtMp3.disabled = !downloadTranscodeAvailable;
+                syncAllFormatButtons();
+                const isOwner = clientRole === "owner";
+                const isEn = isEnLang();
+                const onlAlbFmtRow = document.getElementById("online-album-fmt-row");
+                const onlTrkFmtBar = document.getElementById("online-tracks-fmt-bar");
+                const onlTrkFmtLbl = document.getElementById("online-tracks-fmt-label");
+                if (onlTrkFmtLbl) onlTrkFmtLbl.textContent = isEn ? "Format:" : "Format :";
+                if (onlAlbFmtRow) {
+                    onlAlbFmtRow.classList.toggle("visible", Boolean(!isOwner && onlineState.albumDetail));
+                }
+                if (onlTrkFmtBar) {
+                    const hasFlatTracks = Boolean(
+                        !isOwner &&
+                        !onlineState.albumDetail &&
+                        Array.isArray(onlineState.results) &&
+                        onlineState.results.some(function (it) {
+                            if (!it) return false;
+                            const isAlb = it.type === "album" || it.type === "playlist" || Boolean(it.browse_id && !it.video_id);
+                            const isVid = Boolean(it.is_video || it.type === "video");
+                            return !isAlb && !isVid;
+                        })
+                    );
+                    onlTrkFmtBar.classList.toggle("visible", hasFlatTracks);
                 }
             }
 
@@ -5357,7 +5867,7 @@
                 setTxt("online-filter-albums", "Albums", "Albums");
                 setTxt("online-filter-songs", "Pistes", "Songs");
                 setTxt("online-filter-videos", "Clips vidéo", "Videos");
-                setTxt("online-dl-fmt-label", "Format export mobile :", "Mobile download format:");
+                setTxt("online-dl-fmt-label", "Format :", "Format:");
                 setTxt("online-album-back-label", "Retour", "Back");
                 setTxt("owner-sas-heading", "Sas PC (temp_downloads)", "PC Staging (temp_downloads)");
                 setTxt("btn-sas-refresh-label", "Actualiser", "Refresh");
@@ -5475,7 +5985,7 @@
                     if (!res.ok || !data.ok) {
                         showMobileToast(formatJukeboxError(data));
                     } else if (data.immediate) {
-                        showMobileToast((isEn ? "Playing: " : "Lecture lancée : ") + (payload.title || ""));
+                        showMobileToast((isEn ? "Starting on PC: " : "Envoi au PC : ") + (payload.title || ""));
                     } else if (data.request_id) {
                         setGuestPendingRequest({
                             request_id: data.request_id,
@@ -5625,13 +6135,15 @@
                     if (onlineAlbumCrumb) onlineAlbumCrumb.classList.add("visible");
                     if (onlineAlbumTitle) onlineAlbumTitle.textContent = (alb.title || "Album") + (alb.artist ? " — " + alb.artist : "");
                     if (onlineLoadMore) onlineLoadMore.classList.remove("visible");
+                    syncOnlineFormatButtons();
 
                     if (onlineAlbumActions) {
                         onlineAlbumActions.innerHTML = "";
-                        const mkActBtn = function (label, svgHtml, cls, disabled, onClick) {
+                        const mkActBtn = function (label, svgHtml, cls, disabled, dataAction, onClick) {
                             const b = document.createElement("button");
                             b.type = "button";
                             b.className = "online-album-act-btn" + (cls ? " " + cls : "");
+                            if (dataAction) b.setAttribute("data-action", dataAction);
                             b.disabled = Boolean(disabled);
                             b.innerHTML = svgHtml + "<span>" + label + "</span>";
                             b.addEventListener("click", onClick);
@@ -5649,7 +6161,8 @@
                             isEn ? "Play" : "Lire",
                             '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
                             "primary",
-                            !availTracks.length || (!isOwner && !hasPerm("queue") && !hasPerm("skip_seek")),
+                            !availTracks.length || (!isOwner && ((currentState && currentState.partyLocked) || !hasPerm("online"))),
+                            "play-album",
                             function () { sendOnlinePlayNow(albPayload); }
                         ));
                         onlineAlbumActions.appendChild(mkActBtn(
@@ -5657,33 +6170,37 @@
                             '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
                             "",
                             !availTracks.length || !canQueue,
+                            "queue-album",
                             function () { sendOnlineQueue(albPayload); }
                         ));
-                        onlineAlbumActions.appendChild(mkActBtn(
-                            isEn ? "Download" : "Mobile",
-                            '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
-                            "",
-                            !availTracks.length,
-                            function () {
-                                sendOnlineMobileDownload({
-                                    target_type: "album",
-                                    browse_id: alb.browse_id || alb.id || "",
-                                    url: alb.url || "",
-                                    title: alb.title || "Album",
-                                    album: alb.title || "Album",
-                                    artist: alb.artist || "",
-                                    cover_url: alb.cover_url || "",
-                                    year: alb.year || "",
-                                    track_count: availTracks.length
-                                });
-                            }
-                        ));
-                        if (isOwner) {
+                        if (!isOwner) {
                             onlineAlbumActions.appendChild(mkActBtn(
-                                isEn ? "Send to PC Staging" : "Sas PC",
+                                isEn ? "Download album" : "Téléch. l'album",
+                                '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+                                "",
+                                !availTracks.length,
+                                "download-album",
+                                function () {
+                                    sendOnlineMobileDownload({
+                                        target_type: "album",
+                                        browse_id: alb.browse_id || alb.id || "",
+                                        url: alb.url || "",
+                                        title: alb.title || "Album",
+                                        album: alb.title || "Album",
+                                        artist: alb.artist || "",
+                                        cover_url: alb.cover_url || "",
+                                        year: alb.year || "",
+                                        track_count: availTracks.length
+                                    });
+                                }
+                            ));
+                        } else {
+                            onlineAlbumActions.appendChild(mkActBtn(
+                                isEn ? "Download to PC (Staging)" : "Téléch. sur PC (Sas)",
                                 '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
                                 "",
                                 false,
+                                "download-pc-album",
                                 function () {
                                     sendOwnerToSas({
                                         browse_id: alb.browse_id || alb.id || "",
@@ -5700,7 +6217,7 @@
                     }
 
                     availTracks.forEach(function (tr) {
-                        onlineResultsList.appendChild(buildOnlineRow({
+                        const rowEl = buildOnlineRow({
                             video_id: tr.video_id,
                             title: tr.title,
                             artist: tr.artist || alb.artist || "",
@@ -5710,13 +6227,20 @@
                             cover_url: tr.cover_url || alb.cover_url || "",
                             type: "track",
                             is_video: false
-                        }));
+                        });
+                        if (rowEl) onlineResultsList.appendChild(rowEl);
                     });
                     return;
                 }
 
                 if (onlineAlbumCrumb) onlineAlbumCrumb.classList.remove("visible");
-                if (!onlineState.results.length) {
+                syncOnlineFormatButtons();
+                const renderedNodes = [];
+                onlineState.results.forEach(function (it) {
+                    const rowEl = buildOnlineRow(it);
+                    if (rowEl) renderedNodes.push(rowEl);
+                });
+                if (!renderedNodes.length) {
                     const emp = document.createElement("div");
                     emp.className = "empty-list";
                     emp.textContent = onlineState.query.trim()
@@ -5727,8 +6251,8 @@
                     return;
                 }
 
-                onlineState.results.forEach(function (it) {
-                    onlineResultsList.appendChild(buildOnlineRow(it));
+                renderedNodes.forEach(function (node) {
+                    onlineResultsList.appendChild(node);
                 });
                 if (onlineLoadMore) {
                     onlineLoadMore.classList.toggle("visible", Boolean(onlineState.continuation));
@@ -5736,21 +6260,54 @@
             }
 
             function buildOnlineRow(it) {
+                if (!it || typeof it !== "object") return null;
                 const isEn = isEnLang();
                 const isOwner = clientRole === "owner";
+                const rawType = String(it.type || "").trim().toLowerCase();
+                if (rawType === "artist" || rawType === "channel" || rawType === "profile" || rawType === "podcast" || rawType === "playlist") {
+                    return null;
+                }
                 const canQueue = isOwner || (hasPerm("online") && hasPerm("queue"));
-                const isAlbum = it.type === "album" || it.type === "playlist" || Boolean(it.browse_id && !it.video_id);
-                const isVideo = Boolean(it.is_video || it.type === "video");
+                const isAlbum = rawType === "album" || Boolean(it.browse_id && !it.video_id && /^(MPREb_|(?:VL)?OLAK)/.test(String(it.browse_id)));
+                const isVideo = Boolean(it.is_video || rawType === "video");
+                if (!isAlbum) {
+                    const candVid = String(it.video_id || it.id || "").trim();
+                    if (!/^[A-Za-z0-9_-]{11}$/.test(candVid) || /^(UC|PL|VL|OLAK|MPREb_|FE|MPSP)/.test(candVid)) {
+                        return null;
+                    }
+                }
 
                 const row = document.createElement("div");
                 row.className = "lib-row";
-                row.appendChild(makeRemoteThumb(it.cover_url));
+                const thumbEl = makeRemoteThumb(it.cover_url);
+                row.appendChild(thumbEl);
 
                 const main = document.createElement("div");
                 main.className = "list-item-main";
+                const canPlayOnline = isOwner || (!(currentState && currentState.partyLocked) && hasPerm("online"));
+                const trkPayload = !isAlbum ? {
+                    target_type: "track",
+                    video_id: it.video_id || it.id || "",
+                    title: it.title || "",
+                    artist: it.artist || "",
+                    album: it.album || "",
+                    duration_sec: it.duration_sec || 0,
+                    cover_url: it.cover_url || "",
+                    type: isVideo ? "video" : "track",
+                    is_video: isVideo
+                } : null;
                 if (isAlbum) {
+                    thumbEl.style.cursor = "pointer";
                     main.style.cursor = "pointer";
-                    main.addEventListener("click", function () { openOnlineAlbumDetail(it); });
+                    const openAlb = function () { openOnlineAlbumDetail(it); };
+                    thumbEl.addEventListener("click", openAlb);
+                    main.addEventListener("click", openAlb);
+                } else if (canPlayOnline && trkPayload) {
+                    thumbEl.style.cursor = "pointer";
+                    main.style.cursor = "pointer";
+                    const playOnl = function () { sendOnlinePlayNow(trkPayload); };
+                    thumbEl.addEventListener("click", playOnl);
+                    main.addEventListener("click", playOnl);
                 }
                 const tEl = document.createElement("div");
                 tEl.className = "list-item-title";
@@ -5783,9 +6340,12 @@
                         const btnSas = document.createElement("button");
                         btnSas.type = "button";
                         btnSas.className = "lib-action-btn primary online-btn-sas";
-                        btnSas.title = isEn ? "Send to PC Staging" : "Envoyer au Sas PC";
+                        btnSas.setAttribute("data-action", "download-pc");
+                        btnSas.title = isEn ? "Download to PC (Staging)" : "Télécharger sur le PC (Sas)";
+                        btnSas.setAttribute("aria-label", btnSas.title);
                         btnSas.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
-                        btnSas.addEventListener("click", function () {
+                        btnSas.addEventListener("click", function (ev) {
+                            ev.stopPropagation();
                             sendOwnerToSas({
                                 browse_id: it.browse_id || it.id || "",
                                 url: it.url || "",
@@ -5803,43 +6363,37 @@
                 }
 
                 // Piste ou clip vidéo
-                const trkPayload = {
-                    target_type: "track",
-                    video_id: it.video_id || it.id || "",
-                    title: it.title || "",
-                    artist: it.artist || "",
-                    album: it.album || "",
-                    duration_sec: it.duration_sec || 0,
-                    cover_url: it.cover_url || "",
-                    type: isVideo ? "video" : "track",
-                    is_video: isVideo
-                };
-
                 const btnQ = document.createElement("button");
                 btnQ.type = "button";
                 btnQ.className = "lib-action-btn";
+                btnQ.setAttribute("data-action", "queue");
                 btnQ.disabled = !canQueue;
                 btnQ.title = isEn ? "Add to queue" : "Ajouter à la file";
                 btnQ.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>';
-                btnQ.addEventListener("click", function () { sendOnlineQueue(trkPayload); });
+                btnQ.addEventListener("click", function (ev) { ev.stopPropagation(); sendOnlineQueue(trkPayload); });
                 acts.appendChild(btnQ);
 
                 const btnPlay = document.createElement("button");
                 btnPlay.type = "button";
                 btnPlay.className = "lib-action-btn" + (isOwner ? " primary" : "");
-                btnPlay.disabled = !isOwner && !hasPerm("queue") && !hasPerm("skip_seek");
+                btnPlay.setAttribute("data-action", "play");
+                btnPlay.disabled = !canPlayOnline;
                 btnPlay.title = isEn ? "Play now" : "Lire maintenant";
                 btnPlay.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
-                btnPlay.addEventListener("click", function () { sendOnlinePlayNow(trkPayload); });
+                btnPlay.addEventListener("click", function (ev) { ev.stopPropagation(); sendOnlinePlayNow(trkPayload); });
                 acts.appendChild(btnPlay);
 
-                if (isOwner || !isVideo) {
+                // Invité uniquement : téléchargement vers smartphone (audio)
+                if (!isOwner && !isVideo) {
                     const btnDl = document.createElement("button");
                     btnDl.type = "button";
                     btnDl.className = "lib-action-btn";
+                    btnDl.setAttribute("data-action", "download");
                     btnDl.title = isEn ? "Download to my phone" : "Télécharger sur mon mobile";
+                    btnDl.setAttribute("aria-label", btnDl.title);
                     btnDl.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>';
-                    btnDl.addEventListener("click", function () {
+                    btnDl.addEventListener("click", function (ev) {
+                        ev.stopPropagation();
                         sendOnlineMobileDownload({
                             target_type: "track",
                             video_id: it.video_id || it.id || "",
@@ -5856,13 +6410,17 @@
                     acts.appendChild(btnDl);
                 }
 
+                // Admin uniquement : téléchargement vers le PC (Sas)
                 if (isOwner) {
                     const btnSas = document.createElement("button");
                     btnSas.type = "button";
                     btnSas.className = "lib-action-btn online-btn-sas";
-                    btnSas.title = isEn ? "Send to PC Staging" : "Envoyer au Sas PC";
+                    btnSas.setAttribute("data-action", "download-pc");
+                    btnSas.title = isEn ? "Download to PC (Staging)" : "Télécharger sur le PC (Sas)";
+                    btnSas.setAttribute("aria-label", btnSas.title);
                     btnSas.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
-                    btnSas.addEventListener("click", function () {
+                    btnSas.addEventListener("click", function (ev) {
+                        ev.stopPropagation();
                         sendOwnerToSas({
                             video_id: it.video_id || it.id || "",
                             url: it.url || "",
@@ -6285,6 +6843,226 @@
                 });
             }
 
+            // ---------------------------------------------------------
+            // Vue Plein Écran Paroles Mobile (Invités : lecture seule stricte)
+            // ---------------------------------------------------------
+            function stopRemoteLyricsClock() {
+                if (rmLyricsClockTimer) {
+                    clearInterval(rmLyricsClockTimer);
+                    rmLyricsClockTimer = null;
+                }
+            }
+
+            function startRemoteLyricsClock() {
+                stopRemoteLyricsClock();
+                if (!rmLyricsOpen) return;
+                rmLyricsClockTimer = setInterval(function () {
+                    if (!rmLyricsOpen || sessionEndedReason) {
+                        stopRemoteLyricsClock();
+                        return;
+                    }
+                    syncRemoteLyricsTime(false);
+                }, 220);
+            }
+
+            function getInterpolatedRemoteTimeSec() {
+                if (!currentState) return 0;
+                const base = Number(rmLastTickPosSec || currentState.currentTime || 0);
+                if (!currentState.isPlaying || !rmLastTickAtMs) return base;
+                const elapsed = Math.max(0, (Date.now() - rmLastTickAtMs) / 1000.0);
+                const dur = Number(currentState.duration || 0);
+                const est = base + Math.min(elapsed, 2.5);
+                return (dur > 0) ? Math.min(dur, est) : est;
+            }
+
+            function renderRemoteLyricsOwnerControls(lyr) {
+                if (!rmLyricsOwnerBar) return;
+                const showOwnerBar = Boolean(clientRole === "owner" && lyr && lyr.available && lyr.synced);
+                rmLyricsOwnerBar.classList.toggle("visible", showOwnerBar);
+                rmLyricsOwnerBar.setAttribute("aria-hidden", showOwnerBar ? "false" : "true");
+                if (showOwnerBar && btnRmLyricsOffVal) {
+                    const off = Math.round(Number(lyr.offset_ms || 0));
+                    btnRmLyricsOffVal.textContent = (off > 0 ? "+" + off : String(off)) + " ms";
+                }
+            }
+
+            function renderRemoteLyricsBody(lyr) {
+                if (!rmLyricsBody) return;
+                rmLyricsBody.innerHTML = "";
+                rmLyricsActiveIdx = -1;
+                const isEn = isEnLang();
+                if (!lyr || !lyr.available) {
+                    const empty = document.createElement("div");
+                    empty.className = "rm-lyrics-empty";
+                    empty.textContent = isEn ? "No lyrics available for this track." : "Aucune parole disponible pour ce morceau.";
+                    rmLyricsBody.appendChild(empty);
+                    return;
+                }
+                if (lyr.synced && Array.isArray(lyr.lines) && lyr.lines.length > 0) {
+                    const wrap = document.createElement("div");
+                    wrap.className = "rm-lyrics-lines";
+                    lyr.lines.forEach(function (ln, idx) {
+                        const row = document.createElement("div");
+                        row.className = "rm-lyrics-line";
+                        row.setAttribute("data-index", String(idx));
+                        row.textContent = (ln && ln.text) ? String(ln.text) : "\u2022";
+                        wrap.appendChild(row);
+                    });
+                    rmLyricsBody.appendChild(wrap);
+                    return;
+                }
+                if (lyr.plain_text) {
+                    const pre = document.createElement("div");
+                    pre.className = "rm-lyrics-plain";
+                    pre.textContent = String(lyr.plain_text);
+                    rmLyricsBody.appendChild(pre);
+                }
+            }
+
+            function syncRemoteLyricsTime(forceScroll) {
+                if (!rmLyricsOpen || !currentState || !currentState.lyrics) return;
+                const lyr = currentState.lyrics;
+                if (!lyr.available || !lyr.synced || !Array.isArray(lyr.lines) || !lyr.lines.length) return;
+                const curSec = getInterpolatedRemoteTimeSec();
+                const offSec = (Number(lyr.offset_ms) || 0) / 1000.0;
+                const target = curSec + offSec + 0.05;
+                const lines = lyr.lines;
+                let lo = 0, hi = lines.length - 1, ans = -1;
+                while (lo <= hi) {
+                    const mid = (lo + hi) >> 1;
+                    if (Number(lines[mid].time || 0) <= target) {
+                        ans = mid;
+                        lo = mid + 1;
+                    } else {
+                        hi = mid - 1;
+                    }
+                }
+                if (ans === rmLyricsActiveIdx && !forceScroll) return;
+                rmLyricsActiveIdx = ans;
+                if (!rmLyricsBody) return;
+                const nodes = rmLyricsBody.querySelectorAll(".rm-lyrics-line");
+                let activeEl = null;
+                nodes.forEach(function (el, idx) {
+                    const isAct = idx === ans;
+                    el.classList.toggle("active", isAct);
+                    el.classList.toggle("past", ans >= 0 && idx < ans);
+                    if (isAct) activeEl = el;
+                });
+                if (activeEl && (forceScroll || (Date.now() - rmLyricsUserScrollAt) >= 3000)) {
+                    try {
+                        activeEl.scrollIntoView({ behavior: forceScroll ? "auto" : "smooth", block: "center" });
+                    } catch (e) {}
+                }
+            }
+
+            function updateRemoteLyricsFromState(st) {
+                const lyr = (st && st.lyrics && typeof st.lyrics === "object") ? st.lyrics : null;
+                const avail = Boolean(lyr && lyr.available && !st.isRadio);
+                if (btnRemoteLyrics) {
+                    btnRemoteLyrics.classList.toggle("visible", avail);
+                }
+                if (rmLyricsTrackTitle) {
+                    rmLyricsTrackTitle.textContent = (st && st.title) ? st.title : (isEnLang() ? "Lyrics" : "Paroles");
+                }
+                if (rmLyricsTrackArtist) {
+                    rmLyricsTrackArtist.textContent = (st && st.artist) ? st.artist : "";
+                }
+                const nextRenderSig = avail
+                    ? (String(lyr.lyrics_id || "") + ":" + (lyr.synced ? "1" : "0") + ":" + (Array.isArray(lyr.lines) ? lyr.lines.length : 0))
+                    : "none";
+                if (nextRenderSig !== rmLyricsRenderedId) {
+                    rmLyricsRenderedId = nextRenderSig;
+                    if (rmLyricsOpen) {
+                        renderRemoteLyricsBody(avail ? lyr : null);
+                    }
+                }
+                if (rmLyricsOpen) {
+                    renderRemoteLyricsOwnerControls(avail ? lyr : null);
+                    syncRemoteLyricsTime(true);
+                }
+            }
+
+            function openRemoteLyricsOverlay() {
+                if (!remoteLyricsOverlay || !currentState || !currentState.lyrics || !currentState.lyrics.available) return;
+                rmLyricsOpen = true;
+                rmLyricsUserScrollAt = 0;
+                const lyr = currentState.lyrics;
+                if (rmLyricsTrackTitle) rmLyricsTrackTitle.textContent = currentState.title || (isEnLang() ? "Lyrics" : "Paroles");
+                if (rmLyricsTrackArtist) rmLyricsTrackArtist.textContent = currentState.artist || "";
+                renderRemoteLyricsBody(lyr);
+                renderRemoteLyricsOwnerControls(lyr);
+                remoteLyricsOverlay.classList.add("visible");
+                remoteLyricsOverlay.setAttribute("aria-hidden", "false");
+                syncRemoteLyricsTime(true);
+                startRemoteLyricsClock();
+            }
+
+            function closeRemoteLyricsOverlay() {
+                rmLyricsOpen = false;
+                stopRemoteLyricsClock();
+                if (remoteLyricsOverlay) {
+                    remoteLyricsOverlay.classList.remove("visible");
+                    remoteLyricsOverlay.setAttribute("aria-hidden", "true");
+                }
+            }
+
+            async function sendOwnerRemoteLyricsOffset(nextOffsetMs) {
+                if (clientRole !== "owner" || !token) return;
+                const clamped = Math.max(-15000, Math.min(15000, Math.round(Number(nextOffsetMs) || 0)));
+                try {
+                    const res = await fetch("/api/remote/lyrics/offset", {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Authorization": "Bearer " + token
+                        },
+                        body: JSON.stringify({ offset_ms: clamped })
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        if (currentState && currentState.lyrics) {
+                            currentState.lyrics.offset_ms = Number(data.offset_ms || clamped);
+                            renderRemoteLyricsOwnerControls(currentState.lyrics);
+                            syncRemoteLyricsTime(true);
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            if (btnRemoteLyrics) {
+                btnRemoteLyrics.addEventListener("click", function () {
+                    openRemoteLyricsOverlay();
+                });
+            }
+            if (btnRmLyricsBack) {
+                btnRmLyricsBack.addEventListener("click", function () {
+                    closeRemoteLyricsOverlay();
+                });
+            }
+            if (rmLyricsBody) {
+                const markRmScroll = function () { rmLyricsUserScrollAt = Date.now(); };
+                rmLyricsBody.addEventListener("wheel", markRmScroll, { passive: true });
+                rmLyricsBody.addEventListener("touchmove", markRmScroll, { passive: true });
+            }
+            if (btnRmLyricsOffMinus) {
+                btnRmLyricsOffMinus.addEventListener("click", function () {
+                    if (clientRole !== "owner" || !currentState || !currentState.lyrics) return;
+                    sendOwnerRemoteLyricsOffset((Number(currentState.lyrics.offset_ms) || 0) - 100);
+                });
+            }
+            if (btnRmLyricsOffPlus) {
+                btnRmLyricsOffPlus.addEventListener("click", function () {
+                    if (clientRole !== "owner" || !currentState || !currentState.lyrics) return;
+                    sendOwnerRemoteLyricsOffset((Number(currentState.lyrics.offset_ms) || 0) + 100);
+                });
+            }
+            if (btnRmLyricsOffVal) {
+                btnRmLyricsOffVal.addEventListener("click", function () {
+                    if (clientRole !== "owner" || !currentState || !currentState.lyrics) return;
+                    sendOwnerRemoteLyricsOffset(0);
+                });
+            }
+
             // Réhydratation et détection de perte réseau (réveil mobile + online/offline)
             document.addEventListener("visibilitychange", function () {
                 if (document.hidden) {
@@ -6377,22 +7155,26 @@
             }
 
             // Pré-remplissage ?pin=... (QR code : focus pseudo si vide, jamais d'envoi silencieux sans pseudo)
-            // ou reconnexion auto localStorage (propriétaire) / sessionStorage (invité)
+            // ou reconnexion auto localStorage (propriétaire prioritaire pour ne jamais dégrader un Admin en invité au scan QR) / sessionStorage (invité)
             const params = new URLSearchParams(window.location.search);
             const urlPin = params.get("pin");
             const savedOwnerTok = (function () { try { return localStorage.getItem(OWNER_TOKEN_KEY) || ""; } catch (e) { return ""; } })();
             const savedGuestTok = (function () { try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } })();
-            if (urlPin && /^[A-Za-z0-9]{4,16}$/.test(urlPin.trim())) {
+            if (savedOwnerTok) {
+                if (urlPin && /^[A-Za-z0-9]{4,16}$/.test(urlPin.trim())) {
+                    pinInput.value = urlPin.trim();
+                    try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
+                }
+                token = savedOwnerTok;
+                clientRole = "owner";
+                showRemoteScreen();
+            } else if (urlPin && /^[A-Za-z0-9]{4,16}$/.test(urlPin.trim())) {
                 pinInput.value = urlPin.trim();
                 if (nicknameInput && !nicknameInput.value.trim()) {
                     nicknameInput.focus();
                 } else {
                     pinSubmit.focus();
                 }
-            } else if (savedOwnerTok) {
-                token = savedOwnerTok;
-                clientRole = "owner";
-                showRemoteScreen();
             } else if (savedGuestTok) {
                 token = savedGuestTok;
                 clientRole = "guest";

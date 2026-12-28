@@ -15,6 +15,9 @@ const SETTINGS_SUBTAB_ALIASES = Object.freeze({
     "audio": "subtab-audio",
     "subtab-audio": "subtab-audio",
     "playback": "subtab-audio",
+    "lyrics": "subtab-lyrics",
+    "subtab-lyrics": "subtab-lyrics",
+    "paroles": "subtab-lyrics",
     "downloads": "subtab-downloads",
     "subtab-downloads": "subtab-downloads",
     "youtube": "subtab-downloads",
@@ -167,6 +170,9 @@ function openSettingsModal(defaultSubtab = "subtab-libraries") {
         if (window.PartyLock) window.PartyLock.requestUnlock("Veuillez saisir votre code PIN pour accéder aux Paramètres.");
         return;
     }
+    if (window.RemoteDrawer && typeof window.RemoteDrawer.isOpen === "function" && window.RemoteDrawer.isOpen()) {
+        window.RemoteDrawer.close();
+    }
     const modal = document.getElementById("settings-modal-backdrop");
     if (!modal) return;
     if (typeof window.hydrateUiIcons === "function") {
@@ -213,6 +219,9 @@ function switchSettingsSubtab(subtabId) {
     }
     if (resolvedId === "subtab-audio") {
         if (typeof refreshLoudnessStatus === "function") refreshLoudnessStatus().catch(() => {});
+    }
+    if (resolvedId === "subtab-lyrics") {
+        if (typeof refreshLyricsCacheStats === "function") refreshLyricsCacheStats().catch(() => {});
     }
     if (resolvedId === "subtab-remote") {
         if (typeof refreshRemoteLanStatus === "function") refreshRemoteLanStatus().catch(() => {});
@@ -576,7 +585,11 @@ function setupSettings() {
                     local_mix_default_profile: document.getElementById("cfg-local-mix-profile") ? document.getElementById("cfg-local-mix-profile").value : "balanced",
                     local_mix_prefetch_threshold: Math.max(1, Math.min(5, parseInt(document.getElementById("cfg-local-mix-threshold")?.value || "3", 10) || 3)),
                     local_mix_same_decade_only: document.getElementById("cfg-local-mix-same-decade") ? document.getElementById("cfg-local-mix-same-decade").checked : false,
-                    local_mix_allow_same_album: document.getElementById("cfg-local-mix-allow-same-album") ? document.getElementById("cfg-local-mix-allow-same-album").checked : false
+                    local_mix_allow_same_album: document.getElementById("cfg-local-mix-allow-same-album") ? document.getElementById("cfg-local-mix-allow-same-album").checked : false,
+                    lyrics_enabled: document.getElementById("cfg-lyrics-enabled") ? document.getElementById("cfg-lyrics-enabled").checked : true,
+                    lyrics_ambient_enabled: document.getElementById("cfg-lyrics-ambient-enabled") ? document.getElementById("cfg-lyrics-ambient-enabled").checked : true,
+                    lyrics_online_enabled: document.getElementById("cfg-lyrics-online-enabled") ? document.getElementById("cfg-lyrics-online-enabled").checked : true,
+                    lyrics_font_size: document.getElementById("cfg-lyrics-font-size") ? document.getElementById("cfg-lyrics-font-size").value : "medium"
                 })
             });
             if (res.ok) {
@@ -618,6 +631,7 @@ function setupSettings() {
     }
 
     setupAudioLufsAndGaplessControls();
+    setupLyricsSettingsControls();
     setupLanRemoteControls();
 
     setupAppReset();
@@ -1827,6 +1841,32 @@ async function loadConfiguration() {
             refreshLoudnessStatus();
         }
         const remoteEnabledEl = document.getElementById("cfg-remote-enabled");
+        const lyricsEnabledEl = document.getElementById("cfg-lyrics-enabled");
+        const lyricsAmbientEl = document.getElementById("cfg-lyrics-ambient-enabled");
+        const lyricsOnlineEl = document.getElementById("cfg-lyrics-online-enabled");
+        const isLyricsOn = data.lyrics_enabled !== false;
+        const isLyricsAmbientOn = data.lyrics_ambient_enabled !== false;
+        const isLyricsOnlineOn = data.lyrics_online_enabled !== false;
+        const effLyricsSize = ["small", "medium", "large"].includes(String(data.lyrics_font_size || "").toLowerCase())
+            ? String(data.lyrics_font_size).toLowerCase()
+            : "medium";
+        if (lyricsEnabledEl) lyricsEnabledEl.checked = isLyricsOn;
+        if (lyricsAmbientEl) lyricsAmbientEl.checked = isLyricsAmbientOn;
+        if (lyricsOnlineEl) lyricsOnlineEl.checked = isLyricsOnlineOn;
+        if (typeof syncLyricsSettingsFontSizeUI === "function") {
+            syncLyricsSettingsFontSizeUI(effLyricsSize);
+        }
+        if (window.LyricsViewer && typeof window.LyricsViewer.applySettings === "function") {
+            window.LyricsViewer.applySettings({
+                enabled: isLyricsOn,
+                ambientEnabled: isLyricsAmbientOn,
+                onlineEnabled: isLyricsOnlineOn,
+                fontSize: effLyricsSize
+            });
+        }
+        if (typeof refreshLyricsCacheStats === "function") {
+            refreshLyricsCacheStats().catch(() => {});
+        }
         const remotePortEl = document.getElementById("cfg-remote-port");
         const isRemoteOn = Boolean(data.remote_enabled === true);
         if (remoteEnabledEl) remoteEnabledEl.checked = isRemoteOn;
@@ -3185,14 +3225,19 @@ function setupFloatingFullscreen() {
     const iconCompress = document.getElementById("fullscreen-icon-compress");
 
     if (!btn) return;
+    let _electronNativeFs = false;
 
     function updateFullscreenUI(isFs) {
-        window.isAppFullscreen = Boolean(isFs);
-        if (iconExpand) iconExpand.style.display = isFs ? "none" : "block";
-        if (iconCompress) iconCompress.style.display = isFs ? "block" : "none";
-        btn.title = isFs ? "Quitter le plein écran (F11)" : "Basculer en plein écran (F11)";
+        const effectiveFs = Boolean(isFs);
+        window.isAppFullscreen = effectiveFs;
+        if (iconExpand) iconExpand.style.display = effectiveFs ? "none" : "block";
+        if (iconCompress) iconCompress.style.display = effectiveFs ? "block" : "none";
+        btn.title = effectiveFs ? "Quitter le plein écran (F11)" : "Basculer en plein écran (F11)";
         if (window.ScreenWakeLockManager) {
             window.ScreenWakeLockManager.update();
+        }
+        if (window.FullscreenEdgeDrawers && typeof window.FullscreenEdgeDrawers.syncFullscreen === "function") {
+            window.FullscreenEdgeDrawers.syncFullscreen(effectiveFs);
         }
     }
 
@@ -3200,7 +3245,8 @@ function setupFloatingFullscreen() {
         if (window.electronAPI && window.electronAPI.toggleFullscreen) {
             try {
                 const isFs = await window.electronAPI.toggleFullscreen();
-                updateFullscreenUI(Boolean(isFs));
+                _electronNativeFs = Boolean(isFs);
+                updateFullscreenUI(Boolean(_electronNativeFs || document.fullscreenElement));
             } catch (e) {
                 console.warn("Fullscreen toggle error:", e);
             }
@@ -3217,18 +3263,22 @@ function setupFloatingFullscreen() {
     // Écouteur des changements provenant d'Electron
     if (window.electronAPI && window.electronAPI.onFullscreenChanged) {
         window.electronAPI.onFullscreenChanged((isFs) => {
-            updateFullscreenUI(Boolean(isFs));
+            _electronNativeFs = Boolean(isFs);
+            updateFullscreenUI(Boolean(_electronNativeFs || document.fullscreenElement));
         });
     }
 
     // Écouteur HTML5 pour F11 ou changements manuels
     document.addEventListener("fullscreenchange", () => {
-        updateFullscreenUI(Boolean(document.fullscreenElement));
+        updateFullscreenUI(Boolean(_electronNativeFs || document.fullscreenElement));
     });
 
     // État initial
     if (window.electronAPI && window.electronAPI.isFullscreen) {
-        window.electronAPI.isFullscreen().then(isFs => updateFullscreenUI(Boolean(isFs))).catch(() => {});
+        window.electronAPI.isFullscreen().then((isFs) => {
+            _electronNativeFs = Boolean(isFs);
+            updateFullscreenUI(Boolean(_electronNativeFs || document.fullscreenElement));
+        }).catch(() => {});
     }
 }
 
@@ -3377,7 +3427,183 @@ function setupAudioLufsAndGaplessControls() {
 }
 
 
+function syncLyricsSettingsFontSizeUI(size) {
+    const clean = ["small", "medium", "large"].includes(String(size || "").toLowerCase())
+        ? String(size).toLowerCase()
+        : "medium";
+    const hidden = document.getElementById("cfg-lyrics-font-size");
+    if (hidden) hidden.value = clean;
+    document.querySelectorAll(".lyrics-settings-size-btn").forEach((btn) => {
+        const active = btn.getAttribute("data-lyrics-size") === clean;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+}
+
+async function refreshLyricsCacheStats() {
+    const countEl = document.getElementById("lyrics-cache-count");
+    if (!countEl) return null;
+    try {
+        const res = await fetch("/api/audio/lyrics/cache/stats");
+        if (!res.ok) return null;
+        const data = await res.json();
+        const cnt = typeof data.count === "number" ? data.count : Number(data.found || 0);
+        countEl.textContent = String(cnt);
+        return data;
+    } catch (e) {
+        return null;
+    }
+}
+
+function setupLyricsSettingsControls() {
+    const normalChk = document.getElementById("cfg-lyrics-enabled");
+    const ambientChk = document.getElementById("cfg-lyrics-ambient-enabled");
+    const onlineChk = document.getElementById("cfg-lyrics-online-enabled");
+    const sizeBtns = document.querySelectorAll(".lyrics-settings-size-btn");
+    const btnRefresh = document.getElementById("btn-lyrics-refresh-current");
+    const btnClearCache = document.getElementById("btn-lyrics-clear-cache");
+    const btnResetOffsets = document.getElementById("btn-lyrics-reset-offsets");
+
+    const persistLyricsPartial = async (patch) => {
+        try {
+            const res = await fetch("/api/config", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(patch)
+            });
+            if (res.ok && window.currentConfig) {
+                Object.assign(window.currentConfig, patch);
+            }
+        } catch (e) {}
+    };
+
+    if (normalChk && !normalChk._lyricsBound) {
+        normalChk._lyricsBound = true;
+        normalChk.addEventListener("change", () => {
+            if (window.LyricsViewer && typeof window.LyricsViewer.applySettings === "function") {
+                window.LyricsViewer.applySettings({ enabled: normalChk.checked });
+            }
+            persistLyricsPartial({ lyrics_enabled: normalChk.checked });
+        });
+    }
+    if (ambientChk && !ambientChk._lyricsBound) {
+        ambientChk._lyricsBound = true;
+        ambientChk.addEventListener("change", () => {
+            if (window.LyricsViewer && typeof window.LyricsViewer.applySettings === "function") {
+                window.LyricsViewer.applySettings({ ambientEnabled: ambientChk.checked });
+            }
+            persistLyricsPartial({ lyrics_ambient_enabled: ambientChk.checked });
+        });
+    }
+    if (onlineChk && !onlineChk._lyricsBound) {
+        onlineChk._lyricsBound = true;
+        onlineChk.addEventListener("change", () => {
+            if (window.LyricsViewer && typeof window.LyricsViewer.applySettings === "function") {
+                window.LyricsViewer.applySettings({ onlineEnabled: onlineChk.checked });
+            }
+            persistLyricsPartial({ lyrics_online_enabled: onlineChk.checked });
+        });
+    }
+
+    sizeBtns.forEach((btn) => {
+        if (btn._lyricsBound) return;
+        btn._lyricsBound = true;
+        btn.addEventListener("click", () => {
+            const sz = btn.getAttribute("data-lyrics-size") || "medium";
+            syncLyricsSettingsFontSizeUI(sz);
+            if (window.LyricsViewer && typeof window.LyricsViewer.setFontSize === "function") {
+                window.LyricsViewer.setFontSize(sz, true);
+            } else {
+                persistLyricsPartial({ lyrics_font_size: sz });
+            }
+        });
+    });
+
+    if (btnRefresh && !btnRefresh._lyricsBound) {
+        btnRefresh._lyricsBound = true;
+        btnRefresh.addEventListener("click", async () => {
+            const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+            if (!window.LyricsViewer || typeof window.LyricsViewer.refreshCurrentTrack !== "function") return;
+            btnRefresh.disabled = true;
+            try {
+                const res = await window.LyricsViewer.refreshCurrentTrack();
+                await refreshLyricsCacheStats();
+                if (typeof showToast === "function") {
+                    if (res && res.found) {
+                        showToast(tk ? tk("lyrics.settings.refreshFoundToast") : "Paroles réactualisées pour le morceau en cours.", "success");
+                    } else if (res === null) {
+                        showToast(tk ? tk("lyrics.settings.refreshNoTrackToast") : "Aucun morceau audio en cours de lecture.", "info");
+                    } else {
+                        showToast(tk ? tk("lyrics.settings.refreshNotFoundToast") : "Aucune parole trouvée pour ce morceau.", "info");
+                    }
+                }
+            } finally {
+                btnRefresh.disabled = false;
+            }
+        });
+    }
+
+    if (btnClearCache && !btnClearCache._lyricsBound) {
+        btnClearCache._lyricsBound = true;
+        btnClearCache.addEventListener("click", async () => {
+            const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+            const title = tk ? tk("lyrics.settings.clearCacheConfirmTitle") : "Vider le cache des paroles";
+            const msg = tk ? tk("lyrics.settings.clearCacheConfirmMsg") : "Voulez-vous vraiment supprimer toutes les paroles mises en cache localement ?";
+            const ok = typeof window.showConfirmModal === "function"
+                ? await window.showConfirmModal(title, msg)
+                : window.confirm(msg);
+            if (!ok) return;
+            btnClearCache.disabled = true;
+            try {
+                const res = await fetch("/api/audio/lyrics/cache/clear", { method: "POST" });
+                if (res.ok) {
+                    if (window.LyricsViewer && typeof window.LyricsViewer.clearMemoryCache === "function") {
+                        window.LyricsViewer.clearMemoryCache();
+                    }
+                    await refreshLyricsCacheStats();
+                    if (typeof showToast === "function") {
+                        showToast(tk ? tk("lyrics.settings.clearCacheDoneToast") : "Cache des paroles vidé.", "success");
+                    }
+                }
+            } finally {
+                btnClearCache.disabled = false;
+            }
+        });
+    }
+
+    if (btnResetOffsets && !btnResetOffsets._lyricsBound) {
+        btnResetOffsets._lyricsBound = true;
+        btnResetOffsets.addEventListener("click", async () => {
+            const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+            const title = tk ? tk("lyrics.settings.resetOffsetsConfirmTitle") : "Réinitialiser tous les décalages";
+            const msg = tk ? tk("lyrics.settings.resetOffsetsConfirmMsg") : "Remettre à 0 ms le décalage de synchronisation de tous les morceaux ?";
+            const ok = typeof window.showConfirmModal === "function"
+                ? await window.showConfirmModal(title, msg)
+                : window.confirm(msg);
+            if (!ok) return;
+            btnResetOffsets.disabled = true;
+            try {
+                const res = await fetch("/api/audio/lyrics/offsets/reset", { method: "POST" });
+                if (res.ok) {
+                    if (window.LyricsViewer && typeof window.LyricsViewer.onAllOffsetsReset === "function") {
+                        window.LyricsViewer.onAllOffsetsReset();
+                    }
+                    await refreshLyricsCacheStats();
+                    if (typeof showToast === "function") {
+                        showToast(tk ? tk("lyrics.settings.resetOffsetsDoneToast") : "Tous les décalages ont été réinitialisés à 0 ms.", "success");
+                    }
+                }
+            } finally {
+                btnResetOffsets.disabled = false;
+            }
+        });
+    }
+}
+
+
 window.openSettingsModal = openSettingsModal;
+window.syncLyricsSettingsFontSizeUI = syncLyricsSettingsFontSizeUI;
+window.refreshLyricsCacheStats = refreshLyricsCacheStats;
 window.closeSettingsModal = closeSettingsModal;
 window.switchSettingsSubtab = switchSettingsSubtab;
 window.switchSettingsTab = switchSettingsSubtab;
@@ -3394,6 +3620,205 @@ window.setupCloseConfirmModal = setupCloseConfirmModal;
 window.setupFloatingFullscreen = setupFloatingFullscreen;
 window.refreshLoudnessStatus = refreshLoudnessStatus;
 window.stopLoudnessStatusPolling = stopLoudnessStatusPolling;
+
+const REMOTE_DRAWER_SECTIONS_KEY = "soundstash_remote_drawer_sections_v1";
+let _drawerQrExpanded = false;
+let _drawerQrAutoOpenedOnce = false;
+let _lastDrawerGuestsCount = 0;
+const _expandedDrawerGuestIds = new Set();
+const _drawerSectionStates = (function () {
+    const defaults = { connected: true, settings: true, activity: true };
+    try {
+        const raw = localStorage.getItem(REMOTE_DRAWER_SECTIONS_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+                ["connected", "settings", "activity"].forEach((k) => {
+                    if (typeof parsed[k] === "boolean") defaults[k] = parsed[k];
+                });
+            }
+        }
+    } catch (e) {}
+    return defaults;
+})();
+
+function _applyDrawerSectionStates() {
+    ["connected", "settings", "activity"].forEach((secId) => {
+        const isOpen = _drawerSectionStates[secId] !== false;
+        const secEl = document.getElementById(`remote-drawer-section-${secId}`);
+        const btnEl = document.querySelector(`.remote-section-toggle[data-drawer-section="${secId}"]`);
+        const bodyEl = document.getElementById(`remote-drawer-body-${secId}`);
+        if (secEl) secEl.classList.toggle("is-collapsed", !isOpen);
+        if (btnEl) btnEl.setAttribute("aria-expanded", isOpen ? "true" : "false");
+        if (bodyEl) bodyEl.hidden = !isOpen;
+    });
+}
+
+function _updateRemoteDrawerStatusPill(isActive, clientsCount) {
+    const badgeEl = document.getElementById("remote-drawer-connected-badge");
+    if (!badgeEl) return;
+    const n = Math.max(0, parseInt(clientsCount || 0, 10) || 0);
+    badgeEl.classList.toggle("is-off", !isActive);
+    badgeEl.classList.toggle("is-ready", Boolean(isActive && n === 0));
+    badgeEl.classList.toggle("is-connected", Boolean(isActive && n > 0));
+    if (!isActive) {
+        badgeEl.setAttribute("data-i18n", "remote.drawer.badgeOff");
+        badgeEl.textContent = _fwTr("remote.drawer.badgeOff", "Arrêtée");
+    } else if (n === 0) {
+        badgeEl.setAttribute("data-i18n", "remote.drawer.badgeReady");
+        badgeEl.textContent = _fwTr("remote.drawer.badgeReady", "Prête");
+    } else {
+        badgeEl.removeAttribute("data-i18n");
+        const key = n === 1 ? "remote.drawer.badgeConnectedSingular" : "remote.drawer.badgeConnectedPlural";
+        const fb = n === 1 ? "{n} connecté" : "{n} connectés";
+        badgeEl.textContent = _fwTr(key, fb, { n });
+    }
+}
+
+function _syncDrawerQrAccordionUI(isActive) {
+    const qrCard = document.getElementById("remote-drawer-qr-card");
+    const qrSvgBox = document.getElementById("remote-drawer-qr-svg");
+    const qrToggleBtn = document.getElementById("btn-drawer-qr-toggle");
+    const hasQr = Boolean(qrSvgBox && qrSvgBox.innerHTML.trim());
+    const showQr = Boolean(isActive && hasQr && _drawerQrExpanded);
+    if (qrToggleBtn) {
+        qrToggleBtn.disabled = !isActive || !hasQr;
+        qrToggleBtn.setAttribute("aria-expanded", showQr ? "true" : "false");
+    }
+    if (qrCard) {
+        qrCard.hidden = !showQr;
+    }
+}
+
+function _syncMaxQueueStepperUI(rawVal) {
+    const val = Math.max(1, Math.min(10, parseInt(rawVal != null ? rawVal : "3", 10) || 3));
+    ["cfg-remote-max-queue", "drawer-remote-max-queue"].forEach((id) => {
+        const inp = document.getElementById(id);
+        if (inp && document.activeElement !== inp) {
+            inp.value = String(val);
+        }
+        document.querySelectorAll(`.remote-stepper-btn[data-stepper-target="${id}"]`).forEach((btn) => {
+            const delta = parseInt(btn.getAttribute("data-stepper-delta") || "0", 10);
+            btn.disabled = (delta < 0 && val <= 1) || (delta > 0 && val >= 10);
+        });
+    });
+    return val;
+}
+
+function _syncRemoteDrawerPowerUI(isActive, status) {
+    const pilotCard = document.getElementById("remote-drawer-pilot-card");
+    const pilotStatus = document.getElementById("remote-drawer-pilot-status");
+    const pilotSwitch = document.getElementById("btn-drawer-pilot-switch");
+    const pilotControls = document.getElementById("remote-drawer-pilot-controls");
+    const stoppedBanner = document.getElementById("remote-drawer-stopped-banner");
+    const qrSvgBox = document.getElementById("remote-drawer-qr-svg");
+    const drawerUrlEl = document.getElementById("remote-drawer-lan-url");
+    const drawerPinEl = document.getElementById("remote-drawer-pin");
+    const drawerActNotifEl = document.getElementById("drawer-remote-activity-notifs");
+    const drawerRegenBtn = document.getElementById("btn-drawer-regen-pin");
+    const drawerDisconnectBtn = document.getElementById("btn-drawer-disconnect-guests");
+    const drawerGuestsEmpty = document.getElementById("remote-drawer-guests-empty");
+    const drawerToggleBtn = document.getElementById("btn-drawer-toggle-remote");
+    const drawerToggleLbl = document.getElementById("label-drawer-toggle-remote");
+
+    const clientsCount = (status && status.connected_clients != null)
+        ? Math.max(0, parseInt(status.connected_clients, 10) || 0)
+        : (window.RemoteBridge && isActive ? Math.max(0, parseInt(window.RemoteBridge.connectedClients || 0, 10) || 0) : 0);
+
+    if (!isActive) {
+        _drawerQrExpanded = false;
+        _drawerQrAutoOpenedOnce = false;
+        _lastDrawerGuestsCount = 0;
+    }
+
+    if (pilotCard) pilotCard.classList.toggle("is-active", Boolean(isActive));
+    if (pilotStatus) {
+        const subKey = isActive ? "remote.drawer.pilotOnSub" : "remote.drawer.pilotOffSub";
+        const subFb = isActive ? "Actif sur le réseau local" : "Inactif";
+        pilotStatus.setAttribute("data-i18n", subKey);
+        pilotStatus.textContent = _fwTr(subKey, subFb);
+    }
+    if (pilotSwitch) {
+        pilotSwitch.classList.toggle("active", Boolean(isActive));
+        pilotSwitch.setAttribute("aria-pressed", isActive ? "true" : "false");
+        const swKey = isActive ? "remote.drawer.switchOn" : "remote.drawer.switchOff";
+        const swFb = isActive ? "ACTIF" : "ARRÊT";
+        pilotSwitch.setAttribute("data-i18n", swKey);
+        pilotSwitch.textContent = _fwTr(swKey, swFb);
+    }
+
+    if (stoppedBanner) stoppedBanner.style.display = isActive ? "none" : "block";
+    if (pilotControls) pilotControls.style.display = isActive ? "flex" : "none";
+
+    if (status && typeof status === "object") {
+        if (qrSvgBox) {
+            if (isActive && status.qr_svg) {
+                qrSvgBox.innerHTML = status.qr_svg;
+            } else if (!isActive) {
+                qrSvgBox.innerHTML = "";
+            }
+        }
+        if (drawerUrlEl && status.url) {
+            drawerUrlEl.textContent = String(status.url);
+        }
+        if (drawerActNotifEl && typeof status.remote_activity_notifications === "boolean") {
+            drawerActNotifEl.checked = status.remote_activity_notifications;
+        }
+        if (drawerToggleBtn && status.port) {
+            drawerToggleBtn.dataset.remotePort = String(status.port);
+        }
+        if (drawerPinEl) {
+            const cleanPin = isActive && status.pin ? String(status.pin) : "";
+            drawerPinEl.dataset.pin = cleanPin;
+            drawerPinEl.disabled = !cleanPin;
+            if (!drawerPinEl.classList.contains("is-copied")) {
+                drawerPinEl.textContent = cleanPin || "—";
+            }
+        }
+        if (Array.isArray(status.guests)) {
+            _lastDrawerGuestsCount = status.guests.length;
+        }
+    } else if (!isActive && drawerPinEl) {
+        drawerPinEl.dataset.pin = "";
+        drawerPinEl.disabled = true;
+        drawerPinEl.classList.remove("is-copied");
+        drawerPinEl.textContent = "—";
+    }
+
+    _updateRemoteDrawerStatusPill(isActive, clientsCount);
+
+    const hasQr = Boolean(qrSvgBox && qrSvgBox.innerHTML.trim());
+    if (isActive && !_drawerQrAutoOpenedOnce && hasQr) {
+        _drawerQrExpanded = (clientsCount === 0);
+        _drawerQrAutoOpenedOnce = true;
+    }
+    _syncDrawerQrAccordionUI(isActive);
+
+    if (drawerRegenBtn) drawerRegenBtn.disabled = !isActive;
+    if (drawerDisconnectBtn) {
+        drawerDisconnectBtn.style.display = (isActive && _lastDrawerGuestsCount > 0) ? "inline-flex" : "none";
+    }
+    if (!isActive && drawerGuestsEmpty) {
+        drawerGuestsEmpty.style.display = "none";
+    } else if (isActive && drawerGuestsEmpty) {
+        const gList = document.getElementById("remote-drawer-guests-list");
+        drawerGuestsEmpty.style.display = (!gList || gList.children.length === 0) ? "block" : "none";
+    }
+    if (drawerToggleBtn) {
+        drawerToggleBtn.dataset.remoteActive = isActive ? "1" : "0";
+        drawerToggleBtn.classList.toggle("btn-primary", !isActive);
+        drawerToggleBtn.classList.toggle("btn-danger-subtle", isActive);
+        const nextLbl = isActive
+            ? _fwTr("remote.drawer.disableRemoteBtn", "Désactiver la Remote")
+            : _fwTr("remote.drawer.enableRemoteBtn", "Activer la Remote");
+        if (drawerToggleLbl) {
+            drawerToggleLbl.setAttribute("data-i18n", isActive ? "remote.drawer.disableRemoteBtn" : "remote.drawer.enableRemoteBtn");
+            drawerToggleLbl.textContent = nextLbl;
+        } else {
+            drawerToggleBtn.textContent = nextLbl;
+        }
+    }
+}
 
 function renderRemoteLanStatusUI(status) {
     if (!status || typeof status !== "object") return;
@@ -3439,6 +3864,8 @@ function renderRemoteLanStatusUI(status) {
     if (pinEl && status.pin) pinEl.textContent = status.pin;
     if (countEl) countEl.textContent = String(status.connected_clients || 0);
 
+    _syncRemoteDrawerPowerUI(isActive, status);
+
     if (window.RemoteBridge && typeof window.RemoteBridge.setEnabled === "function") {
         window.RemoteBridge.setEnabled(isActive);
         if (typeof window.RemoteBridge.setConnectedClients === "function") {
@@ -3451,12 +3878,16 @@ function renderRemoteLanStatusUI(status) {
     if (Array.isArray(status.pending_requests) && window.RemoteRequestBanner && typeof window.RemoteRequestBanner.syncPendingList === "function") {
         window.RemoteRequestBanner.syncPendingList(status.pending_requests);
     }
+    if (window.RemoteDrawer && typeof window.RemoteDrawer.syncVisibility === "function") {
+        window.RemoteDrawer.syncVisibility();
+    }
 }
 
 const REMOTE_GUEST_PERM_META = [
     { key: "volume", i18nKey: "remote.perms.volume", fallback: "Volume" },
     { key: "playback", i18nKey: "remote.perms.playback", fallback: "Lect./Pause" },
     { key: "skip_seek", i18nKey: "remote.perms.skipSeek", fallback: "Suiv./Préc." },
+    { key: "direct_play", i18nKey: "remote.perms.directPlay", fallback: "Lecture directe" },
     { key: "radios", i18nKey: "remote.perms.radios", fallback: "Radios" },
     { key: "ambient", i18nKey: "remote.perms.ambient", fallback: "Ambiance" },
     { key: "queue", i18nKey: "remote.perms.queue", fallback: "File" },
@@ -3473,6 +3904,64 @@ function _formatPendingMmSs(remainingSec) {
     return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
+function _buildPendingRequestCard(req) {
+    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+    const getSvg = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg : () => "";
+    const isDl = String(req.kind || "play_now").toLowerCase() === "guest_download";
+    const isOnline = String(req.source || "local").toLowerCase() === "online";
+    const guestName = String(req.guest_name || req.nickname || "Invité");
+    const srcLabel = isOnline
+        ? _fwTr("remote.request.sourceOnline", "En ligne")
+        : _fwTr("remote.request.sourceLocal", "Local");
+    const kindLabel = isDl
+        ? _fwTr("remote.request.wantsToDownload", "{name} souhaite télécharger", { name: guestName })
+        : _fwTr("remote.request.wantsToPlay", "{name} souhaite jouer maintenant", { name: guestName });
+    const remSec = typeof req.remaining_sec === "number"
+        ? req.remaining_sec
+        : (req.expires_at ? Math.max(0, Math.ceil(Number(req.expires_at) - Date.now() / 1000)) : 600);
+    const subParts = [];
+    if (req.artist) subParts.push(req.artist);
+    if (req.target_type === "album" && Number(req.track_count || 0) > 1) {
+        subParts.push(_fwTr("remote.request.albumTracks", "{n} pistes", { n: req.track_count }));
+    }
+    if (isDl && req.format) {
+        subParts.push(String(req.format).toLowerCase() === "mp3" ? _fwTr("remote.download.formatMp3", "MP3 320k") : _fwTr("remote.download.formatOriginal", "Original"));
+    }
+
+    const acceptLabel = isDl
+        ? _fwTr("remote.request.allowBtn", "Autoriser")
+        : _fwTr("remote.request.acceptBtn", "Accepter");
+    const queueLabel = _fwTr("remote.request.queueBtn", "Mettre en file");
+    const declineLabel = _fwTr("remote.request.declineBtn", "Refuser");
+
+    const card = document.createElement("div");
+    card.className = "remote-pending-req-card";
+    card.setAttribute("data-request-id", String(req.request_id));
+    card.innerHTML = `
+        <div class="remote-pending-req-top">
+            <div class="remote-pending-req-meta">
+                <div class="remote-request-badge-row">
+                    <span class="remote-request-badge">${getSvg(isDl ? "import" : "play", 12)} <span>${esc(kindLabel)}</span></span>
+                    <span class="remote-req-source-badge${isOnline ? " is-online" : ""}">${esc(srcLabel)}</span>
+                </div>
+                <div class="remote-pending-req-title">${esc(req.title || "")}</div>
+                ${subParts.length ? `<div class="remote-pending-req-sub">${esc(subParts.join(" • "))}</div>` : ""}
+            </div>
+            <span class="remote-guest-ttl">${esc(_formatPendingMmSs(remSec))}</span>
+        </div>
+        <div class="remote-pending-req-actions">
+            <button type="button" class="btn btn-sm btn-primary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="accept">
+                ${getSvg(isDl ? "check" : "play", 12)} <span>${esc(acceptLabel)}</span>
+            </button>
+            ${isDl ? "" : `<button type="button" class="btn btn-sm btn-secondary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="queue">${getSvg("queue", 12)} <span>${esc(queueLabel)}</span></button>`}
+            <button type="button" class="btn btn-sm btn-secondary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="decline">
+                ${getSvg("x", 12)} <span>${esc(declineLabel)}</span>
+            </button>
+        </div>
+    `;
+    return card;
+}
+
 function renderRemotePendingRequestsUI(pendingList) {
     if (Array.isArray(pendingList)) {
         _remotePendingRequestsCache = pendingList.filter((r) => r && r.request_id && (!r.status || r.status === "pending"));
@@ -3480,68 +3969,27 @@ function renderRemotePendingRequestsUI(pendingList) {
     const sectionEl = document.getElementById("remote-pending-requests-section");
     const countEl = document.getElementById("remote-pending-requests-count");
     const listEl = document.getElementById("remote-pending-requests-list");
+    const drawerSectionEl = document.getElementById("remote-drawer-pending-section");
+    const drawerCountEl = document.getElementById("remote-drawer-pending-count");
+    const drawerListEl = document.getElementById("remote-drawer-pending-list");
+    const dotEl = document.getElementById("remote-edge-dot");
+    const hasPending = _remotePendingRequestsCache.length > 0;
+
     if (countEl) countEl.textContent = String(_remotePendingRequestsCache.length);
-    if (sectionEl) sectionEl.style.display = _remotePendingRequestsCache.length > 0 ? "block" : "none";
-    if (!listEl) return;
+    if (sectionEl) sectionEl.style.display = hasPending ? "block" : "none";
+    if (drawerCountEl) drawerCountEl.textContent = String(_remotePendingRequestsCache.length);
+    if (drawerSectionEl) drawerSectionEl.style.display = hasPending ? "block" : "none";
+    if (dotEl) dotEl.classList.toggle("has-pending", hasPending);
+    if (window.RemoteDrawer && typeof window.RemoteDrawer.syncVisibility === "function") {
+        window.RemoteDrawer.syncVisibility();
+    }
 
-    listEl.innerHTML = "";
-    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
-    const getSvg = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg : () => "";
-
-    _remotePendingRequestsCache.forEach((req) => {
-        const isDl = String(req.kind || "play_now").toLowerCase() === "guest_download";
-        const isOnline = String(req.source || "local").toLowerCase() === "online";
-        const guestName = String(req.guest_name || req.nickname || "Invité");
-        const srcLabel = isOnline
-            ? _fwTr("remote.request.sourceOnline", "En ligne")
-            : _fwTr("remote.request.sourceLocal", "Local");
-        const kindLabel = isDl
-            ? _fwTr("remote.request.wantsToDownload", "{name} souhaite télécharger", { name: guestName })
-            : _fwTr("remote.request.wantsToPlay", "{name} souhaite jouer maintenant", { name: guestName });
-        const remSec = typeof req.remaining_sec === "number"
-            ? req.remaining_sec
-            : (req.expires_at ? Math.max(0, Math.ceil(Number(req.expires_at) - Date.now() / 1000)) : 600);
-        const subParts = [];
-        if (req.artist) subParts.push(req.artist);
-        if (req.target_type === "album" && Number(req.track_count || 0) > 1) {
-            subParts.push(_fwTr("remote.request.albumTracks", "{n} pistes", { n: req.track_count }));
-        }
-        if (isDl && req.format) {
-            subParts.push(String(req.format).toLowerCase() === "mp3" ? _fwTr("remote.download.formatMp3", "MP3 320k") : _fwTr("remote.download.formatOriginal", "Original"));
-        }
-
-        const acceptLabel = isDl
-            ? _fwTr("remote.request.allowBtn", "Autoriser")
-            : _fwTr("remote.request.acceptBtn", "Accepter");
-        const queueLabel = _fwTr("remote.request.queueBtn", "Mettre en file");
-        const declineLabel = _fwTr("remote.request.declineBtn", "Refuser");
-
-        const card = document.createElement("div");
-        card.className = "remote-pending-req-card";
-        card.setAttribute("data-request-id", String(req.request_id));
-        card.innerHTML = `
-            <div class="remote-pending-req-top">
-                <div class="remote-pending-req-meta">
-                    <div class="remote-request-badge-row">
-                        <span class="remote-request-badge">${getSvg(isDl ? "import" : "play", 12)} <span>${esc(kindLabel)}</span></span>
-                        <span class="remote-req-source-badge${isOnline ? " is-online" : ""}">${esc(srcLabel)}</span>
-                    </div>
-                    <div class="remote-pending-req-title">${esc(req.title || "")}</div>
-                    ${subParts.length ? `<div class="remote-pending-req-sub">${esc(subParts.join(" • "))}</div>` : ""}
-                </div>
-                <span class="remote-guest-ttl">${esc(_formatPendingMmSs(remSec))}</span>
-            </div>
-            <div class="remote-pending-req-actions">
-                <button type="button" class="btn btn-sm btn-primary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="accept">
-                    ${getSvg(isDl ? "check" : "play", 12)} <span>${esc(acceptLabel)}</span>
-                </button>
-                ${isDl ? "" : `<button type="button" class="btn btn-sm btn-secondary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="queue">${getSvg("queue", 12)} <span>${esc(queueLabel)}</span></button>`}
-                <button type="button" class="btn btn-sm btn-secondary btn-remote-pending-resolve" data-request-id="${esc(req.request_id)}" data-decision="decline">
-                    ${getSvg("x", 12)} <span>${esc(declineLabel)}</span>
-                </button>
-            </div>
-        `;
-        listEl.appendChild(card);
+    [listEl, drawerListEl].forEach((container) => {
+        if (!container) return;
+        container.innerHTML = "";
+        _remotePendingRequestsCache.forEach((req) => {
+            container.appendChild(_buildPendingRequestCard(req));
+        });
     });
 }
 
@@ -3572,6 +4020,100 @@ function _formatGuestTtlRemaining(remainingSec) {
     return `${Math.max(1, mins)}m`;
 }
 
+function _buildRemoteGuestCard(g) {
+    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+    const kickLabel = _fwTr("remote.jukebox.kickBtn", "Expulser");
+    const queuedTpl = _fwTr("remote.jukebox.guestQueuedCount", "{n} en file");
+    const ttlTpl = _fwTr("remote.jukebox.guestTtlLeft", "Expire dans {t}");
+    const row = document.createElement("div");
+    row.className = "remote-guest-row remote-guest-card";
+    const qCount = Math.max(0, parseInt(g.queued_count || 0, 10) || 0);
+    const remSec = typeof g.remaining_sec === "number"
+        ? g.remaining_sec
+        : (g.expires_at ? Math.max(0, Math.floor(Number(g.expires_at) - Date.now() / 1000)) : 0);
+    const ttlBadge = remSec > 0
+        ? `<span class="remote-guest-ttl">${esc(ttlTpl.replace("{t}", _formatGuestTtlRemaining(remSec)))}</span>`
+        : "";
+    const userIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("user", 14) : "";
+    const xIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("x", 13) : "";
+    const perms = (g.permissions && typeof g.permissions === "object") ? g.permissions : {};
+    const permChips = REMOTE_GUEST_PERM_META.map((pm) => {
+        const on = pm.key === "download" ? Boolean(perms[pm.key] === true) : Boolean(perms[pm.key] !== false);
+        const lbl = _fwTr(pm.i18nKey, pm.fallback);
+        return `<button type="button" class="remote-perm-chip${on ? " is-on" : ""}" data-session-id="${esc(g.session_id)}" data-perm-key="${pm.key}" data-perm-val="${on ? "1" : "0"}" aria-pressed="${on ? "true" : "false"}" title="${esc(lbl)}">${esc(lbl)}</button>`;
+    }).join("");
+
+    row.innerHTML = `
+        <div class="remote-guest-top">
+            <div class="remote-guest-meta">
+                ${userIco}
+                <span class="remote-guest-name">${esc(g.nickname || "Invité")}</span>
+                <span class="remote-guest-queued">${esc(queuedTpl.replace("{n}", String(qCount)))}</span>
+                ${ttlBadge}
+            </div>
+            <button type="button" class="btn-secondary btn-remote-kick-guest" data-session-id="${esc(g.session_id)}" data-nickname="${esc(g.nickname || "")}" style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 7px; font-size: 0.76rem; cursor: pointer;">
+                ${xIco}
+                <span>${esc(kickLabel)}</span>
+            </button>
+        </div>
+        <div class="remote-guest-perms-grid">${permChips}</div>
+    `;
+    return row;
+}
+
+function _buildDrawerGuestAccordionCard(g) {
+    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+    const sid = String(g.session_id || "");
+    const isExpanded = _expandedDrawerGuestIds.has(sid);
+    const kickLabel = _fwTr("remote.jukebox.kickBtn", "Expulser");
+    const queuedTpl = _fwTr("remote.jukebox.guestQueuedCount", "{n} en file");
+    const ttlTpl = _fwTr("remote.jukebox.guestTtlLeft", "Expire dans {t}");
+    const qCount = Math.max(0, parseInt(g.queued_count || 0, 10) || 0);
+    const remSec = typeof g.remaining_sec === "number"
+        ? g.remaining_sec
+        : (g.expires_at ? Math.max(0, Math.floor(Number(g.expires_at) - Date.now() / 1000)) : 0);
+    const ttlText = remSec > 0 ? ttlTpl.replace("{t}", _formatGuestTtlRemaining(remSec)) : "";
+    const xIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("x", 12) : "&times;";
+    const perms = (g.permissions && typeof g.permissions === "object") ? g.permissions : {};
+
+    let enabledCount = 0;
+    const permChips = REMOTE_GUEST_PERM_META.map((pm) => {
+        const on = pm.key === "download" ? Boolean(perms[pm.key] === true) : Boolean(perms[pm.key] !== false);
+        if (on) enabledCount += 1;
+        const lbl = _fwTr(pm.i18nKey, pm.fallback);
+        return `<button type="button" class="remote-perm-chip${on ? " is-on" : ""}" data-session-id="${esc(sid)}" data-perm-key="${pm.key}" data-perm-val="${on ? "1" : "0"}" aria-pressed="${on ? "true" : "false"}" title="${esc(lbl)}">${esc(lbl)}</button>`;
+    }).join("");
+
+    const summaryText = _fwTr("remote.drawer.permsSummary", "{on}/{total} droits", {
+        on: enabledCount,
+        total: REMOTE_GUEST_PERM_META.length
+    });
+
+    const card = document.createElement("div");
+    card.className = `remote-drawer-guest-accordion${isExpanded ? " is-expanded" : ""}`;
+    card.setAttribute("data-session-id", sid);
+    card.innerHTML = `
+        <div class="remote-drawer-guest-header">
+            <button type="button" class="remote-guest-accordion-toggle" data-session-id="${esc(sid)}" aria-expanded="${isExpanded ? "true" : "false"}">
+                <svg class="remote-triangle-icon" viewBox="0 0 12 12" width="9" height="9" aria-hidden="true">
+                    <path d="M3.2 2 L9.2 6 L3.2 10 Z" fill="currentColor"/>
+                </svg>
+                <span class="remote-guest-name">${esc(g.nickname || "Invité")}</span>
+                <span class="remote-guest-queued">${esc(queuedTpl.replace("{n}", String(qCount)))}</span>
+                <span class="remote-guest-perms-summary" data-session-id="${esc(sid)}">${esc(summaryText)}</span>
+            </button>
+            <button type="button" class="btn-queue-remove btn-remote-kick-guest" data-session-id="${esc(sid)}" data-nickname="${esc(g.nickname || "")}" title="${esc(kickLabel)}" aria-label="${esc(kickLabel)}">
+                ${xIco || "&times;"}
+            </button>
+        </div>
+        <div class="remote-guest-accordion-body"${isExpanded ? "" : " hidden"}>
+            ${ttlText ? `<div class="remote-guest-ttl-row"><span class="remote-guest-ttl">${esc(ttlText)}</span></div>` : ""}
+            <div class="remote-guest-perms-grid">${permChips}</div>
+        </div>
+    `;
+    return card;
+}
+
 function renderRemoteJukeboxUI(status) {
     if (!status || typeof status !== "object") return;
     const onlyEl = document.getElementById("cfg-remote-jukebox-only");
@@ -3579,12 +4121,21 @@ function renderRemoteJukeboxUI(status) {
     const countBadge = document.getElementById("remote-guests-count-badge");
     const emptyEl = document.getElementById("remote-guests-empty");
     const listEl = document.getElementById("remote-guests-list");
+    const drawerOnlyEl = document.getElementById("drawer-remote-jukebox-only");
+    const drawerMaxEl = document.getElementById("drawer-remote-max-queue");
+    const drawerGuestsMeta = document.getElementById("remote-drawer-guests-meta");
+    const drawerEmptyEl = document.getElementById("remote-drawer-guests-empty");
+    const drawerListEl = document.getElementById("remote-drawer-guests-list");
+    const drawerDisconnectBtn = document.getElementById("btn-drawer-disconnect-guests");
 
-    if (onlyEl && typeof status.remote_guest_jukebox_only === "boolean") {
-        onlyEl.checked = status.remote_guest_jukebox_only;
+    if (typeof status.remote_guest_jukebox_only === "boolean") {
+        if (onlyEl) onlyEl.checked = status.remote_guest_jukebox_only;
+        if (drawerOnlyEl) drawerOnlyEl.checked = status.remote_guest_jukebox_only;
     }
-    if (maxEl && status.remote_guest_max_queue != null) {
-        maxEl.value = String(status.remote_guest_max_queue);
+    if (status.remote_guest_max_queue != null) {
+        if (maxEl) maxEl.value = String(status.remote_guest_max_queue);
+        if (drawerMaxEl) drawerMaxEl.value = String(status.remote_guest_max_queue);
+        _syncMaxQueueStepperUI(status.remote_guest_max_queue);
     }
 
     if (Array.isArray(status.pending_requests)) {
@@ -3594,62 +4145,41 @@ function renderRemoteJukeboxUI(status) {
     const guests = Array.isArray(status.guests) ? status.guests : null;
     if (!guests) return;
 
+    _lastDrawerGuestsCount = guests.length;
+    const liveIds = new Set(guests.map((g) => (g && g.session_id ? String(g.session_id) : "")));
+    Array.from(_expandedDrawerGuestIds).forEach((sid) => {
+        if (!liveIds.has(sid)) _expandedDrawerGuestIds.delete(sid);
+    });
+
     if (countBadge) {
         const key = guests.length === 1 ? "remote.jukebox.guestCountSingular" : "remote.jukebox.guestCountPlural";
         const fb = guests.length === 1 ? "{n} invité" : "{n} invités";
         countBadge.textContent = _fwTr(key, fb, { n: guests.length });
     }
+    if (drawerGuestsMeta) {
+        drawerGuestsMeta.textContent = String(guests.length);
+    }
+    const bridgeActive = Boolean(window.RemoteBridge && window.RemoteBridge.enabled);
+    if (drawerDisconnectBtn) {
+        drawerDisconnectBtn.style.display = (bridgeActive && guests.length > 0) ? "inline-flex" : "none";
+    }
     if (emptyEl) emptyEl.style.display = guests.length === 0 ? "block" : "none";
-    if (!listEl) return;
+    if (drawerEmptyEl) drawerEmptyEl.style.display = (bridgeActive && guests.length === 0) ? "block" : "none";
 
-    listEl.innerHTML = "";
-    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
-    const kickLabel = _fwTr("remote.jukebox.kickBtn", "Expulser");
-    const queuedTpl = _fwTr("remote.jukebox.guestQueuedCount", "{n} en file");
-    const ttlTpl = _fwTr("remote.jukebox.guestTtlLeft", "Expire dans {t}");
-
-    guests.forEach((g) => {
-        if (!g || !g.session_id) return;
-        const row = document.createElement("div");
-        row.className = "remote-guest-row remote-guest-card";
-        const qCount = Math.max(0, parseInt(g.queued_count || 0, 10) || 0);
-        const remSec = typeof g.remaining_sec === "number"
-            ? g.remaining_sec
-            : (g.expires_at ? Math.max(0, Math.floor(Number(g.expires_at) - Date.now() / 1000)) : 0);
-        const ttlBadge = remSec > 0
-            ? `<span class="remote-guest-ttl">${esc(ttlTpl.replace("{t}", _formatGuestTtlRemaining(remSec)))}</span>`
-            : "";
-        const userIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("user", 14) : "";
-        const xIco = typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("x", 13) : "";
-        const perms = (g.permissions && typeof g.permissions === "object") ? g.permissions : {};
-        const permChips = REMOTE_GUEST_PERM_META.map((pm) => {
-            const on = pm.key === "download" ? Boolean(perms[pm.key] === true) : Boolean(perms[pm.key] !== false);
-            const lbl = _fwTr(pm.i18nKey, pm.fallback);
-            let chipIco = "";
-            if (typeof window.getUiIconSvg === "function") {
-                if (pm.key === "download") chipIco = `${window.getUiIconSvg("import", 11)} `;
-                else if (pm.key === "online") chipIco = `${window.getUiIconSvg("globe", 11)} `;
-            }
-            return `<button type="button" class="remote-perm-chip${on ? " is-on" : ""}" data-session-id="${esc(g.session_id)}" data-perm-key="${pm.key}" data-perm-val="${on ? "1" : "0"}" aria-pressed="${on ? "true" : "false"}">${chipIco}${esc(lbl)}</button>`;
-        }).join("");
-
-        row.innerHTML = `
-            <div class="remote-guest-top">
-                <div class="remote-guest-meta">
-                    ${userIco}
-                    <span class="remote-guest-name">${esc(g.nickname || "Invité")}</span>
-                    <span class="remote-guest-queued">${esc(queuedTpl.replace("{n}", String(qCount)))}</span>
-                    ${ttlBadge}
-                </div>
-                <button type="button" class="btn-secondary btn-remote-kick-guest" data-session-id="${esc(g.session_id)}" data-nickname="${esc(g.nickname || "")}" style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 7px; font-size: 0.76rem; cursor: pointer;">
-                    ${xIco}
-                    <span>${esc(kickLabel)}</span>
-                </button>
-            </div>
-            <div class="remote-guest-perms-grid">${permChips}</div>
-        `;
-        listEl.appendChild(row);
-    });
+    if (listEl) {
+        listEl.innerHTML = "";
+        guests.forEach((g) => {
+            if (!g || !g.session_id) return;
+            listEl.appendChild(_buildRemoteGuestCard(g));
+        });
+    }
+    if (drawerListEl) {
+        drawerListEl.innerHTML = "";
+        guests.forEach((g) => {
+            if (!g || !g.session_id) return;
+            drawerListEl.appendChild(_buildDrawerGuestAccordionCard(g));
+        });
+    }
 }
 window.renderRemoteJukeboxUI = renderRemoteJukeboxUI;
 
@@ -3664,6 +4194,28 @@ function _formatActivityClock(tsSec) {
     }
 }
 
+function _buildRemoteActivityRow(entry) {
+    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+    const fmt = typeof window.formatRemoteActivityEntry === "function"
+        ? window.formatRemoteActivityEntry(entry)
+        : {
+            iconSvg: "",
+            isOwner: entry.actor_role === "owner",
+            actorLabel: entry.actor_name || "Invité",
+            actionText: entry.action || ""
+        };
+    const row = document.createElement("div");
+    row.className = "remote-activity-log-row";
+    if (entry.id) row.setAttribute("data-activity-id", String(entry.id));
+    row.innerHTML = `
+        <span class="remote-activity-time">${esc(_formatActivityClock(entry.timestamp))}</span>
+        <span class="remote-activity-log-icon" aria-hidden="true">${fmt.iconSvg}</span>
+        <span class="remote-activity-actor-pill${fmt.isOwner ? " is-owner" : ""}">${esc(fmt.actorLabel)}</span>
+        <span class="remote-activity-log-text" title="${esc(fmt.actionText)}">${esc(fmt.actionText)}</span>
+    `;
+    return row;
+}
+
 function renderRemoteActivityLogUI(entries) {
     if (Array.isArray(entries)) {
         _remoteActivityLogEntries = entries.slice(0, 100);
@@ -3671,32 +4223,22 @@ function renderRemoteActivityLogUI(entries) {
     const listEl = document.getElementById("remote-activity-log-list");
     const emptyEl = document.getElementById("remote-activity-log-empty");
     const countEl = document.getElementById("remote-activity-log-count");
+    const drawerListEl = document.getElementById("remote-drawer-activity-list");
+    const drawerEmptyEl = document.getElementById("remote-drawer-activity-empty");
+    const drawerCountEl = document.getElementById("remote-drawer-activity-count");
+
     if (countEl) countEl.textContent = String(_remoteActivityLogEntries.length);
     if (emptyEl) emptyEl.style.display = _remoteActivityLogEntries.length === 0 ? "block" : "none";
-    if (!listEl) return;
+    if (drawerCountEl) drawerCountEl.textContent = String(_remoteActivityLogEntries.length);
+    if (drawerEmptyEl) drawerEmptyEl.style.display = _remoteActivityLogEntries.length === 0 ? "block" : "none";
 
-    listEl.innerHTML = "";
-    const esc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
-    _remoteActivityLogEntries.forEach((entry) => {
-        if (!entry || typeof entry !== "object") return;
-        const fmt = typeof window.formatRemoteActivityEntry === "function"
-            ? window.formatRemoteActivityEntry(entry)
-            : {
-                iconSvg: "",
-                isOwner: entry.actor_role === "owner",
-                actorLabel: entry.actor_name || "Invité",
-                actionText: entry.action || ""
-            };
-        const row = document.createElement("div");
-        row.className = "remote-activity-log-row";
-        if (entry.id) row.setAttribute("data-activity-id", String(entry.id));
-        row.innerHTML = `
-            <span class="remote-activity-time">${esc(_formatActivityClock(entry.timestamp))}</span>
-            <span class="remote-activity-log-icon" aria-hidden="true">${fmt.iconSvg}</span>
-            <span class="remote-activity-actor-pill${fmt.isOwner ? " is-owner" : ""}">${esc(fmt.actorLabel)}</span>
-            <span class="remote-activity-log-text" title="${esc(fmt.actionText)}">${esc(fmt.actionText)}</span>
-        `;
-        listEl.appendChild(row);
+    [listEl, drawerListEl].forEach((container) => {
+        if (!container) return;
+        container.innerHTML = "";
+        _remoteActivityLogEntries.forEach((entry) => {
+            if (!entry || typeof entry !== "object") return;
+            container.appendChild(_buildRemoteActivityRow(entry));
+        });
     });
 }
 
@@ -3780,6 +4322,137 @@ async function refreshRemoteLanStatus() {
         return null;
     }
 }
+
+const RemoteDrawer = {
+    _open: false,
+    openedByEdge: false,
+
+    isOpen() {
+        return this._open;
+    },
+
+    syncVisibility() {
+        const trigger = document.getElementById("remote-edge-trigger");
+        const handle = document.getElementById("remote-edge-handle");
+        const countEl = document.getElementById("remote-edge-count");
+        const dotEl = document.getElementById("remote-edge-dot");
+        const bridge = window.RemoteBridge;
+        const isEnabled = Boolean(bridge && bridge.enabled);
+        const count = (bridge && isEnabled) ? Math.max(0, parseInt(bridge.connectedClients || 0, 10) || 0) : 0;
+        const hasPending = isEnabled && Array.isArray(_remotePendingRequestsCache) && _remotePendingRequestsCache.length > 0;
+
+        if (trigger) {
+            trigger.removeAttribute("hidden");
+            trigger.classList.add("is-active");
+        }
+        if (handle) {
+            handle.disabled = false;
+            handle.setAttribute("aria-expanded", this._open ? "true" : "false");
+        }
+        if (countEl) {
+            countEl.textContent = String(count);
+            if (isEnabled && count > 0) {
+                countEl.removeAttribute("hidden");
+            } else {
+                countEl.setAttribute("hidden", "");
+            }
+        }
+        _updateRemoteDrawerStatusPill(isEnabled, count);
+        if (dotEl) {
+            dotEl.classList.toggle("has-pending", hasPending);
+            dotEl.classList.toggle("is-off", !isEnabled);
+            dotEl.classList.toggle("is-ready", isEnabled && count === 0 && !hasPending);
+            dotEl.classList.toggle("is-connected", isEnabled && count > 0 && !hasPending);
+        }
+        _syncRemoteDrawerPowerUI(isEnabled, null);
+        return true;
+    },
+
+    open(opts = {}) {
+        if (window.AudioPlayer && typeof window.AudioPlayer.closeQueueDrawer === "function" && window.AudioPlayer.isQueueDrawerOpen) {
+            window.AudioPlayer.closeQueueDrawer();
+        }
+        if (this._closeHideTimer) {
+            clearTimeout(this._closeHideTimer);
+            this._closeHideTimer = null;
+        }
+        if (this._openRafId) {
+            cancelAnimationFrame(this._openRafId);
+            this._openRafId = null;
+        }
+        this._open = true;
+        this.openedByEdge = Boolean(opts && opts.openedByEdge === true);
+        if (window.FullscreenEdgeDrawers && typeof window.FullscreenEdgeDrawers.onDrawerOpened === "function") {
+            window.FullscreenEdgeDrawers.onDrawerOpened("left", this.openedByEdge);
+        }
+        document.body.classList.add("remote-drawer-open");
+        const handle = document.getElementById("remote-edge-handle");
+        if (handle) handle.setAttribute("aria-expanded", "true");
+        const backdrop = document.getElementById("remote-drawer-backdrop");
+        const drawer = document.getElementById("remote-drawer");
+        if (backdrop) {
+            backdrop.style.display = "block";
+        }
+        if (drawer) {
+            if (!drawer._iconsHydrated && typeof window.hydrateUiIcons === "function") {
+                window.hydrateUiIcons(drawer);
+                drawer._iconsHydrated = true;
+            }
+            drawer.style.display = "flex";
+            // Commit synchrone de la position fermée (translate3d(-100%, 0, 0)) avant de lancer la transition GPU
+            void drawer.offsetWidth;
+        }
+        if (window.PartyLock && typeof window.PartyLock.updateUI === "function") {
+            window.PartyLock.updateUI();
+        }
+        this._openRafId = requestAnimationFrame(() => {
+            this._openRafId = null;
+            if (!this._open) return;
+            if (backdrop) backdrop.classList.add("active");
+            if (drawer) drawer.classList.add("open");
+        });
+        refreshRemoteLanStatus();
+        refreshRemoteActivityLog();
+    },
+
+    close() {
+        if (this._openRafId) {
+            cancelAnimationFrame(this._openRafId);
+            this._openRafId = null;
+        }
+        if (this._closeHideTimer) {
+            clearTimeout(this._closeHideTimer);
+            this._closeHideTimer = null;
+        }
+        this._open = false;
+        this.openedByEdge = false;
+        if (window.FullscreenEdgeDrawers && typeof window.FullscreenEdgeDrawers.onDrawerClosed === "function") {
+            window.FullscreenEdgeDrawers.onDrawerClosed("left");
+        }
+        document.body.classList.remove("remote-drawer-open");
+        const handle = document.getElementById("remote-edge-handle");
+        if (handle) handle.setAttribute("aria-expanded", "false");
+        const backdrop = document.getElementById("remote-drawer-backdrop");
+        const drawer = document.getElementById("remote-drawer");
+        if (backdrop) backdrop.classList.remove("active");
+        if (drawer) drawer.classList.remove("open");
+        this._closeHideTimer = setTimeout(() => {
+            this._closeHideTimer = null;
+            if (this._open) return;
+            if (backdrop) backdrop.style.display = "none";
+            if (drawer) drawer.style.display = "none";
+        }, 360);
+    },
+
+    toggle() {
+        if (this._open) {
+            this.close();
+        } else {
+            this.open({ openedByEdge: false });
+        }
+    }
+};
+window.RemoteDrawer = RemoteDrawer;
 
 function setupLanRemoteControls() {
     const toggleEl = document.getElementById("cfg-remote-enabled");
@@ -3909,8 +4582,10 @@ function setupLanRemoteControls() {
 
     async function _saveJukeboxSettings(applyToExisting = false) {
         const onlyVal = jbOnlyEl ? Boolean(jbOnlyEl.checked) : false;
-        const maxVal = Math.max(1, Math.min(10, parseInt(jbMaxEl ? jbMaxEl.value : "3", 10) || 3));
+        const maxVal = _syncMaxQueueStepperUI(jbMaxEl ? jbMaxEl.value : "3");
         if (jbMaxEl) jbMaxEl.value = String(maxVal);
+        const drawerMaxInput = document.getElementById("drawer-remote-max-queue");
+        if (drawerMaxInput) drawerMaxInput.value = String(maxVal);
         try {
             const res = await fetch("/api/remote/jukebox-settings", {
                 method: "POST",
@@ -3979,10 +4654,10 @@ function setupLanRemoteControls() {
             }
         });
     }
-    const pendingListEl = document.getElementById("remote-pending-requests-list");
-    if (pendingListEl && !pendingListEl._soundstashBound) {
-        pendingListEl._soundstashBound = true;
-        pendingListEl.addEventListener("click", async (ev) => {
+    function _bindPendingListClick(el) {
+        if (!el || el._soundstashBound) return;
+        el._soundstashBound = true;
+        el.addEventListener("click", async (ev) => {
             const btn = ev.target && ev.target.closest ? ev.target.closest(".btn-remote-pending-resolve") : null;
             if (!btn) return;
             const rid = btn.getAttribute("data-request-id");
@@ -4007,10 +4682,30 @@ function setupLanRemoteControls() {
             }
         });
     }
+    _bindPendingListClick(document.getElementById("remote-pending-requests-list"));
+    _bindPendingListClick(document.getElementById("remote-drawer-pending-list"));
 
-    if (guestsListEl && !guestsListEl._soundstashBound) {
-        guestsListEl._soundstashBound = true;
-        guestsListEl.addEventListener("click", async (ev) => {
+    function _bindGuestsListClick(el) {
+        if (!el || el._soundstashBound) return;
+        el._soundstashBound = true;
+        el.addEventListener("click", async (ev) => {
+            const accBtn = ev.target && ev.target.closest ? ev.target.closest(".remote-guest-accordion-toggle") : null;
+            if (accBtn) {
+                const sid = String(accBtn.getAttribute("data-session-id") || "");
+                const card = accBtn.closest(".remote-drawer-guest-accordion");
+                const body = card ? card.querySelector(".remote-guest-accordion-body") : null;
+                if (!sid || !card || !body) return;
+                const nextExpanded = !_expandedDrawerGuestIds.has(sid);
+                if (nextExpanded) {
+                    _expandedDrawerGuestIds.add(sid);
+                } else {
+                    _expandedDrawerGuestIds.delete(sid);
+                }
+                accBtn.setAttribute("aria-expanded", nextExpanded ? "true" : "false");
+                card.classList.toggle("is-expanded", nextExpanded);
+                body.hidden = !nextExpanded;
+                return;
+            }
             const permBtn = ev.target && ev.target.closest ? ev.target.closest(".remote-perm-chip") : null;
             if (permBtn) {
                 const sid = permBtn.getAttribute("data-session-id");
@@ -4025,9 +4720,27 @@ function setupLanRemoteControls() {
                         body: JSON.stringify({ [pKey]: nextVal })
                     });
                     if (res.ok) {
-                        permBtn.setAttribute("data-perm-val", nextVal ? "1" : "0");
-                        permBtn.setAttribute("aria-pressed", nextVal ? "true" : "false");
-                        permBtn.classList.toggle("is-on", nextVal);
+                        document.querySelectorAll(".remote-perm-chip").forEach((chip) => {
+                            if (chip.getAttribute("data-session-id") === sid && chip.getAttribute("data-perm-key") === pKey) {
+                                chip.setAttribute("data-perm-val", nextVal ? "1" : "0");
+                                chip.setAttribute("aria-pressed", nextVal ? "true" : "false");
+                                chip.classList.toggle("is-on", nextVal);
+                            }
+                        });
+                        const drawerChips = Array.from(document.querySelectorAll("#remote-drawer-guests-list .remote-perm-chip")).filter(
+                            (c) => c.getAttribute("data-session-id") === sid
+                        );
+                        if (drawerChips.length > 0) {
+                            const onCount = drawerChips.filter((c) => c.getAttribute("data-perm-val") === "1").length;
+                            document.querySelectorAll("#remote-drawer-guests-list .remote-guest-perms-summary").forEach((sumEl) => {
+                                if (sumEl.getAttribute("data-session-id") === sid) {
+                                    sumEl.textContent = _fwTr("remote.drawer.permsSummary", "{on}/{total} droits", {
+                                        on: onCount,
+                                        total: REMOTE_GUEST_PERM_META.length
+                                    });
+                                }
+                            });
+                        }
                     }
                 } catch (e) {
                 } finally {
@@ -4048,6 +4761,7 @@ function setupLanRemoteControls() {
                     body: JSON.stringify({ remove_queued: true })
                 });
                 if (res.ok) {
+                    _expandedDrawerGuestIds.delete(String(sid));
                     if (typeof showToast === "function") {
                         showToast(_fwTr("remote.jukebox.kickedToast", "Invité « {name} » déconnecté.", { name: nick }), "info");
                     }
@@ -4059,6 +4773,241 @@ function setupLanRemoteControls() {
             }
         });
     }
+    _bindGuestsListClick(guestsListEl);
+    _bindGuestsListClick(document.getElementById("remote-drawer-guests-list"));
+
+    const edgeHandle = document.getElementById("remote-edge-handle");
+    const drawerCloseBtn = document.getElementById("remote-drawer-close-btn");
+    const drawerBackdrop = document.getElementById("remote-drawer-backdrop");
+    const drawerPilotSwitchBtn = document.getElementById("btn-drawer-pilot-switch");
+    const drawerQrToggleBtn = document.getElementById("btn-drawer-qr-toggle");
+    const drawerQrFullscreenBtn = document.getElementById("btn-remote-drawer-qr-fullscreen");
+    const drawerOpenSettingsBtn = document.getElementById("btn-remote-drawer-open-settings");
+    const drawerPinBtn = document.getElementById("remote-drawer-pin");
+    const drawerDisconnectBtn = document.getElementById("btn-drawer-disconnect-guests");
+    const drawerJbOnlyEl = document.getElementById("drawer-remote-jukebox-only");
+    const drawerJbMaxEl = document.getElementById("drawer-remote-max-queue");
+    const drawerJbApplyBtn = document.getElementById("btn-drawer-jukebox-apply-all");
+    const drawerPartyBtn = document.getElementById("btn-drawer-party-lock");
+    const drawerActNotifEl = document.getElementById("drawer-remote-activity-notifs");
+    const drawerRegenPinBtn = document.getElementById("btn-drawer-regen-pin");
+    const drawerToggleBtn = document.getElementById("btn-drawer-toggle-remote");
+    const drawerActClearBtn = document.getElementById("btn-drawer-activity-clear");
+
+    document.querySelectorAll(".remote-section-toggle[data-drawer-section]").forEach((secBtn) => {
+        if (secBtn._soundstashBound) return;
+        secBtn._soundstashBound = true;
+        secBtn.addEventListener("click", () => {
+            const secId = String(secBtn.getAttribute("data-drawer-section") || "");
+            if (!secId || !Object.prototype.hasOwnProperty.call(_drawerSectionStates, secId)) return;
+            _drawerSectionStates[secId] = !(_drawerSectionStates[secId] !== false);
+            try {
+                localStorage.setItem(REMOTE_DRAWER_SECTIONS_KEY, JSON.stringify(_drawerSectionStates));
+            } catch (e) {}
+            _applyDrawerSectionStates();
+        });
+    });
+    _applyDrawerSectionStates();
+
+    document.querySelectorAll(".remote-stepper-btn[data-stepper-target]").forEach((stepBtn) => {
+        if (stepBtn._soundstashBound) return;
+        stepBtn._soundstashBound = true;
+        stepBtn.addEventListener("click", () => {
+            const targetId = stepBtn.getAttribute("data-stepper-target") || "";
+            const delta = parseInt(stepBtn.getAttribute("data-stepper-delta") || "0", 10) || 0;
+            const targetInp = document.getElementById(targetId) || jbMaxEl || drawerJbMaxEl;
+            if (!targetInp || !delta) return;
+            const cur = parseInt(targetInp.value || "3", 10) || 3;
+            const nextVal = _syncMaxQueueStepperUI(cur + delta);
+            if (jbMaxEl) jbMaxEl.value = String(nextVal);
+            if (drawerJbMaxEl) drawerJbMaxEl.value = String(nextVal);
+            if (nextVal !== cur) {
+                _saveJukeboxSettings(false);
+            }
+        });
+    });
+
+    if (edgeHandle && !edgeHandle._soundstashBound) {
+        edgeHandle._soundstashBound = true;
+        edgeHandle.addEventListener("click", () => {
+            const blockedByOverlay =
+                document.body.classList.contains("queue-drawer-open") ||
+                document.body.classList.contains("settings-modal-open") ||
+                document.body.classList.contains("workshop-drawer-open") ||
+                document.body.classList.contains("video-playback-active") ||
+                Boolean(document.querySelector(".modal-backdrop.active, #close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active, #remote-qr-overlay.active"));
+            if (blockedByOverlay) return;
+            RemoteDrawer.toggle();
+        });
+    }
+    if (drawerPinBtn && !drawerPinBtn._soundstashBound) {
+        drawerPinBtn._soundstashBound = true;
+        drawerPinBtn.addEventListener("click", async () => {
+            const pinTxt = String(drawerPinBtn.dataset.pin || "").trim();
+            if (!pinTxt || drawerPinBtn.disabled) return;
+            try {
+                if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                    await navigator.clipboard.writeText(pinTxt);
+                } else {
+                    const ta = document.createElement("textarea");
+                    ta.value = pinTxt;
+                    ta.style.position = "fixed";
+                    ta.style.opacity = "0";
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand("copy");
+                    ta.remove();
+                }
+            } catch (e) {}
+            if (drawerPinBtn._copyTimer) clearTimeout(drawerPinBtn._copyTimer);
+            drawerPinBtn.classList.add("is-copied");
+            drawerPinBtn.textContent = _fwTr("remote.drawer.pinCopied", "Copié !");
+            drawerPinBtn._copyTimer = setTimeout(() => {
+                drawerPinBtn.classList.remove("is-copied");
+                const latestPin = String(drawerPinBtn.dataset.pin || "").trim();
+                drawerPinBtn.textContent = latestPin || "—";
+                drawerPinBtn._copyTimer = null;
+            }, 1300);
+        });
+    }
+    if (drawerCloseBtn && !drawerCloseBtn._soundstashBound) {
+        drawerCloseBtn._soundstashBound = true;
+        drawerCloseBtn.addEventListener("click", () => RemoteDrawer.close());
+    }
+    if (drawerBackdrop && !drawerBackdrop._soundstashBound) {
+        drawerBackdrop._soundstashBound = true;
+        drawerBackdrop.addEventListener("click", () => RemoteDrawer.close());
+    }
+    if (drawerPilotSwitchBtn && !drawerPilotSwitchBtn._soundstashBound) {
+        drawerPilotSwitchBtn._soundstashBound = true;
+        drawerPilotSwitchBtn.addEventListener("click", () => {
+            if (drawerToggleBtn && !drawerToggleBtn.disabled) {
+                drawerToggleBtn.click();
+            }
+        });
+    }
+    if (drawerQrToggleBtn && !drawerQrToggleBtn._soundstashBound) {
+        drawerQrToggleBtn._soundstashBound = true;
+        drawerQrToggleBtn.addEventListener("click", () => {
+            const isActive = Boolean(window.RemoteBridge && window.RemoteBridge.enabled)
+                || Boolean(drawerToggleBtn && drawerToggleBtn.dataset.remoteActive === "1");
+            if (!isActive) return;
+            _drawerQrExpanded = !_drawerQrExpanded;
+            _drawerQrAutoOpenedOnce = true;
+            _syncDrawerQrAccordionUI(isActive);
+        });
+    }
+    if (drawerQrFullscreenBtn && !drawerQrFullscreenBtn._soundstashBound) {
+        drawerQrFullscreenBtn._soundstashBound = true;
+        drawerQrFullscreenBtn.addEventListener("click", () => {
+            RemoteDrawer.close();
+            if (window.RemoteQrOverlay && typeof window.RemoteQrOverlay.open === "function") {
+                window.RemoteQrOverlay.open();
+            }
+        });
+    }
+    if (drawerOpenSettingsBtn && !drawerOpenSettingsBtn._soundstashBound) {
+        drawerOpenSettingsBtn._soundstashBound = true;
+        drawerOpenSettingsBtn.addEventListener("click", () => {
+            RemoteDrawer.close();
+            openSettingsModal("subtab-remote");
+        });
+    }
+    if (drawerJbOnlyEl && !drawerJbOnlyEl._soundstashBound) {
+        drawerJbOnlyEl._soundstashBound = true;
+        drawerJbOnlyEl.addEventListener("change", () => {
+            if (jbOnlyEl) jbOnlyEl.checked = drawerJbOnlyEl.checked;
+            _saveJukeboxSettings(false);
+        });
+    }
+    if (drawerJbMaxEl && !drawerJbMaxEl._soundstashBound) {
+        drawerJbMaxEl._soundstashBound = true;
+        drawerJbMaxEl.addEventListener("change", () => {
+            const v = _syncMaxQueueStepperUI(drawerJbMaxEl.value || "3");
+            drawerJbMaxEl.value = String(v);
+            if (jbMaxEl) jbMaxEl.value = String(v);
+            _saveJukeboxSettings(false);
+        });
+    }
+    if (drawerJbApplyBtn && !drawerJbApplyBtn._soundstashBound) {
+        drawerJbApplyBtn._soundstashBound = true;
+        drawerJbApplyBtn.addEventListener("click", () => _saveJukeboxSettings(true));
+    }
+    if (drawerPartyBtn && !drawerPartyBtn._soundstashBound) {
+        drawerPartyBtn._soundstashBound = true;
+        drawerPartyBtn.addEventListener("click", () => {
+            if (window.PartyLock && typeof window.PartyLock.toggle === "function") {
+                window.PartyLock.toggle();
+            }
+        });
+    }
+    if (drawerActNotifEl && !drawerActNotifEl._soundstashBound) {
+        drawerActNotifEl._soundstashBound = true;
+        drawerActNotifEl.addEventListener("change", async () => {
+            const wantOn = Boolean(drawerActNotifEl.checked);
+            window.remoteActivityNotificationsEnabled = wantOn;
+            if (actNotifToggle) actNotifToggle.checked = wantOn;
+            try {
+                const res = await fetch("/api/remote/activity-notifications", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ enabled: wantOn })
+                });
+                if (res.ok) {
+                    const st = await res.json();
+                    renderRemoteLanStatusUI(st);
+                }
+            } catch (e) {}
+        });
+    }
+    if (drawerDisconnectBtn && !drawerDisconnectBtn._soundstashBound) {
+        drawerDisconnectBtn._soundstashBound = true;
+        drawerDisconnectBtn.addEventListener("click", () => {
+            if (discBtn) discBtn.click();
+        });
+    }
+    if (drawerRegenPinBtn && !drawerRegenPinBtn._soundstashBound) {
+        drawerRegenPinBtn._soundstashBound = true;
+        drawerRegenPinBtn.addEventListener("click", () => {
+            if (regenBtn) regenBtn.click();
+        });
+    }
+    if (drawerToggleBtn && !drawerToggleBtn._soundstashBound) {
+        drawerToggleBtn._soundstashBound = true;
+        drawerToggleBtn.addEventListener("click", async () => {
+            const currentlyActive = drawerToggleBtn.dataset.remoteActive === "1"
+                || Boolean(window.RemoteBridge && window.RemoteBridge.enabled);
+            const wantOn = !currentlyActive;
+            const portVal = parseInt(portEl ? portEl.value : (drawerToggleBtn.dataset.remotePort || "8766"), 10) || 8766;
+            drawerToggleBtn.disabled = true;
+            try {
+                const res = await fetch("/api/remote/toggle", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ enabled: wantOn, port: portVal })
+                });
+                if (res.ok) {
+                    const data = await res.json();
+                    renderRemoteLanStatusUI(data);
+                    refreshRemoteFirewallStatus().catch(() => {});
+                    if (data.last_error && wantOn && typeof showToast === "function") {
+                        showToast(data.last_error, "warning");
+                    }
+                }
+            } catch (e) {
+            } finally {
+                drawerToggleBtn.disabled = false;
+            }
+        });
+    }
+    if (drawerActClearBtn && !drawerActClearBtn._soundstashBound) {
+        drawerActClearBtn._soundstashBound = true;
+        drawerActClearBtn.addEventListener("click", () => {
+            if (actClearBtn) actClearBtn.click();
+        });
+    }
+    _syncMaxQueueStepperUI(jbMaxEl ? jbMaxEl.value : "3");
+    RemoteDrawer.syncVisibility();
 
     const fwRefreshBtn = document.getElementById("btn-remote-fw-refresh");
     const fwAllowBtn = document.getElementById("btn-remote-fw-allow");

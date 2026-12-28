@@ -48,12 +48,19 @@
         setConnectedClients(count) {
             const n = Math.max(0, parseInt(count, 10) || 0);
             const prev = this.connectedClients;
+            if (n > 0 && !this.enabled) {
+                this.enabled = true;
+                this._syncAmbientObserver();
+            }
             this.connectedClients = n;
             if (this.enabled && n > 0 && prev === 0) {
                 this.pushState(true);
             }
             if (window.RemoteQrOverlay && typeof window.RemoteQrOverlay.updateGuestCount === "function") {
                 window.RemoteQrOverlay.updateGuestCount(n);
+            }
+            if (window.RemoteDrawer && typeof window.RemoteDrawer.syncVisibility === "function") {
+                window.RemoteDrawer.syncVisibility();
             }
             return this.connectedClients;
         },
@@ -66,6 +73,9 @@
                 this.pushState(true);
             } else {
                 this.connectedClients = 0;
+            }
+            if (window.RemoteDrawer && typeof window.RemoteDrawer.syncVisibility === "function") {
+                window.RemoteDrawer.syncVisibility();
             }
             return this.enabled;
         },
@@ -266,6 +276,10 @@
             const curTime = (!isRadio && ap.audio && Number.isFinite(ap.audio.currentTime)) ? ap.audio.currentTime : 0;
             const dur = (!isRadio && ap.audio && Number.isFinite(ap.audio.duration)) ? ap.audio.duration : 0;
 
+            const lyricsPayload = (!isRadio && window.LyricsViewer && typeof window.LyricsViewer.getRemotePayload === "function")
+                ? window.LyricsViewer.getRemotePayload()
+                : { available: false, synced: false, lines: [], plain_text: "", offset_ms: 0, track_key: "", source: "none" };
+
             return {
                 title,
                 artist,
@@ -285,6 +299,7 @@
                 partyLocked,
                 currentTrackId,
                 currentRequestedBy,
+                lyrics: lyricsPayload,
                 lang
             };
         },
@@ -559,6 +574,60 @@
             return idx > 0 ? fp.slice(0, idx) : "";
         },
 
+        _buildLocalTrackObj(rawItem, defaults = {}) {
+            if (!rawItem || typeof rawItem !== "object" || !rawItem.path) return null;
+            const rawPath = String(rawItem.path);
+            const albumFolder = this._resolveAlbumFolder(rawPath);
+            const covSource = String(rawItem.cover_path || defaults.cover_path || albumFolder || rawPath);
+            const reqBy = (typeof (rawItem.requested_by || defaults.requested_by) === "string" && String(rawItem.requested_by || defaults.requested_by).trim())
+                ? String(rawItem.requested_by || defaults.requested_by).trim()
+                : null;
+            const isVid = Boolean(rawItem.is_video || String(rawItem.media_type || "").toLowerCase() === "video");
+            const tid = rawItem.track_id != null ? rawItem.track_id : rawItem.id;
+            return {
+                id: tid,
+                track_id: tid,
+                request_id: rawItem.request_id || defaults.request_id || null,
+                requested_by: reqBy,
+                requested_by_session_id: rawItem.requested_by_session_id || defaults.requested_by_session_id || null,
+                requested_by_role: rawItem.requested_by_role || defaults.requested_by_role || "guest",
+                isJukeboxRequest: Boolean(defaults.isJukeboxRequest || rawItem.request_id || defaults.request_id || reqBy),
+                title: String(rawItem.title || defaults.title || "Track"),
+                artist: String(rawItem.artist || defaults.artist || ""),
+                album: String(rawItem.album || defaults.album || ""),
+                album_path: isVid ? undefined : (albumFolder || undefined),
+                duration: Number(rawItem.duration || 0),
+                track_number: rawItem.track_number != null ? rawItem.track_number : null,
+                filepath: rawPath,
+                path: rawPath,
+                rel_path: rawPath,
+                type: isVid ? "video" : "audio",
+                is_video: isVid,
+                is_concert: Boolean(rawItem.is_concert),
+                stream_url: isVid ? "" : `/api/audio/stream-local?path=${encodeURIComponent(rawPath)}`,
+                cover_url: isVid
+                    ? `/api/videos/thumbnail?path=${encodeURIComponent(rawPath)}`
+                    : `/api/audio/cover?path=${encodeURIComponent(covSource)}`
+            };
+        },
+
+        reportPlaybackError(trackObj, message) {
+            if (!this.enabled) return;
+            const payload = {
+                title: (trackObj && trackObj.title) ? String(trackObj.title) : "",
+                artist: (trackObj && trackObj.artist) ? String(trackObj.artist) : "",
+                is_online: Boolean(trackObj && (trackObj.is_online || trackObj.video_id)),
+                video_id: (trackObj && trackObj.video_id) ? String(trackObj.video_id) : "",
+                message: String(message || "Impossible de lire ce flux audio (format ou réseau non supporté).")
+            };
+            fetch("/api/remote/playback-error", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            }).catch(() => {});
+            this.pushState(true);
+        },
+
         _buildOnlineTrackObj(rawItem, defaults = {}) {
             if (!rawItem || typeof rawItem !== "object") return null;
             const vid = String(rawItem.video_id || rawItem.id || "").trim();
@@ -658,15 +727,30 @@
                 }
                 return true;
             }
+            if (cmd === "set-lyrics-offset") {
+                if (!isOwner) return false;
+                const offVal = (payload && typeof payload === "object") ? Number(payload.offset_ms) : Number(payload);
+                if (!Number.isFinite(offVal)) return false;
+                if (window.LyricsViewer && typeof window.LyricsViewer.setOffsetMs === "function") {
+                    window.LyricsViewer.setOffsetMs(offVal, false);
+                }
+                return true;
+            }
             if (cmd === "seek") {
                 if (ap.isRadioPlaying || !ap.audio) return false;
                 const targetSec = Number(payload);
                 const dur = Number(ap.audio.duration);
                 if (!Number.isFinite(targetSec) || targetSec < 0) return false;
+                const appliedTarget = (Number.isFinite(dur) && dur > 0) ? Math.min(dur, targetSec) : targetSec;
+                ap._seekGuardUntilMs = Date.now() + 600;
+                ap._seekGuardTargetSec = appliedTarget;
                 try {
-                    ap.audio.currentTime = (Number.isFinite(dur) && dur > 0) ? Math.min(dur, targetSec) : targetSec;
+                    ap.audio.currentTime = appliedTarget;
                 } catch (e) {
                     return false;
+                }
+                if (window.LyricsViewer && typeof window.LyricsViewer.syncTime === "function") {
+                    window.LyricsViewer.syncTime(appliedTarget, true);
                 }
                 this._refreshPcNowPlayingUI({ progressChanged: true });
                 return true;
@@ -798,6 +882,40 @@
                 }
                 if (typeof ap.playQueueTrack === "function") {
                     ap.playQueueTrack(trackObj);
+                    this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
+                    return true;
+                }
+                return false;
+            }
+            if (cmd === "queue-album" || cmd === "play-album") {
+                if (!payload || typeof payload !== "object" || !Array.isArray(payload.tracks) || payload.tracks.length === 0) {
+                    return false;
+                }
+                const defaults = {
+                    album: payload.album || payload.title || "",
+                    artist: payload.artist || "",
+                    requested_by: payload.requested_by,
+                    requested_by_session_id: payload.requested_by_session_id,
+                    requested_by_role: payload.requested_by_role || role || "guest",
+                    request_id: payload.request_id || null,
+                    isJukeboxRequest: cmd === "queue-album" || Boolean(payload.request_id || payload.requested_by)
+                };
+                const builtTracks = payload.tracks
+                    .map((tr) => this._buildLocalTrackObj(tr, defaults))
+                    .filter(Boolean);
+                if (!builtTracks.length) return false;
+                if (cmd === "queue-album") {
+                    builtTracks.forEach((tr) => this.enqueueJukeboxTrack(tr));
+                    this._refreshPcNowPlayingUI({ queueChanged: true });
+                    return true;
+                }
+                if (typeof ap.playQueueTrack === "function") {
+                    const [firstTrack, ...restTracks] = builtTracks;
+                    if (!Array.isArray(ap.userQueue)) ap.userQueue = [];
+                    if (restTracks.length > 0) {
+                        ap.userQueue.unshift(...restTracks);
+                    }
+                    ap.playQueueTrack(firstTrack);
                     this._refreshPcNowPlayingUI({ trackChanged: true, queueChanged: true });
                     return true;
                 }
@@ -1707,6 +1825,13 @@
     // Écouteur en phase capture : intercepte Échap avant le Mode Ambiance (sans le quitter)
     // et ouvre/ferme l'overlay QR sur la touche Q (libre dans SoundStash).
     window.addEventListener("keydown", (e) => {
+        if (window.RemoteDrawer && typeof window.RemoteDrawer.isOpen === "function" && window.RemoteDrawer.isOpen() && e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            window.RemoteDrawer.close();
+            return;
+        }
         if (RemoteQrOverlay.isOpen() && e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();

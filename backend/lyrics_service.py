@@ -12,10 +12,15 @@ Priorité de résolution pour une piste locale :
 
 from __future__ import annotations
 
+import asyncio
+import os
 import re
 import struct
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+import httpx
 
 from backend.logger import get_logger
 
@@ -23,6 +28,16 @@ logger = get_logger(__name__)
 
 MAX_LRC_BYTES = 512 * 1024  # 512 Ko max pour éviter tout abus mémoire
 LRC_ENCODINGS = ("utf-8-sig", "utf-8", "cp1252", "latin-1")
+LRCLIB_API_BASE = "https://lrclib.net/api"
+LRCLIB_USER_AGENT = "SoundStash/8.1.0 (https://github.com/SoundStash)"
+LRCLIB_TIMEOUT_SECONDS = 6.0
+NEGATIVE_CACHE_TTL_SECONDS = 7 * 24 * 3600  # 7 jours avant nouvelle tentative auto
+_CLEAN_META_SUFFIX_RE = re.compile(
+    r"\s*[\(\[](?:official\s+(?:music\s+)?video|official\s+audio|lyrics?|paroles|"
+    r"visualizer|audio|hd|4k|remaster(?:ed)?(?:\s+\d{4})?|explicit|clean|radio\s+edit|"
+    r"album\s+version|feat\.?[^\)\]]*)[\)\]]",
+    re.IGNORECASE,
+)
 
 _TIMESTAMP_RE = re.compile(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]")
 _OFFSET_RE = re.compile(r"^\s*\[offset\s*:\s*([+-]?\d+)\s*\]\s*$", re.IGNORECASE)
@@ -429,3 +444,362 @@ def get_track_lyrics(filepath: Path | str) -> Dict[str, Any]:
         return stdlib_res
 
     return _empty_lyrics_response()
+
+
+# ----------------------------------------------------------------------
+# Cascade complète : Cache SQLite -> Sources locales -> LRCLIB (asynchrone)
+# ----------------------------------------------------------------------
+
+
+def _clean_search_meta(value: str) -> str:
+    txt = str(value or "").strip()
+    if not txt:
+        return ""
+    txt = _CLEAN_META_SUFFIX_RE.sub("", txt)
+    txt = re.sub(r"\s+", " ", txt).strip(" -–—")
+    return txt
+
+
+def build_lyrics_track_key(
+    path: str = "",
+    artist: str = "",
+    title: str = "",
+    album: str = "",
+    video_id: str = "",
+) -> str:
+    """Construit une clé stable et déterministe pour le cache paroles et l'offset individuel."""
+    clean_path = str(path or "").strip()
+    if clean_path:
+        return "file:" + os.path.normcase(os.path.normpath(clean_path))
+    clean_vid = str(video_id or "").strip()
+    if clean_vid:
+        return f"online:{clean_vid}"
+    norm_artist = re.sub(r"\s+", " ", str(artist or "").strip().lower())
+    norm_title = re.sub(r"\s+", " ", str(title or "").strip().lower())
+    norm_album = re.sub(r"\s+", " ", str(album or "").strip().lower())
+    if norm_title or norm_artist:
+        return f"meta:{norm_artist}|{norm_title}|{norm_album}"
+    return ""
+
+
+def _parse_lrclib_record(rec: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(rec, dict):
+        return {
+            "found": False,
+            "status": "not_found",
+            "synced": False,
+            "instrumental": False,
+            "source": "none",
+            "lines": [],
+            "plain_text": "",
+        }
+    if rec.get("instrumental") is True:
+        return {
+            "found": False,
+            "status": "instrumental",
+            "synced": False,
+            "instrumental": True,
+            "source": "lrclib",
+            "lines": [],
+            "plain_text": "",
+        }
+    synced_raw = str(rec.get("syncedLyrics") or "").strip()
+    if synced_raw:
+        parsed = parse_lrc(synced_raw)
+        if parsed["synced"] and parsed["lines"]:
+            return {
+                "found": True,
+                "status": "found",
+                "synced": True,
+                "instrumental": False,
+                "source": "lrclib",
+                "lines": parsed["lines"],
+                "plain_text": parsed["plain_text"],
+            }
+    plain_raw = str(rec.get("plainLyrics") or "").strip()
+    if plain_raw:
+        return {
+            "found": True,
+            "status": "found",
+            "synced": False,
+            "instrumental": False,
+            "source": "lrclib",
+            "lines": [],
+            "plain_text": plain_raw,
+        }
+    return {
+        "found": False,
+        "status": "not_found",
+        "synced": False,
+        "instrumental": False,
+        "source": "none",
+        "lines": [],
+        "plain_text": "",
+    }
+
+
+def _pick_best_lrclib_search_match(
+    candidates: List[Dict[str, Any]],
+    artist: str,
+    title: str,
+    duration: float,
+) -> Optional[Dict[str, Any]]:
+    if not candidates:
+        return None
+    norm_t = _clean_search_meta(title).lower()
+    norm_a = _clean_search_meta(artist).lower()
+    best_rec: Optional[Dict[str, Any]] = None
+    best_score = -10_000.0
+
+    for rec in candidates:
+        if not isinstance(rec, dict):
+            continue
+        has_synced = bool(str(rec.get("syncedLyrics") or "").strip())
+        has_plain = bool(str(rec.get("plainLyrics") or "").strip())
+        is_inst = bool(rec.get("instrumental") is True)
+        if not (has_synced or has_plain or is_inst):
+            continue
+
+        rec_t = _clean_search_meta(str(rec.get("trackName") or rec.get("name") or "")).lower()
+        rec_a = _clean_search_meta(str(rec.get("artistName") or "")).lower()
+        score = 0.0
+        if has_synced:
+            score += 40.0
+        elif has_plain:
+            score += 20.0
+        else:
+            score += 5.0
+
+        if norm_t and rec_t == norm_t:
+            score += 30.0
+        elif norm_t and (norm_t in rec_t or rec_t in norm_t):
+            score += 12.0
+
+        if norm_a and rec_a == norm_a:
+            score += 25.0
+        elif norm_a and (norm_a in rec_a or rec_a in norm_a):
+            score += 10.0
+
+        try:
+            rec_dur = float(rec.get("duration") or 0.0)
+        except (ValueError, TypeError):
+            rec_dur = 0.0
+        if duration > 0 and rec_dur > 0:
+            diff = abs(rec_dur - duration)
+            if diff <= 3.0:
+                score += 25.0
+            elif diff <= 8.0:
+                score += 10.0
+            elif diff > 20.0:
+                score -= 35.0
+
+        if score > best_score:
+            best_score = score
+            best_rec = rec
+
+    return best_rec if best_score >= 25.0 else None
+
+
+async def fetch_lrclib_lyrics(
+    artist: str,
+    title: str,
+    album: str = "",
+    duration: float = 0.0,
+    http_client: Optional[httpx.AsyncClient] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Interroge de manière asynchrone l'API gratuite et sans clé LRCLIB.
+    Retourne un dict normalisé (`found` / `instrumental` / `not_found`),
+    ou `None` en cas d'erreur réseau/timeout (pour ne pas polluer le cache négatif).
+    """
+    clean_title = _clean_search_meta(title)
+    clean_artist = _clean_search_meta(artist)
+    clean_album = _clean_search_meta(album)
+    if not clean_title:
+        return None
+
+    headers = {
+        "User-Agent": LRCLIB_USER_AGENT,
+        "Accept": "application/json",
+    }
+    own_client = http_client is None
+    client = http_client or httpx.AsyncClient(timeout=httpx.Timeout(LRCLIB_TIMEOUT_SECONDS, connect=4.0))
+    try:
+        # 1. Requête exacte /api/get
+        get_params: Dict[str, Any] = {"track_name": clean_title}
+        if clean_artist:
+            get_params["artist_name"] = clean_artist
+        if clean_album:
+            get_params["album_name"] = clean_album
+        if duration and duration > 0:
+            get_params["duration"] = int(round(duration))
+
+        if clean_artist:
+            resp = await client.get(f"{LRCLIB_API_BASE}/get", params=get_params, headers=headers)
+            if resp.status_code == 200:
+                parsed = _parse_lrclib_record(resp.json())
+                if parsed["status"] in ("found", "instrumental"):
+                    return parsed
+            elif resp.status_code >= 500:
+                return None
+
+        # 2. Fallback /api/search si /api/get retourne 404 ou sans artiste
+        search_params: Dict[str, Any] = {"track_name": clean_title}
+        if clean_artist:
+            search_params["artist_name"] = clean_artist
+        resp_s = await client.get(f"{LRCLIB_API_BASE}/search", params=search_params, headers=headers)
+        if resp_s.status_code == 200:
+            items = resp_s.json()
+            if isinstance(items, list):
+                best = _pick_best_lrclib_search_match(items, clean_artist, clean_title, duration)
+                if best is not None:
+                    return _parse_lrclib_record(best)
+            return {
+                "found": False,
+                "status": "not_found",
+                "synced": False,
+                "instrumental": False,
+                "source": "none",
+                "lines": [],
+                "plain_text": "",
+            }
+        if resp_s.status_code == 404:
+            return {
+                "found": False,
+                "status": "not_found",
+                "synced": False,
+                "instrumental": False,
+                "source": "none",
+                "lines": [],
+                "plain_text": "",
+            }
+        return None
+    except Exception as exc:
+        logger.debug(f"[Lyrics] Échec requête LRCLIB ({clean_artist} - {clean_title}): {exc}")
+        return None
+    finally:
+        if own_client:
+            try:
+                await client.aclose()
+            except Exception:
+                pass
+
+
+async def resolve_track_lyrics(
+    path: str = "",
+    artist: str = "",
+    title: str = "",
+    album: str = "",
+    duration: float = 0.0,
+    video_id: str = "",
+    force_refresh: bool = False,
+    online_enabled: bool = True,
+    db: Any = None,
+    http_client: Optional[httpx.AsyncClient] = None,
+) -> Dict[str, Any]:
+    """
+    Cascade complète de récupération des paroles :
+    1. Cache local SQLite (sauf force_refresh=True)
+    2. Sources locales (.lrc sidecar / tags embarqués)
+    3. LRCLIB en ligne asynchrone (uniquement si online_enabled=True)
+    Toujours enrichi de `track_key` et `offset_ms` individuel persistant.
+    """
+    if db is None:
+        from backend.db import get_db
+        db = get_db()
+
+    clean_path = str(path or "").strip()
+    track_key = build_lyrics_track_key(
+        path=clean_path,
+        artist=artist,
+        title=title,
+        album=album,
+        video_id=video_id,
+    )
+    offset_ms = db.get_track_lyrics_offset(track_key=track_key, path=clean_path) if track_key else 0
+
+    def _finalize(res: Dict[str, Any], cached_flag: bool = False, network_error: bool = False) -> Dict[str, Any]:
+        status = str(
+            res.get("status")
+            or ("found" if res.get("found") else ("instrumental" if res.get("instrumental") else "not_found"))
+        )
+        return {
+            "found": status == "found",
+            "status": status,
+            "synced": bool(res.get("synced")),
+            "instrumental": status == "instrumental",
+            "source": str(res.get("source") or "none"),
+            "cached": bool(cached_flag),
+            "network_error": bool(network_error),
+            "lines": res.get("lines") if isinstance(res.get("lines"), list) else [],
+            "plain_text": str(res.get("plain_text") or ""),
+            "offset_ms": int(offset_ms),
+            "track_key": track_key,
+        }
+
+    if not track_key:
+        return _finalize(_empty_lyrics_response())
+
+    # 1. Cache local SQLite (prioritaire, 100 % hors-ligne)
+    if not force_refresh:
+        cached = db.get_lyrics_cache(track_key)
+        if cached is not None:
+            st = cached.get("status", "not_found")
+            if st in ("found", "instrumental"):
+                return _finalize(cached, cached_flag=True)
+            if st == "not_found":
+                age = time.time() - float(cached.get("updated_at") or 0.0)
+                if age < NEGATIVE_CACHE_TTL_SECONDS:
+                    # Respecter le cache négatif uniquement si la source en ligne a déjà été vérifiée ou est coupée
+                    if cached.get("source") == "none" or not online_enabled:
+                        return _finalize(cached, cached_flag=True)
+
+    # 2. Sources locales (.lrc sidecar + tags embarqués)
+    if clean_path:
+        p = Path(clean_path)
+        if p.is_file():
+            local_res = await asyncio.to_thread(get_track_lyrics, p)
+            if local_res.get("found"):
+                entry = {
+                    "path": clean_path,
+                    "artist": artist,
+                    "title": title,
+                    "album": album,
+                    "duration": float(duration or 0.0),
+                    "status": "found",
+                    "synced": bool(local_res.get("synced")),
+                    "source": local_res.get("source", "lrc_file"),
+                    "lines": local_res.get("lines") or [],
+                    "plain_text": local_res.get("plain_text") or "",
+                }
+                db.set_lyrics_cache(track_key, entry)
+                return _finalize(entry, cached_flag=False)
+
+    # 3. Source en ligne LRCLIB (strictement conditionnée à online_enabled=True)
+    if online_enabled and str(title or "").strip():
+        online_res = await fetch_lrclib_lyrics(
+            artist=artist,
+            title=title,
+            album=album,
+            duration=float(duration or 0.0),
+            http_client=http_client,
+        )
+        if online_res is not None:
+            entry = {
+                "path": clean_path,
+                "artist": artist,
+                "title": title,
+                "album": album,
+                "duration": float(duration or 0.0),
+                "status": online_res.get("status", "not_found"),
+                "synced": bool(online_res.get("synced")),
+                "source": online_res.get("source", "none"),
+                "lines": online_res.get("lines") or [],
+                "plain_text": online_res.get("plain_text") or "",
+            }
+            db.set_lyrics_cache(track_key, entry)
+            return _finalize(entry, cached_flag=False)
+        return _finalize(_empty_lyrics_response(), cached_flag=False, network_error=True)
+
+    # Mode 100 % local (online_enabled=False) : aucun appel réseau sortant
+    return _finalize(_empty_lyrics_response(), cached_flag=False)

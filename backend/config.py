@@ -297,6 +297,11 @@ class AppConfig(BaseModel):
     local_mix_prefetch_threshold: int = 3        # 1..5
     local_mix_same_decade_only: bool = False
     local_mix_allow_same_album: bool = False
+    # Paroles synchronisées (Desktop, Mode Ambiance, LRCLIB & taille de police)
+    lyrics_enabled: bool = True
+    lyrics_ambient_enabled: bool = True
+    lyrics_online_enabled: bool = True
+    lyrics_font_size: str = "medium"  # "small" | "medium" | "large"
 
     @validator('export_dir', 'video_export_dir', 'video_library_dir', 'library_dir', pre=True)
     def ensure_parent_exists(cls, v):

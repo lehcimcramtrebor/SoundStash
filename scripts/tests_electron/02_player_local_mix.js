@@ -652,3 +652,296 @@
             window.AudioPlayer.updateQueueBadges();
         }
 
+        // ==========================================
+        // 22.c — Poignée de tiroir latérale (bord droit) pour la File d'attente
+        // ==========================================
+        {
+            const trigger = document.getElementById("queue-edge-trigger");
+            const handle = document.getElementById("queue-edge-handle");
+            assert("QueueEdgeHandle DOM présent", Boolean(trigger && handle));
+
+            const shapeSvg = handle ? handle.querySelector("svg.queue-edge-shape") : null;
+            const iconSvg = handle ? handle.querySelector("svg.queue-edge-icon") : null;
+            const remoteIconSvg = document.querySelector("#remote-edge-handle svg.remote-edge-icon");
+            const gripLines = handle ? handle.querySelectorAll(".queue-edge-grip-line") : [];
+            const allSvgs = handle ? handle.querySelectorAll("svg") : [];
+            const oldBadge = document.getElementById("queue-edge-badge");
+            const rawHandleText = handle ? `${handle.textContent || ""} ${handle.getAttribute("title") || ""} ${handle.getAttribute("aria-label") || ""}` : "";
+            const hasEmoji = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(rawHandleText);
+            const iconSymmetryOk = Boolean(
+                iconSvg && remoteIconSvg
+                    && iconSvg.getAttribute("width") === remoteIconSvg.getAttribute("width")
+                    && iconSvg.getAttribute("height") === remoteIconSvg.getAttribute("height")
+                    && iconSvg.getAttribute("stroke") === "currentColor"
+                    && iconSvg.getAttribute("stroke-width") === remoteIconSvg.getAttribute("stroke-width")
+                    && getComputedStyle(iconSvg).opacity === getComputedStyle(remoteIconSvg).opacity
+            );
+            assert(
+                "QueueEdgeHandle symétrique (silhouette SVG geometricPrecision + icône SVG discrète file d'attente, sans stries/badge, 0 emoji)",
+                Boolean(shapeSvg)
+                    && shapeSvg.getAttribute("shape-rendering") === "geometricPrecision"
+                    && Boolean(iconSvg)
+                    && shapeSvg !== iconSvg
+                    && allSvgs.length === 2
+                    && !oldBadge
+                    && gripLines.length === 0
+                    && iconSymmetryOk
+                    && !hasEmoji,
+                `shape=${Boolean(shapeSvg)}, icon=${Boolean(iconSvg)}, allSvgs=${allSvgs.length}, oldBadge=${Boolean(oldBadge)}, grips=${gripLines.length}, sym=${iconSymmetryOk}`
+            );
+
+            const prevLang = window.I18n && window.I18n.currentLang ? window.I18n.currentLang : "fr";
+            const savedActiveModals = Array.from(document.querySelectorAll(".modal-backdrop.active, #close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active, #remote-qr-overlay.active"));
+            const savedBodyClasses = [
+                "queue-drawer-open",
+                "settings-modal-open",
+                "workshop-drawer-open",
+                "video-playback-active"
+            ].filter(c => document.body.classList.contains(c));
+            const savedQueueForEdge = (window.AudioPlayer.userQueue || []).slice();
+            const savedDrawerOpenForEdge = Boolean(window.AudioPlayer.isQueueDrawerOpen);
+            try {
+                // Désactiver temporairement les modales de démarrage pour tester l'état normal
+                savedActiveModals.forEach(el => el.classList.remove("active"));
+                savedBodyClasses.forEach(c => document.body.classList.remove(c));
+                const prevTriggerTransition = trigger.style.transition;
+                trigger.style.transition = "none";
+                void trigger.offsetHeight;
+
+                // Parité i18n FR / EN
+                await window.I18n.setLanguage("en", false);
+                const enTitle = window.I18n.tk("queue.edgeHandle.title");
+                const enAria = window.I18n.tk("queue.edgeHandle.ariaLabel");
+                const domEnTitle = handle.getAttribute("title");
+                await window.I18n.setLanguage("fr", false);
+                const frTitle = window.I18n.tk("queue.edgeHandle.title");
+                const frAria = window.I18n.tk("queue.edgeHandle.ariaLabel");
+                const domFrTitle = handle.getAttribute("title");
+                assert(
+                    "QueueEdgeHandle parité i18n FR/EN",
+                    frTitle !== "queue.edgeHandle.title" && enTitle !== "queue.edgeHandle.title" && frTitle !== enTitle && frAria !== enAria && domEnTitle === enTitle && domFrTitle === frTitle,
+                    `fr=${frTitle} | en=${enTitle} | domEn=${domEnTitle} | domFr=${domFrTitle}`
+                );
+
+                // Clic pour ouvrir / fermer la file d'attente
+                window.AudioPlayer.closeQueueDrawer();
+                const handleCs = getComputedStyle(handle);
+                const handleRect = handle.getBoundingClientRect();
+                assert("QueueEdgeHandle actif quand file fermée", getComputedStyle(trigger).pointerEvents === "auto");
+                assert(
+                    "QueueEdgeHandle permanent, profilé haut et fin (gouttière droite <= 28px)",
+                    parseFloat(handleCs.opacity) >= 0.9 && handleCs.transform === "none" && handleRect.width > 0 && handleRect.width <= 28 && handleRect.height >= 170,
+                    `opacity=${handleCs.opacity}, transform=${handleCs.transform}, width=${handleRect.width}, height=${handleRect.height}`
+                );
+                const flushRightDelta = Math.abs(window.innerWidth - handleRect.right);
+                const probeX = Math.floor(handleRect.right - 2);
+                const probeY = Math.floor(handleRect.top + handleRect.height / 2);
+                const hitAtRightEdge = document.elementFromPoint(probeX, probeY);
+                const stackAtEdge = document.elementsFromPoint(probeX, probeY).slice(0, 5).map(el => el.id || el.className || el.tagName);
+                const isHandleOnTop = Boolean(hitAtRightEdge && (hitAtRightEdge === handle || handle.contains(hitAtRightEdge) || hitAtRightEdge === trigger));
+                const scrollRootEl = document.getElementById("app-scroll-root");
+                assert(
+                    "QueueEdgeHandle collée au bord droit et au-dessus de la scrollbar (#app-scroll-root)",
+                    Boolean(scrollRootEl) && flushRightDelta <= 2 && isHandleOnTop,
+                    `scrollRoot=${Boolean(scrollRootEl)}, flushDelta=${flushRightDelta}, vis=${getComputedStyle(trigger).visibility}, op=${getComputedStyle(trigger).opacity}, z=${getComputedStyle(trigger).zIndex}, stack=${JSON.stringify(stackAtEdge)}`
+                );
+
+                handle.click();
+                assert(
+                    "QueueEdgeHandle clic ouvre la file d'attente et masque la poignée",
+                    window.AudioPlayer.isQueueDrawerOpen === true
+                        && document.body.classList.contains("queue-drawer-open")
+                        && handle.getAttribute("aria-expanded") === "true"
+                        && getComputedStyle(trigger).pointerEvents === "none"
+                );
+
+                window.AudioPlayer.closeQueueDrawer();
+                assert(
+                    "QueueEdgeHandle restauré après fermeture de la file",
+                    window.AudioPlayer.isQueueDrawerOpen === false
+                        && !document.body.classList.contains("queue-drawer-open")
+                        && handle.getAttribute("aria-expanded") === "false"
+                        && getComputedStyle(trigger).pointerEvents === "auto"
+                );
+
+                // Désactivation complète quand une modale est ouverte
+                const tempModal = document.createElement("div");
+                tempModal.className = "modal-backdrop active";
+                tempModal.style.display = "none";
+                document.body.appendChild(tempModal);
+                try {
+                    const peWithModal = getComputedStyle(trigger).pointerEvents;
+                    handle.click();
+                    assert(
+                        "QueueEdgeHandle désactivé et bloqué quand une modale est ouverte",
+                        peWithModal === "none" && window.AudioPlayer.isQueueDrawerOpen === false,
+                        `pointerEvents=${peWithModal}, open=${window.AudioPlayer.isQueueDrawerOpen}`
+                    );
+                } finally {
+                    tempModal.remove();
+                }
+
+                // 22.d — Forçage souris bord droit en plein écran uniquement + fermeture auto éphémère (#player-queue-drawer)
+                const fed = window.FullscreenEdgeDrawers;
+                const prevAppFs = Boolean(window.isAppFullscreen);
+                const prevElecFs = fed ? Boolean(fed._electronFs) : false;
+                const origHoldMs = fed ? fed.EDGE_HOLD_MS : 150;
+                const origGraceMs = fed ? fed.EXIT_GRACE_MS : 250;
+                const hadStartupGuideBefore = Boolean(document.querySelector("#startup-guide-modal-backdrop.active"));
+                try {
+                    const defaultTimingsOk = Boolean(
+                        fed &&
+                        fed.EDGE_HOLD_MS === 150 &&
+                        fed.EXIT_MARGIN_PX === 60 &&
+                        fed.EXIT_GRACE_MS === 250
+                    );
+                    if (fed) {
+                        fed.EDGE_HOLD_MS = 18;
+                        fed.EXIT_GRACE_MS = 24;
+                    }
+                    window.AudioPlayer.closeQueueDrawer();
+                    if (window.RemoteDrawer && window.RemoteDrawer.isOpen()) window.RemoteDrawer.close();
+
+                    const fireMove = (cx, cy, buttons = 0) => {
+                        window.dispatchEvent(new MouseEvent("mousemove", {
+                            bubbles: true,
+                            cancelable: true,
+                            clientX: Math.round(cx),
+                            clientY: Math.round(cy),
+                            buttons
+                        }));
+                    };
+
+                    const w = window.innerWidth;
+                    const h = window.innerHeight;
+                    const midY = Math.round(h * 0.5);
+
+                    // 1) Hors plein écran : maintien sur le bord droit -> zéro déclenchement
+                    if (fed) {
+                        fed._electronFs = false;
+                        window.isAppFullscreen = false;
+                        fed.syncFullscreen(false);
+                    }
+                    fireMove(w - 1, midY, 0);
+                    await new Promise((r) => setTimeout(r, 32));
+                    const inactiveOutsideFsOk = Boolean(defaultTimingsOk && window.AudioPlayer.isQueueDrawerOpen === false);
+                    fireMove(Math.round(w * 0.5), midY, 0);
+
+                    // 2) En plein écran : coins exclus (<15% / >85%), bouton enfoncé exclu, retrait avant délai annulé, maintien ouvre en mode éphémère
+                    window.isAppFullscreen = true;
+                    if (fed) fed.syncFullscreen(true);
+
+                    fireMove(w - 1, Math.round(h * 0.06), 0); // Coin supérieur hors bande 15%-85%
+                    await new Promise((r) => setTimeout(r, 30));
+                    const cornerIgnoredOk = window.AudioPlayer.isQueueDrawerOpen === false;
+
+                    fireMove(w - 1, midY, 1); // Bouton souris maintenu (drag/sélection)
+                    await new Promise((r) => setTimeout(r, 30));
+                    const dragIgnoredOk = window.AudioPlayer.isQueueDrawerOpen === false;
+                    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: Math.round(w * 0.5), clientY: midY, buttons: 0 }));
+
+                    fireMove(w - 1, midY, 0); // Passage bref puis retrait avant la fin du maintien
+                    await new Promise((r) => setTimeout(r, 7));
+                    fireMove(w - 80, midY, 0);
+                    await new Promise((r) => setTimeout(r, 25));
+                    const cancelledBeforeHoldOk = window.AudioPlayer.isQueueDrawerOpen === false;
+
+                    fireMove(w - 1, midY, 0); // Maintien réel sur le bord droit
+                    await new Promise((r) => setTimeout(r, 32));
+                    const openedByRightEdgeOk = Boolean(
+                        window.AudioPlayer.isQueueDrawerOpen === true &&
+                        window.AudioPlayer.queueDrawerOpenedByEdge === true
+                    );
+
+                    // 3) Clic sur un contrôle interne -> ne s'épingle jamais ; tolérance <=60px & protection bouton maintenu ; fermeture auto >60px
+                    const qDrawerEl = document.getElementById("player-queue-drawer");
+                    const qWidth = Math.max(qDrawerEl ? qDrawerEl.offsetWidth : 440, 300);
+                    const qLeft = Math.max(0, w - qWidth);
+                    const mixSwitchBtn = document.getElementById("btn-local-mix-switch");
+                    if (mixSwitchBtn && !mixSwitchBtn.disabled) {
+                        mixSwitchBtn.click();
+                        mixSwitchBtn.click();
+                    } else if (qDrawerEl) {
+                        qDrawerEl.click();
+                    }
+                    const stillEphemeralAfterClickOk = window.AudioPlayer.queueDrawerOpenedByEdge === true;
+
+                    // Dans la marge de tolérance de 60 px (qLeft - 30) -> reste ouvert
+                    if (qLeft > 40) {
+                        fireMove(qLeft - 30, midY, 0);
+                        await new Promise((r) => setTimeout(r, 38));
+                    }
+                    const keptInsideMarginOk = window.AudioPlayer.isQueueDrawerOpen === true;
+
+                    // Au-delà de 60 px mais avec bouton souris maintenu -> suspendu tant que non relâché
+                    const farLeftX = Math.max(10, qLeft - 110);
+                    window.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: farLeftX, clientY: midY, buttons: 1 }));
+                    fireMove(farLeftX, midY, 1);
+                    await new Promise((r) => setTimeout(r, 38));
+                    const suspendedWhileButtonHeldOk = window.AudioPlayer.isQueueDrawerOpen === true;
+
+                    // Relâchement hors marge -> fermeture automatique
+                    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, clientX: farLeftX, clientY: midY, buttons: 0 }));
+                    await new Promise((r) => setTimeout(r, 42));
+                    const autoClosedAfterExitOk = Boolean(
+                        window.AudioPlayer.isQueueDrawerOpen === false &&
+                        window.AudioPlayer.queueDrawerOpenedByEdge === false
+                    );
+
+                    // 4) Ouverture manuelle au clic sur #queue-edge-handle -> ne se referme jamais seule à la sortie
+                    handle.click();
+                    const manualOpenFlagOk = Boolean(
+                        window.AudioPlayer.isQueueDrawerOpen === true &&
+                        window.AudioPlayer.queueDrawerOpenedByEdge === false
+                    );
+                    fireMove(farLeftX, midY, 0);
+                    await new Promise((r) => setTimeout(r, 42));
+                    const manualStaysOpenOk = Boolean(manualOpenFlagOk && window.AudioPlayer.isQueueDrawerOpen === true);
+                    window.AudioPlayer.closeQueueDrawer();
+
+                    assert(
+                        "QueueDrawer — Forçage bord droit actif uniquement en plein écran (bande 15%-85%, 150ms) & fermeture auto éphémère (+60px / 250ms, jamais épinglé)",
+                        inactiveOutsideFsOk && cornerIgnoredOk && dragIgnoredOk && cancelledBeforeHoldOk &&
+                            openedByRightEdgeOk && stillEphemeralAfterClickOk && keptInsideMarginOk &&
+                            suspendedWhileButtonHeldOk && autoClosedAfterExitOk && manualStaysOpenOk,
+                        JSON.stringify({
+                            inactiveOutsideFsOk, cornerIgnoredOk, dragIgnoredOk, cancelledBeforeHoldOk,
+                            openedByRightEdgeOk, stillEphemeralAfterClickOk, keptInsideMarginOk,
+                            suspendedWhileButtonHeldOk, autoClosedAfterExitOk, manualStaysOpenOk
+                        })
+                    );
+                } finally {
+                    if (fed) {
+                        fed.EDGE_HOLD_MS = origHoldMs;
+                        fed.EXIT_GRACE_MS = origGraceMs;
+                        fed._electronFs = prevElecFs;
+                        window.isAppFullscreen = prevAppFs;
+                        fed.syncFullscreen(prevAppFs);
+                    } else {
+                        window.isAppFullscreen = prevAppFs;
+                    }
+                    if (!hadStartupGuideBefore && document.querySelector("#startup-guide-modal-backdrop.active")) {
+                        if (typeof window.closeStartupGuideModal === "function") {
+                            window.closeStartupGuideModal();
+                        } else {
+                            document.getElementById("startup-guide-modal-backdrop").classList.remove("active");
+                        }
+                    }
+                }
+            } finally {
+                window.AudioPlayer.userQueue = savedQueueForEdge;
+                window.AudioPlayer.updateQueueBadges();
+                if (savedDrawerOpenForEdge) {
+                    window.AudioPlayer.openQueueDrawer();
+                } else {
+                    window.AudioPlayer.closeQueueDrawer();
+                }
+                savedActiveModals.forEach(el => el.classList.add("active"));
+                savedBodyClasses.forEach(c => document.body.classList.add(c));
+                trigger.style.transition = "";
+                if (window.I18n && prevLang && window.I18n.currentLang !== prevLang) {
+                    await window.I18n.setLanguage(prevLang, false);
+                }
+            }
+        }
+

@@ -1756,7 +1756,7 @@ Object.assign(window.AudioPlayer, {
     },
 
     async refreshAfterCollectionMutation({ forceAllRebuild = true } = {}) {
-        const savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+        const savedScrollY = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
         if (this.albumInfoCache) this.albumInfoCache.clear();
         this.allCatalog = null;
         this.isCatalogReady = false;
@@ -1839,7 +1839,7 @@ Object.assign(window.AudioPlayer, {
         }
         if (!keepWorkshopOpen && this.currentView && this.currentView !== "now-playing") {
             if (!this.savedScrollPositions) this.savedScrollPositions = {};
-            this.savedScrollPositions[this.currentView] = window.scrollY || document.documentElement.scrollTop || 0;
+            this.savedScrollPositions[this.currentView] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
         }
         this.isUserPlaylistActive = false;
         this.nowPlayingDisplayAlbum = null;

@@ -285,6 +285,198 @@
         </div>
     </aside>
 
+    <!-- Volet Latéral Gauche : Gestion Remote LAN (Jumeau visuel de #player-queue-drawer + Accordéons) -->
+    <div id="remote-drawer-backdrop" class="remote-drawer-backdrop" style="display: none;"></div>
+    <aside id="remote-drawer" class="remote-drawer" style="display: none;" data-i18n-aria-label="remote.drawer.title" aria-label="Télécommande LAN">
+        <div class="remote-drawer-header">
+            <div class="remote-drawer-header-title">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5 12.55a11 11 0 0 1 14.08 0"/>
+                    <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                    <line x1="12" y1="20" x2="12.01" y2="20"/>
+                </svg>
+                <h3 data-i18n="remote.drawer.title">Télécommande LAN</h3>
+                <span class="remote-drawer-status-pill is-off" id="remote-drawer-connected-badge" data-i18n="remote.drawer.badgeOff">Arrêtée</span>
+            </div>
+            <div class="remote-drawer-header-actions">
+                <button type="button" id="btn-remote-drawer-open-settings" class="btn btn-secondary btn-sm" data-i18n-title="remote.drawer.openSettingsBtn" title="Paramètres">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                    </svg>
+                    <span data-i18n="remote.drawer.openSettingsBtn">Paramètres</span>
+                </button>
+                <button type="button" id="remote-drawer-close-btn" class="modal-close-icon-btn" data-i18n-title="remote.drawer.closeTitle" title="Fermer (Échap)">&times;</button>
+            </div>
+        </div>
+
+        <div class="remote-drawer-body">
+            <!-- Carte pilote supérieure (miroir exact de .queue-local-mix-panel) -->
+            <div class="remote-pilot-panel" id="remote-drawer-pilot-card">
+                <div class="remote-pilot-top">
+                    <div class="remote-pilot-title-wrap">
+                        <span class="remote-pilot-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>
+                            </svg>
+                        </span>
+                        <div class="remote-pilot-titles">
+                            <div class="remote-pilot-title" data-i18n="remote.drawer.pilotTitle">Serveur LAN</div>
+                            <div class="remote-pilot-status" id="remote-drawer-pilot-status" data-i18n="remote.drawer.pilotOffSub">Inactif</div>
+                        </div>
+                    </div>
+                    <button type="button" id="btn-drawer-pilot-switch" class="btn-local-mix-switch" aria-pressed="false" data-i18n="remote.drawer.switchOff">ARRÊT</button>
+                </div>
+
+                <div id="remote-drawer-stopped-banner" class="remote-pilot-stopped-hint" data-i18n="remote.drawer.stoppedStatus">
+                    Serveur Remote arrêté — activez-le ci-dessous pour afficher le QR code et accueillir des appareils.
+                </div>
+
+                <div id="remote-drawer-pilot-controls" class="remote-pilot-controls" style="display: none;">
+                    <div class="remote-pilot-pin-group">
+                        <span class="remote-drawer-pin-label" data-i18n="remote.settings.pinLabel">Code PIN :</span>
+                        <button type="button" id="remote-drawer-pin" class="remote-drawer-pin-pill" data-i18n-title="remote.drawer.copyPinTitle" title="Cliquer pour copier le code PIN" disabled>—</button>
+                        <button type="button" id="btn-drawer-regen-pin" class="remote-pilot-mini-btn" data-i18n-title="remote.settings.regenPinBtn" title="Nouveau PIN" disabled>
+                            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
+                            </svg>
+                            <span data-i18n="remote.settings.regenPinBtn">Nouveau PIN</span>
+                        </button>
+                    </div>
+                    <button type="button" id="btn-drawer-qr-toggle" class="remote-qr-accordion-btn" aria-expanded="false" aria-controls="remote-drawer-qr-card">
+                        <svg class="remote-triangle-icon" viewBox="0 0 12 12" width="9" height="9" aria-hidden="true">
+                            <path d="M3.2 2 L9.2 6 L3.2 10 Z" fill="currentColor"/>
+                        </svg>
+                        <span data-i18n="remote.drawer.qrBtn">Code QR</span>
+                    </button>
+                </div>
+
+                <div id="remote-drawer-qr-card" class="remote-drawer-qr-card" hidden>
+                    <div id="remote-drawer-qr-svg" class="remote-drawer-qr-svg"></div>
+                    <div class="remote-drawer-qr-meta">
+                        <span class="remote-drawer-qr-hint" data-i18n="remote.qrOverlay.scanHint">Scannez ce QR code avec votre smartphone sur le même Wi-Fi</span>
+                        <code id="remote-drawer-lan-url" class="remote-drawer-lan-url">http://127.0.0.1:8766/</code>
+                        <button type="button" id="btn-remote-drawer-qr-fullscreen" class="remote-pilot-mini-btn remote-qr-fs-btn">
+                            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/>
+                            </svg>
+                            <span data-i18n="remote.drawer.qrFullscreenBtn">Grand écran (Q)</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bloc prioritaire hors accordéon : Demandes en attente (toujours visible si > 0) -->
+            <div id="remote-drawer-pending-section" class="remote-flat-section remote-pending-priority-section" style="display: none;">
+                <div class="remote-flat-section-header">
+                    <span class="queue-section-title" data-i18n="remote.request.pendingTitle">DEMANDES EN ATTENTE</span>
+                    <span id="remote-drawer-pending-count" class="queue-section-meta remote-pending-meta-badge">0</span>
+                </div>
+                <div id="remote-drawer-pending-list" class="remote-pending-requests-list"></div>
+            </div>
+
+            <!-- Section 1 repliable : CONNECTÉS EN DIRECT -->
+            <section id="remote-drawer-section-connected" class="remote-flat-section" data-section-id="connected">
+                <div class="remote-flat-section-header">
+                    <button type="button" class="remote-section-toggle" data-drawer-section="connected" aria-expanded="true" aria-controls="remote-drawer-body-connected">
+                        <svg class="remote-triangle-icon" viewBox="0 0 12 12" width="9" height="9" aria-hidden="true">
+                            <path d="M3.2 2 L9.2 6 L3.2 10 Z" fill="currentColor"/>
+                        </svg>
+                        <span class="queue-section-title" data-i18n="remote.drawer.connectedSection">CONNECTÉS EN DIRECT</span>
+                    </button>
+                    <span class="queue-section-meta" id="remote-drawer-guests-meta">0</span>
+                </div>
+                <div id="remote-drawer-body-connected" class="remote-flat-section-body">
+                    <div id="remote-drawer-guests-empty" class="queue-empty-state remote-drawer-empty-compact" data-i18n="remote.jukebox.noGuests">
+                        Aucun invité connecté pour le moment.
+                    </div>
+                    <div id="remote-drawer-guests-list" class="remote-guests-list"></div>
+                </div>
+            </section>
+
+            <!-- Section 2 repliable : RESTRICTIONS & PARAMÈTRES -->
+            <section id="remote-drawer-section-settings" class="remote-flat-section" data-section-id="settings">
+                <div class="remote-flat-section-header">
+                    <button type="button" class="remote-section-toggle" data-drawer-section="settings" aria-expanded="true" aria-controls="remote-drawer-body-settings">
+                        <svg class="remote-triangle-icon" viewBox="0 0 12 12" width="9" height="9" aria-hidden="true">
+                            <path d="M3.2 2 L9.2 6 L3.2 10 Z" fill="currentColor"/>
+                        </svg>
+                        <span class="queue-section-title" data-i18n="remote.drawer.settingsSection">RESTRICTIONS &amp; PARAMÈTRES</span>
+                    </button>
+                </div>
+                <div id="remote-drawer-body-settings" class="remote-flat-section-body remote-settings-rows">
+                    <div class="remote-drawer-setting-row remote-drawer-row-nowrap">
+                        <label for="drawer-remote-jukebox-only" class="remote-drawer-field-label" data-i18n="remote.jukebox.onlyLabel">Mode Jukebox invité (droits bridés)</label>
+                        <div class="remote-drawer-right-controls">
+                            <button type="button" id="btn-drawer-jukebox-apply-all" class="btn-secondary btn-sm remote-drawer-inline-btn">
+                                <span data-i18n="remote.jukebox.applyAllBtn">Appliquer à tous</span>
+                            </button>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="drawer-remote-jukebox-only">
+                                <span class="toggle-switch-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="remote-drawer-setting-row remote-drawer-row-nowrap">
+                        <label for="drawer-remote-max-queue" class="remote-drawer-field-label" data-i18n="remote.jukebox.maxQueueLabel">Max de titres en attente par invité</label>
+                        <div class="remote-number-stepper" role="group" data-i18n-aria-label="remote.jukebox.maxQueueLabel" aria-label="Max de titres en attente par invité">
+                            <button type="button" class="remote-stepper-btn" data-stepper-target="drawer-remote-max-queue" data-stepper-delta="-1" data-i18n-title="remote.jukebox.stepperDec" title="Diminuer le quota" aria-label="Diminuer le quota">&minus;</button>
+                            <input type="number" id="drawer-remote-max-queue" min="1" max="10" value="3" class="remote-stepper-input" inputmode="numeric">
+                            <button type="button" class="remote-stepper-btn" data-stepper-target="drawer-remote-max-queue" data-stepper-delta="1" data-i18n-title="remote.jukebox.stepperInc" title="Augmenter le quota" aria-label="Augmenter le quota">+</button>
+                        </div>
+                    </div>
+
+                    <div class="remote-drawer-setting-row remote-drawer-row-nowrap">
+                        <span class="remote-drawer-field-label" data-i18n="remote.drawer.partyLockLabel">Mode Soirée (verrouillage)</span>
+                        <button type="button" id="btn-drawer-party-lock" class="btn-secondary btn-sm remote-drawer-party-btn" aria-pressed="false">
+                            <span id="drawer-party-lock-badge" data-i18n="remote.drawer.partyLockOff">Déverrouillé</span>
+                        </button>
+                    </div>
+
+                    <div class="remote-drawer-setting-row remote-drawer-row-nowrap">
+                        <label for="drawer-remote-activity-notifs" class="remote-drawer-field-label" data-i18n="remote.activity.notifsLabel">Notifications d'activité sur le PC</label>
+                        <label class="toggle-switch">
+                            <input type="checkbox" id="drawer-remote-activity-notifs" checked>
+                            <span class="toggle-switch-slider"></span>
+                        </label>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Section 3 repliable : JOURNAL EN DIRECT -->
+            <section id="remote-drawer-section-activity" class="remote-flat-section remote-drawer-section-activity" data-section-id="activity">
+                <div class="remote-flat-section-header">
+                    <button type="button" class="remote-section-toggle" data-drawer-section="activity" aria-expanded="true" aria-controls="remote-drawer-body-activity">
+                        <svg class="remote-triangle-icon" viewBox="0 0 12 12" width="9" height="9" aria-hidden="true">
+                            <path d="M3.2 2 L9.2 6 L3.2 10 Z" fill="currentColor"/>
+                        </svg>
+                        <span class="queue-section-title" data-i18n="remote.drawer.activitySection">JOURNAL EN DIRECT</span>
+                    </button>
+                    <div class="remote-section-header-right">
+                        <span id="remote-drawer-activity-count" class="queue-section-meta">0</span>
+                        <button type="button" id="btn-drawer-activity-clear" class="remote-header-link-btn" data-i18n="remote.activity.clearBtn">Effacer</button>
+                    </div>
+                </div>
+                <div id="remote-drawer-body-activity" class="remote-flat-section-body remote-activity-body">
+                    <div id="remote-drawer-activity-empty" class="queue-empty-state remote-drawer-empty-compact" data-i18n="remote.activity.empty">
+                        Aucune action télécommande enregistrée depuis le lancement.
+                    </div>
+                    <div id="remote-drawer-activity-list" class="remote-activity-log-list"></div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Pied fixe du tiroir (miroir exact de .queue-drawer-footer) -->
+        <div class="remote-drawer-footer">
+            <button type="button" id="btn-drawer-disconnect-guests" class="btn btn-secondary btn-sm remote-footer-btn" style="display: none;">
+                <span data-i18n="remote.settings.disconnectAllBtn">Déconnecter les invités</span>
+            </button>
+            <button type="button" id="btn-drawer-toggle-remote" class="btn btn-primary btn-sm remote-footer-btn" data-remote-active="0">
+                <span id="label-drawer-toggle-remote" data-i18n="remote.drawer.enableRemoteBtn">Activer la Remote</span>
+            </button>
+        </div>
+    </aside>
+
     <!-- Modale Universelle d'Ajout à une Playlist -->
     <div id="add-to-playlist-modal-backdrop" class="modal-backdrop" style="display: none;">
         <div class="modal-dialog" style="max-width: 520px; width: 95%; max-height: 88vh; display: flex; flex-direction: column;">

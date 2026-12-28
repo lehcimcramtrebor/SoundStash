@@ -12,12 +12,12 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from backend.config import config, AppConfig, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, DESKTOP_EXPORT_DIR, DOWNLOADS_EXPORT_DIR, MUSIC_EXPORT_DIR, PREVIEW_CACHE_DIR, DESKTOP_VIDEO_EXPORT_DIR, DOWNLOADS_VIDEO_EXPORT_DIR, VIDEOS_SYSTEM_EXPORT_DIR, COOKIES_FILE, COOKIES_STATUS_FILE, get_effective_cookies_file, get_effective_video_dir, get_portable_storage_dir, save_cached_cookies_verification, load_cached_cookies_verification, save_config, APP_VERSION
-from backend.db import close_all_connections as close_sqlite_connections
+from backend.db import close_all_connections as close_sqlite_connections, get_db as get_sqlite_db
 from backend.deps import _is_safe_audio_path, sync_portable_storage_managers
 from backend.downloader import download_manager
 from backend.library_sync import library_watcher
 from backend.loudness_analyzer import loudness_analyzer
-from backend.lyrics_service import get_track_lyrics
+from backend.lyrics_service import build_lyrics_track_key, get_track_lyrics, resolve_track_lyrics
 from backend.remote_control import remote_control_service
 from backend.tagger import open_in_explorer, safe_rmtree
 from backend.logger import get_log_info, clear_log_file, get_logger
@@ -28,7 +28,7 @@ from backend.app_updater import check_app_update, start_download_update, get_dow
 from backend.exporter import export_manager
 from backend.cover_restorer import get_restoration_status
 from backend.ws_manager import dispatch_library_updated
-from backend.schemas import BrowseFolderRequest, CookieRefreshResultRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, LoudnessScanRequest, OpenBrowserRequest, UpdateConfigRequest
+from backend.schemas import BrowseFolderRequest, CookieRefreshResultRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, LoudnessScanRequest, LyricsOffsetRequest, OpenBrowserRequest, UpdateConfigRequest
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -93,6 +93,10 @@ async def get_configuration():
         "local_mix_prefetch_threshold": getattr(config, "local_mix_prefetch_threshold", 3),
         "local_mix_same_decade_only": getattr(config, "local_mix_same_decade_only", False),
         "local_mix_allow_same_album": getattr(config, "local_mix_allow_same_album", False),
+        "lyrics_enabled": getattr(config, "lyrics_enabled", True),
+        "lyrics_ambient_enabled": getattr(config, "lyrics_ambient_enabled", True),
+        "lyrics_online_enabled": getattr(config, "lyrics_online_enabled", True),
+        "lyrics_font_size": getattr(config, "lyrics_font_size", "medium"),
         "app_version": APP_VERSION
     }
 
@@ -182,6 +186,14 @@ async def update_configuration(req: UpdateConfigRequest):
         config.local_mix_same_decade_only = req.local_mix_same_decade_only
     if req.local_mix_allow_same_album is not None:
         config.local_mix_allow_same_album = req.local_mix_allow_same_album
+    if req.lyrics_enabled is not None:
+        config.lyrics_enabled = bool(req.lyrics_enabled)
+    if req.lyrics_ambient_enabled is not None:
+        config.lyrics_ambient_enabled = bool(req.lyrics_ambient_enabled)
+    if req.lyrics_online_enabled is not None:
+        config.lyrics_online_enabled = bool(req.lyrics_online_enabled)
+    if req.lyrics_font_size is not None and req.lyrics_font_size.strip().lower() in ("small", "medium", "large"):
+        config.lyrics_font_size = req.lyrics_font_size.strip().lower()
     save_config(config)
     if config.library_dir != prev_library_dir or get_effective_video_dir(config) != prev_video_dir:
         sync_portable_storage_managers(config)
@@ -747,15 +759,86 @@ async def get_audio_loudness_track(path: str, analyze_if_missing: bool = False):
 
 
 @router.get("/api/audio/lyrics")
-async def get_audio_lyrics_endpoint(path: str):
-    """Retourne les paroles locales (.lrc sidecar ou tags embarqués) d'une piste audio confinée."""
+async def get_audio_lyrics_endpoint(
+    path: str = "",
+    artist: str = "",
+    title: str = "",
+    album: str = "",
+    duration: float = 0.0,
+    video_id: str = "",
+    force_refresh: bool = False,
+):
+    """
+    Résout les paroles d'une piste via la cascade :
+    1. Cache local SQLite
+    2. Sources locales (.lrc sidecar ou tags embarqués)
+    3. LRCLIB en ligne asynchrone (si lyrics_online_enabled=True)
+    """
     clean_path = (path or "").strip()
-    if not clean_path:
-        raise HTTPException(status_code=400, detail="Chemin audio manquant.")
-    p = Path(clean_path)
-    if not _is_safe_audio_path(p, include_video=False):
-        raise HTTPException(status_code=403, detail="Chemin audio hors des dossiers autorisés.")
-    return await asyncio.to_thread(get_track_lyrics, p)
+    clean_title = (title or "").strip()
+    clean_vid = (video_id or "").strip()
+    if not clean_path and not clean_title and not clean_vid:
+        raise HTTPException(status_code=400, detail="Chemin audio ou métadonnées de piste manquants.")
+    if clean_path:
+        p = Path(clean_path)
+        if not _is_safe_audio_path(p, include_video=False):
+            raise HTTPException(status_code=403, detail="Chemin audio hors des dossiers autorisés.")
+    online_enabled = bool(getattr(config, "lyrics_online_enabled", True))
+    return await resolve_track_lyrics(
+        path=clean_path,
+        artist=(artist or "").strip(),
+        title=clean_title,
+        album=(album or "").strip(),
+        duration=float(duration or 0.0),
+        video_id=clean_vid,
+        force_refresh=bool(force_refresh),
+        online_enabled=online_enabled,
+        db=get_sqlite_db(),
+    )
+
+
+@router.post("/api/audio/lyrics/offset")
+async def set_audio_lyrics_offset_endpoint(req: LyricsOffsetRequest):
+    """Enregistre l'offset individuel persistant (lyrics_offset_ms) d'un morceau (admin localhost)."""
+    clean_path = (req.path or "").strip()
+    if clean_path:
+        p = Path(clean_path)
+        if not _is_safe_audio_path(p, include_video=False):
+            raise HTTPException(status_code=403, detail="Chemin audio hors des dossiers autorisés.")
+    track_key = (req.track_key or "").strip()
+    if not track_key and clean_path:
+        track_key = build_lyrics_track_key(path=clean_path)
+    if not track_key:
+        raise HTTPException(status_code=400, detail="Identifiant de piste manquant.")
+    db = get_sqlite_db()
+    saved_offset = await asyncio.to_thread(db.set_track_lyrics_offset, track_key, int(req.offset_ms), clean_path)
+    remote_control_service.update_current_lyrics_offset(track_key=track_key, offset_ms=saved_offset)
+    return {"ok": True, "track_key": track_key, "offset_ms": saved_offset}
+
+
+@router.get("/api/audio/lyrics/cache/stats")
+async def get_audio_lyrics_cache_stats_endpoint():
+    """Retourne les statistiques du cache local de paroles (admin localhost)."""
+    db = get_sqlite_db()
+    stats = await asyncio.to_thread(db.get_lyrics_cache_stats)
+    return {"ok": True, **stats}
+
+
+@router.post("/api/audio/lyrics/cache/clear")
+async def clear_audio_lyrics_cache_endpoint():
+    """Vide intégralement le cache local de paroles (admin localhost)."""
+    db = get_sqlite_db()
+    cleared = await asyncio.to_thread(db.clear_lyrics_cache)
+    return {"ok": True, "cleared": int(cleared)}
+
+
+@router.post("/api/audio/lyrics/offsets/reset")
+async def reset_audio_lyrics_offsets_endpoint():
+    """Réinitialise tous les décalages lyrics_offset_ms à 0 (admin localhost)."""
+    db = get_sqlite_db()
+    reset_count = await asyncio.to_thread(db.reset_all_lyrics_offsets)
+    remote_control_service.update_current_lyrics_offset(track_key=None, offset_ms=0)
+    return {"ok": True, "reset": int(reset_count)}
 
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}

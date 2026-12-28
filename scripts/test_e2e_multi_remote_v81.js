@@ -324,6 +324,28 @@ app.whenReady().then(async () => {
             })();
         `);
 
+        // Avant toute connexion remote (serveur ON, 0 client) : la poignée gauche PC est accessible en permanence (témoin .is-ready, compteur masqué)
+        const leftHandleBeforeAuth = await waitFor(async () => pcWin.webContents.executeJavaScript(`
+            (function() {
+                const tr = document.getElementById('remote-edge-trigger');
+                const h = document.getElementById('remote-edge-handle');
+                const dot = document.getElementById('remote-edge-dot');
+                const cnt = document.getElementById('remote-edge-count');
+                if (!tr || !h || !dot || !cnt) return null;
+                if (!dot.classList.contains('is-ready')) return null;
+                return {
+                    visible: !tr.hasAttribute('hidden') && getComputedStyle(tr).visibility === 'visible',
+                    enabled: h.disabled === false,
+                    dotReady: dot.classList.contains('is-ready'),
+                    countHidden: cnt.hasAttribute('hidden')
+                };
+            })();
+        `), { timeoutMs: 6000, label: 'Poignée gauche permanente prête à 0 client' });
+        recordCheck(1, 'Avant connexion remote (0 client) : poignée gauche PC #remote-edge-trigger permanente (témoin prêt, sans compteur)',
+            Boolean(leftHandleBeforeAuth && leftHandleBeforeAuth.visible && leftHandleBeforeAuth.enabled && leftHandleBeforeAuth.dotReady && leftHandleBeforeAuth.countHidden),
+            JSON.stringify(leftHandleBeforeAuth)
+        );
+
         // =========================================================================
         // SCÉNARIO 1 : Auth, cookies HttpOnly & séparation visuelle des rôles
         // =========================================================================
@@ -355,6 +377,67 @@ app.whenReady().then(async () => {
             const st = await httpRequest(`http://127.0.0.1:${pcPort}/api/remote/status`);
             return Boolean(st.json && st.json.connected_clients >= 2 && st.json.owner_clients >= 1 && st.json.guest_clients >= 1);
         }, { timeoutMs: 8000, label: '2 clients LAN enregistrés' });
+
+        // Dès que des remotes sont connectées : la poignée gauche devient visible par-dessus Ambiance, ouvre le tiroir gauche et Échap referme sans quitter Ambiance
+        const leftDrawerInteractiveOk = await waitFor(async () => {
+            return await pcWin.webContents.executeJavaScript(`
+                (function() {
+                    const tr = document.getElementById('remote-edge-trigger');
+                    const h = document.getElementById('remote-edge-handle');
+                    const cnt = document.getElementById('remote-edge-count');
+                    if (!tr || tr.hasAttribute('hidden') || !tr.classList.contains('is-active') || !h || h.disabled) return null;
+                    if (!cnt || Number(cnt.textContent || '0') < 2) return null;
+                    return { visible: true, count: cnt.textContent, zIndex: Number(getComputedStyle(tr).zIndex || 0) };
+                })();
+            `);
+        }, { timeoutMs: 8000, label: 'Poignée gauche visible quand remotes connectées' });
+
+        await pcWin.webContents.executeJavaScript(`document.getElementById('remote-edge-handle').click(); true;`);
+        const leftDrawerOpenedState = await waitFor(async () => {
+            return await pcWin.webContents.executeJavaScript(`
+                (function() {
+                    const dr = document.getElementById('remote-drawer');
+                    if (!dr || !dr.classList.contains('open')) return null;
+                    const qChip = dr.querySelector('#remote-drawer-guests-list .remote-perm-chip[data-perm-key="queue"]');
+                    const dpChip = dr.querySelector('#remote-drawer-guests-list .remote-perm-chip[data-perm-key="direct_play"]');
+                    const hasAct = Boolean(dr.querySelector('#remote-drawer-section-activity'));
+                    const hasSet = Boolean(dr.querySelector('#remote-drawer-section-settings'));
+                    if (!qChip || !dpChip || !hasAct || !hasSet) return null;
+                    return {
+                        open: true,
+                        chipsCount: dr.querySelectorAll('#remote-drawer-guests-list .remote-perm-chip').length,
+                        hasQueueChip: true,
+                        hasDirectPlayChip: true,
+                        zDrawer: Number(getComputedStyle(dr).zIndex || 0)
+                    };
+                })();
+            `);
+        }, { timeoutMs: 8000, label: 'Tiroir gauche Remote ouvert avec 9 chips dont queue & direct_play' });
+
+        await pcWin.webContents.executeJavaScript(`
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            true;
+        `);
+        const leftDrawerClosedKeepAmbient = await waitFor(async () => {
+            return await pcWin.webContents.executeJavaScript(`
+                (function() {
+                    const dr = document.getElementById('remote-drawer');
+                    const amb = document.getElementById('ambient-mode-overlay');
+                    if (!dr || dr.classList.contains('open')) return null;
+                    return Boolean(amb && getComputedStyle(amb).display !== 'none');
+                })();
+            `);
+        }, { timeoutMs: 4000, label: 'Fermeture Échap tiroir gauche sans quitter Mode Ambiance' });
+
+        recordCheck(1, 'Poignée gauche PC active si remotes connectées -> Tiroir (Connectés/Restrictions/Journal, 9 droits) & Échap conserve Ambiance',
+            Boolean(
+                leftDrawerInteractiveOk && leftDrawerInteractiveOk.visible &&
+                leftDrawerOpenedState && leftDrawerOpenedState.open && leftDrawerOpenedState.chipsCount === 9 &&
+                leftDrawerOpenedState.hasQueueChip && leftDrawerOpenedState.hasDirectPlayChip &&
+                leftDrawerClosedKeepAmbient
+            ),
+            JSON.stringify({ leftDrawerInteractiveOk, leftDrawerOpenedState, leftDrawerClosedKeepAmbient })
+        );
 
         // Vérifier cookies HttpOnly dans chaque partition Electron distincte
         const ownerCookies = await ownerWin.webContents.session.cookies.get({ url: `http://127.0.0.1:${lanPort}/` });
@@ -483,15 +566,28 @@ app.whenReady().then(async () => {
                     if (!rows.length) return null;
                     const texts = rows.map(r => r.textContent || '');
                     const hasVideo = texts.some(t => t.includes('Official Video') || t.includes('Clip'));
+                    const hasChannelOrPl = texts.some(t => t.includes('Official Channel') || t.includes('Best Of Playlist'));
                     const hasSasBtn = document.querySelectorAll('#online-results-list .online-btn-sas').length > 0;
-                    return { count: rows.length, hasVideo, hasSasBtn, titles: texts };
+                    return { count: rows.length, hasVideo, hasChannelOrPl, hasSasBtn, titles: texts };
                 })();
             `);
         }, { timeoutMs: 8000, label: 'Résultats recherche en ligne chez Guest' });
 
-        recordCheck(2, 'Recherche Guest dans #pane-online retourne uniquement des résultats audio (0 clip, 0 bouton Sas)',
-            searchRenderS2.count >= 2 && !searchRenderS2.hasVideo && !searchRenderS2.hasSasBtn,
-            `rows=${searchRenderS2.count}, hasVideo=${searchRenderS2.hasVideo}, hasSasBtn=${searchRenderS2.hasSasBtn}`
+        recordCheck(2, 'Recherche Guest dans #pane-online retourne uniquement des résultats audio (0 clip, 0 chaîne/playlist, 0 bouton Sas)',
+            searchRenderS2.count >= 2 && !searchRenderS2.hasVideo && !searchRenderS2.hasChannelOrPl && !searchRenderS2.hasSasBtn,
+            `rows=${searchRenderS2.count}, hasVideo=${searchRenderS2.hasVideo}, hasChannelOrPl=${searchRenderS2.hasChannelOrPl}, hasSasBtn=${searchRenderS2.hasSasBtn}`
+        );
+
+        // Vérifier que /api/stream rejette immédiatement en HTTP 400 tout ID de chaîne UC... ou playlist PL...
+        const badStreamChannelRes = await httpRequest(
+            `http://127.0.0.1:${pcPort}/api/stream?id=UCDMj9wk7mIpw-s2QZIxyoSw`
+        );
+        const badStreamPlaylistRes = await httpRequest(
+            `http://127.0.0.1:${pcPort}/api/stream?id=PLfakePlaylist12345`
+        );
+        recordCheck(2, 'Garde-fou /api/stream : ID chaîne (UC...) et playlist (PL...) rejetés en HTTP 400',
+            badStreamChannelRes.status === 400 && badStreamPlaylistRes.status === 400,
+            `channel=${badStreamChannelRes.status}, playlist=${badStreamPlaylistRes.status}`
         );
 
         // Tentative directe GET /api/online/search?q=test&type=videos avec jeton Guest -> HTTP 403
@@ -716,6 +812,100 @@ app.whenReady().then(async () => {
             `guestToast="${s3CDeclined ? s3CDeclined.gToast : ''}"`
         );
 
+        // Test D : Remote Admin en vue Paroles plein écran (#remote-lyrics-overlay.visible) reçoit une demande Invité en direct
+        // (bannière flottante au-dessus de l'overlay + toast + badge + témoin orange PC), refuse depuis la Remote Admin -> retrait immédiat partout + protection scan QR ?pin=
+        await ownerWin.webContents.executeJavaScript(`
+            document.getElementById('remote-lyrics-overlay').classList.add('visible');
+            true;
+        `);
+        const dlReqInit = await httpRequest(`http://127.0.0.1:${lanPort}/api/online/download`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${guestToken}` },
+            json: {
+                target_type: 'track',
+                format: 'original',
+                video_id: 'e2eTrk00001',
+                title: 'Night Pulse',
+                artist: 'Neon Echo',
+                origin_album: 'Synthetic Waves',
+            },
+        });
+        const s3DOwnerLiveAlert = await waitFor(async () => {
+            const [oAlert, pcAlert] = await Promise.all([
+                ownerWin.webContents.executeJavaScript(`
+                    (function() {
+                        const b = document.getElementById('owner-request-banner');
+                        const lyr = document.getElementById('remote-lyrics-overlay');
+                        const badge = document.getElementById('owner-pending-badge');
+                        const toast = document.getElementById('rm-toast');
+                        if (!b || !b.classList.contains('visible') || !lyr) return null;
+                        const zBanner = Number(getComputedStyle(b).zIndex || 0);
+                        const zLyrics = Number(getComputedStyle(lyr).zIndex || 0);
+                        return {
+                            visible: true,
+                            pos: getComputedStyle(b).position,
+                            aboveLyrics: zBanner > zLyrics,
+                            badge: badge ? badge.textContent.trim() : '',
+                            toast: toast ? toast.textContent.trim() : ''
+                        };
+                    })();
+                `),
+                pcWin.webContents.executeJavaScript(`
+                    (function() {
+                        const b = document.getElementById('remote-request-banner');
+                        const dot = document.getElementById('remote-edge-dot');
+                        if (!b || b.style.display === 'none' || !dot || !dot.classList.contains('has-pending')) return null;
+                        return { pcBanner: true, pcDotOrange: true };
+                    })();
+                `),
+            ]);
+            return (oAlert && pcAlert) ? { oAlert, pcAlert } : null;
+        }, { timeoutMs: 8000, label: 'Test D alerte live sur Remote Admin au-dessus des paroles + témoin PC orange' });
+
+        await ownerWin.webContents.executeJavaScript(`document.getElementById('owner-req-decline').click(); true;`);
+        const s3DOwnerDeclinedSync = await waitFor(async () => {
+            const [oClean, pcClean] = await Promise.all([
+                ownerWin.webContents.executeJavaScript(`
+                    !document.getElementById('owner-request-banner').classList.contains('visible') &&
+                    !document.getElementById('owner-pending-badge').classList.contains('visible')
+                `),
+                pcWin.webContents.executeJavaScript(`
+                    document.getElementById('remote-request-banner').style.display === 'none' &&
+                    !document.getElementById('remote-edge-dot').classList.contains('has-pending')
+                `),
+            ]);
+            return (oClean && pcClean) ? true : null;
+        }, { timeoutMs: 8000, label: 'Test D refus depuis Remote Admin synchronisé sur PC sans demande fantôme' });
+
+        await ownerWin.webContents.executeJavaScript(`
+            document.getElementById('remote-lyrics-overlay').classList.remove('visible');
+            document.body.classList.remove('has-fullscreen-overlay');
+            true;
+        `);
+
+        // Vérifier que scanner l'URL QR (?pin=<guestPin>) sur un smartphone déjà authentifié en Owner ne le rétrograde PAS en invité
+        await ownerWin.loadURL(`http://127.0.0.1:${lanPort}/?pin=${encodeURIComponent(boot.guestPin)}`);
+        const ownerKeptRoleOnQrScan = await waitFor(async () => ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const rem = document.getElementById('screen-remote');
+                const badge = document.getElementById('owner-badge');
+                const dot = document.getElementById('conn-dot');
+                if (!rem || !rem.classList.contains('active') || !dot || !dot.classList.contains('online')) return null;
+                return Boolean(badge && getComputedStyle(badge).display !== 'none' && !window.location.search.includes('pin='));
+            })();
+        `), { timeoutMs: 8000, label: 'Préservation session Owner lors d\'une ouverture avec ?pin= invité' });
+
+        recordCheck(3, 'Test D — Alerte directe Remote Admin (même sous overlay plein écran), refus synchronisé PC & préservation rôle Owner sur ?pin=',
+            Boolean(
+                dlReqInit.status === 200 &&
+                s3DOwnerLiveAlert && s3DOwnerLiveAlert.oAlert.aboveLyrics && s3DOwnerLiveAlert.oAlert.badge === '1' &&
+                s3DOwnerLiveAlert.pcAlert.pcDotOrange &&
+                s3DOwnerDeclinedSync &&
+                ownerKeptRoleOnQrScan
+            ),
+            JSON.stringify({ s3DOwnerLiveAlert, s3DOwnerDeclinedSync, ownerKeptRoleOnQrScan })
+        );
+
         // =========================================================================
         // SCÉNARIO 4 : Téléchargement invité « À emporter » isolé + Cookie HttpOnly + Zéro persistance
         // =========================================================================
@@ -746,11 +936,33 @@ app.whenReady().then(async () => {
             `document.getElementById('online-album-crumb').classList.contains('visible') && document.querySelectorAll('#online-album-actions button').length >= 3`
         ), { timeoutMs: 8000, label: 'Vue détail album Synthetic Waves chez Guest' });
 
-        // Cliquer sur le 3e bouton d'action d'album (Mobile / Download)
+        // Vérifier que le bouton « Téléch. l'album » est présent et que le sélecteur de format est sous les boutons d'action (plus en haut permanent)
+        const onlineFmtPlacement = await guestWin.webContents.executeJavaScript(`
+            (function() {
+                const permBar = document.querySelector('.online-dl-fmt-bar');
+                const crumb = document.getElementById('online-album-crumb');
+                const acts = document.getElementById('online-album-actions');
+                const fmtRow = document.getElementById('online-album-fmt-row');
+                const btns = Array.from(document.querySelectorAll('#online-album-actions button'));
+                const btnDl = btns.find(b => /Téléch\\. l'album|Download album/i.test(b.textContent || ''));
+                return {
+                    noPermTopBar: !permBar,
+                    fmtInsideCrumb: Boolean(crumb && fmtRow && crumb.contains(fmtRow)),
+                    fmtBelowActions: Boolean(acts && fmtRow && fmtRow.getBoundingClientRect().top >= acts.getBoundingClientRect().bottom - 1),
+                    hasExplicitBtn: Boolean(btnDl)
+                };
+            })();
+        `);
+        recordCheck(4, 'Carte Album En ligne : bouton « Téléch. l\'album » & sélecteur de format sous les actions (retiré du haut permanent)',
+            Boolean(onlineFmtPlacement.noPermTopBar && onlineFmtPlacement.fmtInsideCrumb && onlineFmtPlacement.fmtBelowActions && onlineFmtPlacement.hasExplicitBtn),
+            JSON.stringify(onlineFmtPlacement)
+        );
+
+        // Cliquer sur le 3e bouton d'action d'album (Téléch. l'album / Download album)
         await guestWin.webContents.executeJavaScript(`
             (function() {
                 const btns = Array.from(document.querySelectorAll('#online-album-actions button'));
-                const btnDl = btns.find(b => /Mobile|Download/i.test(b.textContent || ''));
+                const btnDl = btns.find(b => /Téléch\\. l'album|Download album|Mobile|Download/i.test(b.textContent || ''));
                 if (!btnDl) throw new Error('Bouton téléchargement album introuvable');
                 btnDl.click();
             })();
@@ -1011,7 +1223,7 @@ app.whenReady().then(async () => {
             `relayed="${radioRelayed}"`
         );
 
-        // 6B. Téléchargement local classique par Owner (UA Desktop/Android par défaut) + Correctif #3 (#dl-save-link masqué après auto-download)
+        // 6B. Séparation stricte Admin (pilotage PC uniquement : 0 bouton transfert mobile, 0 sélecteur de format)
         await ownerWin.webContents.executeJavaScript(`
             document.querySelector('.bottom-nav .nav-tab[data-tab="library"]').click();
             true;
@@ -1027,18 +1239,6 @@ app.whenReady().then(async () => {
             `document.getElementById('pane-library').textContent.includes('Local Album')`
         ), { timeoutMs: 8000, label: 'Local Album affiché dans #pane-library Owner' });
 
-        // Activer le mode téléchargement dans #pane-library (ce qui recharge #lib-list), attendre le rendu, puis ouvrir Local Album
-        await ownerWin.webContents.executeJavaScript(`
-            (function() {
-                const dlBtn = document.getElementById('btn-lib-download-mode');
-                if (dlBtn && !dlBtn.classList.contains('active')) dlBtn.click();
-                return true;
-            })();
-        `);
-        await waitFor(async () => ownerWin.webContents.executeJavaScript(
-            `document.querySelectorAll('#lib-list .lib-row, #lib-list .list-item').length > 0 && document.getElementById('lib-list').textContent.includes('Local Album')`
-        ), { timeoutMs: 8000, label: 'Local Album rechargé en mode téléchargement' });
-
         await ownerWin.webContents.executeJavaScript(`
             (function() {
                 const rows = Array.from(document.querySelectorAll('#lib-list .lib-row, #lib-list .list-item'));
@@ -1051,77 +1251,627 @@ app.whenReady().then(async () => {
 
         await waitFor(async () => ownerWin.webContents.executeJavaScript(
             `document.getElementById('pane-library').textContent.includes('Local Dawn')`
-        ), { timeoutMs: 8000, label: 'Pistes de Local Album affichées' });
+        ), { timeoutMs: 8000, label: 'Pistes de Local Album affichées chez Owner' });
 
-        // Capturer le vrai téléchargement Electron (will-download) déclenché par le bouton UI + cookie HttpOnly
-        const ownerDlSavePath = path.join(sandboxRoot, 'owner_local_dl_track.m4a');
-        const willDownloadPromise = new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error('Timeout will-download local track')), 12000);
-            ownerWin.webContents.session.once('will-download', (_ev, item) => {
-                item.setSavePath(ownerDlSavePath);
-                const dlUrl = item.getURL();
-                item.once('done', (_e, state) => {
-                    clearTimeout(timer);
-                    resolve({ state, url: dlUrl, receivedBytes: item.getReceivedBytes(), filename: item.getFilename() });
-                });
-            });
-        });
+        const ownerLibStrictCheck = await ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const noLegacyMode = !document.getElementById('btn-lib-download-mode');
+                const dlAlbBtn = document.getElementById('lib-crumb-dl-album');
+                const dlAlbHidden = Boolean(!dlAlbBtn || getComputedStyle(dlAlbBtn).display === 'none');
+                const fmtRow = document.getElementById('lib-album-fmt-row');
+                const fmtHidden = Boolean(!fmtRow || !fmtRow.classList.contains('visible'));
+                const playAlbOk = Boolean(document.getElementById('lib-crumb-play-album'));
+                const queueAlbOk = Boolean(document.getElementById('lib-crumb-queue-album'));
+                const rows = Array.from(document.querySelectorAll('#lib-list .lib-row'));
+                const tracksOnlyPlayQueue = rows.length >= 1 && rows.every(r =>
+                    r.querySelector('.lib-action-btn[data-action="queue"]') &&
+                    r.querySelector('.lib-action-btn[data-action="play"]') &&
+                    !r.querySelector('.lib-action-btn[data-action="download"]')
+                );
+                return { noLegacyMode, dlAlbHidden, fmtHidden, playAlbOk, queueAlbOk, tracksOnlyPlayQueue, rowCount: rows.length };
+            })();
+        `);
+        recordCheck(6, 'Séparation Admin Bibliothèque : uniquement Lire & + File (0 transfert mobile, 0 sélecteur de format)',
+            Boolean(ownerLibStrictCheck.noLegacyMode && ownerLibStrictCheck.dlAlbHidden && ownerLibStrictCheck.fmtHidden && ownerLibStrictCheck.playAlbOk && ownerLibStrictCheck.queueAlbOk && ownerLibStrictCheck.tracksOnlyPlayQueue),
+            JSON.stringify(ownerLibStrictCheck)
+        );
 
+        // Vérifier que le clic sur une piste Bibliothèque côté Owner lance réellement la lecture sur PC
         await ownerWin.webContents.executeJavaScript(`
             (function() {
-                const rows = Array.from(document.querySelectorAll('#lib-list .lib-row, #lib-list .list-item'));
+                const rows = Array.from(document.querySelectorAll('#lib-list .lib-row'));
                 const tr = rows.find(r => (r.textContent || '').includes('Local Dawn'));
-                if (!tr) throw new Error('Piste Local Dawn introuvable');
-                const btnDl = tr.querySelector('.lib-action-btn.dl-btn, button[title*="Télécharger"], button[title*="Download"]');
-                if (!btnDl) throw new Error('Bouton téléchargement local introuvable');
-                btnDl.click();
+                if (!tr) throw new Error('Local Dawn introuvable');
+                tr.querySelector('.lib-action-btn[data-action="play"]').click();
+                return true;
+            })();
+        `);
+        const ownerPlayedLocal = await waitFor(async () => pcWin.webContents.executeJavaScript(`
+            (function() {
+                const ap = window.AudioPlayer;
+                const trk = ap && (typeof ap.getEffectiveCurrentTrack === 'function' ? ap.getEffectiveCurrentTrack() : ap.currentTrack);
+                return (trk && (trk.title || '').includes('Local Dawn')) ? trk.title : null;
+            })();
+        `), { timeoutMs: 8000, label: 'Lecture Local Dawn lancée par Owner sur PC' });
+        recordCheck(6, 'Admin Bibliothèque : clic ▶ sur Local Dawn lance immédiatement la lecture sur le PC',
+            Boolean(ownerPlayedLocal),
+            `pcTrack=${JSON.stringify(ownerPlayedLocal)}`
+        );
+
+        // =========================================================================
+        // SCÉNARIO 6C : Paroles synchronisées sur Remote Mobile (plein écran, lecture seule stricte invité & 403 RBAC)
+        // =========================================================================
+        console.log('\n--- SCÉNARIO 6C : Paroles synchronisées Remote Mobile (Owner vs Guest lecture seule) ---');
+        await pcWin.webContents.executeJavaScript(`
+            (function() {
+                if (window.AudioPlayer) {
+                    window.AudioPlayer.isRadioPlaying = false;
+                    if (window.AudioPlayer.audio) {
+                        window.AudioPlayer.audio.currentTime = 13.0;
+                    }
+                }
+                if (window.LyricsViewer && typeof window.LyricsViewer.setLyricsDataForTesting === 'function') {
+                    window.LyricsViewer.setLyricsDataForTesting(
+                        { title: 'Local Dawn', artist: 'Local Artist', filepath: 'C:\\\\E2E\\\\01.m4a' },
+                        {
+                            found: true,
+                            synced: true,
+                            source: 'lrclib',
+                            offset_ms: 0,
+                            track_key: 'file:c:\\\\e2e\\\\01.m4a',
+                            lines: [
+                                { time: 0.0, text: 'First synced verse' },
+                                { time: 10.0, text: 'Active chorus line' },
+                                { time: 25.0, text: 'Outro verse' }
+                            ],
+                            plain_text: 'First synced verse\\nActive chorus line\\nOutro verse'
+                        }
+                    );
+                }
                 return true;
             })();
         `);
 
-        const localDlItem = await willDownloadPromise;
-        const origLocalSize = fs.statSync(path.join(boot.libraryDir, 'Local Artist', 'Local Album', '01 Local Dawn.m4a')).size;
-        const savedLocalSize = fs.existsSync(ownerDlSavePath) ? fs.statSync(ownerDlSavePath).size : 0;
-        recordCheck(6, 'Téléchargement local classique par Owner via cookie HttpOnly (200 OK, taille identique)',
-            localDlItem.state === 'completed' && savedLocalSize === origLocalSize && localDlItem.url.includes('/api/library/download/file/'),
-            `state=${localDlItem.state}, size=${savedLocalSize} (expected ${origLocalSize}), file="${localDlItem.filename}"`
+        // Revenir sur l'onglet Lecteur sur Owner & Guest et vérifier que #rm-btn-lyrics apparaît
+        await Promise.all([
+            ownerWin.webContents.executeJavaScript(`document.querySelector('.bottom-nav .nav-tab[data-tab="player"]').click(); true;`),
+            guestWin.webContents.executeJavaScript(`document.querySelector('.bottom-nav .nav-tab[data-tab="player"]').click(); true;`),
+        ]);
+
+        const lyricsBtnsVisible = await waitFor(async () => {
+            const [oVis, gVis] = await Promise.all([
+                ownerWin.webContents.executeJavaScript(`Boolean(document.getElementById('rm-btn-lyrics')?.classList.contains('visible'))`),
+                guestWin.webContents.executeJavaScript(`Boolean(document.getElementById('rm-btn-lyrics')?.classList.contains('visible'))`),
+            ]);
+            return (oVis && gVis) ? true : false;
+        }, { timeoutMs: 8000, label: 'Bouton Paroles visible sur Owner et Guest' });
+
+        // Ouvrir la vue plein écran Paroles sur les deux télécommandes
+        await Promise.all([
+            ownerWin.webContents.executeJavaScript(`document.getElementById('rm-btn-lyrics').click(); true;`),
+            guestWin.webContents.executeJavaScript(`document.getElementById('rm-btn-lyrics').click(); true;`),
+        ]);
+
+        const [ownerLyrUi, guestLyrUi] = await Promise.all([
+            ownerWin.webContents.executeJavaScript(`
+                (function() {
+                    const ov = document.getElementById('remote-lyrics-overlay');
+                    const ownerBar = document.getElementById('rm-lyrics-owner-bar');
+                    const backBtn = document.getElementById('btn-rm-lyrics-back');
+                    const lines = document.querySelectorAll('#rm-lyrics-body .rm-lyrics-line').length;
+                    return {
+                        open: Boolean(ov && ov.classList.contains('visible')),
+                        hasBack: Boolean(backBtn),
+                        ownerBarVisible: Boolean(ownerBar && ownerBar.classList.contains('visible')),
+                        lines
+                    };
+                })();
+            `),
+            guestWin.webContents.executeJavaScript(`
+                (function() {
+                    const ov = document.getElementById('remote-lyrics-overlay');
+                    const ownerBar = document.getElementById('rm-lyrics-owner-bar');
+                    const backBtn = document.getElementById('btn-rm-lyrics-back');
+                    const lines = document.querySelectorAll('#rm-lyrics-body .rm-lyrics-line').length;
+                    return {
+                        open: Boolean(ov && ov.classList.contains('visible')),
+                        hasBack: Boolean(backBtn),
+                        ownerBarVisible: Boolean(ownerBar && ownerBar.classList.contains('visible')),
+                        lines
+                    };
+                })();
+            `),
+        ]);
+
+        // Tentative de mutation offset par Guest -> HTTP 403 strict côté backend
+        const guestOffsetForb = await httpRequest(`http://127.0.0.1:${lanPort}/api/remote/lyrics/offset`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${guestToken}` },
+            json: { offset_ms: 500 },
+        });
+
+        // Fermer la vue plein écran via le bouton Retour
+        await Promise.all([
+            ownerWin.webContents.executeJavaScript(`document.getElementById('btn-rm-lyrics-back').click(); true;`),
+            guestWin.webContents.executeJavaScript(`document.getElementById('btn-rm-lyrics-back').click(); true;`),
+        ]);
+
+        recordCheck(6, 'Remote Mobile Paroles : bouton disponibilité, vue plein écran synchronisée, Invité lecture seule stricte (0 offset UI + HTTP 403)',
+            Boolean(
+                lyricsBtnsVisible &&
+                ownerLyrUi.open && ownerLyrUi.hasBack && ownerLyrUi.ownerBarVisible && ownerLyrUi.lines === 3 &&
+                guestLyrUi.open && guestLyrUi.hasBack && !guestLyrUi.ownerBarVisible && guestLyrUi.lines === 3 &&
+                guestOffsetForb.status === 403
+            ),
+            `owner=${JSON.stringify(ownerLyrUi)}, guest=${JSON.stringify(guestLyrUi)}, guestOffsetHttp=${guestOffsetForb.status}`
         );
 
-        // Correctif #3 : sur Desktop/Android (!isIosDevice), télécharger un album .zip (job préparé) auto-déclenche le download ET masque #dl-save-link
-        const ownerZipSavePath = path.join(sandboxRoot, 'owner_local_album.zip');
-        const albumWillDownloadPromise = new Promise((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error('Timeout will-download album zip')), 15000);
-            ownerWin.webContents.session.once('will-download', (_ev, item) => {
-                item.setSavePath(ownerZipSavePath);
-                item.once('done', (_e, state) => {
-                    clearTimeout(timer);
-                    resolve({ state, filename: item.getFilename() });
-                });
-            });
-        });
-        await ownerWin.webContents.executeJavaScript(`
-            document.getElementById('lib-crumb-dl-album').click();
-            true;
-        `);
-        const albumDlItem = await albumWillDownloadPromise;
-        const desktopLinkState = await ownerWin.webContents.executeJavaScript(`
+        // 6D. Test E2E seek slider (PC #mini-player-seek-bar & Remote #rm-seek) sans retour arrière + recalage paroles
+        const pcSeekE2E = await pcWin.webContents.executeJavaScript(`
             (function() {
-                const link = document.getElementById('dl-save-link');
-                const sub = document.getElementById('dl-card-sub');
-                return {
-                    linkVisible: Boolean(link && link.classList.contains('visible')),
-                    subText: sub ? sub.textContent.trim() : ''
-                };
+                const ap = window.AudioPlayer;
+                const lv = window.LyricsViewer;
+                const slider = document.getElementById('mini-player-seek-bar');
+                if (!ap || !lv || !slider) return { ok: false, reason: 'missing_dom' };
+                const origAudio = ap.audio;
+                const origDur = ap._pendingResumeDuration;
+                const origRadio = ap.isRadioPlaying;
+                const origSeekGuard = ap._seekGuardUntilMs;
+                const origSeekTarget = ap._seekGuardTargetSec;
+                const origSeeking = ap.isSeeking;
+                try {
+                    ap.isRadioPlaying = false;
+                    ap.isSeeking = false;
+                    ap._seekGuardUntilMs = 0;
+                    ap._seekGuardTargetSec = null;
+                    const mockDeck = { currentTime: 4, duration: 100, paused: false };
+                    ap.audio = mockDeck;
+                    lv.setLyricsDataForTesting(
+                        { title: 'Seek E2E', artist: 'Local Artist', filepath: 'C:\\\\E2E\\\\seek.m4a' },
+                        {
+                            found: true,
+                            synced: true,
+                            source: 'lrclib',
+                            offset_ms: 0,
+                            track_key: 'file:c:\\\\e2e\\\\seek.m4a',
+                            lines: [
+                                { time: 0.0, text: 'First synced verse' },
+                                { time: 10.0, text: 'Active chorus line' },
+                                { time: 25.0, text: 'Outro verse' }
+                            ],
+                            plain_text: 'First synced verse\\nActive chorus line\\nOutro verse'
+                        }
+                    );
+                    lv.syncTime(4.0, true);
+                    slider.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+                    slider.value = '35';
+                    slider.dispatchEvent(new Event('input', { bubbles: true }));
+                    slider.dispatchEvent(new Event('change', { bubbles: true }));
+                    const movedSec = mockDeck.currentTime;
+                    const lineIdxAfterSeek = lv.activeLineIndex;
+                    // Simuler un updateProgressUI retardé avec l'ancienne valeur
+                    mockDeck.currentTime = 4;
+                    ap.updateProgressUI();
+                    const sliderAfterStaleTick = parseFloat(slider.value);
+                    mockDeck.currentTime = 35;
+                    return {
+                        ok: Math.abs(movedSec - 35) < 0.01 && lineIdxAfterSeek === 2 && Math.abs(sliderAfterStaleTick - 35) < 0.01,
+                        movedSec,
+                        lineIdxAfterSeek,
+                        sliderAfterStaleTick
+                    };
+                } finally {
+                    ap.audio = origAudio;
+                    ap._pendingResumeDuration = origDur;
+                    ap.isRadioPlaying = origRadio;
+                    ap.isSeeking = origSeeking;
+                    ap._seekGuardUntilMs = origSeekGuard;
+                    ap._seekGuardTargetSec = origSeekTarget;
+                }
             })();
         `);
-        recordCheck(6, 'Correctif #3 — Auto-téléchargement Desktop/Android masque #dl-save-link et affiche « Téléchargement lancé »',
-            albumDlItem.state === 'completed' && !desktopLinkState.linkVisible && /lancé|started/i.test(desktopLinkState.subText),
-            `state=${albumDlItem.state}, linkVisible=${desktopLinkState.linkVisible}, sub="${desktopLinkState.subText}"`
+        recordCheck(6, 'Seek slider PC (#mini-player-seek-bar) avec paroles actives : avance sans retour arrière & recale la ligne active',
+            Boolean(pcSeekE2E && pcSeekE2E.ok),
+            JSON.stringify(pcSeekE2E)
         );
+        await new Promise((r) => setTimeout(r, 250));
 
         // =========================================================================
         // SCÉNARIO 4B + 7A : Arrêt gracieux POST /api/system/shutdown -> WAL + temp_guest_exports + overlay instantané app_closed
         // =========================================================================
+        // =========================================================================
+        // SCÉNARIO 6E : Transfert Bibliothèque libre invité, UI Album « Téléch. l'album » & suivi piste par piste + auto-close 3s
+        // =========================================================================
+        console.log('\n--- SCÉNARIO 6E : Transfert Bibliothèque libre invité, format déplacé & auto-close 3s ---');
+        await guestWin.webContents.executeJavaScript(`
+            (function() {
+                const tab = document.querySelector('.bottom-nav .nav-tab[data-tab="library"]');
+                if (tab) tab.click();
+            })();
+        `);
+        await waitFor(async () => guestWin.webContents.executeJavaScript(
+            `document.querySelectorAll('#lib-list .lib-row').length >= 1`
+        ), { timeoutMs: 8000, label: 'Vue Artistes Bibliothèque chargée chez Guest' });
+
+        await guestWin.webContents.executeJavaScript(`
+            (function() {
+                const albTab = document.getElementById('lib-tab-albums');
+                if (albTab) albTab.click();
+            })();
+        `);
+        await waitFor(async () => guestWin.webContents.executeJavaScript(
+            `document.querySelector('#lib-tab-albums').classList.contains('active') && document.querySelectorAll('#lib-list .lib-row').length >= 1`
+        ), { timeoutMs: 8000, label: 'Liste Albums Bibliothèque chargée chez Guest' });
+
+        await guestWin.webContents.executeJavaScript(`
+            (function() {
+                const first = document.querySelector('#lib-list .lib-row');
+                const btn = first ? (first.querySelector('.lib-row-album-main') || first) : null;
+                if (btn) btn.click();
+            })();
+        `);
+        await waitFor(async () => guestWin.webContents.executeJavaScript(
+            `document.getElementById('lib-breadcrumb').classList.contains('visible') && document.getElementById('lib-album-actions').classList.contains('visible') && document.querySelectorAll('#lib-list .lib-row .lib-action-btn[data-action="download"]').length >= 1`
+        ), { timeoutMs: 8000, label: 'Vue détail album Bibliothèque avec les 3 actions unifiées chez Guest' });
+
+        const libUiCheck = await guestWin.webContents.executeJavaScript(`
+            (function() {
+                const noLegacyModeBtn = !document.getElementById('btn-lib-download-mode') && !document.getElementById('lib-dl-panel');
+                const crumb = document.getElementById('lib-breadcrumb');
+                const acts = document.getElementById('lib-album-actions');
+                const fmtRow = document.getElementById('lib-album-fmt-row');
+                const btnPlayAlb = document.getElementById('lib-crumb-play-album');
+                const btnQueueAlb = document.getElementById('lib-crumb-queue-album');
+                const btnDlAlb = document.getElementById('lib-crumb-dl-album');
+                const btnDlLbl = document.getElementById('lib-crumb-dl-label');
+                const rows = Array.from(document.querySelectorAll('#lib-list .lib-row'));
+                const allRowsHave3Actions = rows.length >= 1 && rows.every(r =>
+                    r.querySelector('.lib-action-btn[data-action="queue"]') &&
+                    r.querySelector('.lib-action-btn[data-action="play"]') &&
+                    r.querySelector('.lib-action-btn[data-action="download"]')
+                );
+                return {
+                    noLegacyModeBtn,
+                    hasAll3AlbumBtns: Boolean(btnPlayAlb && btnQueueAlb && btnDlAlb && acts && acts.classList.contains('visible')),
+                    labelOk: Boolean(btnDlLbl && /Téléch\\. l'album|Download album/i.test(btnDlLbl.textContent || '')),
+                    fmtInsideCrumb: Boolean(crumb && fmtRow && crumb.contains(fmtRow)),
+                    fmtBelowActions: Boolean(acts && fmtRow && fmtRow.getBoundingClientRect().top >= acts.getBoundingClientRect().bottom - 1),
+                    allRowsHave3Actions,
+                    rowCount: rows.length
+                };
+            })();
+        `);
+        recordCheck(6, 'Parité Bibliothèque Guest : 0 Mode Téléchargement, 3 actions Album (Lire/+File/Téléch.) & 3 actions par piste (+/▶/↓)',
+            Boolean(libUiCheck.noLegacyModeBtn && libUiCheck.hasAll3AlbumBtns && libUiCheck.labelOk && libUiCheck.fmtInsideCrumb && libUiCheck.fmtBelowActions && libUiCheck.allRowsHave3Actions),
+            JSON.stringify(libUiCheck)
+        );
+
+        // Vérifier que le clic sur ▶ dans Bibliothèque en invité (Jukebox) déclenche une demande d'autorisation Admin -> acceptée -> joue sur PC
+        await httpRequest(`http://127.0.0.1:${pcPort}/api/remote/jukebox-settings`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ guest_jukebox_only: true, apply_to_existing: true }),
+        });
+        await new Promise((r) => setTimeout(r, 250));
+        await guestWin.webContents.executeJavaScript(`
+            (function() {
+                const rows = Array.from(document.querySelectorAll('#lib-list .lib-row'));
+                const target = rows.find(r => (r.textContent || '').includes('Local Dusk')) || rows[0];
+                const btn = target ? target.querySelector('.lib-action-btn[data-action="play"]') : null;
+                if (!btn) throw new Error('Bouton play piste Bibliothèque introuvable chez Guest');
+                btn.click();
+                return true;
+            })();
+        `);
+        const libGuestReqBanner = await waitFor(async () => ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const b = document.getElementById('owner-request-banner');
+                const t = document.getElementById('owner-req-track');
+                return (b && b.classList.contains('visible') && t && /Local Dawn|Local Dusk/i.test(t.textContent || '')) ? t.textContent.trim() : null;
+            })();
+        `), { timeoutMs: 8000, label: 'Bannière demande Admin après clic ▶ Bibliothèque Guest' });
+        await ownerWin.webContents.executeJavaScript(`
+            const acc = document.getElementById('owner-req-accept');
+            if (acc) acc.click();
+            true;
+        `);
+        const pcPlayedLibTrack = await waitFor(async () => pcWin.webContents.executeJavaScript(`
+            (function() {
+                const ap = window.AudioPlayer;
+                const trk = ap && (typeof ap.getEffectiveCurrentTrack === 'function' ? ap.getEffectiveCurrentTrack() : ap.currentTrack);
+                return (trk && /Local Dawn|Local Dusk/i.test(trk.title || '')) ? trk.title : null;
+            })();
+        `), { timeoutMs: 8000, label: 'Lecture effective de la piste Bibliothèque sur pcWin après accord Admin' });
+        recordCheck(6, 'Bibliothèque Guest clic ▶ -> demande validation Admin -> accord Owner lance la piste sur le PC',
+            Boolean(libGuestReqBanner && pcPlayedLibTrack),
+            `banner=${JSON.stringify(libGuestReqBanner)}, pcTrack=${JSON.stringify(pcPlayedLibTrack)}`
+        );
+
+        // Vérifier le pipeline complet de lecture EN LIGNE depuis Remote Owner + séparation stricte Admin En ligne (0 mobile download, 0 sélecteur format, libellé clair PC Sas)
+        await pcWin.webContents.executeJavaScript(`
+            (function() {
+                window.__e2eOnlineAudioErrors = [];
+                window.__e2eOnlineLoaded = false;
+                const ap = window.AudioPlayer;
+                if (ap && ap.audio) {
+                    ap.audio.addEventListener('error', function() {
+                        if (String(ap.audio.src || '').includes('/api/stream?id=')) {
+                            window.__e2eOnlineAudioErrors.push(ap.audio.error ? ap.audio.error.code : 'err');
+                        }
+                    });
+                    ap.audio.addEventListener('loadeddata', function() {
+                        if (String(ap.audio.src || '').includes('/api/stream?id=')) {
+                            window.__e2eOnlineLoaded = true;
+                        }
+                    });
+                }
+                return true;
+            })();
+        `);
+        await ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const tab = document.querySelector('.bottom-nav .nav-tab[data-tab="online"]');
+                if (tab) tab.click();
+                const sub = document.getElementById('online-subtab-search');
+                if (sub) sub.click();
+                const inp = document.getElementById('online-search-input');
+                if (inp) { inp.value = 'Synthetic Waves'; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+                const go = document.getElementById('online-search-go');
+                if (go) go.click();
+                return true;
+            })();
+        `);
+        await waitFor(async () => ownerWin.webContents.executeJavaScript(`
+            document.querySelectorAll('#online-results-list .lib-row').length >= 1
+        `), { timeoutMs: 8000, label: 'Résultats En ligne affichés chez Owner' });
+
+        // Vérifier la séparation stricte Admin En ligne (piste : +, ▶, PC Sas, 0 mobile ↓, 0 barre format) puis lancer la lecture
+        const onlineAdminParityAndPlay = await ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const fmtBar = document.getElementById('online-tracks-fmt-bar');
+                const fmtBarHidden = Boolean(!fmtBar || !fmtBar.classList.contains('visible'));
+                const rows = Array.from(document.querySelectorAll('#online-results-list .lib-row'));
+                const trackRow = rows.find(r => (r.textContent || '').includes('Night Pulse') && !(r.textContent || '').includes('Official Video'));
+                if (!trackRow) return { ok: false, reason: 'no_track_row' };
+                const hasQ = Boolean(trackRow.querySelector('.lib-action-btn[data-action="queue"]'));
+                const hasP = Boolean(trackRow.querySelector('.lib-action-btn[data-action="play"]'));
+                const hasPcDl = Boolean(trackRow.querySelector('.lib-action-btn[data-action="download-pc"]'));
+                const noMobileDl = !trackRow.querySelector('.lib-action-btn[data-action="download"]');
+                if (hasP) trackRow.querySelector('.lib-action-btn[data-action="play"]').click();
+                return { ok: fmtBarHidden && hasQ && hasP && hasPcDl && noMobileDl, fmtBarHidden, hasQ, hasP, hasPcDl, noMobileDl };
+            })();
+        `);
+        const pcOnlinePlayback = await waitFor(async () => pcWin.webContents.executeJavaScript(`
+            (function() {
+                const ap = window.AudioPlayer;
+                const src = ap && ap.audio ? String(ap.audio.src || '') : '';
+                const loaded = Boolean(window.__e2eOnlineLoaded || (ap && ap.audio && ap.audio.readyState >= 2 && src.includes('/api/stream?id=e2eTrk00001')));
+                const errs = Array.isArray(window.__e2eOnlineAudioErrors) ? window.__e2eOnlineAudioErrors : [];
+                if (errs.length > 0) return { ok: false, src, loaded, errs };
+                if (loaded && src.includes('/api/stream?id=e2eTrk00001') && src.includes('&_t=')) {
+                    return { ok: true, src, loaded, readyState: ap.audio.readyState, errs };
+                }
+                return null;
+            })();
+        `), { timeoutMs: 10000, label: 'Flux En ligne décodé proprement par <audio> PC (WebM/Opus, 0 erreur)' });
+        recordCheck(6, 'Admin En ligne : 0 export mobile/format, bouton PC (Sas) clair + lecture /api/stream décodée sur PC (0 erreur)',
+            Boolean(onlineAdminParityAndPlay && onlineAdminParityAndPlay.ok && pcOnlinePlayback && pcOnlinePlayback.ok),
+            JSON.stringify({ onlineAdminParityAndPlay, pcOnlinePlayback })
+        );
+
+        // Vérifier aussi la fiche album En ligne côté Admin : Lire, + File, Téléch. sur PC (Sas), 0 export mobile, 0 format
+        await ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const rows = Array.from(document.querySelectorAll('#online-results-list .lib-row'));
+                const alb = rows.find(r => (r.textContent || '').includes('Synthetic Waves') && (r.textContent || '').includes('Album'));
+                if (!alb) throw new Error('Album Synthetic Waves introuvable chez Owner');
+                alb.querySelector('.list-item-main').click();
+                return true;
+            })();
+        `);
+        await waitFor(async () => ownerWin.webContents.executeJavaScript(
+            `document.getElementById('online-album-crumb').classList.contains('visible')`
+        ), { timeoutMs: 8000, label: 'Vue détail album Synthetic Waves chez Owner' });
+        const ownerOnlineAlbCheck = await ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const fmtRow = document.getElementById('online-album-fmt-row');
+                const fmtHidden = Boolean(!fmtRow || !fmtRow.classList.contains('visible'));
+                const acts = document.getElementById('online-album-actions');
+                const hasPlay = Boolean(acts && acts.querySelector('[data-action="play-album"]'));
+                const hasQueue = Boolean(acts && acts.querySelector('[data-action="queue-album"]'));
+                const btnPc = acts ? acts.querySelector('[data-action="download-pc-album"]') : null;
+                const noMobileAlb = Boolean(acts && !acts.querySelector('[data-action="download-album"]'));
+                return {
+                    ok: fmtHidden && hasPlay && hasQueue && Boolean(btnPc) && /PC.*Sas|PC.*Staging/i.test(btnPc ? btnPc.textContent : '') && noMobileAlb,
+                    fmtHidden, hasPlay, hasQueue, pcLabel: btnPc ? btnPc.textContent.trim() : '', noMobileAlb
+                };
+            })();
+        `);
+        recordCheck(6, 'Admin Fiche Album En ligne : Lire, + File, « Téléch. sur PC (Sas) » uniquement (0 export mobile, 0 format)',
+            Boolean(ownerOnlineAlbCheck && ownerOnlineAlbCheck.ok),
+            JSON.stringify(ownerOnlineAlbCheck)
+        );
+
+        // Vérifier la remontée d'erreur lecture audio PC -> toast Remote (jamais un faux "Lecture lancée")
+        await pcWin.webContents.executeJavaScript(`
+            if (window.RemoteBridge && typeof window.RemoteBridge.reportPlaybackError === 'function') {
+                window.RemoteBridge.reportPlaybackError({ title: 'Broken Stream', artist: 'Test', is_online: true }, 'Impossible de lire ce flux audio (format ou réseau non supporté).');
+            }
+            true;
+        `);
+        const remoteErrToast = await waitFor(async () => ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const t = document.getElementById('rm-toast');
+                const txt = t ? (t.textContent || '').trim() : '';
+                return /Broken Stream|Impossible de lire/i.test(txt) ? txt : null;
+            })();
+        `), { timeoutMs: 6000, label: 'Toast erreur lecture PC remonté sur Remote' });
+        recordCheck(6, 'Remontée erreur flux PC -> Remote affiche le toast d\'erreur réel',
+            Boolean(remoteErrToast),
+            `toast=${JSON.stringify(remoteErrToast)}`
+        );
+
+        // Revenir en mode normal pour les vérifications suivantes de Guest
+        await httpRequest(`http://127.0.0.1:${pcPort}/api/remote/jukebox-settings`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ guest_jukebox_only: false, apply_to_existing: true }),
+        });
+
+        // Vérifier le texte piste par piste et l'auto-fermeture après 3s (export piste locale autorisé sans admin)
+        const libTrackDlCheck = await guestWin.webContents.executeJavaScript(`
+            (async function() {
+                const tok = sessionStorage.getItem('soundstash_remote_token') || localStorage.getItem('soundstash_remote_token') || '';
+                const hdrs = tok ? { 'Authorization': 'Bearer ' + tok } : {};
+                const albRes = await fetch('/api/library/albums?limit=5', { credentials: 'include', headers: hdrs });
+                const albData = await albRes.json();
+                const firstAlb = (albData.items || albData.albums || [])[0];
+                if (!firstAlb) return { ok: false, reason: 'no_album', status: albRes.status };
+                const res = await fetch('/api/library/tracks?album=' + encodeURIComponent(firstAlb.album || '') + '&artist=' + encodeURIComponent(firstAlb.artist || '') + '&limit=10', { credentials: 'include', headers: hdrs });
+                const data = await res.json();
+                const trk = (data.items || data.tracks || [])[0];
+                if (!trk) return { ok: false, reason: 'no_track', status: res.status };
+                const prep = await fetch('/api/library/download/prepare', {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: Object.assign({ 'Content-Type': 'application/json' }, hdrs),
+                    body: JSON.stringify({ type: 'track', track_id: trk.id, format: 'original' })
+                });
+                const pdata = await prep.json();
+                return { status: prep.status, ok: pdata.ok, instant: pdata.instant, hasPathLeak: JSON.stringify(pdata).includes(':\\\\') };
+            })();
+        `);
+        recordCheck(6, 'API Bibliothèque Guest : export piste locale autorisé sans validation admin (HTTP 200, zéro chemin Windows)',
+            Boolean(libTrackDlCheck.status === 200 && libTrackDlCheck.ok && libTrackDlCheck.instant && !libTrackDlCheck.hasPathLeak),
+            JSON.stringify(libTrackDlCheck)
+        );
+
+        // Vérifier le clic sur « Téléch. l'album » côté Guest (en mode Android/Desktop non-iOS) -> bannière visible -> auto-fermeture ~3s
+        const origGuestUA = guestWin.webContents.getUserAgent();
+        const guestZipSavePath = path.join(sandboxRoot, 'guest_local_dl_album.zip');
+        const guestWillDlHandler = (_ev, item) => {
+            item.setSavePath(guestZipSavePath);
+        };
+        guestWin.webContents.session.on('will-download', guestWillDlHandler);
+        try {
+            // Fermer proprement toute ancienne carte résiduelle du Scénario 4 (iOS) avant de tester le mode Android/Desktop
+            await guestWin.webContents.executeJavaScript(`
+                const oldBtn = document.getElementById('dl-btn-cancel');
+                if (oldBtn && document.getElementById('dl-progress-card').classList.contains('visible')) oldBtn.click();
+                true;
+            `);
+            guestWin.webContents.setUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36');
+            await guestWin.webContents.executeJavaScript(`
+                Object.defineProperty(navigator, 'userAgent', {
+                    value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36',
+                    configurable: true
+                });
+                document.getElementById('lib-crumb-dl-album').click();
+                true;
+            `);
+            const libCardShown = await waitFor(async () => guestWin.webContents.executeJavaScript(`
+                (function() {
+                    const card = document.getElementById('dl-progress-card');
+                    const sub = document.getElementById('dl-card-sub');
+                    if (!card || !card.classList.contains('visible')) return null;
+                    return sub ? sub.textContent.trim() : '';
+                })();
+            `), { timeoutMs: 8000, intervalMs: 50, label: 'Bannière export album Bibliothèque chez Guest' });
+
+            const libCardReadySub = await waitFor(async () => guestWin.webContents.executeJavaScript(`
+                (function() {
+                    const card = document.getElementById('dl-progress-card');
+                    const sub = document.getElementById('dl-card-sub');
+                    if (!card) return 'NO_CARD:' + location.href;
+                    const txt = sub ? sub.textContent.trim() : '';
+                    return /Téléchargement lancé|Download started|Touchez ci-dessous|Tap below|Échec|failed/i.test(txt) ? txt : null;
+                })();
+            `), { timeoutMs: 8000, intervalMs: 80, label: 'Passage à ready de la bannière export album' });
+
+            const libCardAutoClosed = await waitFor(async () => guestWin.webContents.executeJavaScript(`
+                (function() {
+                    const card = document.getElementById('dl-progress-card');
+                    return Boolean(card && !card.classList.contains('visible'));
+                })();
+            `), { timeoutMs: 6500, intervalMs: 120, label: 'Auto-fermeture bannière après ~3s sur ready' }).catch(() => false);
+
+            const diagAfter = libCardAutoClosed ? null : await guestWin.webContents.executeJavaScript(`
+                (function() {
+                    const c = document.getElementById('dl-progress-card');
+                    const s = document.getElementById('dl-card-sub');
+                    return { href: location.href, cardClass: c ? c.className : null, sub: s ? s.textContent : null, body: (document.body.innerText || '').slice(0, 140) };
+                })();
+            `);
+
+            recordCheck(6, 'Export album Bibliothèque Guest : statut piste/ZIP ou lancement + auto-fermeture bannière ~3s',
+                Boolean(libCardShown && libCardReadySub && !libCardReadySub.startsWith('NO_CARD:') && libCardAutoClosed),
+                `shown=${JSON.stringify(libCardShown)}, readySub=${JSON.stringify(libCardReadySub)}, autoClosed=${libCardAutoClosed}, diag=${JSON.stringify(diagAfter)}`
+            );
+        } finally {
+            guestWin.webContents.session.removeListener('will-download', guestWillDlHandler);
+            guestWin.webContents.setUserAgent(origGuestUA);
+            try { await guestWin.webContents.executeJavaScript(`delete navigator.userAgent; true;`); } catch (_) {}
+        }
+
+        // =========================================================================
+        // SCÉNARIO 8 : Séparation File (queue) vs Lecture directe (direct_play) depuis le tiroir gauche PC
+        // =========================================================================
+        console.log('\n--- SCÉNARIO 8 : Séparation File vs Lecture directe depuis tiroir gauche PC ---');
+        await pcWin.webContents.executeJavaScript(`document.getElementById('remote-edge-handle').click(); true;`);
+        await waitFor(async () => pcWin.webContents.executeJavaScript(
+            `Boolean(document.getElementById('remote-drawer').classList.contains('open') && document.querySelector('#remote-drawer-guests-list .remote-perm-chip[data-perm-key="direct_play"]'))`
+        ), { timeoutMs: 6000, label: 'Tiroir gauche PC prêt pour test File vs Lecture directe' });
+
+        // Déplier l'accordéon de l'invité s'il est fermé par défaut, puis activer direct_play et couper queue
+        await pcWin.webContents.executeJavaScript(`
+            (function() {
+                const acc = document.querySelector('#remote-drawer-guests-list .remote-guest-accordion-toggle');
+                if (acc && acc.getAttribute('aria-expanded') === 'false') acc.click();
+                const q = document.querySelector('#remote-drawer-guests-list .remote-perm-chip[data-perm-key="queue"]');
+                const dp = document.querySelector('#remote-drawer-guests-list .remote-perm-chip[data-perm-key="direct_play"]');
+                if (q && q.getAttribute('data-perm-val') === '1') q.click();
+                if (dp && dp.getAttribute('data-perm-val') === '0') dp.click();
+            })();
+        `);
+
+        const splitPermsVerified = await waitFor(async () => {
+            const st = await httpRequest(`http://127.0.0.1:${pcPort}/api/remote/status`);
+            const g = st.json && Array.isArray(st.json.guests) ? st.json.guests[0] : null;
+            if (!g || !g.permissions) return null;
+            if (g.permissions.queue === false && g.permissions.direct_play === true) return g.permissions;
+            return null;
+        }, { timeoutMs: 6000, label: 'Permissions dissociées queue=false / direct_play=true' });
+
+        const queueDenied = await httpRequest(`http://127.0.0.1:${lanPort}/api/remote/command`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${guestToken}` },
+            json: { cmd: 'queue-track', payload: { track_id: 1 } },
+        });
+        const directPlayAllowed = await httpRequest(`http://127.0.0.1:${lanPort}/api/library/play-now`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${guestToken}` },
+            json: { track_id: 1 },
+        });
+        const activityRowsCount = await pcWin.webContents.executeJavaScript(
+            `document.querySelectorAll('#remote-drawer-activity-list .remote-activity-log-row').length`
+        );
+        await pcWin.webContents.executeJavaScript(`
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            true;
+        `);
+        recordCheck(8, 'Droits File (queue) et Lecture directe (direct_play) indépendants + journal en direct dans tiroir gauche PC',
+            Boolean(
+                splitPermsVerified &&
+                queueDenied.status === 403 && queueDenied.json && queueDenied.json.permission === 'queue' &&
+                directPlayAllowed.status === 200 && directPlayAllowed.json && directPlayAllowed.json.immediate === true &&
+                activityRowsCount >= 1
+            ),
+            `split=${JSON.stringify(splitPermsVerified)}, queueStatus=${queueDenied.status}, playNow=${JSON.stringify(directPlayAllowed.json)}, actRows=${activityRowsCount}`
+        );
+
+        // Laisser un court répit pour que l'état interne stabilise avant l'arrêt gracieux
+        await new Promise((r) => setTimeout(r, 600));
+
         console.log('\n--- SCÉNARIO 4B & 7A : Arrêt gracieux POST /api/system/shutdown & extinction propre app_closed ---');
         const dummyOrphanDir = path.join(boot.guestExportsDir, 'orphan_crash_residue');
         fs.mkdirSync(dummyOrphanDir, { recursive: true });

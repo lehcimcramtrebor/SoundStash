@@ -129,8 +129,11 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
     # 3. Serveur LAN réel sur port libre : isolation sécurité, PartyLock & arrêt propre
     # ------------------------------------------------------------------
     def test_03_live_lan_server_isolation_partylock_and_clean_shutdown(self):
+        import shutil
         port = _find_free_port()
-        svc = rc_mod.RemoteControlService(port=port)
+        tmp_dir = Path(tempfile.mkdtemp(prefix="ss_t03_"))
+        svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_dir / "owner.json")
+        svc.update_jukebox_settings(guest_jukebox_only=False)
         base = f"http://127.0.0.1:{port}"
 
         try:
@@ -215,6 +218,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             stopped = svc.stop(timeout=3.0)
             self.assertFalse(stopped["running"])
             self.assertIsNone(svc._server_thread)
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
         # Vérifier que le port est intégralement libéré après stop()
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -1289,7 +1293,8 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertEqual(c_v2, 403)
                     self.assertEqual(json.loads(b_v2)["permission"], "volume")
 
-                    # Retirer 'queue' à Emma bloque aussi queue-track et play-now (403)
+                    # Retirer 'queue' à Emma bloque queue-track (403 permission='queue'),
+                    # sans bloquer play-now (qui crée une PendingRequest car direct_play=False)
                     c_noq, _, _ = _http_req(
                         f"{base}/api/guests/{g1['session_id']}/permissions",
                         method="PATCH",
@@ -1301,8 +1306,10 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertEqual(c_qt, 403)
                     self.assertEqual(json.loads(b_qt)["permission"], "queue")
                     c_pn, b_pn, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 1}, headers=g1_hdr)
-                    self.assertEqual(c_pn, 403)
-                    self.assertEqual(json.loads(b_pn)["permission"], "queue")
+                    self.assertEqual(c_pn, 200)
+                    j_pn = json.loads(b_pn)
+                    self.assertEqual(j_pn.get("status"), "pending")
+                    self.assertFalse(j_pn.get("immediate", False))
 
                     # PartyLock reste prioritaire (HTTP 423) même sur une permission autorisée (volume=True)
                     svc.update_state_from_pc({"title": "Track 1", "partyLocked": True})
@@ -1370,17 +1377,19 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertFalse(g_res["permissions"]["download"])
                 self.assertTrue(o_res["permissions"]["download"])
 
-                # 17B. Guest sans droit -> HTTP 403 permission_denied / download
-                c_forb, b_forb, _ = _http_req(
+                # 17B. Guest sans permission 'download' -> Bibliothèque locale LIBRE (HTTP 200, zéro fuite de chemin Windows)
+                c_free, b_free, _ = _http_req(
                     f"{base}/api/library/download/prepare",
                     method="POST",
                     payload={"type": "track", "track_id": 1, "format": "original"},
                     headers=g_hdr,
                 )
-                self.assertEqual(c_forb, 403)
-                j_forb = json.loads(b_forb)
-                self.assertEqual(j_forb["error"], "permission_denied")
-                self.assertEqual(j_forb["permission"], "download")
+                self.assertEqual(c_free, 200)
+                self.assertNotIn("SecretDlRoot", b_free)
+                self.assertNotIn(":\\", b_free)
+                j_free = json.loads(b_free)
+                self.assertTrue(j_free["instant"])
+                self.assertEqual(j_free["status"], "ready")
 
                 # 17C. Owner active 'download' pour Inès -> piste originale instantanée + headers RFC 5987 + octets exacts
                 c_patch, _, _ = _http_req(
@@ -1447,6 +1456,11 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                         zip_url = jst["download_url"]
                         self.assertEqual(jst["progress"], 2)
                         self.assertEqual(jst["total"], 2)
+                        self.assertEqual(jst["phase"], "ready")
+                        self.assertEqual(jst["progress_percent"], 100)
+                        self.assertEqual(jst["current_track_index"], 2)
+                        self.assertEqual(jst["total_tracks"], 2)
+                        self.assertIn("current_track_title", jst)
                         break
                     _time.sleep(0.05)
                 self.assertIsNotNone(zip_url, "Le job album .zip n'est pas passé à ready")
@@ -1748,9 +1762,9 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertNotIn("SecretActRoot", raw_log_json)
                     self.assertNotIn(":\\", raw_log_json)
 
-                    # 19F. Commandes refusées (403 permission_denied ou 423 PartyLock) -> ZERO événement ni entrée journal
+                    # 19F. Commandes refusées (403 permission_denied admin/config ou 423 PartyLock) -> ZERO événement ni entrée journal
                     before_count = len(svc.get_activity_log())
-                    c_403, _, _ = _http_req(f"{base}/api/library/download/prepare", method="POST", payload={"type": "track", "track_id": 1, "format": "original"}, headers=g_hdr)
+                    c_403, _, _ = _http_req(f"{base}/api/remote/lyrics/offset", method="POST", payload={"offset_ms": 100}, headers=g_hdr)
                     self.assertEqual(c_403, 403)
                     svc.update_state_from_pc({"title": "Track One", "partyLocked": True})
                     c_423, _, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "next"}, headers=g_hdr)
@@ -1920,7 +1934,8 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
 
         self.assertEqual(rc_mod.ADMIN_REQUEST_TTL_SECONDS, 600.0)
         self.assertIn("online", rc_mod.GUEST_PERMISSION_KEYS)
-        self.assertEqual(len(rc_mod.GUEST_PERMISSION_KEYS), 8)
+        self.assertIn("direct_play", rc_mod.GUEST_PERMISSION_KEYS)
+        self.assertEqual(len(rc_mod.GUEST_PERMISSION_KEYS), 9)
 
         with tempfile.TemporaryDirectory(prefix="ss_lot1_req_") as tmp:
             tmp_path = Path(tmp)
@@ -1941,17 +1956,19 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 with mock.patch.object(rc_mod, "dispatch_remote_event", side_effect=lambda ev, d: emitted.append((ev, d))), \
                      mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
                     o_res = svc.check_pin_and_issue_token("774411", "10.0.21.1", nickname="Admin")
-                    # Invité en mode normal : skip_seek=True, online=True, download=False
+                    # Invité en mode normal : direct_play=True, skip_seek=True, online=True, download=False
                     g_norm = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.21.2", nickname="Alice")
                     self.assertTrue(g_norm["permissions"]["online"])
+                    self.assertTrue(g_norm["permissions"]["direct_play"])
                     self.assertTrue(g_norm["permissions"]["skip_seek"])
                     self.assertFalse(g_norm["permissions"]["download"])
 
-                    # Passage en mode Jukebox : online=True par défaut, skip_seek=False, download=False
+                    # Passage en mode Jukebox : online=True, queue=True par défaut, direct_play=False, skip_seek=False, download=False
                     svc.update_jukebox_settings(guest_jukebox_only=True)
                     g_jb = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.21.3", nickname="Bob")
                     g_jb2 = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.21.4", nickname="Chloe")
                     self.assertTrue(g_jb["permissions"]["online"])
+                    self.assertFalse(g_jb["permissions"]["direct_play"])
                     self.assertFalse(g_jb["permissions"]["skip_seek"])
                     self.assertFalse(g_jb["permissions"]["download"])
 
@@ -2616,13 +2633,13 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                             "url": "https://music.youtube.com/browse/MPREb_testAlb1",
                         },
                         {
-                            "id": "vidClip12345",
+                            "id": "vidClip1234",
                             "title": "Instant Crush (Official Video)",
                             "artist": "Daft Punk",
                             "type": "video",
                             "duration": "5:39",
-                            "thumbnail": "https://i.ytimg.com/vi/vidClip12345/hqdefault.jpg",
-                            "url": "https://www.youtube.com/watch?v=vidClip12345",
+                            "thumbnail": "https://i.ytimg.com/vi/vidClip1234/hqdefault.jpg",
+                            "url": "https://www.youtube.com/watch?v=vidClip1234",
                         },
                     ],
                     "continuation": "next_tok_1",
@@ -2730,7 +2747,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     c_vid_q, _, _ = _http_req(
                         f"{base}/api/online/queue",
                         method="POST",
-                        payload={"video_id": "vidClip12345", "title": "Clip", "type": "video", "is_video": True},
+                        payload={"video_id": "vidClip1234", "title": "Clip", "type": "video", "is_video": True},
                         headers=g1_hdr,
                     )
                     self.assertEqual(c_vid_q, 403)
@@ -3121,6 +3138,376 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     if ws_guest is not None:
                         ws_guest.close()
                     svc.stop(timeout=1.0)
+
+    # ------------------------------------------------------------------
+    # 25. Synchronisation paroles LAN & blocage strict droits invités (403)
+    # ------------------------------------------------------------------
+    def test_25_remote_lyrics_sync_and_strict_guest_rbac(self):
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_lan_lyrics_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "lyrics_lan.db")
+            track_path = str(tmp_path / "SecretMusic" / "01 Anthem.flac")
+            db.upsert_tracks_batch([
+                {"path": track_path, "title": "Anthem", "artist": "Band", "album": "LP", "duration": 210.0}
+            ])
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=tmp_path / "owner.json",
+                db=db,
+            )
+            svc.set_owner_pin("889900")
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("889900", "10.0.9.1", nickname="Admin")["token"]
+                g_tok = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.9.2", nickname="GuestBob")["token"]
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g_hdr = {"Authorization": f"Bearer {g_tok}"}
+
+                svc.update_state_from_pc({
+                    "title": "Anthem",
+                    "artist": "Band",
+                    "track_path": track_path,
+                    "isPlaying": True,
+                    "currentTime": 14.2,
+                    "duration": 210.0,
+                    "lyrics": {
+                        "available": True,
+                        "synced": True,
+                        "lines": [
+                            {"time": 0.0, "text": "Intro line"},
+                            {"time": 12.0, "text": "Chorus line"},
+                        ],
+                        "plain_text": "Intro line\nChorus line",
+                        "offset_ms": 0,
+                        "track_key": "file:" + track_path.lower(),
+                        "source": "lrclib",
+                    },
+                })
+
+                # Lecture paroles accessible aux invités ET propriétaires sans fuite de chemin Windows
+                c_g_lyr, b_g_lyr, _ = _http_req(f"{base}/api/remote/lyrics", headers=g_hdr)
+                self.assertEqual(c_g_lyr, 200)
+                self.assertNotIn("SecretMusic", b_g_lyr)
+                self.assertNotIn(":\\", b_g_lyr)
+                g_lyr = json.loads(b_g_lyr)
+                self.assertTrue(g_lyr["available"])
+                self.assertTrue(g_lyr["synced"])
+                self.assertEqual(len(g_lyr["lines"]), 2)
+                self.assertEqual(g_lyr["offset_ms"], 0)
+
+                # Sécurité stricte : toute mutation paroles/offset/cache/settings par un invité -> HTTP 403
+                for ep, body in (
+                    ("/api/remote/lyrics/offset", {"offset_ms": 500}),
+                    ("/api/remote/lyrics/settings", {"lyrics_online_enabled": False}),
+                    ("/api/remote/lyrics/cache/clear", {}),
+                    ("/api/remote/lyrics/offsets/reset", {}),
+                    ("/api/remote/command", {"cmd": "set-lyrics-offset", "payload": {"offset_ms": 500}}),
+                ):
+                    code_forb, _, _ = _http_req(f"{base}{ep}", method="POST", payload=body, headers=g_hdr)
+                    self.assertEqual(code_forb, 403, f"Invité doit être bloqué en 403 sur {ep} (reçu {code_forb})")
+
+                # L'administrateur (Owner) peut ajuster l'offset -> 200 + persisté en SQLite + propagé dans l'état LAN
+                with mock.patch.object(rc_mod, "dispatch_remote_command"):
+                    c_o_off, b_o_off, _ = _http_req(
+                        f"{base}/api/remote/lyrics/offset",
+                        method="POST",
+                        payload={"offset_ms": 250},
+                        headers=o_hdr,
+                    )
+                self.assertEqual(c_o_off, 200)
+                self.assertEqual(json.loads(b_o_off)["offset_ms"], 250)
+                self.assertEqual(db.get_track_lyrics_offset("file:" + track_path.lower(), track_path), 250)
+
+                c_g_lyr2, b_g_lyr2, _ = _http_req(f"{base}/api/remote/lyrics", headers=g_hdr)
+                self.assertEqual(c_g_lyr2, 200)
+                self.assertEqual(json.loads(b_g_lyr2)["offset_ms"], 250)
+            finally:
+                svc.stop(timeout=2.0)
+                db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 26. Parité 3 actions Bibliothèque/En ligne (RBAC invité + album play/queue + yt-dlp Opus)
+    # ------------------------------------------------------------------
+    def test_26_library_album_actions_guest_play_approval_and_opus_stream(self):
+        from backend.db import SoundStashDB
+        from backend.routers import streaming_covers_router as sc_router
+
+        # 26A. Résolution flux en ligne : client web_music,web fiable (HTTP 206) + détection transcodage FFmpeg Opus Electron
+        ytdlp_args = sc_router._build_ytdlp_stream_base_args(include_cookies=False)
+        self.assertIn("youtube:player_client=web_music,web", ytdlp_args)
+        fmt_idx = ytdlp_args.index("-f")
+        fmt_expr = ytdlp_args[fmt_idx + 1]
+        self.assertIn("opus", fmt_expr)
+        self.assertIn("251", fmt_expr)
+        self.assertTrue(
+            sc_router._needs_electron_audio_transcode(
+                "video/mp4",
+                {"ext": "mp4", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2"},
+            )
+        )
+        self.assertFalse(
+            sc_router._needs_electron_audio_transcode(
+                "audio/webm",
+                {"ext": "webm", "vcodec": "none", "acodec": "opus"},
+            )
+        )
+
+        # 26B. Parité Bibliothèque/En ligne : invité (Jukebox skip_seek=False, download=False)
+        with tempfile.TemporaryDirectory(prefix="ss_parity_3act_") as tmp:
+            tmp_path = Path(tmp)
+            lib_dir = tmp_path / "MusicLib"
+            alb_dir = lib_dir / "Parity Artist" / "Parity Album"
+            alb_dir.mkdir(parents=True, exist_ok=True)
+            t1_path = alb_dir / "01 First Song.mp3"
+            t2_path = alb_dir / "02 Second Song.mp3"
+            t1_path.write_bytes(b"ID3" + b"\x00" * 512)
+            t2_path.write_bytes(b"ID3" + b"\x00" * 512)
+
+            db = SoundStashDB(tmp_path / "parity.db")
+            db.upsert_tracks_batch([
+                {"path": str(t1_path), "title": "First Song", "artist": "Parity Artist", "album": "Parity Album", "duration": 180.0, "track_number": 1},
+                {"path": str(t2_path), "title": "Second Song", "artist": "Parity Artist", "album": "Parity Album", "duration": 200.0, "track_number": 2},
+            ])
+
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=tmp_path / "owner.json",
+                db=db,
+            )
+            svc.set_owner_pin("776655")
+            svc.update_jukebox_settings(guest_jukebox_only=True, apply_to_existing=True)
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("776655", "10.0.11.1", nickname="Admin")["token"]
+                g_tok = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.11.2", nickname="GuestAlice")["token"]
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g_hdr = {"Authorization": f"Bearer {g_tok}"}
+
+                with mock.patch.object(rc_mod.config, "library_dir", str(lib_dir)), \
+                     mock.patch.object(rc_mod, "dispatch_remote_command") as mock_dispatch:
+
+                    # 1) Guest direct play sur album Bibliothèque -> PendingRequest (pas immediate, zéro chemin Windows)
+                    c_g_pa, b_g_pa, _ = _http_req(
+                        f"{base}/api/library/play-now",
+                        method="POST",
+                        payload={"target_type": "album", "album": "Parity Album", "artist": "Parity Artist"},
+                        headers=g_hdr,
+                    )
+                    self.assertEqual(c_g_pa, 200, b_g_pa)
+                    self.assertNotIn(":\\", b_g_pa)
+                    self.assertNotIn("MusicLib", b_g_pa)
+                    d_g_pa = json.loads(b_g_pa)
+                    self.assertEqual(d_g_pa.get("status"), "pending")
+                    self.assertFalse(d_g_pa.get("immediate", False))
+                    req_id = d_g_pa["request_id"]
+
+                    # Owner accepte -> dispatch play-album avec les 2 pistes
+                    c_acc, b_acc, _ = _http_req(
+                        f"{base}/api/requests/{req_id}/resolve",
+                        method="POST",
+                        payload={"decision": "accept"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_acc, 200, b_acc)
+                    play_alb_calls = [c for c in mock_dispatch.call_args_list if c.args[0] == "play-album"]
+                    self.assertEqual(len(play_alb_calls), 1)
+                    self.assertEqual(len(play_alb_calls[0].args[1]["tracks"]), 2)
+
+                    # 2) Guest queue album Bibliothèque -> HTTP 200 + dispatch queue-album
+                    c_g_qa, b_g_qa, _ = _http_req(
+                        f"{base}/api/remote/command",
+                        method="POST",
+                        payload={"cmd": "queue-album", "payload": {"album": "Parity Album", "artist": "Parity Artist"}},
+                        headers=g_hdr,
+                    )
+                    self.assertEqual(c_g_qa, 200, b_g_qa)
+                    self.assertEqual(json.loads(b_g_qa).get("queued_count"), 2)
+                    q_alb_calls = [c for c in mock_dispatch.call_args_list if c.args[0] == "queue-album"]
+                    self.assertEqual(len(q_alb_calls), 1)
+
+                    # 3) Owner direct play album Bibliothèque -> immediate=True + play-album
+                    c_o_pa, b_o_pa, _ = _http_req(
+                        f"{base}/api/library/play-now",
+                        method="POST",
+                        payload={"target_type": "album", "album": "Parity Album", "artist": "Parity Artist"},
+                        headers=o_hdr,
+                    )
+                    self.assertEqual(c_o_pa, 200, b_o_pa)
+                    self.assertTrue(json.loads(b_o_pa).get("immediate"))
+
+                    # 4) Guest direct play En ligne (skip_seek=False) -> PendingRequest (source=online)
+                    c_g_onl, b_g_onl, _ = _http_req(
+                        f"{base}/api/online/play-now",
+                        method="POST",
+                        payload={"video_id": "dQw4w9WgXcQ", "title": "Online Hit", "artist": "Artist"},
+                        headers=g_hdr,
+                    )
+                    self.assertEqual(c_g_onl, 200, b_g_onl)
+                    d_g_onl = json.loads(b_g_onl)
+                    self.assertEqual(d_g_onl.get("status"), "pending")
+                    self.assertEqual(d_g_onl.get("source"), "online")
+
+                    # 5) Guest téléchargement Bibliothèque (download=False) -> HTTP 200 direct sans demande admin
+                    c_g_dl, b_g_dl, _ = _http_req(
+                        f"{base}/api/library/download/prepare",
+                        method="POST",
+                        payload={"type": "track", "track_id": 1, "format": "original"},
+                        headers=g_hdr,
+                    )
+                    self.assertEqual(c_g_dl, 200, b_g_dl)
+                    self.assertNotIn(":\\", b_g_dl)
+                    self.assertTrue(json.loads(b_g_dl).get("instant"))
+            finally:
+                svc.stop(timeout=2.0)
+                db.close_all_connections()
+
+
+    # ------------------------------------------------------------------
+    # 27. Filtrage chaînes En ligne, garde /api/stream (HTTP 400) & séparation queue vs direct_play
+    # ------------------------------------------------------------------
+    def test_27_online_search_channel_filtering_stream_guard_and_direct_play_split(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from backend import ytm_client as ytm_mod
+        from backend.routers import search_download_router as sd_router
+        from backend.routers import streaming_covers_router as sc_router
+        from backend.db import SoundStashDB
+
+        # 27A. _parse_innertube_item / _parse_music_card_shelf ne doivent jamais émettre un ID UC... comme PISTE
+        fake_channel_item = {
+            "navigationEndpoint": {"browseEndpoint": {"browseId": "UCDMj9wk7mIpw-s2QZIxyoSw"}},
+            "flexColumns": [
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Jean-Jacques Goldman"}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Artiste"}]}}},
+            ],
+        }
+        parsed_artist = ytm_mod._parse_innertube_item(fake_channel_item, "all")
+        self.assertIsNotNone(parsed_artist)
+        self.assertEqual(parsed_artist["type"], "artist")
+
+        fake_unclassified_channel = {
+            "navigationEndpoint": {"browseEndpoint": {"browseId": "UCxyz123456789012345678"}},
+            "flexColumns": [
+                {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Some Channel"}]}}},
+            ],
+        }
+        # Sans browse_page_type explicite ni videoId : doit devenir 'artist' ou None, jamais 'track' sans video_id valide
+        parsed_u = ytm_mod._parse_innertube_item(fake_unclassified_channel, "all")
+        self.assertTrue(parsed_u is None or parsed_u.get("type") != "track")
+
+        # 27B. Garde-fou /api/stream & /api/stream/prefetch -> HTTP 400 sur ID chaîne / playlist / invalide
+        mini_app = FastAPI()
+        mini_app.include_router(sc_router.router)
+        client = TestClient(mini_app)
+        for bad_id in ("UCDMj9wk7mIpw-s2QZIxyoSw", "PLfakePlaylist12345", "short1", "../etc/passwd"):
+            r_stream = client.get("/api/stream", params={"id": bad_id})
+            self.assertEqual(r_stream.status_code, 400, f"/api/stream should reject {bad_id}, got {r_stream.status_code}")
+            r_pref = client.post("/api/stream/prefetch", json={"video_id": bad_id})
+            self.assertEqual(r_pref.status_code, 400, f"/api/stream/prefetch should reject {bad_id}, got {r_pref.status_code}")
+
+        # 27C. online_search exclut strictement artist/channel/playlist/podcast et /api/library|online play-now découplé de queue & skip_seek
+        with tempfile.TemporaryDirectory(prefix="ss_test27_") as tmp:
+            tmp_path = Path(tmp)
+            db = SoundStashDB(tmp_path / "t27.db")
+            t1_p = tmp_path / "01 Track.flac"
+            t1_p.write_bytes(b"fLaC" + b"\x00" * 64)
+            db.upsert_tracks_batch([
+                {"path": str(t1_p), "title": "Envole-moi", "artist": "Goldman", "album": "Positif", "duration": 240.0, "track_number": 1},
+            ])
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
+            svc.set_owner_pin("889900")
+            svc.update_jukebox_settings(guest_jukebox_only=True, guest_max_queue=4)
+            base = f"http://127.0.0.1:{port}"
+
+            async def _fake_search_mix(query, filter_type="all", continuation=None):
+                return {
+                    "results": [
+                        {"id": "UCDMj9wk7mIpw-s2QZIxyoSw", "title": "Goldman Chaîne", "artist": "Goldman", "type": "artist"},
+                        {"id": "UC999888777666555444", "title": "Faux Profil Track", "type": "track", "url": "https://www.youtube.com/channel/UC999888777666555444"},
+                        {"id": "PLfakePlaylist12345", "title": "Compil Playlist", "type": "playlist"},
+                        {"id": "a5uQMwRMHcs", "video_id": "a5uQMwRMHcs", "title": "Je te donne", "artist": "Goldman", "album": "Non homologué", "type": "song", "duration": "4:25"},
+                        {"id": "MPREb_goldmanAlb1", "browse_id": "MPREb_goldmanAlb1", "title": "Positif", "artist": "Goldman", "type": "album", "year": "1984"},
+                    ],
+                    "continuation": None,
+                }
+
+            dispatched = []
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("889900", "10.0.27.1", nickname="Admin")["token"]
+                g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.27.2", nickname="Paul")
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g_hdr = {"Authorization": f"Bearer {g_res['token']}"}
+
+                with mock.patch.object(sd_router, "search_online_catalog", side_effect=_fake_search_mix), \
+                     mock.patch.object(rc_mod, "dispatch_remote_command", side_effect=lambda c, p, role="guest": dispatched.append((c, p, role))):
+                    # Seuls le vrai titre (11 car.) et l'album officiel survivent sur LAN /api/online/search
+                    c_srch, b_srch, _ = _http_req(f"{base}/api/online/search?q=goldman&type=all", headers=g_hdr)
+                    self.assertEqual(c_srch, 200)
+                    res_items = json.loads(b_srch)["results"]
+                    self.assertEqual([r["type"] for r in res_items], ["track", "album"])
+                    self.assertEqual(res_items[0]["video_id"], "a5uQMwRMHcs")
+
+                    # Séparation stricte: queue=True, skip_seek=True, direct_play=False
+                    self.assertEqual(
+                        _http_req(
+                            f"{base}/api/guests/{g_res['session_id']}/permissions",
+                            method="PATCH",
+                            payload={"queue": True, "skip_seek": True, "direct_play": False},
+                            headers=o_hdr,
+                        )[0],
+                        200,
+                    )
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "next"}, headers=g_hdr)[0], 200)
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 1}}, headers=g_hdr)[0], 200)
+                    # play-track direct bloqué (403 direct_play), et play-now passe en demande Admin (pending, immediate=False)
+                    c_pt, b_pt, _ = _http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "play-track", "payload": {"track_id": 1}}, headers=g_hdr)
+                    self.assertEqual(c_pt, 403)
+                    self.assertEqual(json.loads(b_pt)["permission"], "direct_play")
+                    c_pn_lib, b_pn_lib, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 1}, headers=g_hdr)
+                    self.assertEqual(c_pn_lib, 200)
+                    self.assertEqual(json.loads(b_pn_lib).get("status"), "pending")
+                    self.assertFalse(json.loads(b_pn_lib).get("immediate", False))
+                    # Résoudre pour nettoyer avant suite
+                    _http_req(f"{base}/api/requests/{json.loads(b_pn_lib)['request_id']}/resolve", method="POST", payload={"decision": "decline"}, headers=o_hdr)
+                    # Réinitialiser cooldown manuellement pour tester l'inverse
+                    with svc._lock:
+                        svc._decline_cooldowns.pop(g_res["session_id"], None)
+
+                    # Inverse: queue=False, skip_seek=False, direct_play=True -> play-now immédiat (local & online), queue & next bloqués (403)
+                    self.assertEqual(
+                        _http_req(
+                            f"{base}/api/guests/{g_res['session_id']}/permissions",
+                            method="PATCH",
+                            payload={"queue": False, "skip_seek": False, "direct_play": True},
+                            headers=o_hdr,
+                        )[0],
+                        200,
+                    )
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "queue-track", "payload": {"track_id": 1}}, headers=g_hdr)[0], 403)
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "next"}, headers=g_hdr)[0], 403)
+                    c_imm_lib, b_imm_lib, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 1}, headers=g_hdr)
+                    self.assertEqual(c_imm_lib, 200)
+                    self.assertTrue(json.loads(b_imm_lib).get("immediate"))
+                    c_imm_onl, b_imm_onl, _ = _http_req(
+                        f"{base}/api/online/play-now",
+                        method="POST",
+                        payload={"video_id": "a5uQMwRMHcs", "title": "Je te donne", "artist": "Goldman"},
+                        headers=g_hdr,
+                    )
+                    self.assertEqual(c_imm_onl, 200)
+                    self.assertTrue(json.loads(b_imm_onl).get("immediate"))
+                    self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "play-track", "payload": {"track_id": 1}}, headers=g_hdr)[0], 200)
+            finally:
+                svc.stop(timeout=2.0)
+                db.close_all_connections()
 
 
 if __name__ == "__main__":

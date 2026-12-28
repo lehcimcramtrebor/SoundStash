@@ -468,7 +468,17 @@ Object.assign(window.AudioPlayer, {
             if (window.LyricsViewer && typeof window.LyricsViewer.loadForTrack === "function") {
                 window.LyricsViewer.loadForTrack(track);
             }
-            this.audio.src = track.stream_url;
+            let streamUrl = track.stream_url || "";
+            if (!streamUrl && track.is_online && track.video_id) {
+                streamUrl = `/api/stream?id=${encodeURIComponent(track.video_id)}`;
+            }
+            if (!streamUrl && (track.filepath || track.path)) {
+                streamUrl = `/api/audio/stream-local?path=${encodeURIComponent(track.filepath || track.path)}`;
+            }
+            if (streamUrl.includes("/api/stream?id=") && !streamUrl.includes("&_t=")) {
+                streamUrl += `&_t=${Date.now()}`;
+            }
+            this.audio.src = streamUrl;
             this.audio.load();
             AudioFader.fadeIn(this.audio, this.isMuted ? 0 : this.volume, 500);
             this.audio.play().catch(e => console.warn("Lecture queue:", e));
@@ -744,40 +754,80 @@ Object.assign(window.AudioPlayer, {
         }
     },
 
-    openQueueDrawer() {
+    openQueueDrawer(opts = {}) {
+        if (window.RemoteDrawer && typeof window.RemoteDrawer.isOpen === "function" && window.RemoteDrawer.isOpen()) {
+            window.RemoteDrawer.close();
+        }
+        if (this._queueCloseHideTimer) {
+            clearTimeout(this._queueCloseHideTimer);
+            this._queueCloseHideTimer = null;
+        }
+        if (this._queueOpenRafId) {
+            cancelAnimationFrame(this._queueOpenRafId);
+            this._queueOpenRafId = null;
+        }
         this.isQueueDrawerOpen = true;
+        this.queueDrawerOpenedByEdge = Boolean(opts && opts.openedByEdge === true);
+        if (window.FullscreenEdgeDrawers && typeof window.FullscreenEdgeDrawers.onDrawerOpened === "function") {
+            window.FullscreenEdgeDrawers.onDrawerOpened("right", this.queueDrawerOpenedByEdge);
+        }
+        document.body.classList.add("queue-drawer-open");
+        const edgeHandle = document.getElementById("queue-edge-handle");
+        if (edgeHandle) edgeHandle.setAttribute("aria-expanded", "true");
         const drawer = document.getElementById("player-queue-drawer");
         const backdrop = document.getElementById("player-queue-drawer-backdrop");
+        // Construire le contenu AVANT d'engager la transition GPU pour éviter les frames sautées
+        this.renderQueueDrawer();
         if (backdrop) {
             backdrop.style.display = "block";
-            requestAnimationFrame(() => backdrop.classList.add("active"));
         }
         if (drawer) {
             drawer.style.display = "flex";
-            requestAnimationFrame(() => drawer.classList.add("open"));
+            // Commit synchrone de la position fermée (translate3d(100%, 0, 0)) avant de lancer la transition GPU
+            void drawer.offsetWidth;
         }
-        this.renderQueueDrawer();
+        this._queueOpenRafId = requestAnimationFrame(() => {
+            this._queueOpenRafId = null;
+            if (!this.isQueueDrawerOpen) return;
+            if (backdrop) backdrop.classList.add("active");
+            if (drawer) drawer.classList.add("open");
+        });
     },
 
     closeQueueDrawer() {
+        if (this._queueOpenRafId) {
+            cancelAnimationFrame(this._queueOpenRafId);
+            this._queueOpenRafId = null;
+        }
+        if (this._queueCloseHideTimer) {
+            clearTimeout(this._queueCloseHideTimer);
+            this._queueCloseHideTimer = null;
+        }
         this.isQueueDrawerOpen = false;
+        this.queueDrawerOpenedByEdge = false;
+        if (window.FullscreenEdgeDrawers && typeof window.FullscreenEdgeDrawers.onDrawerClosed === "function") {
+            window.FullscreenEdgeDrawers.onDrawerClosed("right");
+        }
+        document.body.classList.remove("queue-drawer-open");
+        const edgeHandle = document.getElementById("queue-edge-handle");
+        if (edgeHandle) edgeHandle.setAttribute("aria-expanded", "false");
         const drawer = document.getElementById("player-queue-drawer");
         const backdrop = document.getElementById("player-queue-drawer-backdrop");
-        if (backdrop) {
-            backdrop.classList.remove("active");
-            setTimeout(() => { if (!this.isQueueDrawerOpen) backdrop.style.display = "none"; }, 250);
-        }
-        if (drawer) {
-            drawer.classList.remove("open");
-            setTimeout(() => { if (!this.isQueueDrawerOpen) drawer.style.display = "none"; }, 300);
-        }
+        if (backdrop) backdrop.classList.remove("active");
+        if (drawer) drawer.classList.remove("open");
+        this._queueCloseHideTimer = setTimeout(() => {
+            this._queueCloseHideTimer = null;
+            if (this.isQueueDrawerOpen) return;
+            if (backdrop) backdrop.style.display = "none";
+            if (drawer) drawer.style.display = "none";
+        }, 360);
     },
 
     toggleQueueDrawer() {
         if (this.isQueueDrawerOpen) {
             this.closeQueueDrawer();
         } else {
-            this.openQueueDrawer();
+            this.openQueueDrawer({ openedByEdge: false });
         }
     },
 

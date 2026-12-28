@@ -973,7 +973,7 @@
                     document.getElementById("remote-qr-overlay-instance-id")
                 );
 
-                // Rendu PC des 8 permissions granulaires (dont online=true et download=false par défaut) + TTL sur un invité simulé
+                // Rendu PC des 9 permissions granulaires (dont direct_play, online=true et download=false) + TTL sur un invité simulé
                 let pcGuestPermsRenderOk = false;
                 if (typeof window.renderRemoteJukeboxUI === "function") {
                     window.renderRemoteJukeboxUI({
@@ -984,15 +984,17 @@
                             nickname: "Clara",
                             queued_count: 1,
                             remaining_sec: 41000,
-                            permissions: { volume: true, playback: false, skip_seek: true, radios: false, ambient: true, queue: true, download: false, online: true }
+                            permissions: { volume: true, playback: false, skip_seek: true, direct_play: true, radios: false, ambient: true, queue: true, download: false, online: true }
                         }]
                     });
                     const chips = document.querySelectorAll('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"]');
+                    const dpChip = document.querySelector('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"][data-perm-key="direct_play"]');
                     const dlChip = document.querySelector('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"][data-perm-key="download"]');
                     const onlineChip = document.querySelector('#remote-guests-list .remote-perm-chip[data-session-id="sess_test_13"][data-perm-key="online"]');
                     const ttlEl = document.querySelector("#remote-guests-list .remote-guest-ttl");
                     pcGuestPermsRenderOk = Boolean(
-                        chips.length === 8 &&
+                        chips.length === 9 &&
+                        dpChip && dpChip.getAttribute("data-perm-val") === "1" &&
                         dlChip && dlChip.getAttribute("data-perm-val") === "0" &&
                         onlineChip && onlineChip.getAttribute("data-perm-val") === "1" &&
                         ttlEl && ttlEl.textContent.includes("11h")
@@ -1017,10 +1019,14 @@
                     remoteHtmlText.includes("admin_request_created") &&
                     remoteHtmlText.includes("admin_request_resolved") &&
                     remoteHtmlText.includes("visibilitychange") &&
-                    remoteHtmlText.includes('id="btn-lib-download-mode"') &&
+                    !remoteHtmlText.includes('id="btn-lib-download-mode"') &&
+                    remoteHtmlText.includes('id="lib-crumb-play-album"') &&
+                    remoteHtmlText.includes('id="lib-crumb-queue-album"') &&
+                    remoteHtmlText.includes('id="lib-crumb-dl-album"') &&
                     remoteHtmlText.includes('id="btn-dl-fmt-original"') &&
                     remoteHtmlText.includes('id="btn-dl-fmt-mp3"') &&
                     remoteHtmlText.includes('id="lib-dl-ios-hint"') &&
+                    remoteHtmlText.includes('playback_error') &&
                     remoteHtmlText.includes('id="dl-progress-card"') &&
                     remoteHtmlText.includes('id="dl-save-link"') &&
                     remoteHtmlText.includes("/api/library/download/prepare") &&
@@ -1029,7 +1035,7 @@
                 );
 
                 assert(
-                    "Télécommande LAN — Live « En cours » réel, géométrie file PC, Multi-PC, micro-barre, permissions (8 clés) & Mode Téléchargement iOS",
+                    "Télécommande LAN — Live « En cours » réel, géométrie file PC, Multi-PC, micro-barre, permissions (9 clés) & Mode Téléchargement iOS",
                     realNowPlayingLiveOk && queueCardLayoutOk && pcMultiPcDomOk && pcGuestPermsRenderOk && mobileFullscreenPermsOk,
                     JSON.stringify({ realNowPlayingLiveOk, npDiag, queueCardLayoutOk, pcMultiPcDomOk, pcGuestPermsRenderOk, mobileFullscreenPermsOk })
                 );
@@ -1610,4 +1616,487 @@
                 shutdownUiOk,
                 JSON.stringify({ shutdownUiOk, noEmoji4 })
             );
+        }
+
+        // 4.3.19 Finition v8.1.0 — Refonte #remote-drawer (jumeau #queue-drawer, carte pilote, accordéons QR/sections/invités, toggles & pied fixe)
+        {
+            const rb = window.RemoteBridge;
+            const trigger = document.getElementById("remote-edge-trigger");
+            const handle = document.getElementById("remote-edge-handle");
+            const dotEl = document.getElementById("remote-edge-dot");
+            const countEl = document.getElementById("remote-edge-count");
+            const drawer = document.getElementById("remote-drawer");
+            const prevEnabled = rb ? rb.enabled : false;
+            const prevClients = rb ? rb.connectedClients : 0;
+            const origFetch4319 = window.fetch;
+            let mockServerRunning = false;
+            let lastSavedMaxQueue = 3;
+            let toggleCalls = [];
+
+            const buildMockStatus = () => ({
+                enabled: mockServerRunning,
+                running: mockServerRunning,
+                pin: "654321",
+                port: 8766,
+                url: "http://192.168.1.42:8766/",
+                qr_svg: '<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#000"/></svg>',
+                connected_clients: mockServerRunning ? (rb ? rb.connectedClients : 0) : 0,
+                remote_guest_jukebox_only: false,
+                remote_guest_max_queue: lastSavedMaxQueue,
+                remote_activity_notifications: true,
+                guests: mockServerRunning ? [{
+                    session_id: "sess_drawer_1",
+                    nickname: "Lucas",
+                    queued_count: 0,
+                    remaining_sec: 3600,
+                    permissions: { volume: true, playback: true, skip_seek: true, direct_play: false, radios: false, ambient: true, queue: true, download: false, online: true }
+                }] : [],
+                pending_requests: []
+            });
+
+            window.fetch = async (url, opts) => {
+                const s = String(url || "");
+                if (s.includes("/api/remote/toggle")) {
+                    const body = opts && opts.body ? JSON.parse(opts.body) : {};
+                    mockServerRunning = Boolean(body.enabled);
+                    toggleCalls.push(mockServerRunning);
+                    return new Response(JSON.stringify(buildMockStatus()), { status: 200, headers: { "Content-Type": "application/json" } });
+                }
+                if (s.includes("/api/remote/jukebox-settings")) {
+                    const body = opts && opts.body ? JSON.parse(opts.body) : {};
+                    if (body.guest_max_queue != null) lastSavedMaxQueue = Number(body.guest_max_queue);
+                    return new Response(JSON.stringify(buildMockStatus()), { status: 200, headers: { "Content-Type": "application/json" } });
+                }
+                if (s.includes("/api/remote/status")) {
+                    return new Response(JSON.stringify(buildMockStatus()), { status: 200, headers: { "Content-Type": "application/json" } });
+                }
+                if (s.includes("/api/remote/activity-log")) {
+                    return new Response(JSON.stringify({ ok: true, entries: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+                }
+                if (s.includes("/api/remote/firewall/status")) {
+                    return new Response(JSON.stringify({ profile: "Private", rule_exists: true }), { status: 200, headers: { "Content-Type": "application/json" } });
+                }
+                return origFetch4319.call(window, url, opts);
+            };
+
+            const savedActiveModals = Array.from(document.querySelectorAll(".modal-backdrop.active, #close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active, #remote-qr-overlay.active"));
+            const savedBodyClasses = [
+                "remote-drawer-open",
+                "queue-drawer-open",
+                "settings-modal-open",
+                "workshop-drawer-open",
+                "video-playback-active"
+            ].filter((c) => document.body.classList.contains(c));
+
+            const prevTriggerTransition = trigger ? trigger.style.transition : "";
+            try {
+                savedActiveModals.forEach((el) => el.classList.remove("active"));
+                savedBodyClasses.forEach((c) => document.body.classList.remove(c));
+                if (trigger) {
+                    trigger.style.transition = "none";
+                    void trigger.offsetHeight;
+                }
+
+                // S'assurer que les 3 sections démarrent ouvertes pour le test
+                ["connected", "settings", "activity"].forEach((secId) => {
+                    const btn = document.querySelector(`.remote-section-toggle[data-drawer-section="${secId}"]`);
+                    if (btn && btn.getAttribute("aria-expanded") === "false") btn.click();
+                });
+
+                // 1) État OFF : poignée TOUJOURS visible et cliquable, témoin gris (.is-off), sans compteur
+                mockServerRunning = false;
+                if (rb) {
+                    rb.setEnabled(false);
+                    rb.setConnectedClients(0);
+                }
+                const visibleWhenOff = Boolean(
+                    trigger && handle && dotEl && countEl &&
+                    !trigger.hasAttribute("hidden") &&
+                    getComputedStyle(trigger).display !== "none" &&
+                    getComputedStyle(trigger).visibility === "visible" &&
+                    handle.disabled === false &&
+                    dotEl.classList.contains("is-off") &&
+                    countEl.hasAttribute("hidden")
+                );
+
+                // Ouverture alors que la Remote est éteinte -> en-tête épuré (sans #btn-remote-drawer-qr), carte pilote ARRÊT, pied fixe
+                if (handle) handle.click();
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                const headerBadge = document.getElementById("remote-drawer-connected-badge");
+                const pilotCard = document.getElementById("remote-drawer-pilot-card");
+                const pilotSwitch = document.getElementById("btn-drawer-pilot-switch");
+                const stoppedBanner = document.getElementById("remote-drawer-stopped-banner");
+                const toggleBtn = document.getElementById("btn-drawer-toggle-remote");
+                const footerEl = drawer ? drawer.querySelector(".remote-drawer-footer") : null;
+                const qrCard = document.getElementById("remote-drawer-qr-card");
+                const qrToggleBtn = document.getElementById("btn-drawer-qr-toggle");
+                const pinBtn = document.getElementById("remote-drawer-pin");
+                const drawerWhenOffOk = Boolean(
+                    drawer && drawer.classList.contains("open") &&
+                    document.getElementById("btn-remote-drawer-qr") === null &&
+                    headerBadge && headerBadge.classList.contains("is-off") && /Arrêtée|Stopped/i.test(headerBadge.textContent || "") &&
+                    pilotCard && !pilotCard.classList.contains("is-active") &&
+                    pilotSwitch && !pilotSwitch.classList.contains("active") && pilotSwitch.getAttribute("aria-pressed") === "false" &&
+                    stoppedBanner && getComputedStyle(stoppedBanner).display !== "none" &&
+                    footerEl && getComputedStyle(footerEl).flexShrink === "0" &&
+                    toggleBtn && toggleBtn.dataset.remoteActive === "0" &&
+                    /Activer|Enable/i.test(toggleBtn.textContent || "") &&
+                    pinBtn && pinBtn.disabled === true
+                );
+
+                // Activation directe depuis le tiroir -> démarre la Remote, auto-ouvre le QR (0 client connecté), affiche PIN copiable
+                if (toggleBtn) toggleBtn.click();
+                await new Promise((r) => setTimeout(r, 40));
+                const activatedFromDrawerOk = Boolean(
+                    toggleCalls.length === 1 && toggleCalls[0] === true &&
+                    rb && rb.enabled === true &&
+                    headerBadge && headerBadge.classList.contains("is-ready") && /Prête|Ready/i.test(headerBadge.textContent || "") &&
+                    pilotCard && pilotCard.classList.contains("is-active") &&
+                    pilotSwitch && pilotSwitch.classList.contains("active") && pilotSwitch.getAttribute("aria-pressed") === "true" &&
+                    stoppedBanner && getComputedStyle(stoppedBanner).display === "none" &&
+                    qrToggleBtn && qrToggleBtn.getAttribute("aria-expanded") === "true" &&
+                    qrCard && qrCard.hidden === false && getComputedStyle(qrCard).display !== "none" &&
+                    toggleBtn && toggleBtn.dataset.remoteActive === "1" &&
+                    /Désactiver|Disable/i.test(toggleBtn.textContent || "") &&
+                    pinBtn && !pinBtn.disabled && pinBtn.textContent === "654321"
+                );
+
+                // Accordéon Code QR : repli puis réouverture au clic avec aria-expanded + triangle SVG
+                if (qrToggleBtn) qrToggleBtn.click();
+                const qrCollapsedOk = Boolean(
+                    qrToggleBtn && qrToggleBtn.getAttribute("aria-expanded") === "false" &&
+                    qrToggleBtn.querySelector("svg.remote-triangle-icon") &&
+                    qrCard && qrCard.hidden === true && getComputedStyle(qrCard).display === "none"
+                );
+                if (qrToggleBtn) qrToggleBtn.click();
+                const qrAccordionOk = Boolean(
+                    qrCollapsedOk &&
+                    qrToggleBtn && qrToggleBtn.getAttribute("aria-expanded") === "true" &&
+                    qrCard && qrCard.hidden === false && getComputedStyle(qrCard).display !== "none"
+                );
+
+                // Clic sur le code PIN -> feedback visuel .is-copied
+                if (pinBtn) pinBtn.click();
+                await new Promise((r) => setTimeout(r, 30));
+                const pinCopyFeedbackOk = Boolean(pinBtn && pinBtn.classList.contains("is-copied"));
+
+                // Fermer avec Échap pour tester les états du témoin sur la poignée
+                window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                const closedByEscOk = Boolean(drawer && !drawer.classList.contains("open") && !document.body.classList.contains("remote-drawer-open"));
+
+                // 2) État PRÊT (ON, 0 client) -> témoin .is-ready ; puis CONNECTÉS (2) -> .is-connected + compteur "2" + pill en-tête ; puis DEMANDE -> .has-pending
+                if (rb) rb.setConnectedClients(0);
+                const readyZeroClientsOk = Boolean(
+                    trigger && handle && dotEl && countEl &&
+                    !trigger.hasAttribute("hidden") &&
+                    handle.disabled === false &&
+                    dotEl.classList.contains("is-ready") &&
+                    countEl.hasAttribute("hidden")
+                );
+
+                if (rb) rb.setConnectedClients(2);
+                const connectedStateOk = Boolean(
+                    dotEl && countEl && headerBadge &&
+                    dotEl.classList.contains("is-connected") &&
+                    !countEl.hasAttribute("hidden") &&
+                    countEl.textContent === "2" &&
+                    headerBadge.classList.contains("is-connected") &&
+                    /2\s+connect/i.test(headerBadge.textContent || "")
+                );
+
+                if (typeof window.upsertRemotePendingRequestUI === "function") {
+                    window.upsertRemotePendingRequestUI({ request_id: "req_test_dot", kind: "play_now", title: "Test Song", guest_name: "Lucas" });
+                }
+                const pendingSectionEl = document.getElementById("remote-drawer-pending-section");
+                const pendingDotOk = Boolean(
+                    dotEl && dotEl.classList.contains("has-pending") &&
+                    pendingSectionEl && getComputedStyle(pendingSectionEl).display !== "none"
+                );
+                if (typeof window.removeRemotePendingRequestUI === "function") {
+                    window.removeRemotePendingRequestUI("req_test_dot");
+                }
+
+                const hRect = handle ? handle.getBoundingClientRect() : null;
+                const appContainer = document.querySelector(".app-container");
+                const appRect = appContainer ? appContainer.getBoundingClientRect() : null;
+                const leftGutterOk = Boolean(
+                    hRect && hRect.width > 0 && hRect.width <= 25 && hRect.left <= 2 &&
+                    (!appRect || hRect.right <= appRect.left + 1)
+                );
+
+                // 3) Blocage sous modale active
+                const tempModal = document.createElement("div");
+                tempModal.className = "modal-backdrop active";
+                tempModal.style.display = "none";
+                document.body.appendChild(tempModal);
+                let modalBlocksOk = false;
+                try {
+                    const peWithModal = trigger ? getComputedStyle(trigger).pointerEvents : "";
+                    if (handle) handle.click();
+                    modalBlocksOk = Boolean(peWithModal === "none" && window.RemoteDrawer && !window.RemoteDrawer.isOpen());
+                } finally {
+                    tempModal.remove();
+                }
+
+                // 4) Accordéons sections, accordéon par carte invité (avec préservation d'état), toggles switches & stepper − / +
+                if (handle) handle.click();
+                await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                await new Promise((r) => setTimeout(r, 35));
+
+                // 4.a) Accordéon par carte invité : replié par défaut -> déplié au clic -> préservé après rafraîchissement
+                let guestAccBtn = document.querySelector('#remote-drawer-guests-list .remote-guest-accordion-toggle[data-session-id="sess_drawer_1"]');
+                let guestAccBody = document.querySelector('#remote-drawer-guests-list .remote-drawer-guest-accordion[data-session-id="sess_drawer_1"] .remote-guest-accordion-body');
+                const guestSummaryEl = document.querySelector('#remote-drawer-guests-list .remote-guest-perms-summary[data-session-id="sess_drawer_1"]');
+                const guestCollapsedByDefaultOk = Boolean(
+                    guestAccBtn && guestAccBody && guestSummaryEl &&
+                    guestAccBtn.querySelector("svg.remote-triangle-icon") &&
+                    guestAccBtn.getAttribute("aria-expanded") === "false" &&
+                    guestAccBody.hidden === true &&
+                    getComputedStyle(guestAccBody).display === "none" &&
+                    /6\/9/.test(guestSummaryEl.textContent || "")
+                );
+
+                if (guestAccBtn) guestAccBtn.click();
+                const permsGrid = document.querySelector("#remote-drawer-guests-list .remote-guest-perms-grid");
+                const chipsInDrawer = Array.from(document.querySelectorAll('#remote-drawer-guests-list .remote-perm-chip[data-session-id="sess_drawer_1"]'));
+                const guestExpandedOnClickOk = Boolean(
+                    guestAccBtn && guestAccBody &&
+                    guestAccBtn.getAttribute("aria-expanded") === "true" &&
+                    guestAccBody.hidden === false &&
+                    permsGrid && getComputedStyle(permsGrid).display === "grid" &&
+                    chipsInDrawer.length === 9 &&
+                    chipsInDrawer.every((c) => c.querySelectorAll("svg").length === 0)
+                );
+
+                // Simuler un rafraîchissement live WebSocket / statut -> la fiche invité ouverte ne doit PAS se refermer
+                window.renderRemoteJukeboxUI(buildMockStatus());
+                guestAccBtn = document.querySelector('#remote-drawer-guests-list .remote-guest-accordion-toggle[data-session-id="sess_drawer_1"]');
+                guestAccBody = document.querySelector('#remote-drawer-guests-list .remote-drawer-guest-accordion[data-session-id="sess_drawer_1"] .remote-guest-accordion-body');
+                const guestPreservedAfterRefreshOk = Boolean(
+                    guestAccBtn && guestAccBody &&
+                    guestAccBtn.getAttribute("aria-expanded") === "true" &&
+                    guestAccBody.hidden === false
+                );
+                const guestAccordionOk = Boolean(guestCollapsedByDefaultOk && guestExpandedOnClickOk && guestPreservedAfterRefreshOk);
+
+                // 4.b) Accordéons des 3 sections plates (connected, settings, activity) + libération flex sur activity replié
+                const actSection = document.getElementById("remote-drawer-section-activity");
+                const sectionChecks = ["connected", "settings", "activity"].every((secId) => {
+                    const secToggle = document.querySelector(`.remote-section-toggle[data-drawer-section="${secId}"]`);
+                    const secBody = document.getElementById(`remote-drawer-body-${secId}`);
+                    if (!secToggle || !secBody || !secToggle.querySelector("svg.remote-triangle-icon")) return false;
+                    if (secToggle.getAttribute("aria-expanded") !== "true" || secBody.hidden !== false) return false;
+                    secToggle.click();
+                    const closedOk = secToggle.getAttribute("aria-expanded") === "false" &&
+                        secBody.hidden === true &&
+                        getComputedStyle(secBody).display === "none" &&
+                        (secId !== "activity" || (actSection && actSection.classList.contains("is-collapsed") && getComputedStyle(actSection).flexGrow === "0"));
+                    secToggle.click();
+                    const reopenedOk = secToggle.getAttribute("aria-expanded") === "true" &&
+                        secBody.hidden === false &&
+                        (secId !== "activity" || (actSection && !actSection.classList.contains("is-collapsed") && getComputedStyle(actSection).flexGrow === "1"));
+                    return closedOk && reopenedOk;
+                });
+
+                // 4.c) Toggle switches CSS & Stepper − / + sans flèches natives
+                const drawerStepperInc = document.querySelector('.remote-stepper-btn[data-stepper-target="drawer-remote-max-queue"][data-stepper-delta="1"]');
+                const drawerStepperDec = document.querySelector('.remote-stepper-btn[data-stepper-target="drawer-remote-max-queue"][data-stepper-delta="-1"]');
+                const settingsSteppers = document.querySelectorAll('.remote-stepper-btn[data-stepper-target="cfg-remote-max-queue"]');
+                const drawerMaxInp = document.getElementById("drawer-remote-max-queue");
+                const cfgMaxInp = document.getElementById("cfg-remote-max-queue");
+                if (drawerMaxInp) drawerMaxInp.value = "3";
+                if (cfgMaxInp) cfgMaxInp.value = "3";
+                if (drawerStepperInc) drawerStepperInc.click();
+                await new Promise((r) => setTimeout(r, 30));
+                const afterIncOk = Boolean(drawerMaxInp && cfgMaxInp && drawerMaxInp.value === "4" && cfgMaxInp.value === "4" && lastSavedMaxQueue === 4);
+                if (drawerStepperDec) drawerStepperDec.click();
+                await new Promise((r) => setTimeout(r, 30));
+                const stepperOk = Boolean(
+                    afterIncOk &&
+                    settingsSteppers.length === 2 &&
+                    drawerMaxInp && cfgMaxInp &&
+                    drawerMaxInp.value === "3" && cfgMaxInp.value === "3" &&
+                    getComputedStyle(drawerMaxInp).appearance === "textfield"
+                );
+
+                const jbToggleLabel = document.getElementById("drawer-remote-jukebox-only")
+                    ? document.getElementById("drawer-remote-jukebox-only").closest("label.toggle-switch")
+                    : null;
+                const notifToggleLabel = document.getElementById("drawer-remote-activity-notifs")
+                    ? document.getElementById("drawer-remote-activity-notifs").closest("label.toggle-switch")
+                    : null;
+                const jbApplyBtn = document.getElementById("btn-drawer-jukebox-apply-all");
+                const discGuestsBtn = document.getElementById("btn-drawer-disconnect-guests");
+                const uiPolishOk = Boolean(
+                    jbToggleLabel && jbToggleLabel.querySelector(".toggle-switch-slider") &&
+                    notifToggleLabel && notifToggleLabel.querySelector(".toggle-switch-slider") &&
+                    jbApplyBtn && Math.abs(jbToggleLabel.getBoundingClientRect().top - jbApplyBtn.getBoundingClientRect().top) < 16 &&
+                    footerEl && discGuestsBtn && footerEl.contains(discGuestsBtn) && getComputedStyle(discGuestsBtn).display !== "none" &&
+                    actSection && getComputedStyle(actSection).flexGrow === "1"
+                );
+
+                window.RemoteDrawer.close();
+
+                // 5) Forçage souris bord gauche en plein écran uniquement + fermeture auto éphémère (#remote-drawer)
+                const fed = window.FullscreenEdgeDrawers;
+                const prevAppFs = Boolean(window.isAppFullscreen);
+                const prevElecFs = fed ? Boolean(fed._electronFs) : false;
+                const origHoldMs = fed ? fed.EDGE_HOLD_MS : 150;
+                const origGraceMs = fed ? fed.EXIT_GRACE_MS : 250;
+                const hadStartupGuideBefore = Boolean(document.querySelector("#startup-guide-modal-backdrop.active"));
+                let edgeFullscreenRemoteOk = false;
+                let edgeDiag = {};
+                try {
+                    if (fed) {
+                        fed.EDGE_HOLD_MS = 18;
+                        fed.EXIT_GRACE_MS = 24;
+                    }
+                    const fireMove = (cx, cy, buttons = 0) => {
+                        window.dispatchEvent(new MouseEvent("mousemove", {
+                            bubbles: true,
+                            cancelable: true,
+                            clientX: Math.round(cx),
+                            clientY: Math.round(cy),
+                            buttons
+                        }));
+                    };
+                    const w = window.innerWidth;
+                    const h = window.innerHeight;
+                    const midY = Math.round(h * 0.5);
+
+                    // 5.a) Hors plein écran : bord gauche inactif
+                    if (fed) {
+                        fed._electronFs = false;
+                        window.isAppFullscreen = false;
+                        fed.syncFullscreen(false);
+                    }
+                    fireMove(1, midY, 0);
+                    await new Promise((r) => setTimeout(r, 32));
+                    const offOutsideFsOk = !window.RemoteDrawer.isOpen();
+                    fireMove(Math.round(w * 0.5), midY, 0);
+
+                    // 5.b) En plein écran : maintien bord gauche ouvre #remote-drawer en mode éphémère (openedByEdge === true)
+                    window.isAppFullscreen = true;
+                    if (fed) fed.syncFullscreen(true);
+                    fireMove(1, midY, 0);
+                    await new Promise((r) => setTimeout(r, 32));
+                    const openedLeftEdgeOk = Boolean(
+                        window.RemoteDrawer.isOpen() === true &&
+                        window.RemoteDrawer.openedByEdge === true
+                    );
+
+                    // 5.c) Clic sur un accordéon à l'intérieur du tiroir -> reste éphémère (jamais épinglé)
+                    const settingsSecBtn = document.querySelector('.remote-section-toggle[data-drawer-section="settings"]');
+                    if (settingsSecBtn) {
+                        settingsSecBtn.click();
+                        settingsSecBtn.click();
+                    }
+                    const notPinnedAfterInnerClickOk = window.RemoteDrawer.openedByEdge === true;
+
+                    // Bord extérieur gauche (clientX <= 0) -> ne ferme pas
+                    fireMove(0, midY, 0);
+                    await new Promise((r) => setTimeout(r, 38));
+                    const outerEdgeSafeOk = window.RemoteDrawer.isOpen() === true;
+
+                    // Sortie au-delà de +60px suivie d'un retour rapide avant la fin de la grâce -> fermeture annulée
+                    const rWidth = Math.max(drawer ? drawer.offsetWidth : 440, 300);
+                    const farRightX = Math.min(w - 8, rWidth + 110);
+                    fireMove(farRightX, midY, 0);
+                    await new Promise((r) => setTimeout(r, 8));
+                    fireMove(120, midY, 0);
+                    await new Promise((r) => setTimeout(r, 32));
+                    const graceReturnCancelledOk = window.RemoteDrawer.isOpen() === true;
+
+                    // Sortie franche au-delà de +60px -> fermeture auto
+                    fireMove(farRightX, midY, 0);
+                    await new Promise((r) => setTimeout(r, 42));
+                    const autoClosedLeftOk = Boolean(
+                        window.RemoteDrawer.isOpen() === false &&
+                        window.RemoteDrawer.openedByEdge === false
+                    );
+
+                    // 5.d) Ouverture manuelle au clic sur #remote-edge-handle -> ne se referme jamais seule + sortie plein écran coupe le timer de bord
+                    if (handle) handle.click();
+                    const manualNotEdgeOk = Boolean(
+                        window.RemoteDrawer.isOpen() === true &&
+                        window.RemoteDrawer.openedByEdge === false
+                    );
+                    fireMove(farRightX, midY, 0);
+                    await new Promise((r) => setTimeout(r, 42));
+                    const manualKeptOpenOk = Boolean(manualNotEdgeOk && window.RemoteDrawer.isOpen() === true);
+                    window.RemoteDrawer.close();
+
+                    // Début de poussée au bord gauche puis sortie immédiate du plein écran -> timer coupé
+                    fireMove(1, midY, 0);
+                    await new Promise((r) => setTimeout(r, 7));
+                    if (fed) {
+                        fed._electronFs = false;
+                        window.isAppFullscreen = false;
+                        fed.syncFullscreen(false);
+                    }
+                    await new Promise((r) => setTimeout(r, 28));
+                    const exitFsCancelsTimerOk = window.RemoteDrawer.isOpen() === false;
+
+                    edgeDiag = {
+                        offOutsideFsOk, openedLeftEdgeOk, notPinnedAfterInnerClickOk,
+                        outerEdgeSafeOk, graceReturnCancelledOk, autoClosedLeftOk,
+                        manualKeptOpenOk, exitFsCancelsTimerOk
+                    };
+                    edgeFullscreenRemoteOk = Boolean(
+                        offOutsideFsOk && openedLeftEdgeOk && notPinnedAfterInnerClickOk &&
+                        outerEdgeSafeOk && graceReturnCancelledOk && autoClosedLeftOk &&
+                        manualKeptOpenOk && exitFsCancelsTimerOk
+                    );
+                } finally {
+                    if (fed) {
+                        fed.EDGE_HOLD_MS = origHoldMs;
+                        fed.EXIT_GRACE_MS = origGraceMs;
+                        fed._electronFs = prevElecFs;
+                        window.isAppFullscreen = prevAppFs;
+                        fed.syncFullscreen(prevAppFs);
+                    } else {
+                        window.isAppFullscreen = prevAppFs;
+                    }
+                    if (!hadStartupGuideBefore && document.querySelector("#startup-guide-modal-backdrop.active")) {
+                        if (typeof window.closeStartupGuideModal === "function") {
+                            window.closeStartupGuideModal();
+                        } else {
+                            document.getElementById("startup-guide-modal-backdrop").classList.remove("active");
+                        }
+                    }
+                }
+
+                assert(
+                    "Télécommande LAN v8.1.0 — Tiroir #remote-drawer harmonisé (#queue-drawer), carte pilote, accordéons, toggles, pied fixe & forçage bord plein écran",
+                    visibleWhenOff && drawerWhenOffOk && activatedFromDrawerOk && qrAccordionOk && pinCopyFeedbackOk && closedByEscOk &&
+                        readyZeroClientsOk && connectedStateOk && pendingDotOk && leftGutterOk && modalBlocksOk &&
+                        guestAccordionOk && sectionChecks && stepperOk && uiPolishOk && edgeFullscreenRemoteOk,
+                    JSON.stringify({
+                        visibleWhenOff, drawerWhenOffOk, activatedFromDrawerOk, qrAccordionOk, pinCopyFeedbackOk, closedByEscOk,
+                        readyZeroClientsOk, connectedStateOk, pendingDotOk, leftGutterOk, modalBlocksOk,
+                        guestAccordionOk, guestCollapsedByDefaultOk, guestExpandedOnClickOk, guestPreservedAfterRefreshOk,
+                        sectionChecks, stepperOk, uiPolishOk, edgeFullscreenRemoteOk, edgeDiag
+                    })
+                );
+            } finally {
+                try { localStorage.removeItem("soundstash_remote_drawer_sections_v1"); } catch (_) {}
+                if (trigger) trigger.style.transition = prevTriggerTransition;
+                savedActiveModals.forEach((el) => el.classList.add("active"));
+                savedBodyClasses.forEach((c) => document.body.classList.add(c));
+                window.fetch = origFetch4319;
+                if (typeof window.renderRemotePendingRequestsUI === "function") {
+                    window.renderRemotePendingRequestsUI([]);
+                }
+                if (typeof window.renderRemoteJukeboxUI === "function") {
+                    window.renderRemoteJukeboxUI({ remote_guest_jukebox_only: false, remote_guest_max_queue: 3, guests: [] });
+                }
+                if (window.RemoteDrawer && typeof window.RemoteDrawer.close === "function" && window.RemoteDrawer.isOpen()) {
+                    window.RemoteDrawer.close();
+                }
+                if (rb) {
+                    rb.setEnabled(prevEnabled);
+                    rb.setConnectedClients(prevClients);
+                }
+            }
         }

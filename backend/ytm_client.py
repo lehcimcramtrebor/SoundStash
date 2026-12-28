@@ -119,6 +119,21 @@ async def close_ytm_http_client(close_all_loops: bool = True) -> None:
 
 from backend.tagger import clean_artist_name
 
+_STRICT_YOUTUBE_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_NON_VIDEO_ID_PREFIXES = ("UC", "PL", "VL", "OLAK", "MPREb_", "FE", "MPSP")
+
+
+def _is_valid_strict_video_id(val: Any) -> bool:
+    if not isinstance(val, str):
+        return False
+    clean = val.strip()
+    if not _STRICT_YOUTUBE_VIDEO_ID_RE.fullmatch(clean):
+        return False
+    if clean.startswith(_NON_VIDEO_ID_PREFIXES):
+        return False
+    return True
+
+
 def extract_ytm_browse_id(url_or_id: Optional[str]) -> Optional[str]:
     """
     Extrait l'identifiant browseId YouTube Music (ex: VLPL..., MPREb_..., OLAK5uy_...)
@@ -246,9 +261,17 @@ def _parse_innertube_item(renderer: dict, default_artist: Optional[str] = None) 
                     .get("pageType", "")
     )
 
-    # Détection et parsing des profils d'artistes
-    is_artist = (browse_page_type in ["MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL"] and not video_id and not playlist_id)
-    if not is_artist and any(col1_text.lower().startswith(k) for k in ["artiste", "profil"]) and not video_id and not playlist_id:
+    if browse_page_type in ("MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE", "MUSIC_PAGE_TYPE_AUDIOBOOK"):
+        return None
+    if browse_id and str(browse_id).startswith(("FE", "MPSP")) and not video_id and not playlist_id:
+        return None
+
+    # Détection et parsing des profils d'artistes / chaînes YouTube
+    is_artist = (
+        browse_page_type in ["MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL"]
+        or (bool(browse_id) and str(browse_id).startswith("UC"))
+    ) and not video_id and not playlist_id
+    if not is_artist and any(col1_text.lower().startswith(k) for k in ["artiste", "artist", "profil", "profile", "chaîne", "channel"]) and not video_id and not playlist_id:
         is_artist = True
 
     if is_artist:
@@ -463,8 +486,14 @@ def _parse_innertube_item(renderer: dict, default_artist: Optional[str] = None) 
     if is_concert:
         detected_type = "video"
 
+    final_type = detected_type or "track"
+    clean_vid = str(video_id).strip() if _is_valid_strict_video_id(video_id) else None
+    if final_type in ("track", "video") and not clean_vid:
+        return None
+
     item_dict = {
-        "id": video_id or playlist_id or browse_id,
+        "id": clean_vid or playlist_id or browse_id,
+        "video_id": clean_vid,
         "title": title,
         "artist": artist_name,
         "artist_browse_id": artist_browse_id,
@@ -474,8 +503,8 @@ def _parse_innertube_item(renderer: dict, default_artist: Optional[str] = None) 
         "duration": duration_str,
         "url": url,
         "thumbnail": thumb_url,
-        "type": detected_type or "track",
-        "subtype": release_subtype or ("album" if (detected_type == "album") else None),
+        "type": final_type,
+        "subtype": release_subtype or ("album" if (final_type == "album") else None),
         "subtype_explicit": subtype_explicit,
         "is_concert": is_concert,
         "browse_id": browse_id or None,
@@ -519,6 +548,11 @@ def _parse_music_card_shelf(mcs: dict) -> tuple[Optional[dict], Optional[str]]:
                     .get("pageType", "")
     )
 
+    if browse_page_type in ("MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE", "MUSIC_PAGE_TYPE_AUDIOBOOK"):
+        return None, None
+    if browse_id and str(browse_id).startswith(("FE", "MPSP")) and not video_id and not playlist_id:
+        return None, None
+
     sub_runs = mcs.get("subtitle", {}).get("runs", [])
     sub_text = "".join(r.get("text", "") for r in sub_runs).strip()
 
@@ -529,8 +563,11 @@ def _parse_music_card_shelf(mcs: dict) -> tuple[Optional[dict], Optional[str]]:
     )
     thumb_url = _upgrade_ytm_thumbnail(thumbs[-1].get("url", "") if thumbs else "")
 
-    is_artist = (browse_page_type in ["MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL"] and not video_id and not playlist_id)
-    if not is_artist and any(sub_text.lower().startswith(k) for k in ["artiste", "profil"]) and not video_id and not playlist_id:
+    is_artist = (
+        browse_page_type in ["MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL"]
+        or (bool(browse_id) and str(browse_id).startswith("UC"))
+    ) and not video_id and not playlist_id
+    if not is_artist and any(sub_text.lower().startswith(k) for k in ["artiste", "artist", "profil", "profile", "chaîne", "channel"]) and not video_id and not playlist_id:
         is_artist = True
 
     if is_artist:
@@ -704,19 +741,25 @@ def _parse_music_card_shelf(mcs: dict) -> tuple[Optional[dict], Optional[str]]:
     if is_concert:
         detected_type = "video"
 
+    final_type = detected_type or "track"
+    clean_vid = str(video_id).strip() if _is_valid_strict_video_id(video_id) else None
+    if final_type in ("track", "video") and not clean_vid:
+        return None, (artist_clean if artist_clean != "Artiste inconnu" else None)
+
     card_item = {
-        "id": (browse_id if detected_type == "album" and browse_id else None) or video_id or playlist_id or browse_id,
+        "id": (browse_id if final_type == "album" and browse_id else None) or clean_vid or playlist_id or browse_id,
+        "video_id": clean_vid,
         "title": title,
         "artist": artist_clean,
         "artist_browse_id": artist_browse_id,
-        "album": album_name or (title if detected_type == "album" else None),
+        "album": album_name or (title if final_type == "album" else None),
         "year": year_str,
         "track_count": track_count_str,
         "duration": duration_str,
         "url": url,
         "thumbnail": thumb_url,
-        "type": detected_type or "track",
-        "subtype": release_subtype or ("album" if (detected_type == "album") else None),
+        "type": final_type,
+        "subtype": release_subtype or ("album" if (final_type == "album") else None),
         "subtype_explicit": subtype_explicit,
         "is_concert": is_concert,
         "browse_id": browse_id or None,

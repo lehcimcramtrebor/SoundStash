@@ -561,14 +561,14 @@ Object.assign(window.AudioPlayer, {
                 if (action === "play-album") {
                     e.stopPropagation();
                     if (!this.savedScrollPositions) this.savedScrollPositions = {};
-                    this.savedScrollPositions[this.currentView || "albums"] = window.scrollY || document.documentElement.scrollTop || 0;
+                    this.savedScrollPositions[this.currentView || "albums"] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
                     this.loadAlbum(p, { autoPlay: true, isCollection: this.librarySource === "library", switchView: false });
                     return;
                 }
                 if (action === "shuffle-album") {
                     e.stopPropagation();
                     if (!this.savedScrollPositions) this.savedScrollPositions = {};
-                    this.savedScrollPositions[this.currentView || "albums"] = window.scrollY || document.documentElement.scrollTop || 0;
+                    this.savedScrollPositions[this.currentView || "albums"] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
                     this.loadAlbum(p, { autoPlay: true, shuffle: true, isCollection: this.librarySource === "library", switchView: false });
                     return;
                 }
@@ -616,7 +616,7 @@ Object.assign(window.AudioPlayer, {
                 // Clic sur la carte (hors boutons d'action) → ouvrir le détail
                 if (!e.target.closest(".btn-card-quick-action") && !e.target.closest(".btn-card-edit-action") && !e.target.closest(".player-card-play-btn")) {
                     if (!this.savedScrollPositions) this.savedScrollPositions = {};
-                    this.savedScrollPositions[this.currentView || "albums"] = window.scrollY || document.documentElement.scrollTop || 0;
+                    this.savedScrollPositions[this.currentView || "albums"] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
                     this.openAlbumDetail(p);
                 }
             });
@@ -649,13 +649,13 @@ Object.assign(window.AudioPlayer, {
 
         const isSameAlbumAlreadyOpen = Boolean(this.isAlbumDetailOpen && this.detailAlbumPath === albumPath);
         const currentDetailScrollY = (isSameAlbumAlreadyOpen || preserveScroll)
-            ? (window.scrollY || document.documentElement.scrollTop || 0)
+            ? ((typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0))
             : 0;
 
         // Mémoriser la position exacte de la grille UNIQUEMENT si le détail n'était pas déjà ouvert !
         if (!this.isAlbumDetailOpen) {
             if (!this.savedScrollPositions) this.savedScrollPositions = {};
-            this.savedScrollPositions["albums"] = window.scrollY || document.documentElement.scrollTop || 0;
+            this.savedScrollPositions["albums"] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
         }
 
         this.isAlbumDetailOpen = true;

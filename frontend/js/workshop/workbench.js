@@ -24,7 +24,7 @@ function openWorkshopDrawer(targetTab = null) {
         return;
     }
 
-    savedPlayerScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    savedPlayerScrollY = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
     isWorkshopDrawerOpen = true;
     document.body.classList.add("workshop-drawer-open");
 
@@ -61,7 +61,8 @@ function closeWorkshopDrawer() {
 
     isWorkshopDrawerOpen = false;
     document.body.classList.remove("workshop-drawer-open");
-    window.scrollTo(0, savedPlayerScrollY);
+    if (typeof window.setAppScrollY === "function") window.setAppScrollY(savedPlayerScrollY, "instant");
+    else window.scrollTo(0, savedPlayerScrollY);
     if (typeof updateHeaderNowPlayingButton === "function") updateHeaderNowPlayingButton();
 
     const drawer = document.getElementById("workshop-drawer");

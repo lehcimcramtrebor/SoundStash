@@ -86,6 +86,22 @@ const PartyLock = {
     },
 
     updateUI() {
+        const lockedNow = Boolean(window.isPartyLockActive);
+        const drawerPartyBtn = document.getElementById("btn-drawer-party-lock");
+        const drawerPartyBadge = document.getElementById("drawer-party-lock-badge");
+        if (drawerPartyBtn) {
+            drawerPartyBtn.classList.toggle("is-locked", lockedNow);
+            drawerPartyBtn.setAttribute("aria-pressed", lockedNow ? "true" : "false");
+        }
+        if (drawerPartyBadge) {
+            const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+            const onTxt = tk ? tk("remote.drawer.partyLockOn") : "";
+            const offTxt = tk ? tk("remote.drawer.partyLockOff") : "";
+            drawerPartyBadge.textContent = lockedNow
+                ? (onTxt && onTxt !== "remote.drawer.partyLockOn" ? onTxt : "Verrouillé")
+                : (offTxt && offTxt !== "remote.drawer.partyLockOff" ? offTxt : "Déverrouillé");
+        }
+
         const btn = document.getElementById("btn-party-lock");
         if (!btn) return;
 

@@ -386,7 +386,7 @@
 }
 
 .preview-modal-body::-webkit-scrollbar {
-    width: 6px;
+    width: 4px;
 }
 
 .preview-modal-body::-webkit-scrollbar-track {
@@ -395,7 +395,7 @@
 
 .preview-modal-body::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
-    border-radius: 3px;
+    border-radius: 999px;
     border: none;
 }
 
@@ -3667,21 +3667,29 @@ body.party-lock-active #playlist-hero-cover {
 }
 
 .remote-guest-perms-grid {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
 }
 
 .remote-perm-chip {
     appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    min-height: 27px;
     border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.3));
     background: transparent;
     color: var(--text-secondary, #94a3b8);
-    font-size: 0.73rem;
+    font-size: 0.72rem;
     font-weight: 600;
-    padding: 3px 9px;
-    border-radius: 999px;
+    padding: 3px 6px;
+    border-radius: 8px;
     cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 

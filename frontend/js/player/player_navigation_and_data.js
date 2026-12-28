@@ -5,18 +5,22 @@
 
 Object.assign(window.AudioPlayer, {
     resetPlayerScroll() {
-        try {
-            window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-        } catch (_) {
-            try { window.scrollTo(0, 0); } catch (_) {}
-        }
-        if (document.documentElement) {
-            document.documentElement.scrollTop = 0;
-            document.documentElement.scrollLeft = 0;
-        }
-        if (document.body) {
-            document.body.scrollTop = 0;
-            document.body.scrollLeft = 0;
+        if (typeof window.setAppScrollY === "function") {
+            window.setAppScrollY(0, "instant");
+        } else {
+            try {
+                window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+            } catch (_) {
+                try { window.scrollTo(0, 0); } catch (_) {}
+            }
+            if (document.documentElement) {
+                document.documentElement.scrollTop = 0;
+                document.documentElement.scrollLeft = 0;
+            }
+            if (document.body) {
+                document.body.scrollTop = 0;
+                document.body.scrollLeft = 0;
+            }
         }
 
         const ids = [
@@ -130,10 +134,13 @@ Object.assign(window.AudioPlayer, {
         // Si le contenu dépasse la hauteur visible, le scroll maximal permet d'atteindre
         // le fond physique complet du document afin que tous les éléments (dernières pistes, jaquettes)
         // soient 100% dégagés et visibles au-dessus du centre de commande du bas
-        const docScrollHeight = Math.max(
-            document.documentElement ? document.documentElement.scrollHeight : 0,
-            document.body ? document.body.scrollHeight : 0
-        );
+        const scrollRoot = document.getElementById("app-scroll-root");
+        const docScrollHeight = scrollRoot
+            ? scrollRoot.scrollHeight
+            : Math.max(
+                document.documentElement ? document.documentElement.scrollHeight : 0,
+                document.body ? document.body.scrollHeight : 0
+            );
         const docMaxScroll = Math.max(0, docScrollHeight - viewportHeight);
 
         return docMaxScroll;
@@ -152,11 +159,15 @@ Object.assign(window.AudioPlayer, {
 
         // Si la position de défilement actuelle dépasse la limite autorisée pour la vue, recaler immédiatement
         const maxAllowed = this.getMaxAllowedScroll();
-        const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+        const currentY = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
         if (currentY > maxAllowed) {
-            try {
-                window.scrollTo({ top: maxAllowed, left: 0, behavior: "instant" });
-            } catch (_) {}
+            if (typeof window.setAppScrollY === "function") {
+                window.setAppScrollY(maxAllowed, "instant");
+            } else {
+                try {
+                    window.scrollTo({ top: maxAllowed, left: 0, behavior: "instant" });
+                } catch (_) {}
+            }
             const cv = this.currentView;
             if (cv && cv !== "now-playing") {
                 if (!this.savedScrollPositions) this.savedScrollPositions = {};
@@ -182,13 +193,17 @@ Object.assign(window.AudioPlayer, {
         const doScroll = () => {
             const currentMax = this.getMaxAllowedScroll();
             const effectiveY = Math.min(requestedY, currentMax);
-            try {
-                window.scrollTo({ top: effectiveY, left: 0, behavior: "instant" });
-            } catch (_) {
-                try { window.scrollTo(0, effectiveY); } catch (_) {}
+            if (typeof window.setAppScrollY === "function") {
+                window.setAppScrollY(effectiveY, "instant");
+            } else {
+                try {
+                    window.scrollTo({ top: effectiveY, left: 0, behavior: "instant" });
+                } catch (_) {
+                    try { window.scrollTo(0, effectiveY); } catch (_) {}
+                }
+                if (document.documentElement) document.documentElement.scrollTop = effectiveY;
+                if (document.body) document.body.scrollTop = effectiveY;
             }
-            if (document.documentElement) document.documentElement.scrollTop = effectiveY;
-            if (document.body) document.body.scrollTop = effectiveY;
         };
 
         doScroll();
@@ -227,7 +242,7 @@ Object.assign(window.AudioPlayer, {
         }
 
         const prevV = this.currentView;
-        const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+        const currentY = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
 
         // Mémoriser la position de défilement de la vue qu'on quitte si ce n'est pas "now-playing"
         if (prevV && prevV !== "now-playing") {
@@ -480,7 +495,7 @@ Object.assign(window.AudioPlayer, {
                 return;
             }
 
-            const currentScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+            const currentScrollY = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
             const maxAllowed = typeof this.getMaxAllowedScroll === "function" ? this.getMaxAllowedScroll() : 0;
 
             // Si tout le contenu tient déjà à l'écran sans ascenseur et qu'on est au sommet : ne jamais scroller
@@ -539,13 +554,17 @@ Object.assign(window.AudioPlayer, {
             }
 
             // Saut immédiat et instantané (0ms) : élimine tout artefact graphique et dérive relative
-            try {
-                window.scrollTo({ top: targetScrollY, left: 0, behavior: "instant" });
-            } catch (_) {
-                try { window.scrollTo(0, targetScrollY); } catch (_) {}
+            if (typeof window.setAppScrollY === "function") {
+                window.setAppScrollY(targetScrollY, "instant");
+            } else {
+                try {
+                    window.scrollTo({ top: targetScrollY, left: 0, behavior: "instant" });
+                } catch (_) {
+                    try { window.scrollTo(0, targetScrollY); } catch (_) {}
+                }
+                if (document.documentElement) document.documentElement.scrollTop = targetScrollY;
+                if (document.body) document.body.scrollTop = targetScrollY;
             }
-            if (document.documentElement) document.documentElement.scrollTop = targetScrollY;
-            if (document.body) document.body.scrollTop = targetScrollY;
         });
     },
 
@@ -1140,7 +1159,7 @@ Object.assign(window.AudioPlayer, {
                 } else if (this.currentView === "albums" && this.isAlbumDetailOpen) {
                     // Si le détail d'un album est ouvert, ne pas écraser la grille sous-jacente
                 } else {
-                    const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+                    const currentY = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
                     this.renderCurrentView();
                     this.restoreScrollPosition(currentY);
                 }

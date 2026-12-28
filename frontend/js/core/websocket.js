@@ -411,6 +411,26 @@ function handleWsEvent(data) {
         if (window.RemoteBridge && typeof window.RemoteBridge.setConnectedClients === "function") {
             window.RemoteBridge.setConnectedClients(data.connected_clients);
         }
+        if (((window.RemoteDrawer && typeof window.RemoteDrawer.isOpen === "function" && window.RemoteDrawer.isOpen())
+                || Number(data.connected_clients || 0) > 0)
+            && typeof window.refreshRemoteLanStatus === "function") {
+            window.refreshRemoteLanStatus();
+        }
+        return;
+    }
+    if (data.type === "remote_status_changed") {
+        const st = data.data || data;
+        if (window.RemoteBridge) {
+            if (typeof window.RemoteBridge.setEnabled === "function") {
+                window.RemoteBridge.setEnabled(Boolean(st.enabled && st.running));
+            }
+            if (typeof window.RemoteBridge.setConnectedClients === "function") {
+                window.RemoteBridge.setConnectedClients(st.connected_clients || 0);
+            }
+        }
+        if (typeof window.refreshRemoteLanStatus === "function") {
+            window.refreshRemoteLanStatus();
+        }
         return;
     }
     if (data.type === "admin_request_created" || data.type === "play_now_request") {

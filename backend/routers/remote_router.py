@@ -170,6 +170,13 @@ async def push_pc_playback_state(payload: Dict[str, Any]):
     return {"ok": True}
 
 
+@router.post("/api/remote/playback-error")
+async def notify_pc_playback_error(payload: Dict[str, Any]):
+    """Signale aux clients LAN une erreur de chargement/décodage audio sur le PC (localhost uniquement)."""
+    remote_control_service.notify_playback_error(payload)
+    return {"ok": True}
+
+
 @router.get("/api/remote/activity-log")
 async def get_remote_activity_log():
     """Retourne le journal d'activité de la session courante en RAM (localhost PC uniquement)."""

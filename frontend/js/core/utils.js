@@ -20,6 +20,10 @@ function triggerBackNavigation() {
         window.AudioPlayer.closeAudioOutputFlyout();
         return true;
     }
+    if (window.RemoteDrawer && typeof window.RemoteDrawer.isOpen === "function" && window.RemoteDrawer.isOpen()) {
+        window.RemoteDrawer.close();
+        return true;
+    }
     if (window.AudioPlayer && window.AudioPlayer.isQueueDrawerOpen && typeof window.AudioPlayer.closeQueueDrawer === "function") {
         window.AudioPlayer.closeQueueDrawer();
         return true;
@@ -352,3 +356,36 @@ function updateEditorTypeToggleUI(mode, isManual = false) {
     }
 }
 window.updateEditorTypeToggleUI = updateEditorTypeToggleUI;
+
+// Helpers unifiés pour le conteneur de défilement racine (#app-scroll-root)
+function getAppScrollContainer() {
+    return document.getElementById("app-scroll-root") || document.scrollingElement || document.documentElement;
+}
+function getAppScrollY() {
+    const el = document.getElementById("app-scroll-root");
+    if (el) return el.scrollTop || 0;
+    return window.scrollY || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
+}
+function setAppScrollY(y, behavior = "instant") {
+    const target = Math.max(0, Number(y) || 0);
+    const el = document.getElementById("app-scroll-root");
+    if (el) {
+        try {
+            el.scrollTo({ top: target, left: 0, behavior });
+        } catch (_) {
+            el.scrollTop = target;
+        }
+        el.scrollLeft = 0;
+        return;
+    }
+    try {
+        window.scrollTo({ top: target, left: 0, behavior });
+    } catch (_) {
+        try { window.scrollTo(0, target); } catch (__) {}
+    }
+    if (document.documentElement) document.documentElement.scrollTop = target;
+    if (document.body) document.body.scrollTop = target;
+}
+window.getAppScrollContainer = getAppScrollContainer;
+window.getAppScrollY = getAppScrollY;
+window.setAppScrollY = setAppScrollY;

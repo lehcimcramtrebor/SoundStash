@@ -160,6 +160,10 @@ class UpdateConfigRequest(BaseModel):
     local_mix_prefetch_threshold: Optional[int] = None
     local_mix_same_decade_only: Optional[bool] = None
     local_mix_allow_same_album: Optional[bool] = None
+    lyrics_enabled: Optional[bool] = None
+    lyrics_ambient_enabled: Optional[bool] = None
+    lyrics_online_enabled: Optional[bool] = None
+    lyrics_font_size: Optional[str] = None
 
 class CookiesUploadRequest(BaseModel):
     content: Optional[str] = None
@@ -173,6 +177,19 @@ class CookieRefreshResultRequest(BaseModel):
 class LoudnessScanRequest(BaseModel):
     force: bool = False
     target_lufs: Optional[float] = None
+
+
+class LyricsOffsetRequest(BaseModel):
+    track_key: Optional[str] = None
+    path: Optional[str] = None
+    offset_ms: int = 0
+
+
+class LyricsSettingsUpdateRequest(BaseModel):
+    lyrics_enabled: Optional[bool] = None
+    lyrics_ambient_enabled: Optional[bool] = None
+    lyrics_online_enabled: Optional[bool] = None
+    lyrics_font_size: Optional[str] = None
 
 
 class RemoteToggleRequest(BaseModel):
@@ -203,6 +220,7 @@ class RemoteGuestPermissionsRequest(BaseModel):
     volume: Optional[bool] = None
     playback: Optional[bool] = None
     skip_seek: Optional[bool] = None
+    direct_play: Optional[bool] = None
     radios: Optional[bool] = None
     ambient: Optional[bool] = None
     queue: Optional[bool] = None

@@ -5,7 +5,7 @@
 [![Electron](https://img.shields.io/badge/Electron-33.2.1-47848F.svg)](https://www.electronjs.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com/)
 [![Python](https://python.org/)](https://python.org/)
-[![Tests](https://img.shields.io/badge/Tests-414%2F414%20passed-brightgreen.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-417%2F417%20passed-brightgreen.svg)]()
 [![Audio](https://img.shields.io/badge/Audio-Hi--Res%20%7C%20LUFS%20%7C%20Gapless%20%7C%2010--Band%20EQ-orange.svg)]()
 
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
@@ -19,7 +19,8 @@ Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve tou
 - **Télécommande LAN — Onglet « En ligne » & Écoute silencieuse PC** : 4e onglet mobile **En ligne** permettant de rechercher des titres/albums en arrière-plan (sans ouvrir l'Atelier ni interrompre le Mode Ambiance sur le PC), de pré-écouter ou mettre en file silencieusement sur le PC avec proxy sécurisé de jaquettes (`ytimg.com` / `googleusercontent.com` / `ggpht.com`), et filtrage strict par rôle (audio uniquement pour les invités, albums/pistes/clips vidéo pour le Propriétaire).
 - **Moteur d'Autorisations Admin Unifié (TTL 10 min) & 8e permission `"online"`** : Demandes de lecture instantanée (`play_now`, local/en ligne) et de téléchargement invité « à emporter » (`guest_download`, local/en ligne) synchronisées en temps réel entre la bannière PC repliable en pastille (12 s, au-dessus du Mode Ambiance), les Paramètres et la Remote Admin mobile (résolution atomique premier-gagnant, anti-spam `409`, annulation par l'invité).
 - **Téléchargements Invités « À emporter » 100 % Isolés (Zéro Persistance)** : Pipeline isolé dans `temp_guest_exports/<job_id>/` (jamais dans `temp_downloads` ni SQLite, plafond disque 1 Go, packaging fichier ou `.zip` `ZIP_STORED` compatible Safari iOS/Android), tickets jetables strictement liés à la session par cookie `HttpOnly` HMAC-SHA256, et triple purge automatique (démarrage, arrêt UX et arrêt rapide Electron après checkpoint SQLite WAL).
-- **Pilotage Sas PC Propriétaire depuis le smartphone** : Envoi d'albums/pistes/clips vers le vrai Sas (`temp_downloads`), suivi de file en direct, fiche mobile d'édition rapide des métadonnées (`Album`, `Artiste`, `Année`, `Genre`, `Type`, détection `409 FILE_LOCKED`), intégration dans Ma Collection ou suppression sécurisée par `sas_id` opaque (**618/618** clés FR/EN, **23/23** tests Remote LAN, **414/414** tests Electron PASS).
+- **Pilotage Sas PC Propriétaire depuis le smartphone** : Envoi d'albums/pistes/clips vers le vrai Sas (`temp_downloads`), suivi de file en direct, fiche mobile d'édition rapide des métadonnées (`Album`, `Artiste`, `Année`, `Genre`, `Type`, détection `409 FILE_LOCKED`), intégration dans Ma Collection ou suppression sécurisée par `sas_id` opaque (**618/618** clés FR/EN, **25/25** tests Remote LAN, **417/417** tests Electron PASS).
+- **Paroles synchronisées unifiées (Desktop, Mode Ambiance & Remote Mobile)** : Cascade automatique `Cache SQLite -> Local (.lrc / tags embarqués) -> LRCLIB` (désactivable en mode 100 % local), décalage individuel persistant par piste (`lyrics_offset_ms`), bandeau horizontal style sous-titres réutilisé en Mode Normal et Mode Ambiance (contrôles d'offset et de taille révélés au survol uniquement, raccourci clavier `L` qui remplace l'ancien raccourci de la File d'attente), onglet Paramètres dédié **« Paroles »** (7 rubriques au total), vue plein écran dédiée sur la Télécommande Mobile (lecture seule stricte pour les invités + blocage HTTP `403` côté backend), et correction du seek slider PC/Remote.
 
 ---
 
@@ -59,7 +60,7 @@ Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve tou
 ### ✨ Refonte Complète du Mode Ambiance (5 Univers & Mode Cinéma Ambilight)
 - **5 Univers Visuels & Accents Dynamiques** : Ajout du 5e fond statique `subwoofer_{dark,light}.webp` (10 fichiers `.webp` complets), palette d'accents CSS dynamique par univers (`data-ambient-universe`), zéro emoji (100 % icônes SVG `icons.js`), contrastes Mode Clair corrigés sur les Déclinaisons Radio et HUD Tetris décalé sous la barre haute.
 - **Mode Cinéma Vidéo & Halo Ambilight** : En grand format centré, retrait des contrôles natifs Chromium, bascule PiP ↔ `center` au clic, assombrissement doux du fond (`0.22`) et halo Ambilight bicolore échantillonné à 4 Hz.
-- **Stabilité, Économie GPU & Dock Enrichi** : Suppression de la zone fantôme vidéo hors lecture, anti-veille strictement limitée à la lecture active fenêtre visible, mode veille Canvas ~10 FPS après 1,5 s de pause, boutons **Plein écran (`F11`)**, **File d'attente (`L`)** au premier plan, **Horloge discrète `HH:MM`**, micro-bandeau **« À suivre »** (8 dernières secondes) et protection `PartyLock` sur la sortie audio et l'égaliseur DSP.
+- **Stabilité, Économie GPU & Dock Enrichi** : Suppression de la zone fantôme vidéo hors lecture, anti-veille strictement limitée à la lecture active fenêtre visible, mode veille Canvas ~10 FPS après 1,5 s de pause, boutons **Plein écran (`F11`)**, **File d'attente** au premier plan, **Horloge discrète `HH:MM`**, micro-bandeau **« À suivre »** (8 dernières secondes) et protection `PartyLock` sur la sortie audio et l'égaliseur DSP.
 
 ---
 

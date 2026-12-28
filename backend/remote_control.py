@@ -81,7 +81,7 @@ INSTANCE_NAME_MIN_LEN = 2
 INSTANCE_NAME_MAX_LEN = 32
 INSTANCE_ID_RE = re.compile(r"^[0-9A-F]{4,8}$")
 
-GUEST_PERMISSION_KEYS = ("volume", "playback", "skip_seek", "radios", "ambient", "queue", "download", "online")
+GUEST_PERMISSION_KEYS = ("volume", "playback", "skip_seek", "direct_play", "radios", "ambient", "queue", "download", "online")
 GUEST_PERMISSION_KEY_SET = frozenset(GUEST_PERMISSION_KEYS)
 
 DOWNLOAD_TICKET_TTL_SECONDS = 180.0
@@ -99,7 +99,20 @@ REMOTE_COVER_CACHE_MAX_ENTRIES = 16
 REMOTE_COVER_CACHE_TTL_SECONDS = 300.0
 REMOTE_COVER_MAX_BYTES = 5 * 1024 * 1024  # 5 Mo max pour vignette en ligne proxifiée
 REMOTE_COVER_ALLOWED_DOMAINS = ("ytimg.com", "googleusercontent.com", "ggpht.com")
-_SAFE_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,32}$")
+_SAFE_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+_NON_VIDEO_ID_PREFIXES = ("UC", "PL", "VL", "OLAK", "MPREb_", "FE", "MPSP")
+_ALBUM_BROWSE_ID_RE = re.compile(r"^(?:MPREb_[A-Za-z0-9_-]{4,72}|(?:VL)?OLAK[A-Za-z0-9_-]{4,72})$")
+
+
+def _is_valid_playable_video_id(val: Any) -> bool:
+    if not isinstance(val, str):
+        return False
+    clean = val.strip()
+    if not _SAFE_VIDEO_ID_RE.fullmatch(clean):
+        return False
+    if clean.startswith(_NON_VIDEO_ID_PREFIXES):
+        return False
+    return True
 REMOTE_SESSION_COOKIE_NAME = "ss_remote_sid"
 _SAFE_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _GUEST_EXPORT_AUDIO_EXTS = frozenset({
@@ -195,7 +208,7 @@ def _build_safe_youtube_url(raw_url: Any = "", video_id: Any = "", browse_id: An
             return f"https://music.youtube.com/browse/{bid}"
         lid = bid[2:] if bid.startswith("VL") else bid
         return f"https://music.youtube.com/playlist?list={lid}"
-    if vid and _SAFE_VIDEO_ID_RE.fullmatch(vid):
+    if vid and _is_valid_playable_video_id(vid):
         return f"https://music.youtube.com/watch?v={vid}"
     return None
 
@@ -290,13 +303,13 @@ COMMAND_PERMISSION_MAP: Dict[str, str] = {
     "prev": "skip_seek",
     "seek": "skip_seek",
     "play-queue-index": "skip_seek",
-    "play-track": "skip_seek",
+    "play-track": "direct_play",
     "play-radio": "radios",
     "stop-radio": "radios",
     "radio": "radios",
     "toggle-ambient": "ambient",
     "queue-track": "queue",
-    "request-play-now": "queue",
+    "queue-album": "queue",
 }
 
 
@@ -432,6 +445,7 @@ ALLOWED_REMOTE_COMMANDS = frozenset({
     "play-queue-index",
     "toggle-ambient",
     "queue-track",
+    "queue-album",
     "play-track",
     "request-play-now",
     "remove-queue-request",
@@ -634,7 +648,18 @@ class RemoteControlService:
             "currentRequestedBy": None,
             "instance_name": self._instance_name,
             "instance_id": self._instance_id,
+            "lyrics": {
+                "available": False,
+                "synced": False,
+                "lines": [],
+                "plain_text": "",
+                "offset_ms": 0,
+                "lyrics_id": "",
+                "source": "none",
+            },
         }
+        self._current_lyrics_track_key: str = ""
+        self._current_lyrics_path: str = ""
         self._current_cover_path: Optional[Path] = None
         self._last_cover_lookup_key: Optional[tuple] = None
 
@@ -688,6 +713,7 @@ class RemoteControlService:
                 "volume": False,
                 "playback": False,
                 "skip_seek": False,
+                "direct_play": False,
                 "radios": False,
                 "ambient": False,
                 "queue": True,
@@ -699,6 +725,7 @@ class RemoteControlService:
             "volume": True,
             "playback": True,
             "skip_seek": True,
+            "direct_play": True,
             "radios": True,
             "ambient": True,
             "queue": True,
@@ -1393,6 +1420,8 @@ class RemoteControlService:
                 perms = dict(meta.get("permissions") or self._default_guest_permissions())
                 if "online" not in perms:
                     perms["online"] = True
+                if "direct_play" not in perms:
+                    perms["direct_play"] = not self._guest_jukebox_only
                 result = {
                     "role": "guest",
                     "persistent": False,
@@ -1533,6 +1562,10 @@ class RemoteControlService:
             sid = str(meta.get("session_id") or "")
             exp = float(meta.get("expires_at") or (float(meta.get("created_at", 0.0)) + self._guest_session_ttl))
             perms = dict(meta.get("permissions") or self._default_guest_permissions())
+            if "online" not in perms:
+                perms["online"] = True
+            if "direct_play" not in perms:
+                perms["direct_play"] = not self._guest_jukebox_only
             guests_list.append({
                 "session_id": sid,
                 "nickname": str(meta.get("nickname") or ""),
@@ -1861,6 +1894,43 @@ class RemoteControlService:
                 cur_track_id = None
         cur_req_by = str(payload.get("currentRequestedBy") or "").strip()[:30] or None
 
+        # Assainir l'état des paroles partagé (aucun chemin disque exposé sur le LAN)
+        raw_lyrics = payload.get("lyrics") if isinstance(payload.get("lyrics"), dict) else None
+        sanitized_lyrics: Optional[Dict[str, Any]] = None
+        new_lyrics_track_key: Optional[str] = None
+        new_lyrics_path: Optional[str] = None
+        if raw_lyrics is not None:
+            raw_tk = str(raw_lyrics.get("track_key") or "").strip()
+            new_lyrics_track_key = raw_tk
+            new_lyrics_path = str(payload.get("track_path") or "").strip()
+            lyrics_id = hashlib.sha256(raw_tk.encode("utf-8")).hexdigest()[:16] if raw_tk else ""
+            raw_lines = raw_lyrics.get("lines") if isinstance(raw_lyrics.get("lines"), list) else []
+            safe_lines: List[Dict[str, Any]] = []
+            for ln in raw_lines[:800]:
+                if not isinstance(ln, dict):
+                    continue
+                try:
+                    t_sec = round(max(0.0, float(ln.get("time", 0.0))), 3)
+                except (ValueError, TypeError):
+                    continue
+                safe_lines.append({"time": t_sec, "text": str(ln.get("text") or "")[:300]})
+            plain_txt = str(raw_lyrics.get("plain_text") or "")[:65536]
+            synced_flag = bool(raw_lyrics.get("synced")) and len(safe_lines) > 0
+            avail_flag = bool(raw_lyrics.get("available")) and (len(safe_lines) > 0 or bool(plain_txt.strip()))
+            try:
+                off_ms = max(-15000, min(15000, int(round(float(raw_lyrics.get("offset_ms", 0))))))
+            except (ValueError, TypeError):
+                off_ms = 0
+            sanitized_lyrics = {
+                "available": avail_flag,
+                "synced": synced_flag,
+                "lines": safe_lines if avail_flag else [],
+                "plain_text": plain_txt if avail_flag else "",
+                "offset_ms": off_ms,
+                "lyrics_id": lyrics_id,
+                "source": str(raw_lyrics.get("source") or "none")[:32],
+            }
+
         guests_changed = False
         with self._lock:
             # Réconcilier le registre Jukebox si le PC envoie explicitement sa file active
@@ -1882,6 +1952,22 @@ class RemoteControlService:
             cover_ver = int(self._state.get("coverVersion", 0))
             if cover_file != prev_cover or self._current_cover_remote_url != prev_remote_cov:
                 cover_ver += 1
+
+            prev_lyrics = self._state.get("lyrics") or {
+                "available": False,
+                "synced": False,
+                "lines": [],
+                "plain_text": "",
+                "offset_ms": 0,
+                "lyrics_id": "",
+                "source": "none",
+            }
+            if sanitized_lyrics is not None:
+                eff_lyrics = sanitized_lyrics
+                self._current_lyrics_track_key = new_lyrics_track_key or ""
+                self._current_lyrics_path = new_lyrics_path or ""
+            else:
+                eff_lyrics = prev_lyrics
 
             self._state = {
                 "title": str(payload.get("title") or "")[:180],
@@ -1906,6 +1992,7 @@ class RemoteControlService:
                 "currentRequestedBy": cur_req_by,
                 "instance_name": self._instance_name,
                 "instance_id": self._instance_id,
+                "lyrics": eff_lyrics,
             }
             snapshot = dict(self._state)
 
@@ -1913,6 +2000,21 @@ class RemoteControlService:
         if guests_changed:
             self._notify_guests_updated()
         return snapshot
+
+    def update_current_lyrics_offset(self, track_key: Optional[str], offset_ms: int) -> None:
+        """Met à jour l'offset paroles courant dans l'état partagé LAN et le diffuse aux mobiles."""
+        clamped = max(-15000, min(15000, int(offset_ms)))
+        snapshot = None
+        with self._lock:
+            cur_lyr = self._state.get("lyrics")
+            if isinstance(cur_lyr, dict):
+                if track_key is None or (self._current_lyrics_track_key and track_key == self._current_lyrics_track_key):
+                    updated_lyr = dict(cur_lyr)
+                    updated_lyr["offset_ms"] = clamped
+                    self._state["lyrics"] = updated_lyr
+                    snapshot = dict(self._state)
+        if snapshot is not None:
+            self._broadcast_state_to_mobiles(snapshot)
 
     def _load_fallback_radios(self) -> List[Dict[str, Any]]:
         """Charge en secours les stations locales (favoris + custom dédupliquées) si le PC n'a pas encore poussé de radios."""
@@ -1963,6 +2065,21 @@ class RemoteControlService:
         if not snap.get("radios"):
             snap["radios"] = self._load_fallback_radios()
         return snap
+
+    def notify_playback_error(self, payload: Optional[Dict[str, Any]] = None) -> None:
+        """Diffuse une erreur de lecture audio PC vers les télécommandes LAN connectées (aucun chemin local)."""
+        data = payload if isinstance(payload, dict) else {}
+        title = str(data.get("title") or "")[:180]
+        artist = str(data.get("artist") or "")[:160]
+        is_online = bool(data.get("is_online", False))
+        msg = str(data.get("message") or "Impossible de lire ce flux audio (format ou réseau non supporté).")[:240]
+        self._broadcast_ws_message({
+            "type": "playback_error",
+            "title": title,
+            "artist": artist,
+            "is_online": is_online,
+            "message": msg,
+        })
 
     def _broadcast_ws_message(self, msg: Dict[str, Any]) -> None:
         with self._lock:
@@ -2776,10 +2893,13 @@ class RemoteControlService:
                     perms = dict(meta.get("permissions") or self._default_guest_permissions())
                     if "online" not in perms:
                         perms["online"] = True
+                    if "direct_play" not in perms:
+                        perms["direct_play"] = not self._guest_jukebox_only
                     return perms
         if isinstance(session.get("permissions"), dict):
+            fallback_dp = not self._guest_jukebox_only
             return {
-                k: bool(session["permissions"].get(k, True if k == "online" else False))
+                k: bool(session["permissions"].get(k, True if k == "online" else (fallback_dp if k == "direct_play" else False)))
                 for k in GUEST_PERMISSION_KEYS
             }
         return self._default_guest_permissions()
@@ -2800,6 +2920,7 @@ class RemoteControlService:
         payload: Optional[Dict[str, Any]] = None,
         track_id: Any = None,
         resolved_track: Optional[Dict[str, Any]] = None,
+        resolved_tracks: Optional[List[Dict[str, Any]]] = None,
         owner_token: str = "",
     ) -> Dict[str, Any]:
         """
@@ -2882,6 +3003,7 @@ class RemoteControlService:
                 "status": "pending",
                 "payload": safe_payload,
                 "_resolved_track": resolved_track,
+                "_resolved_tracks": resolved_tracks,
                 "_owner_token": str(owner_token or ""),
             }
             self._pending_requests[request_id] = req_record
@@ -3024,11 +3146,14 @@ class RemoteControlService:
         session: Optional[Dict[str, Any]] = None,
         source: str = "local",
         online_item: Optional[Dict[str, Any]] = None,
+        target_type: str = "track",
+        album: str = "",
+        artist: str = "",
     ) -> Dict[str, Any]:
         """
         Règle unifiée play_now :
-        - Owner OU invité disposant de skip_seek=True -> lecture immédiate (pas de demande Admin).
-        - Invité sans skip_seek (ex. Mode Jukebox) -> crée une demande PendingRequest (TTL 10 min) si queue=True.
+        - Owner OU invité disposant de direct_play=True -> lecture immédiate (pas de demande Admin).
+        - Invité sans direct_play -> crée une demande PendingRequest (TTL 10 min), indépendamment de queue/skip_seek.
         """
         sess = session or {}
         role = "owner" if str(sess.get("role") or "").lower() == "owner" else "guest"
@@ -3061,22 +3186,14 @@ class RemoteControlService:
                         "permission": "online",
                         "detail": "Permission 'online' désactivée par l'hôte.",
                     }
-                guest_can_direct_play = bool(perms.get("skip_seek", False))
-                if not guest_can_direct_play and not perms.get("queue", False):
-                    return {
-                        "ok": False,
-                        "status_code": 403,
-                        "error": "permission_denied",
-                        "permission": "queue",
-                        "detail": "Permission 'queue' désactivée par l'hôte.",
-                    }
+                guest_can_direct_play = bool(perms.get("direct_play", False))
 
         # Cas en ligne (play_now source="online")
         if clean_source == "online":
             item = online_item if isinstance(online_item, dict) else {}
             video_id = str(item.get("video_id") or item.get("id") or track_id or "").strip()
             on_title = str(item.get("title") or "").strip()
-            if not video_id or not on_title:
+            if not _is_valid_playable_video_id(video_id) or not on_title:
                 return {"ok": False, "status_code": 400, "error": "invalid_online_item", "detail": "Piste en ligne invalide."}
             on_artist = str(item.get("artist") or "").strip()
             on_album = str(item.get("album") or "").strip()
@@ -3141,7 +3258,87 @@ class RemoteControlService:
                 track_id=video_id,
             )
 
-        # Cas local (Bibliothèque SQLite)
+        # Cas local (Bibliothèque SQLite) — Album complet
+        clean_target = "album" if str(target_type or "").strip().lower() == "album" else "track"
+        if clean_target == "album" or (track_id is None and str(album or "").strip()):
+            alb_name = str(album or "").strip()
+            art_name = str(artist or "").strip()
+            rows = self._query_album_tracks_for_download(album=alb_name, artist=art_name)
+            if not rows:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Album introuvable dans la bibliothèque."}
+            first_row = rows[0]
+            eff_album = alb_name or str(first_row.get("album") or "Album")
+            eff_artist = art_name or str(first_row.get("artist") or "")
+            total_dur = sum(float(r.get("duration") or 0.0) for r in rows)
+
+            if role == "owner" or guest_can_direct_play:
+                pc_tracks = [
+                    {
+                        "track_id": r["id"],
+                        "path": str(r["path"]),
+                        "title": str(r.get("title") or ""),
+                        "artist": str(r.get("artist") or eff_artist),
+                        "album": str(r.get("album") or eff_album),
+                        "duration": float(r.get("duration") or 0.0),
+                        "track_number": r.get("track_number"),
+                        "cover_path": str(r.get("cover_path") or ""),
+                        "media_type": "audio",
+                        "is_video": False,
+                    }
+                    for r in rows[:150]
+                ]
+                with self._lock:
+                    self._state["currentTrackId"] = first_row["id"]
+                    self._state["currentRequestedBy"] = nickname
+                dispatch_remote_command(
+                    "play-album",
+                    {
+                        "title": eff_album,
+                        "album": eff_album,
+                        "artist": eff_artist,
+                        "tracks": pc_tracks,
+                        "requested_by": nickname,
+                        "requested_by_session_id": session_id,
+                        "requested_by_role": role,
+                    },
+                    role=role,
+                )
+                self._emit_remote_activity(
+                    actor_name=raw_nick,
+                    actor_role=role,
+                    session_id=session_id,
+                    category="queue",
+                    action="play_track",
+                    detail={"title": eff_album, "artist": eff_artist, "media_type": "audio"},
+                )
+                return {
+                    "ok": True,
+                    "status_code": 200,
+                    "status": "accepted",
+                    "immediate": True,
+                    "target_type": "album",
+                    "title": eff_album,
+                    "track_count": len(pc_tracks),
+                }
+
+            return self.create_pending_request(
+                kind="play_now",
+                source="local",
+                session=sess,
+                title=eff_album,
+                artist=eff_artist,
+                album=eff_album,
+                cover_url=f"/api/library/cover/{first_row['id']}",
+                track_count=len(rows),
+                duration_sec=total_dur,
+                target_type="album",
+                format_name="original",
+                payload={"album": eff_album, "artist": eff_artist, "track_count": len(rows)},
+                track_id=first_row["id"],
+                resolved_tracks=rows[:150],
+            )
+
+        # Cas local (Bibliothèque SQLite) — Piste unique
         resolved = self._resolve_media_by_id(track_id)
         if not resolved:
             return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Piste introuvable dans la bibliothèque."}
@@ -3352,6 +3549,7 @@ class RemoteControlService:
             final_status = status_map[clean_dec]
             req["status"] = final_status
             resolved_track = req.get("_resolved_track")
+            resolved_tracks = req.get("_resolved_tracks")
             tid = req.get("track_id")
             media_type = "video" if str((resolved_track or {}).get("media_type") or "").lower() == "video" else "audio"
             guest_sid = str(req.get("guest_session_id") or req.get("session_id") or "")
@@ -3399,7 +3597,51 @@ class RemoteControlService:
         # Exécution des effets de bord hors verrou
         if req_kind == "play_now":
             if req_source == "local":
-                if clean_dec == "accept" and resolved_track:
+                if req_target_type == "album" and isinstance(resolved_tracks, list) and resolved_tracks:
+                    pc_tracks = [
+                        {
+                            "track_id": r["id"],
+                            "path": str(r["path"]),
+                            "title": str(r.get("title") or ""),
+                            "artist": str(r.get("artist") or artist),
+                            "album": str(r.get("album") or album),
+                            "duration": float(r.get("duration") or 0.0),
+                            "track_number": r.get("track_number"),
+                            "cover_path": str(r.get("cover_path") or ""),
+                            "media_type": "audio",
+                            "is_video": False,
+                        }
+                        for r in resolved_tracks[:150]
+                    ]
+                    if clean_dec == "accept":
+                        dispatch_remote_command(
+                            "play-album",
+                            {
+                                "title": title,
+                                "album": album or title,
+                                "artist": artist,
+                                "tracks": pc_tracks,
+                                "requested_by": guest_nick,
+                                "requested_by_session_id": guest_sid,
+                                "requested_by_role": "guest",
+                            },
+                            role="owner",
+                        )
+                    elif clean_dec == "queue":
+                        dispatch_remote_command(
+                            "queue-album",
+                            {
+                                "title": title,
+                                "album": album or title,
+                                "artist": artist,
+                                "tracks": pc_tracks,
+                                "requested_by": guest_nick,
+                                "requested_by_session_id": guest_sid,
+                                "requested_by_role": "guest",
+                            },
+                            role="owner",
+                        )
+                elif clean_dec == "accept" and resolved_track:
                     pc_payload = {
                         "track_id": tid,
                         "path": str(resolved_track["path"]),
@@ -3594,6 +3836,28 @@ class RemoteControlService:
         clean_role = "owner" if str(sess.get("role") or role or "").lower() == "owner" else "guest"
         sess["role"] = clean_role
 
+        if clean_cmd in {"set-lyrics-offset", "set-lyrics-settings", "clear-lyrics-cache", "reset-lyrics-offsets"}:
+            if clean_role != "owner":
+                return {
+                    "ok": False,
+                    "status_code": 403,
+                    "error": "owner_required",
+                    "detail": "La modification des paroles ou de leur décalage est strictement réservée à l'administrateur.",
+                }
+            if clean_cmd == "set-lyrics-offset":
+                raw_off = payload.get("offset_ms", 0) if isinstance(payload, dict) else payload
+                with self._lock:
+                    cur_tk = self._current_lyrics_track_key
+                    cur_path = self._current_lyrics_path
+                if not cur_tk:
+                    return {"ok": False, "status_code": 400, "error": "no_active_track", "detail": "Aucune piste active."}
+                db = self._get_library_db()
+                saved_off = db.set_track_lyrics_offset(cur_tk, raw_off, cur_path)
+                self.update_current_lyrics_offset(cur_tk, saved_off)
+                dispatch_remote_command("set-lyrics-offset", {"offset_ms": saved_off}, role="owner")
+                return {"ok": True, "offset_ms": saved_off}
+            return {"ok": False, "status_code": 400, "error": "invalid_command", "detail": "Utilisez la route dédiée administrateur."}
+
         if clean_cmd not in ALLOWED_REMOTE_COMMANDS:
             return {"ok": False, "status_code": 400, "error": "invalid_command", "detail": f"Commande non autorisée : {clean_cmd}"}
 
@@ -3635,6 +3899,89 @@ class RemoteControlService:
             if not resolved:
                 return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Piste introuvable dans la bibliothèque."}
             return self._enqueue_jukebox_entry(resolved, sess, enforce_guest_rules=(clean_role != "owner"))
+
+        if clean_cmd == "queue-album":
+            if not isinstance(payload, dict):
+                return {"ok": False, "status_code": 400, "error": "invalid_payload", "detail": "Album manquant."}
+            alb_name = str(payload.get("album") or payload.get("title") or "").strip()
+            art_name = str(payload.get("artist") or "").strip()
+            rows = self._query_album_tracks_for_download(album=alb_name, artist=art_name)
+            if not rows:
+                return {"ok": False, "status_code": 404, "error": "not_found", "detail": "Album introuvable dans la bibliothèque."}
+            eff_album = alb_name or str(rows[0].get("album") or "Album")
+            eff_artist = art_name or str(rows[0].get("artist") or "")
+            raw_nick = str(sess.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
+            default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
+            nick = raw_nick or (default_owner_lbl if clean_role == "owner" else "Invité")
+            sid = str(sess.get("session_id") or "")
+            req_id = secrets.token_hex(8)
+            now_m = time.monotonic()
+            with self._lock:
+                if clean_role != "owner":
+                    guest_queued = sum(1 for it in self._jukebox_queue if str(it.get("requested_by_session_id") or "") == sid)
+                    if guest_queued >= self._guest_max_queue:
+                        return {
+                            "ok": False,
+                            "status_code": 429,
+                            "error": "guest_queue_limit",
+                            "max": self._guest_max_queue,
+                            "detail": f"Quota atteint (max {self._guest_max_queue} titres en attente par invité).",
+                        }
+                self._jukebox_queue.append({
+                    "request_id": req_id,
+                    "track_id": rows[0]["id"],
+                    "title": eff_album,
+                    "artist": eff_artist,
+                    "requested_by": nick,
+                    "requested_by_session_id": sid,
+                    "requested_by_role": clean_role,
+                    "_added_mono": now_m,
+                })
+            pc_tracks = [
+                {
+                    "track_id": r["id"],
+                    "path": str(r["path"]),
+                    "title": str(r.get("title") or ""),
+                    "artist": str(r.get("artist") or eff_artist),
+                    "album": str(r.get("album") or eff_album),
+                    "duration": float(r.get("duration") or 0.0),
+                    "track_number": r.get("track_number"),
+                    "cover_path": str(r.get("cover_path") or ""),
+                    "media_type": "audio",
+                    "is_video": False,
+                }
+                for r in rows[:150]
+            ]
+            dispatch_remote_command(
+                "queue-album",
+                {
+                    "request_id": req_id,
+                    "title": eff_album,
+                    "album": eff_album,
+                    "artist": eff_artist,
+                    "tracks": pc_tracks,
+                    "requested_by": nick,
+                    "requested_by_session_id": sid,
+                    "requested_by_role": clean_role,
+                },
+                role=clean_role,
+            )
+            self._emit_remote_activity(
+                actor_name=raw_nick,
+                actor_role=clean_role,
+                session_id=sid,
+                category="queue",
+                action="queue_track",
+                detail={"title": eff_album, "artist": eff_artist, "source": "local"},
+            )
+            self._notify_guests_updated()
+            return {
+                "ok": True,
+                "status_code": 200,
+                "cmd": "queue-album",
+                "request_id": req_id,
+                "queued_count": len(pc_tracks),
+            }
 
         if clean_cmd == "play-track":
             raw_tid = payload.get("track_id", payload.get("id")) if isinstance(payload, dict) else payload
@@ -4073,6 +4420,13 @@ class RemoteControlService:
             if req_type == "track" and fmt == "mp3":
                 rec = tracks[0]
                 src = Path(rec["_resolved_path"])
+                trk_title = str(rec.get("title") or src.stem)
+                with self._lock:
+                    job["phase"] = "converting"
+                    job["current_track_index"] = 1
+                    job["total_tracks"] = 1
+                    job["current_track_title"] = trk_title
+                    job["progress_percent"] = 10
                 dst = temp_dir / out_filename
                 self._transcode_track_to_mp3_320(src, dst, job)
                 if cancel_ev.is_set():
@@ -4080,18 +4434,28 @@ class RemoteControlService:
                 final_path = dst
                 with self._lock:
                     job["progress"] = 1
+                    job["progress_percent"] = 100
             else:
                 # Album .zip (ZIP_STORED pour vitesse max et décompression instantanée sur iOS Fichiers)
                 zip_path = temp_dir / out_filename
                 disc_set = {int(t.get("disc_number") or 1) for t in tracks}
                 multi_disc = len(disc_set) > 1
                 used_names: Set[str] = set()
+                total_trks = max(1, len(tracks))
 
                 with zipfile.ZipFile(str(zip_path), "w", compression=zipfile.ZIP_STORED) as zf:
                     for idx, rec in enumerate(tracks):
                         if cancel_ev.is_set():
                             raise RuntimeError("cancelled")
                         src = Path(rec["_resolved_path"])
+                        trk_title = str(rec.get("title") or src.stem)
+                        with self._lock:
+                            job["phase"] = "converting" if fmt == "mp3" else "zipping"
+                            job["current_track_index"] = idx + 1
+                            job["total_tracks"] = len(tracks)
+                            job["current_track_title"] = trk_title
+                            job["progress"] = idx
+                            job["progress_percent"] = min(92, int((idx / total_trks) * 90))
                         out_ext = ".mp3" if fmt == "mp3" else (src.suffix.lower() or ".audio")
                         tnum = rec.get("track_number")
                         try:
@@ -4126,8 +4490,12 @@ class RemoteControlService:
 
                         with self._lock:
                             job["progress"] = idx + 1
+                            job["progress_percent"] = min(95, int(((idx + 1) / total_trks) * 92))
 
                     # Inclure cover.jpg si pochette résoluble facilement dans le dossier album
+                    with self._lock:
+                        job["phase"] = "zipping"
+                        job["progress_percent"] = 96
                     if tracks and not cancel_ev.is_set():
                         cov_p = self._resolve_library_cover_file(tracks[0].get("cover_path"), tracks[0].get("path"))
                         if cov_p is not None and cov_p.is_file():
@@ -4152,6 +4520,10 @@ class RemoteControlService:
                 if not cur_job or cancel_ev.is_set() or cur_job.get("status") == "cancelled":
                     raise RuntimeError("cancelled")
                 cur_job["status"] = "ready"
+                cur_job["phase"] = "ready"
+                cur_job["progress_percent"] = 100
+                cur_job["current_track_index"] = len(tracks)
+                cur_job["total_tracks"] = len(tracks)
                 cur_job["file_path"] = final_path
                 cur_job["size_bytes"] = size_bytes
                 cur_job["media_type"] = _guess_audio_media_type(final_path)
@@ -4168,8 +4540,10 @@ class RemoteControlService:
                     cur_job["temp_dir"] = None
                     if cancel_ev.is_set() or str(exc) == "cancelled":
                         cur_job["status"] = "cancelled"
+                        cur_job["phase"] = "cancelled"
                     else:
                         cur_job["status"] = "error"
+                        cur_job["phase"] = "error"
                         cur_job["error"] = "La préparation du téléchargement a échoué."
                         logger.warning(f"[LanRemote] Échec préparation téléchargement {job_id}: {exc}")
 
@@ -4207,17 +4581,8 @@ class RemoteControlService:
             }
 
         approved_grant: Optional[Dict[str, Any]] = None
-        if role != "owner" and not (guest_perms or {}).get("download", False):
-            if clean_approved_id:
-                approved_grant = self.get_approved_guest_download(clean_approved_id, guest_session_id=session_id)
-            if approved_grant is None:
-                return {
-                    "ok": False,
-                    "status_code": 403,
-                    "error": "permission_denied",
-                    "permission": "download",
-                    "detail": "Permission 'download' désactivée par l'hôte.",
-                }
+        if role != "owner" and clean_approved_id:
+            approved_grant = self.get_approved_guest_download(clean_approved_id, guest_session_id=session_id)
 
         if clean_type not in ("track", "album"):
             return {"ok": False, "status_code": 400, "error": "invalid_type", "detail": "Type attendu : 'track' ou 'album'."}
@@ -4359,6 +4724,11 @@ class RemoteControlService:
             "req_type": clean_type,
             "format": clean_fmt,
             "status": "preparing",
+            "phase": "converting" if clean_fmt == "mp3" else "zipping",
+            "current_track_index": 0,
+            "total_tracks": len(resolved_records),
+            "current_track_title": str(resolved_records[0].get("title") or "") if resolved_records else "",
+            "progress_percent": 0,
             "progress": 0,
             "total": len(resolved_records),
             "filename": out_name,
@@ -4456,8 +4826,12 @@ class RemoteControlService:
                 if cur is None or cancel_ev.is_set():
                     raise RuntimeError("cancelled")
                 cur["stage"] = "packaging"
+                cur["phase"] = "converting" if fmt == "mp3" else "zipping"
                 cur["total"] = len(audio_files)
+                cur["total_tracks"] = len(audio_files)
+                cur["current_track_index"] = 0
                 cur["progress"] = 0
+                cur["progress_percent"] = 85
 
             if len(audio_files) == 1 and req_type == "track":
                 src = audio_files[0]
@@ -4466,12 +4840,19 @@ class RemoteControlService:
                 tit_part = _sanitize_download_filename(title_lbl or src.stem, fallback="Track", max_len=70)
                 out_name = f"{art_part} - {tit_part}{ext}" if art_part else f"{tit_part}{ext}"
                 final_path = job_root / out_name
+                with self._lock:
+                    job["phase"] = "converting" if fmt == "mp3" else "zipping"
+                    job["current_track_index"] = 1
+                    job["total_tracks"] = 1
+                    job["current_track_title"] = str(title_lbl or src.stem)
+                    job["progress_percent"] = 90
                 if fmt == "mp3":
                     self._transcode_track_to_mp3_320(src, final_path, job)
                 else:
                     shutil.copy2(str(src), str(final_path))
                 with self._lock:
                     job["progress"] = 1
+                    job["progress_percent"] = 98
                     job["filename"] = out_name
             else:
                 art_part = _sanitize_download_filename(artist_lbl, fallback="", max_len=48)
@@ -4480,11 +4861,18 @@ class RemoteControlService:
                 out_name = f"{art_part} - {alb_part}{suffix}.zip" if art_part else f"{alb_part}{suffix}.zip"
                 zip_path = job_root / out_name
                 used_names: Set[str] = set()
+                total_af = max(1, len(audio_files))
 
                 with zipfile.ZipFile(str(zip_path), "w", compression=zipfile.ZIP_STORED) as zf:
                     for idx, src in enumerate(audio_files):
                         if cancel_ev.is_set():
                             raise RuntimeError("cancelled")
+                        with self._lock:
+                            job["phase"] = "converting" if fmt == "mp3" else "zipping"
+                            job["current_track_index"] = idx + 1
+                            job["total_tracks"] = len(audio_files)
+                            job["current_track_title"] = src.stem
+                            job["progress_percent"] = min(97, 85 + int((idx / total_af) * 12))
                         out_ext = ".mp3" if fmt == "mp3" else (src.suffix.lower() or ".m4a")
                         base_arc = _sanitize_download_filename(src.stem, fallback=f"{idx + 1:02d} - Track", max_len=100)
                         arcname = f"{base_arc}{out_ext}"
@@ -4511,6 +4899,7 @@ class RemoteControlService:
                             zf.write(str(src), arcname=arcname)
                         with self._lock:
                             job["progress"] = idx + 1
+                            job["progress_percent"] = min(98, 85 + int(((idx + 1) / total_af) * 13))
 
                     # Inclure cover.jpg / cover.png si présente dans le dossier téléchargé
                     for cov_name in ("cover.jpg", "cover.jpeg", "cover.png", "cover.webp"):
@@ -4538,8 +4927,10 @@ class RemoteControlService:
                 if not cur_job or cancel_ev.is_set() or cur_job.get("status") == "cancelled":
                     raise RuntimeError("cancelled")
                 cur_job["status"] = "ready"
+                cur_job["phase"] = "ready"
                 cur_job["stage"] = "ready"
                 cur_job["percent"] = 100.0
+                cur_job["progress_percent"] = 100
                 cur_job["file_path"] = final_path
                 cur_job["size_bytes"] = size_bytes
                 cur_job["media_type"] = _guess_audio_media_type(final_path)
@@ -4654,8 +5045,13 @@ class RemoteControlService:
             "req_type": clean_type,
             "format": clean_fmt,
             "status": "preparing",
+            "phase": "downloading",
             "stage": "queued",
             "percent": 0.0,
+            "progress_percent": 0,
+            "current_track_index": 0,
+            "total_tracks": 1,
+            "current_track_title": str(title or album or ""),
             "progress": 0,
             "total": 1,
             "filename": "",
@@ -4693,17 +5089,25 @@ class RemoteControlService:
                 cur = self._download_jobs.get(job_id)
                 if not cur or cur.get("status") != "preparing":
                     return
+                cur["phase"] = "downloading"
                 if pinfo.get("stage"):
                     cur["stage"] = str(pinfo["stage"])
                 if pinfo.get("percent") is not None:
                     try:
-                        cur["percent"] = float(pinfo["percent"])
+                        pct_val = float(pinfo["percent"])
+                        cur["percent"] = pct_val
+                        cur["progress_percent"] = max(0, min(90, int(pct_val * 0.85)))
                     except (TypeError, ValueError):
                         pass
                 if pinfo.get("item_current") is not None:
                     cur["progress"] = int(pinfo["item_current"])
+                    cur["current_track_index"] = int(pinfo["item_current"])
                 if pinfo.get("item_total") is not None:
                     cur["total"] = int(pinfo["item_total"])
+                    cur["total_tracks"] = int(pinfo["item_total"])
+                trk_t = str(pinfo.get("item_title") or pinfo.get("title") or "").strip()
+                if trk_t:
+                    cur["current_track_title"] = trk_t
 
         def _on_done(res_info: Dict[str, Any]) -> None:
             if res_info.get("success") and res_info.get("output_dir"):
@@ -4795,8 +5199,13 @@ class RemoteControlService:
                 "status_code": 200,
                 "job_id": clean_jid,
                 "status": job.get("status"),
+                "phase": job.get("phase"),
                 "stage": job.get("stage"),
                 "percent": job.get("percent"),
+                "progress_percent": int(job.get("progress_percent") or 0),
+                "current_track_index": int(job.get("current_track_index") or 0),
+                "total_tracks": int(job.get("total_tracks") or job.get("total") or 0),
+                "current_track_title": str(job.get("current_track_title") or ""),
                 "progress": int(job.get("progress") or 0),
                 "total": int(job.get("total") or 0),
                 "filename": job.get("filename"),
@@ -4911,7 +5320,7 @@ class RemoteControlService:
             with self._lock:
                 perms = self._resolve_guest_permissions_unlocked(live_sess)
             has_direct_dl = bool(perms.get("download", False))
-            if not has_direct_dl:
+            if is_guest_export and not has_direct_dl:
                 grant = (
                     self.get_approved_guest_download(approved_req_id, guest_session_id=owner_session_id)
                     if approved_req_id
@@ -5166,29 +5575,69 @@ class RemoteControlService:
         for it in raw_items:
             if not isinstance(it, dict):
                 continue
+            raw_item_type = str(it.get("type") or "track").strip().lower()
+            if raw_item_type in ("artist", "channel", "profile", "podcast", "playlist"):
+                continue
+
             is_vid = self._is_online_video_item(it)
             if role != "owner" and is_vid:
                 continue
+
             item_id = str(it.get("id") or it.get("video_id") or it.get("browse_id") or "").strip()
-            browse_id = str(it.get("browse_id") or (item_id if item_id.startswith(("MPREb_", "VL", "OLAK", "PL")) else "")).strip()
-            video_id = str(it.get("video_id") or (item_id if not browse_id else "")).strip()
+            raw_browse_id = str(it.get("browse_id") or "").strip()
+            raw_video_id = str(it.get("video_id") or "").strip()
             cov = _validate_remote_cover_url(it.get("thumbnail") or it.get("cover_url")) or ""
             dur_raw = it.get("duration_sec") if it.get("duration_sec") is not None else it.get("duration")
-            sanitized.append({
-                "id": item_id,
-                "video_id": video_id or None,
-                "browse_id": browse_id or None,
-                "title": str(it.get("title") or "")[:180],
-                "artist": str(it.get("artist") or "")[:160],
-                "album": str(it.get("album") or "")[:160],
-                "year": str(it.get("year") or "")[:16],
-                "type": str(it.get("type") or "track").lower(),
-                "duration": it.get("duration"),
-                "duration_sec": _parse_duration_to_sec(dur_raw),
-                "cover_url": cov,
-                "url": str(it.get("url") or ""),
-                "is_video": is_vid,
-            })
+
+            if raw_item_type == "album":
+                if mapped_filter in ("track", "video"):
+                    continue
+                cand_album_id = raw_browse_id or item_id
+                if not _ALBUM_BROWSE_ID_RE.fullmatch(cand_album_id):
+                    continue
+                sanitized.append({
+                    "id": item_id or cand_album_id,
+                    "video_id": None,
+                    "browse_id": cand_album_id,
+                    "title": str(it.get("title") or "")[:180],
+                    "artist": str(it.get("artist") or "")[:160],
+                    "album": str(it.get("album") or "")[:160],
+                    "year": str(it.get("year") or "")[:16],
+                    "type": "album",
+                    "duration": it.get("duration"),
+                    "duration_sec": _parse_duration_to_sec(dur_raw),
+                    "cover_url": cov,
+                    "url": str(it.get("url") or ""),
+                    "is_video": False,
+                })
+                continue
+
+            if raw_item_type in ("track", "song", "video"):
+                if mapped_filter == "album":
+                    continue
+                cand_vid = raw_video_id or item_id
+                if not _is_valid_playable_video_id(cand_vid):
+                    continue
+                out_type = "video" if is_vid else "track"
+                if mapped_filter == "video" and out_type != "video":
+                    continue
+                if mapped_filter == "track" and out_type != "track":
+                    continue
+                sanitized.append({
+                    "id": cand_vid,
+                    "video_id": cand_vid,
+                    "browse_id": None,
+                    "title": str(it.get("title") or "")[:180],
+                    "artist": str(it.get("artist") or "")[:160],
+                    "album": str(it.get("album") or "")[:160],
+                    "year": str(it.get("year") or "")[:16],
+                    "type": out_type,
+                    "duration": it.get("duration"),
+                    "duration_sec": _parse_duration_to_sec(dur_raw),
+                    "cover_url": cov,
+                    "url": str(it.get("url") or ""),
+                    "is_video": is_vid,
+                })
 
         payload_out = {
             "results": sanitized,
@@ -5292,7 +5741,7 @@ class RemoteControlService:
                 if not isinstance(tr, dict):
                     continue
                 vid = str(tr.get("video_id") or tr.get("id") or "").strip()
-                if not vid or not _SAFE_VIDEO_ID_RE.fullmatch(vid):
+                if not _is_valid_playable_video_id(vid):
                     continue
                 t_cov = _validate_remote_cover_url(tr.get("cover_url") or tr.get("thumbnail")) or alb_cov or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
                 norm.append({
@@ -5306,7 +5755,7 @@ class RemoteControlService:
                 })
         else:
             vid = str(body.get("video_id") or body.get("id") or "").strip()
-            if vid and _SAFE_VIDEO_ID_RE.fullmatch(vid):
+            if _is_valid_playable_video_id(vid):
                 t_cov = alb_cov or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
                 norm.append({
                     "video_id": vid,
@@ -5416,8 +5865,8 @@ class RemoteControlService:
     def online_play_now(self, body: Dict[str, Any], session: Dict[str, Any]) -> Dict[str, Any]:
         """
         Lecture instantanée d'une piste ou d'un album en ligne :
-        - Owner OU invité avec online=True & skip_seek=True -> exécution directe (play-online-track/album).
-        - Invité avec online=True, queue=True & skip_seek=False -> PendingRequest(kind='play_now', source='online').
+        - Owner OU invité avec online=True & direct_play=True -> exécution directe (play-online-track/album).
+        - Invité avec online=True & direct_play=False -> PendingRequest(kind='play_now', source='online').
         """
         role = "owner" if str(session.get("role") or "").lower() == "owner" else "guest"
         is_vid_req = self._is_online_video_item(body)
@@ -5433,15 +5882,7 @@ class RemoteControlService:
         if role != "owner":
             with self._lock:
                 perms = self._resolve_guest_permissions_unlocked(session)
-            guest_can_direct = bool(perms.get("skip_seek", False))
-            if not guest_can_direct and not perms.get("queue", False):
-                return {
-                    "ok": False,
-                    "status_code": 403,
-                    "error": "permission_denied",
-                    "permission": "queue",
-                    "detail": "Permission 'queue' désactivée par l'hôte.",
-                }
+            guest_can_direct = bool(perms.get("direct_play", False))
 
         raw_nick = str(session.get("nickname") or "").strip()[:_NICKNAME_MAX_LEN]
         default_owner_lbl = "Host" if self._state.get("lang") == "en" else "Hôte"
@@ -6515,7 +6956,10 @@ self.addEventListener("fetch", (event) => {
             except Exception:
                 raise HTTPException(status_code=400, detail="Corps JSON invalide.")
             tid = body.get("track_id", body.get("id")) if isinstance(body, dict) else None
-            res = service.create_play_now_request(tid, sess)
+            t_type = str(body.get("target_type") or "track") if isinstance(body, dict) else "track"
+            alb = str(body.get("album") or "") if isinstance(body, dict) else ""
+            art = str(body.get("artist") or "") if isinstance(body, dict) else ""
+            res = service.create_play_now_request(tid, sess, target_type=t_type, album=alb, artist=art)
             if not res.get("ok"):
                 return JSONResponse(status_code=int(res.get("status_code", 400)), content=res)
             return res
@@ -6884,6 +7328,102 @@ self.addEventListener("fetch", (event) => {
                 return JSONResponse(status_code=int(res.get("status_code", 404)), content=res)
             return res
 
+        @remote_app.get("/api/remote/lyrics")
+        async def remote_get_lyrics(
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_lan_session(authorization, token)
+            st = service.get_public_state(include_pending_requests=False)
+            lyr = st.get("lyrics") if isinstance(st.get("lyrics"), dict) else {}
+            return {
+                "available": bool(lyr.get("available")),
+                "synced": bool(lyr.get("synced")),
+                "lines": lyr.get("lines") or [],
+                "plain_text": str(lyr.get("plain_text") or ""),
+                "offset_ms": int(lyr.get("offset_ms") or 0),
+                "lyrics_id": str(lyr.get("lyrics_id") or ""),
+                "source": str(lyr.get("source") or "none"),
+                "currentTime": float(st.get("currentTime") or 0.0),
+                "duration": float(st.get("duration") or 0.0),
+                "isPlaying": bool(st.get("isPlaying", False)),
+            }
+
+        @remote_app.post("/api/remote/lyrics/offset")
+        async def remote_set_lyrics_offset(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            raw_off = body.get("offset_ms", 0) if isinstance(body, dict) else 0
+            with service._lock:
+                cur_tk = service._current_lyrics_track_key
+                cur_path = service._current_lyrics_path
+            if not cur_tk:
+                raise HTTPException(status_code=400, detail="Aucune piste active.")
+            db = service._get_library_db()
+            saved_off = await asyncio.to_thread(db.set_track_lyrics_offset, cur_tk, raw_off, cur_path)
+            service.update_current_lyrics_offset(cur_tk, saved_off)
+            dispatch_remote_command("set-lyrics-offset", {"offset_ms": saved_off}, role="owner")
+            return {"ok": True, "offset_ms": saved_off}
+
+        @remote_app.post("/api/remote/lyrics/settings")
+        async def remote_set_lyrics_settings(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            try:
+                body = await request.json()
+            except Exception:
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if not isinstance(body, dict):
+                raise HTTPException(status_code=400, detail="Corps JSON invalide.")
+            if "lyrics_enabled" in body:
+                config.lyrics_enabled = bool(body["lyrics_enabled"])
+            if "lyrics_ambient_enabled" in body:
+                config.lyrics_ambient_enabled = bool(body["lyrics_ambient_enabled"])
+            if "lyrics_online_enabled" in body:
+                config.lyrics_online_enabled = bool(body["lyrics_online_enabled"])
+            if "lyrics_font_size" in body and str(body["lyrics_font_size"]).strip().lower() in ("small", "medium", "large"):
+                config.lyrics_font_size = str(body["lyrics_font_size"]).strip().lower()
+            save_config(config)
+            return {
+                "ok": True,
+                "lyrics_enabled": bool(config.lyrics_enabled),
+                "lyrics_ambient_enabled": bool(config.lyrics_ambient_enabled),
+                "lyrics_online_enabled": bool(config.lyrics_online_enabled),
+                "lyrics_font_size": str(config.lyrics_font_size),
+            }
+
+        @remote_app.post("/api/remote/lyrics/cache/clear")
+        async def remote_clear_lyrics_cache(
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            db = service._get_library_db()
+            cleared = await asyncio.to_thread(db.clear_lyrics_cache)
+            return {"ok": True, "cleared": int(cleared)}
+
+        @remote_app.post("/api/remote/lyrics/offsets/reset")
+        async def remote_reset_lyrics_offsets(
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            _require_owner_lan_session(authorization, token)
+            db = service._get_library_db()
+            reset_cnt = await asyncio.to_thread(db.reset_all_lyrics_offsets)
+            service.update_current_lyrics_offset(None, 0)
+            dispatch_remote_command("set-lyrics-offset", {"offset_ms": 0}, role="owner")
+            return {"ok": True, "reset": int(reset_cnt)}
+
         @remote_app.post("/api/remote/command")
         async def remote_post_command(
             request: Request,
@@ -7069,6 +7609,12 @@ self.addEventListener("fetch", (event) => {
                 self._last_error = f"Impossible de démarrer le serveur LAN sur le port {self._port}."
             if self._running:
                 logger.info(f"[LanRemote] Serveur télécommande actif sur http://{detect_lan_ip()}:{self._port}/")
+            status_evt = {
+                "enabled": bool(self._enabled),
+                "running": bool(self._running),
+                "connected_clients": len(self._ws_clients),
+            }
+        dispatch_remote_event("remote_status_changed", status_evt)
         return self.get_status()
 
     def stop(self, timeout: float = 3.0, reason: str = "app_closed") -> Dict[str, Any]:
@@ -7103,6 +7649,11 @@ self.addEventListener("fetch", (event) => {
             cleanup_guest_exports_dir(fast=True, target_dir=self._get_guest_exports_dir())
         except Exception:
             pass
+        if clean_reason != "app_closed":
+            dispatch_remote_event(
+                "remote_status_changed",
+                {"enabled": False, "running": False, "connected_clients": 0},
+            )
         return self.get_status()
 
     def get_status(self) -> Dict[str, Any]:

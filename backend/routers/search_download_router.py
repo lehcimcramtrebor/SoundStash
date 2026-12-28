@@ -135,10 +135,22 @@ async def search_online_catalog(
         entries = data.get("entries") or []
 
         results = []
+        strict_vid_re = re.compile(r"^[A-Za-z0-9_-]{11}$")
         for item in entries:
             if not item:
                 continue
-            item_id = item.get("id") or ""
+            item_id = str(item.get("id") or "").strip()
+            raw_url = str(item.get("url") or "").strip()
+            raw_url_l = raw_url.lower()
+            if (
+                item.get("_type") == "channel"
+                or item_id.startswith(("UC", "FE", "MPSP"))
+                or "/channel/" in raw_url_l
+                or "/@" in raw_url_l
+                or "/user/" in raw_url_l
+            ):
+                continue
+
             title = item.get("title") or "Titre inconnu"
             uploader = clean_artist_name(item.get("uploader") or item.get("channel") or item.get("artist") or "Artiste inconnu")
             duration_sec = item.get("duration")
@@ -149,7 +161,6 @@ async def search_online_catalog(
                 secs = int(duration_sec % 60)
                 duration_str = f"{hrs}:{mins:02d}:{secs:02d}" if hrs > 0 else f"{mins}:{secs:02d}"
 
-            raw_url = item.get("url") or ""
             if raw_url.startswith("http"):
                 url = raw_url
             elif item_id:
@@ -184,6 +195,12 @@ async def search_online_catalog(
             elif filter_type == "track":
                 item_type = "track"
 
+            if item_type in ("track", "video") and (
+                not strict_vid_re.fullmatch(item_id)
+                or item_id.startswith(("UC", "PL", "VL", "OLAK", "MPREb_", "FE", "MPSP"))
+            ):
+                continue
+
             # Si filter_type spécifique, respecter le filtrage strict
             expected_type = "album" if filter_type in ("album", "ep", "single") else filter_type
             if filter_type != "all" and item_type != expected_type:
@@ -191,6 +208,7 @@ async def search_online_catalog(
 
             results.append({
                 "id": item_id,
+                "video_id": item_id if item_type in ("track", "video") else None,
                 "title": title,
                 "artist": uploader,
                 "duration": duration_str,

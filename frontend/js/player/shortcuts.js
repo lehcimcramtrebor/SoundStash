@@ -269,14 +269,15 @@ function setupPlayerShortcutsAndWheel() {
             return;
         }
 
-        // Touche L : Ouvrir / Fermer le tiroir de la File d'attente (Queue Drawer)
+        // Touche L : Activer / Désactiver la bande de Paroles (mode normal ou Mode Ambiance)
         if (!e.shiftKey && (e.key === "l" || e.key === "L")) {
+            if (isTypingInField(document.activeElement)) return;
+            if (typeof isCustomModalOpen === "function" && isCustomModalOpen()) return;
+            const openModal = document.querySelector(".modal-backdrop.active, #settings-modal-backdrop.active, #close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active, #remote-qr-overlay.active");
+            if (openModal) return;
             e.preventDefault();
-            if (typeof closeWorkshopDrawer === "function") {
-                closeWorkshopDrawer();
-            }
-            if (window.AudioPlayer && typeof window.AudioPlayer.toggleQueueDrawer === "function") {
-                window.AudioPlayer.toggleQueueDrawer();
+            if (window.LyricsViewer && typeof window.LyricsViewer.toggleForCurrentMode === "function") {
+                window.LyricsViewer.toggleForCurrentMode(true);
             }
             return;
         }
@@ -334,7 +335,358 @@ function setupPlayerShortcutsAndWheel() {
     if (ambientVolSlider && ambientVolSlider.parentElement) {
         ambientVolSlider.parentElement.addEventListener("wheel", handleWheelVolume, { passive: false });
     }
+
+    FullscreenEdgeDrawers.init();
 }
+
+// =========================================================
+// Ouverture éphémère des tiroirs par forçage souris sur les bords (Plein Écran uniquement)
+// =========================================================
+const FullscreenEdgeDrawers = {
+    EDGE_ZONE_PX: 3,
+    VERTICAL_MIN_RATIO: 0.15,
+    VERTICAL_MAX_RATIO: 0.85,
+    EDGE_HOLD_MS: 150,
+    EXIT_MARGIN_PX: 60,
+    EXIT_GRACE_MS: 250,
+
+    _initialized: false,
+    _electronFs: false,
+    _pendingSide: null,
+    _edgeHoldTimer: null,
+    _autoCloseTimer: null,
+    _autoCloseSide: null,
+    _isPointerButtonDown: false,
+    _activeNativeSelect: null,
+    _lastClientX: null,
+    _lastClientY: null,
+
+    isFullscreen() {
+        return Boolean(this._electronFs || document.fullscreenElement || window.isAppFullscreen);
+    },
+
+    syncFullscreen(isFs) {
+        if (typeof isFs === "boolean" && !isFs && !document.fullscreenElement) {
+            this._electronFs = false;
+            window.isAppFullscreen = false;
+        }
+        if (!this.isFullscreen()) {
+            this.clearEdgeHoldTimer();
+            this.clearAutoCloseTimer();
+        }
+    },
+
+    clearEdgeHoldTimer() {
+        if (this._edgeHoldTimer !== null) {
+            clearTimeout(this._edgeHoldTimer);
+            this._edgeHoldTimer = null;
+        }
+        this._pendingSide = null;
+    },
+
+    clearAutoCloseTimer() {
+        if (this._autoCloseTimer !== null) {
+            clearTimeout(this._autoCloseTimer);
+            this._autoCloseTimer = null;
+        }
+        this._autoCloseSide = null;
+    },
+
+    isTriggerBlocked() {
+        if (window.RemoteDrawer && typeof window.RemoteDrawer.isOpen === "function" && window.RemoteDrawer.isOpen()) {
+            return true;
+        }
+        if (window.AudioPlayer && window.AudioPlayer.isQueueDrawerOpen) {
+            return true;
+        }
+        const b = document.body;
+        if (!b) return true;
+        if (
+            b.classList.contains("remote-drawer-open") ||
+            b.classList.contains("queue-drawer-open") ||
+            b.classList.contains("settings-modal-open") ||
+            b.classList.contains("workshop-drawer-open") ||
+            b.classList.contains("video-playback-active")
+        ) {
+            return true;
+        }
+        if (typeof window.isCustomModalOpen === "function" && window.isCustomModalOpen()) {
+            return true;
+        }
+        return Boolean(
+            document.querySelector(
+                ".modal-backdrop.active, #settings-modal-backdrop.active, #close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active, #remote-qr-overlay.active"
+            )
+        );
+    },
+
+    getActiveEdgeDrawer() {
+        if (
+            window.RemoteDrawer &&
+            typeof window.RemoteDrawer.isOpen === "function" &&
+            window.RemoteDrawer.isOpen() &&
+            window.RemoteDrawer.openedByEdge === true
+        ) {
+            return {
+                side: "left",
+                el: document.getElementById("remote-drawer"),
+                close: () => window.RemoteDrawer.close()
+            };
+        }
+        if (
+            window.AudioPlayer &&
+            window.AudioPlayer.isQueueDrawerOpen &&
+            window.AudioPlayer.queueDrawerOpenedByEdge === true
+        ) {
+            return {
+                side: "right",
+                el: document.getElementById("player-queue-drawer"),
+                close: () => window.AudioPlayer.closeQueueDrawer()
+            };
+        }
+        return null;
+    },
+
+    isInteractionProtected(drawerEl, buttonsMask) {
+        const btnDown = typeof buttonsMask === "number" ? buttonsMask !== 0 : this._isPointerButtonDown;
+        if (btnDown) return true;
+        if (this._activeNativeSelect && drawerEl && drawerEl.contains(this._activeNativeSelect)) {
+            return true;
+        }
+        return false;
+    },
+
+    isCursorOutsideMargin(side, drawerEl, clientX) {
+        if (!drawerEl || !Number.isFinite(clientX)) return false;
+        const w = window.innerWidth || document.documentElement.clientWidth || 0;
+        const rect = drawerEl.getBoundingClientRect();
+        const drawerW = Math.max(rect.width || 0, drawerEl.offsetWidth || 440);
+        if (side === "left") {
+            if (clientX <= 0) return false;
+            const effRight = Math.max(rect.right, drawerW);
+            return clientX > (effRight + this.EXIT_MARGIN_PX);
+        }
+        if (side === "right") {
+            if (clientX >= w - 1) return false;
+            const effLeft = Math.min(rect.left, w - drawerW);
+            return clientX < (effLeft - this.EXIT_MARGIN_PX);
+        }
+        return false;
+    },
+
+    evaluateAutoClose(clientX, buttonsMask) {
+        const active = this.getActiveEdgeDrawer();
+        if (!active || !active.el) {
+            this.clearAutoCloseTimer();
+            return;
+        }
+        if (this.isInteractionProtected(active.el, buttonsMask)) {
+            this.clearAutoCloseTimer();
+            return;
+        }
+        if (this.isCursorOutsideMargin(active.side, active.el, clientX)) {
+            if (this._autoCloseTimer === null || this._autoCloseSide !== active.side) {
+                this.clearAutoCloseTimer();
+                this._autoCloseSide = active.side;
+                const expectedSide = active.side;
+                this._autoCloseTimer = setTimeout(() => {
+                    this._autoCloseTimer = null;
+                    this._autoCloseSide = null;
+                    const cur = this.getActiveEdgeDrawer();
+                    if (!cur || cur.side !== expectedSide || !cur.el) return;
+                    if (this.isInteractionProtected(cur.el)) return;
+                    if (this._lastClientX !== null && !this.isCursorOutsideMargin(cur.side, cur.el, this._lastClientX)) {
+                        return;
+                    }
+                    cur.close();
+                }, this.EXIT_GRACE_MS);
+            }
+        } else {
+            this.clearAutoCloseTimer();
+        }
+    },
+
+    onDrawerOpened(_side, _openedByEdge) {
+        this.clearEdgeHoldTimer();
+        this.clearAutoCloseTimer();
+        this._activeNativeSelect = null;
+    },
+
+    onDrawerClosed(_side) {
+        this.clearAutoCloseTimer();
+        this._activeNativeSelect = null;
+    },
+
+    _detectEdgeZone(clientX, clientY) {
+        const w = window.innerWidth || document.documentElement.clientWidth || 0;
+        const h = window.innerHeight || document.documentElement.clientHeight || 0;
+        if (w <= 0 || h <= 0) return null;
+        if (clientY < h * this.VERTICAL_MIN_RATIO || clientY > h * this.VERTICAL_MAX_RATIO) {
+            return null;
+        }
+        if (clientX <= this.EDGE_ZONE_PX) return "left";
+        if (clientX >= w - this.EDGE_ZONE_PX) return "right";
+        return null;
+    },
+
+    _handleMouseMove(e) {
+        const x = e.clientX;
+        const y = e.clientY;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        this._lastClientX = x;
+        this._lastClientY = y;
+        const buttons = typeof e.buttons === "number" ? e.buttons : (this._isPointerButtonDown ? 1 : 0);
+        this._isPointerButtonDown = buttons !== 0;
+
+        // 1. Si un tiroir ouvert par le bord est actif : gérer sa fermeture auto à la sortie (+60 px)
+        const activeEdgeDrawer = this.getActiveEdgeDrawer();
+        if (activeEdgeDrawer) {
+            this.clearEdgeHoldTimer();
+            this.evaluateAutoClose(x, buttons);
+            return;
+        }
+
+        this.clearAutoCloseTimer();
+
+        // 2. Déclenchement par forçage au bord : strictement réservé au plein écran, sans bouton enfoncé ni overlay bloquant
+        if (!this.isFullscreen() || buttons !== 0 || this.isTriggerBlocked()) {
+            this.clearEdgeHoldTimer();
+            return;
+        }
+
+        const side = this._detectEdgeZone(x, y);
+        if (!side) {
+            this.clearEdgeHoldTimer();
+            return;
+        }
+
+        if (this._pendingSide !== side || this._edgeHoldTimer === null) {
+            this.clearEdgeHoldTimer();
+            this._pendingSide = side;
+            this._edgeHoldTimer = setTimeout(() => {
+                const targetSide = this._pendingSide;
+                this._edgeHoldTimer = null;
+                this._pendingSide = null;
+                if (!targetSide || !this.isFullscreen() || this._isPointerButtonDown || this.isTriggerBlocked()) {
+                    return;
+                }
+                if (this._lastClientX !== null && this._lastClientY !== null) {
+                    if (this._detectEdgeZone(this._lastClientX, this._lastClientY) !== targetSide) {
+                        return;
+                    }
+                }
+                if (targetSide === "left") {
+                    if (window.RemoteDrawer && typeof window.RemoteDrawer.open === "function") {
+                        window.RemoteDrawer.open({ openedByEdge: true });
+                    }
+                } else if (targetSide === "right") {
+                    if (window.AudioPlayer && typeof window.AudioPlayer.openQueueDrawer === "function") {
+                        window.AudioPlayer.openQueueDrawer({ openedByEdge: true });
+                    }
+                }
+            }, this.EDGE_HOLD_MS);
+        }
+    },
+
+    init() {
+        if (this._initialized) return;
+        this._initialized = true;
+
+        if (window.electronAPI && typeof window.electronAPI.isFullscreen === "function") {
+            window.electronAPI.isFullscreen().then((isFs) => {
+                this._electronFs = Boolean(isFs);
+                this.syncFullscreen();
+            }).catch(() => {});
+        }
+        if (window.electronAPI && typeof window.electronAPI.onFullscreenChanged === "function") {
+            window.electronAPI.onFullscreenChanged((isFs) => {
+                this._electronFs = Boolean(isFs);
+                window.isAppFullscreen = Boolean(this._electronFs || document.fullscreenElement);
+                this.syncFullscreen();
+            });
+        }
+        document.addEventListener("fullscreenchange", () => {
+            window.isAppFullscreen = Boolean(this._electronFs || document.fullscreenElement);
+            this.syncFullscreen();
+        });
+
+        window.addEventListener("mousemove", (e) => this._handleMouseMove(e), { passive: true });
+
+        window.addEventListener("mousedown", (e) => {
+            this._isPointerButtonDown = true;
+            if (Number.isFinite(e.clientX)) {
+                this._lastClientX = e.clientX;
+                this._lastClientY = e.clientY;
+            }
+            this.clearEdgeHoldTimer();
+
+            const sel = e.target && e.target.closest ? e.target.closest("select") : null;
+            const active = this.getActiveEdgeDrawer();
+            if (sel && active && active.el && active.el.contains(sel)) {
+                this._activeNativeSelect = (this._activeNativeSelect === sel) ? null : sel;
+                this.clearAutoCloseTimer();
+            } else if (this._activeNativeSelect) {
+                this._activeNativeSelect = null;
+            }
+        }, true);
+
+        window.addEventListener("mouseup", (e) => {
+            this._isPointerButtonDown = false;
+            if (Number.isFinite(e.clientX)) {
+                this._lastClientX = e.clientX;
+                this._lastClientY = e.clientY;
+            }
+            if (this._lastClientX !== null) {
+                this.evaluateAutoClose(this._lastClientX, typeof e.buttons === "number" ? e.buttons : 0);
+            }
+        }, true);
+
+        document.addEventListener("change", (e) => {
+            if (this._activeNativeSelect && e.target === this._activeNativeSelect) {
+                this._activeNativeSelect = null;
+                if (this._lastClientX !== null) {
+                    this.evaluateAutoClose(this._lastClientX, 0);
+                }
+            }
+        }, true);
+
+        document.addEventListener("focusout", (e) => {
+            if (this._activeNativeSelect && e.target === this._activeNativeSelect) {
+                this._activeNativeSelect = null;
+                if (this._lastClientX !== null) {
+                    this.evaluateAutoClose(this._lastClientX, 0);
+                }
+            }
+        }, true);
+
+        window.addEventListener("keydown", (e) => {
+            if (e.key === "Escape" && this._activeNativeSelect) {
+                this._activeNativeSelect = null;
+            }
+        }, true);
+
+        document.addEventListener("mouseleave", (e) => {
+            this.clearEdgeHoldTimer();
+            const active = this.getActiveEdgeDrawer();
+            if (!active || !active.el) return;
+            const x = Number.isFinite(e.clientX) ? e.clientX : this._lastClientX;
+            if (x === null) return;
+            this._lastClientX = x;
+            const w = window.innerWidth || document.documentElement.clientWidth || 0;
+            // Ne jamais fermer si la souris sort par le bord extérieur auquel le tiroir est adossé (ex. multi-écran)
+            if (active.side === "left" && x <= 4) {
+                this.clearAutoCloseTimer();
+                return;
+            }
+            if (active.side === "right" && x >= w - 4) {
+                this.clearAutoCloseTimer();
+                return;
+            }
+            this.evaluateAutoClose(x, 0);
+        });
+    }
+};
+window.FullscreenEdgeDrawers = FullscreenEdgeDrawers;
 
 
 // =========================================================

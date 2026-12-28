@@ -44,6 +44,21 @@ def _make_cover_jpg(dest: Path, color: str = "0x1e293b") -> None:
     )
 
 
+def _make_audio_webm(dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    ffmpeg = _resolve_ffmpeg()
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=1.2",
+            "-c:a", "libopus", "-b:a", "96k",
+            str(dest),
+        ],
+        check=True,
+        capture_output=True,
+    )
+
+
 def _make_audio_m4a(
     dest: Path,
     title: str,
@@ -116,6 +131,8 @@ def main() -> None:
     sample_cover = assets_dir / "online_cover.jpg"
     _make_cover_jpg(sample_cover, color="0xbe123c")
     sample_cover_bytes = sample_cover.read_bytes()
+    sample_online_webm = assets_dir / "online_sample.webm"
+    _make_audio_webm(sample_online_webm)
 
     # Album local dans library_dir (pour Scénario 6 : téléchargement local classique)
     local_alb_dir = library_dir / "Local Artist" / "Local Album"
@@ -303,6 +320,26 @@ def main() -> None:
             "url": "https://www.youtube.com/watch?v=e2eVid00001",
             "is_video": True,
         },
+        {
+            "id": "UCDMj9wk7mIpw-s2QZIxyoSw",
+            "type": "artist",
+            "title": "Neon Echo Official Channel",
+            "artist": "Neon Echo",
+            "thumbnail": "https://i.ytimg.com/vi/e2eTrk00001/hqdefault.jpg",
+            "cover_url": "https://i.ytimg.com/vi/e2eTrk00001/hqdefault.jpg",
+            "url": "https://www.youtube.com/channel/UCDMj9wk7mIpw-s2QZIxyoSw",
+            "is_video": False,
+        },
+        {
+            "id": "PLfakePlaylist12345",
+            "type": "playlist",
+            "title": "Neon Echo Best Of Playlist",
+            "artist": "Various Artists",
+            "thumbnail": "https://i.ytimg.com/vi/e2eTrk00001/hqdefault.jpg",
+            "cover_url": "https://i.ytimg.com/vi/e2eTrk00001/hqdefault.jpg",
+            "url": "https://music.youtube.com/playlist?list=PLfakePlaylist12345",
+            "is_video": False,
+        },
     ]
 
     async def _mock_search_online_catalog(
@@ -384,21 +421,26 @@ def main() -> None:
     _fake_ytm_client = _FakeYtmHttpClient()
     ytm_mod.get_ytm_http_client = lambda: _fake_ytm_client
 
-    # Pré-remplir le cache /api/stream pour que AudioPlayer lise de vrais octets audio sans yt-dlp
-    local_stream_url = (
-        f"http://127.0.0.1:{args.pc_port}/api/audio/stream-local?path="
-        + urllib.parse.quote(str(local_alb_dir / "01 Local Dawn.m4a"))
-    )
+    # Pré-remplir le cache /api/stream avec un vrai flux WebM/Opus décodable nativement par Electron
+    from fastapi.responses import FileResponse as _E2EFileResponse
+
+    @pc_app.get("/_e2e/sample.webm")
+    async def _e2e_sample_webm():
+        return _E2EFileResponse(path=str(sample_online_webm), media_type="audio/webm")
+
+    local_stream_url = f"http://127.0.0.1:{args.pc_port}/_e2e/sample.webm"
     future_exp = time.time() + 7200.0
     for vid in ("e2eTrk00001", "e2eTrk00002", "e2eVid00001"):
         sc_router._audio_stream_url_cache[vid] = {
             "url": local_stream_url,
             "headers": {},
             "expires_at": future_exp,
+            "ext": "webm",
+            "acodec": "opus",
         }
 
     async def _mock_resolve_stream(video_id: str, force_refresh: bool = False) -> Dict[str, Any]:
-        return {"url": local_stream_url, "headers": {}, "expires_at": time.time() + 7200.0}
+        return {"url": local_stream_url, "headers": {}, "expires_at": time.time() + 7200.0, "ext": "webm", "acodec": "opus"}
 
     sc_router.resolve_audio_stream_url = _mock_resolve_stream
 
@@ -455,6 +497,7 @@ def main() -> None:
 
     @pc_app.on_event("startup")
     async def _e2e_bootstrap_remote() -> None:
+        remote_control_service._decline_cooldown = 1.0
         remote_control_service.set_owner_pin(owner_pin)
         remote_control_service.update_jukebox_settings(
             guest_jukebox_only=True,

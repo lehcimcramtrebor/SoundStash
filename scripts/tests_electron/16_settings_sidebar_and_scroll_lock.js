@@ -7,10 +7,11 @@
             const navEl = document.getElementById("settings-subtabs-nav");
             const bodyEl = document.getElementById("settings-modal-body");
 
-            // 46.1 Présence des 6 rubriques SVG, 0 emoji dans toute la modale, i18n FR/EN & mapping d'alias rétrocompatible
+            // 46.1 Présence des 7 rubriques SVG (dont Paroles), 0 emoji dans toute la modale, i18n FR/EN & mapping d'alias rétrocompatible
             const expectedTabs = [
                 "subtab-libraries",
                 "subtab-audio",
+                "subtab-lyrics",
                 "subtab-downloads",
                 "subtab-remote",
                 "subtab-appearance",
@@ -22,7 +23,7 @@
             if (typeof window.hydrateUiIcons === "function" && settingsModal) {
                 window.hydrateUiIcons(settingsModal);
             }
-            const allBtnsHaveSvg = navBtns.length === 6 && navBtns.every(b => Boolean(b.querySelector("svg")));
+            const allBtnsHaveSvg = navBtns.length === 7 && navBtns.every(b => Boolean(b.querySelector("svg")));
             const modalHasZeroEmoji = Boolean(settingsModal && !emojiRe.test(settingsModal.textContent || ""));
 
             // Vérification des alias historiques & reset scrollTop au changement de rubrique
@@ -32,6 +33,8 @@
                 ["video", "subtab-libraries"],
                 ["subtab-video", "subtab-libraries"],
                 ["audio", "subtab-audio"],
+                ["lyrics", "subtab-lyrics"],
+                ["subtab-lyrics", "subtab-lyrics"],
                 ["downloads", "subtab-downloads"],
                 ["youtube", "subtab-downloads"],
                 ["cookies", "subtab-downloads"],
@@ -66,6 +69,7 @@
                 "settings.modal.subtitle",
                 "settings.tabs.libraries",
                 "settings.tabs.audio",
+                "settings.tabs.lyrics",
                 "settings.tabs.downloads",
                 "settings.tabs.remote",
                 "settings.tabs.appearance",

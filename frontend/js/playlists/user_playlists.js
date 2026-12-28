@@ -568,7 +568,7 @@ const UserPlaylists = {
             this.renderGrid();
             if (window.AudioPlayer && window.AudioPlayer.currentView === "playlists") {
                 const collapseOffset = window.AudioPlayer.getHeaderCollapseOffset();
-                const isHeaderCurrentlyMasked = ((window.scrollY || document.documentElement.scrollTop || 0) >= collapseOffset - 2);
+                const isHeaderCurrentlyMasked = (((typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0)) >= collapseOffset - 2);
                 const targetPlaylistsY = (window.AudioPlayer.savedScrollPositions && typeof window.AudioPlayer.savedScrollPositions["playlists"] === "number")
                     ? window.AudioPlayer.savedScrollPositions["playlists"]
                     : (isHeaderCurrentlyMasked ? collapseOffset : 0);
@@ -708,7 +708,7 @@ const UserPlaylists = {
     async openAllCollectionDetail() {
         if (!this.isDetailOpen && window.AudioPlayer) {
             if (!window.AudioPlayer.savedScrollPositions) window.AudioPlayer.savedScrollPositions = {};
-            window.AudioPlayer.savedScrollPositions["playlists"] = window.scrollY || document.documentElement.scrollTop || 0;
+            window.AudioPlayer.savedScrollPositions["playlists"] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
         }
         this.isDetailOpen = true;
         this.currentDetailPlaylist = {
@@ -822,7 +822,7 @@ const UserPlaylists = {
         }
         if (!this.isDetailOpen && window.AudioPlayer) {
             if (!window.AudioPlayer.savedScrollPositions) window.AudioPlayer.savedScrollPositions = {};
-            window.AudioPlayer.savedScrollPositions["playlists"] = window.scrollY || document.documentElement.scrollTop || 0;
+            window.AudioPlayer.savedScrollPositions["playlists"] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
         }
         this.isDetailOpen = true;
         const basicPl = this.playlists.find(p => p.id === playlistId);

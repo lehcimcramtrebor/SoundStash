@@ -20,6 +20,8 @@ const AudioPlayer = {
     isShuffle: false,
     repeatMode: "all",        // "none" | "all" | "one"
     isSeeking: false,
+    _seekGuardUntilMs: 0,
+    _seekGuardTargetSec: null,
     volume: 0.85,
     isMuted: false,
     isRadioPlaying: false,
@@ -73,6 +75,7 @@ const AudioPlayer = {
     currentQueueTrack: null,
     endOfAlbumBehavior: "stop", // "stop" | "repeat" | "random"
     isQueueDrawerOpen: false,
+    queueDrawerOpenedByEdge: false,
 
     _normTrackPath(p) {
         if (!p) return "";
@@ -356,6 +359,19 @@ const AudioPlayer = {
                     window.AudioGapless.maybePreloadNext(this);
                 }
             }
+            if (this.isSeeking) return;
+            if (this._seekGuardUntilMs) {
+                const nowGuard = Date.now();
+                if (this._seekGuardTargetSec !== null && Math.abs((this.audio.currentTime || 0) - this._seekGuardTargetSec) <= 1.2) {
+                    this._seekGuardUntilMs = 0;
+                    this._seekGuardTargetSec = null;
+                } else if (nowGuard < this._seekGuardUntilMs) {
+                    return;
+                } else {
+                    this._seekGuardUntilMs = 0;
+                    this._seekGuardTargetSec = null;
+                }
+            }
             if (window.LyricsViewer && typeof window.LyricsViewer.syncTime === "function" && this.audio) {
                 window.LyricsViewer.syncTime(this.audio.currentTime);
             }
@@ -365,7 +381,6 @@ const AudioPlayer = {
             if (window.RemoteBridge && typeof window.RemoteBridge.pushState === "function") {
                 window.RemoteBridge.pushState(false);
             }
-            if (this.isSeeking) return;
             this.updateProgressUI();
         });
 
@@ -451,7 +466,12 @@ const AudioPlayer = {
                 }
                 showToast("Flux radio momentanément indisponible ou interrompu.", "warning");
             } else {
-                showToast("Impossible de lire ce flux audio (format ou réseau non supporté).", "warning");
+                const userErrMsg = "Impossible de lire ce flux audio (format ou réseau non supporté).";
+                showToast(userErrMsg, "warning");
+                if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.reportPlaybackError === "function") {
+                    const effTrk = typeof this.getEffectiveCurrentTrack === "function" ? this.getEffectiveCurrentTrack() : this.currentTrack;
+                    window.RemoteBridge.reportPlaybackError(effTrk, userErrMsg);
+                }
             }
             this.isPlaying = false;
             this.updatePlayStateUI();
@@ -535,9 +555,14 @@ const AudioPlayer = {
             miniRepeatBtn.addEventListener("click", () => this.cycleRepeat());
         }
         if (miniSeekBar) {
-            miniSeekBar.addEventListener("mousedown", () => { this.isSeeking = true; });
-            miniSeekBar.addEventListener("touchstart", () => { this.isSeeking = true; });
+            const startMiniSeek = () => { this.isSeeking = true; };
+            const cancelMiniSeek = () => { this.isSeeking = false; };
+            miniSeekBar.addEventListener("pointerdown", startMiniSeek);
+            miniSeekBar.addEventListener("mousedown", startMiniSeek);
+            miniSeekBar.addEventListener("touchstart", startMiniSeek, { passive: true });
+            miniSeekBar.addEventListener("pointercancel", cancelMiniSeek);
             miniSeekBar.addEventListener("input", () => {
+                this.isSeeking = true;
                 if (this.isRadioPlaying) {
                     const offset = parseFloat(miniSeekBar.value);
                     const tc = document.getElementById("mini-player-time-current");
@@ -551,13 +576,17 @@ const AudioPlayer = {
                 }
                 const vPlayer = document.getElementById("video-modal-player");
                 if (window.isVideoPlayingInBackground && vPlayer && vPlayer.duration) {
-                    const cur = (miniSeekBar.value / 100) * vPlayer.duration;
+                    const cur = (parseFloat(miniSeekBar.value) / 100) * vPlayer.duration;
                     const tc = document.getElementById("mini-player-time-current");
                     if (tc) tc.textContent = this.formatTime(cur);
                     return;
                 }
-                if (a.duration) {
-                    const cur = (miniSeekBar.value / 100) * a.duration;
+                const curAudio = this.audio;
+                const dur = (curAudio && Number.isFinite(curAudio.duration) && curAudio.duration > 0)
+                    ? curAudio.duration
+                    : (this._pendingResumeDuration || 0);
+                if (dur > 0) {
+                    const cur = (parseFloat(miniSeekBar.value) / 100) * dur;
                     const tc = document.getElementById("mini-player-time-current");
                     if (tc) tc.textContent = this.formatTime(cur);
                 }
@@ -570,13 +599,30 @@ const AudioPlayer = {
                 }
                 const vPlayer = document.getElementById("video-modal-player");
                 if (window.isVideoPlayingInBackground && vPlayer && vPlayer.duration) {
-                    vPlayer.currentTime = (miniSeekBar.value / 100) * vPlayer.duration;
+                    vPlayer.currentTime = (parseFloat(miniSeekBar.value) / 100) * vPlayer.duration;
                     return;
                 }
-                if (a.duration) {
-                    a.currentTime = (miniSeekBar.value / 100) * a.duration;
+                const curAudio = this.audio;
+                const dur = (curAudio && Number.isFinite(curAudio.duration) && curAudio.duration > 0)
+                    ? curAudio.duration
+                    : (this._pendingResumeDuration || 0);
+                if (curAudio && dur > 0) {
+                    const targetSec = Math.max(0, Math.min(dur, (parseFloat(miniSeekBar.value) / 100) * dur));
+                    this._seekGuardUntilMs = Date.now() + 800;
+                    this._seekGuardTargetSec = targetSec;
+                    try {
+                        curAudio.currentTime = targetSec;
+                    } catch (e) {}
+                    const tc = document.getElementById("mini-player-time-current");
+                    if (tc) tc.textContent = this.formatTime(targetSec);
                     this._pendingResumeSeekTime = 0;
                     this._hasPlayedInCurrentRun = true;
+                    if (window.LyricsViewer && typeof window.LyricsViewer.syncTime === "function") {
+                        window.LyricsViewer.syncTime(targetSec, true);
+                    }
+                    if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                        window.RemoteBridge.pushState(true);
+                    }
                     this.savePlaybackSession(true);
                 }
             });
@@ -638,13 +684,15 @@ const AudioPlayer = {
         if (srcTempBtn) srcTempBtn.addEventListener("click", () => this.setSource("temp"));
         if (srcRefreshBtn) srcRefreshBtn.addEventListener("click", () => this.refreshLibrary());
         // Suivi continu et indépendant de la position de scroll de l'onglet actif avec protection anti-dépassement
-        window.addEventListener("scroll", () => {
+        const _scrollTarget = (typeof window.getAppScrollContainer === "function") ? window.getAppScrollContainer() : window;
+        _scrollTarget.addEventListener("scroll", () => {
             if (this._isRestoringScroll) return;
             this.cancelPendingScrolls();
             const maxAllowed = this.getMaxAllowedScroll();
-            const currentY = window.scrollY || document.documentElement.scrollTop || 0;
+            const currentY = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
             if (currentY > maxAllowed + 1) {
-                window.scrollTo({ top: maxAllowed, left: 0, behavior: "instant" });
+                if (typeof window.setAppScrollY === "function") window.setAppScrollY(maxAllowed, "instant");
+                else window.scrollTo({ top: maxAllowed, left: 0, behavior: "instant" });
                 const cv = this.currentView;
                 if (cv && cv !== "now-playing") {
                     if (!this.savedScrollPositions) this.savedScrollPositions = {};
@@ -1043,9 +1091,12 @@ const AudioPlayer = {
         }
 
         if (playerSeekSlider) {
+            playerSeekSlider.addEventListener("pointerdown", () => { this.isSeeking = true; });
             playerSeekSlider.addEventListener("mousedown", () => { this.isSeeking = true; });
-            playerSeekSlider.addEventListener("touchstart", () => { this.isSeeking = true; });
+            playerSeekSlider.addEventListener("touchstart", () => { this.isSeeking = true; }, { passive: true });
+            playerSeekSlider.addEventListener("pointercancel", () => { this.isSeeking = false; });
             playerSeekSlider.addEventListener("input", () => {
+                this.isSeeking = true;
                 if (this.isRadioPlaying) {
                     const offset = parseFloat(playerSeekSlider.value);
                     const tc = document.getElementById("player-time-current");
@@ -1057,8 +1108,12 @@ const AudioPlayer = {
                     }
                     return;
                 }
-                if (a.duration) {
-                    const cur = (playerSeekSlider.value / 100) * a.duration;
+                const curAudio = this.audio;
+                const dur = (curAudio && Number.isFinite(curAudio.duration) && curAudio.duration > 0)
+                    ? curAudio.duration
+                    : (this._pendingResumeDuration || 0);
+                if (dur > 0) {
+                    const cur = (parseFloat(playerSeekSlider.value) / 100) * dur;
                     const tc = document.getElementById("player-time-current");
                     if (tc) tc.textContent = this.formatTime(cur);
                 }
@@ -1069,10 +1124,27 @@ const AudioPlayer = {
                     if (window.RadioManager) window.RadioManager.seekOffset(parseFloat(playerSeekSlider.value));
                     return;
                 }
-                if (a.duration) {
-                    a.currentTime = (playerSeekSlider.value / 100) * a.duration;
+                const curAudio = this.audio;
+                const dur = (curAudio && Number.isFinite(curAudio.duration) && curAudio.duration > 0)
+                    ? curAudio.duration
+                    : (this._pendingResumeDuration || 0);
+                if (curAudio && dur > 0) {
+                    const targetSec = Math.max(0, Math.min(dur, (parseFloat(playerSeekSlider.value) / 100) * dur));
+                    this._seekGuardUntilMs = Date.now() + 800;
+                    this._seekGuardTargetSec = targetSec;
+                    try {
+                        curAudio.currentTime = targetSec;
+                    } catch (e) {}
+                    const tc = document.getElementById("player-time-current");
+                    if (tc) tc.textContent = this.formatTime(targetSec);
                     this._pendingResumeSeekTime = 0;
                     this._hasPlayedInCurrentRun = true;
+                    if (window.LyricsViewer && typeof window.LyricsViewer.syncTime === "function") {
+                        window.LyricsViewer.syncTime(targetSec, true);
+                    }
+                    if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+                        window.RemoteBridge.pushState(true);
+                    }
                     this.savePlaybackSession(true);
                 }
             });
@@ -1169,6 +1241,7 @@ const AudioPlayer = {
         // 7. Contrôles de la File d'Attente (Queue Drawer)
         const btnBarQueue = document.getElementById("mini-player-queue-btn");
         const btnMainQueue = document.getElementById("player-btn-view-queue");
+        const btnEdgeQueue = document.getElementById("queue-edge-handle");
         const btnCloseQueue = document.getElementById("queue-drawer-close-btn");
         const backdropQueue = document.getElementById("player-queue-drawer-backdrop");
         const btnClearQueue = document.getElementById("queue-clear-btn");
@@ -1176,6 +1249,17 @@ const AudioPlayer = {
 
         if (btnBarQueue) btnBarQueue.addEventListener("click", () => this.toggleQueueDrawer());
         if (btnMainQueue) btnMainQueue.addEventListener("click", () => this.toggleQueueDrawer());
+        if (btnEdgeQueue) {
+            btnEdgeQueue.addEventListener("click", () => {
+                const blockedByOverlay =
+                    document.body.classList.contains("settings-modal-open") ||
+                    document.body.classList.contains("workshop-drawer-open") ||
+                    document.body.classList.contains("video-playback-active") ||
+                    Boolean(document.querySelector(".modal-backdrop.active, #close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active, #remote-qr-overlay.active"));
+                if (blockedByOverlay) return;
+                this.toggleQueueDrawer();
+            });
+        }
         if (btnCloseQueue) btnCloseQueue.addEventListener("click", () => this.closeQueueDrawer());
         if (backdropQueue) backdropQueue.addEventListener("click", () => this.closeQueueDrawer());
         if (btnClearQueue) btnClearQueue.addEventListener("click", () => this.clearQueue());
@@ -2094,12 +2178,13 @@ const AudioPlayer = {
             }
         }
 
-        if (miniSeekBar) miniSeekBar.value = pct;
-        if (miniTimeCur) miniTimeCur.textContent = this.formatTime(cur);
-        if (playerSeekBar) playerSeekBar.value = pct;
-        if (playerTimeCur) playerTimeCur.textContent = this.formatTime(cur);
-        if (ambientSeekBar && !this.isSeeking) ambientSeekBar.value = pct;
-        if (ambientTimeCur) ambientTimeCur.textContent = this.formatTime(cur);
+        const sliderLocked = Boolean(this.isSeeking || (this._seekGuardUntilMs && Date.now() < this._seekGuardUntilMs));
+        if (miniSeekBar && !sliderLocked) miniSeekBar.value = pct;
+        if (miniTimeCur && !sliderLocked) miniTimeCur.textContent = this.formatTime(cur);
+        if (playerSeekBar && !sliderLocked) playerSeekBar.value = pct;
+        if (playerTimeCur && !sliderLocked) playerTimeCur.textContent = this.formatTime(cur);
+        if (ambientSeekBar && !sliderLocked) ambientSeekBar.value = pct;
+        if (ambientTimeCur && !sliderLocked) ambientTimeCur.textContent = this.formatTime(cur);
         if (window.AmbientVisualizer && window.AmbientVisualizer.isActive && typeof window.AmbientVisualizer.updateUpNextBanner === "function") {
             window.AmbientVisualizer.updateUpNextBanner(cur, dur);
         }
@@ -2116,7 +2201,15 @@ const AudioPlayer = {
         this.audio.currentTime = target;
         this._pendingResumeSeekTime = 0;
         this._hasPlayedInCurrentRun = true;
+        this._seekGuardUntilMs = 0;
+        this._seekGuardTargetSec = null;
         this.updateProgressUI();
+        if (window.LyricsViewer && typeof window.LyricsViewer.syncTime === "function") {
+            window.LyricsViewer.syncTime(target, true);
+        }
+        if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+            window.RemoteBridge.pushState(true);
+        }
         this.savePlaybackSession(true);
     },
 
@@ -2191,11 +2284,11 @@ const AudioPlayer = {
             if (this.currentView && this.currentView !== "now-playing") {
                 if (!this.savedScrollPositions) this.savedScrollPositions = {};
                 if (this.currentView === "albums" && this.isAlbumDetailOpen) {
-                    this.savedScrollPositions["album_detail"] = window.scrollY || document.documentElement.scrollTop || 0;
+                    this.savedScrollPositions["album_detail"] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
                 } else if (this.currentView === "playlists" && window.UserPlaylists && window.UserPlaylists.isDetailOpen) {
-                    this.savedScrollPositions["playlist_detail"] = window.scrollY || document.documentElement.scrollTop || 0;
+                    this.savedScrollPositions["playlist_detail"] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
                 } else {
-                    this.savedScrollPositions[this.currentView] = window.scrollY || document.documentElement.scrollTop || 0;
+                    this.savedScrollPositions[this.currentView] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
                 }
             }
             this.resetPlayerScrollRobust();

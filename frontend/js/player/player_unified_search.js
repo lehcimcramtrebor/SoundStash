@@ -251,7 +251,7 @@ Object.assign(window.AudioPlayer, {
         if (this.currentView !== "search") {
             this.preSearchView = (this.currentView && this.currentView !== "now-playing") ? this.currentView : "albums";
             this.savedScrollPositions = this.savedScrollPositions || {};
-            this.savedScrollPositions[this.preSearchView] = window.scrollY || document.documentElement.scrollTop || 0;
+            this.savedScrollPositions[this.preSearchView] = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
             this.setView("search");
 
             const searchInput = document.getElementById("player-search-input");
