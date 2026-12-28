@@ -26,6 +26,7 @@ app.on('window-all-closed', (e) => e.preventDefault());
 
 const results = [];
 const consoleErrors = { pc: [], owner: [], guest: [] };
+let allowExpectedOfflineNetworkLogs = false;
 const pythonExceptions = [];
 const pythonProactorNoise = [];
 
@@ -163,6 +164,16 @@ function readAudioTagsViaPython(pyCmd, folderPath) {
 function attachWindowLoggers(win, roleKey) {
     win.webContents.on('console-message', (_ev, level, message, line, sourceId) => {
         if (level >= 3) {
+            if (
+                allowExpectedOfflineNetworkLogs &&
+                (
+                    /ERR_CONNECTION_REFUSED|ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED|ERR_FAILED/i.test(message) ||
+                    /^WebSocket connection to 'ws:\/\/127\.0\.0\.1:/i.test(message) ||
+                    /^Failed to load resource: net::ERR_/i.test(message)
+                )
+            ) {
+                return;
+            }
             consoleErrors[roleKey].push(`${message} (${sourceId}:${line})`);
         }
     });
@@ -1109,21 +1120,184 @@ app.whenReady().then(async () => {
         );
 
         // =========================================================================
-        // SCÉNARIO 4B : Test arrêt / crash -> fermeture SQLite WAL + suppression temp_guest_exports/
+        // SCÉNARIO 4B + 7A : Arrêt gracieux POST /api/system/shutdown -> WAL + temp_guest_exports + overlay instantané app_closed
         // =========================================================================
-        console.log('\n--- SCÉNARIO 4B : Hook arrêt gracieux POST /api/system/shutdown ---');
+        console.log('\n--- SCÉNARIO 4B & 7A : Arrêt gracieux POST /api/system/shutdown & extinction propre app_closed ---');
         const dummyOrphanDir = path.join(boot.guestExportsDir, 'orphan_crash_residue');
         fs.mkdirSync(dummyOrphanDir, { recursive: true });
         fs.writeFileSync(path.join(dummyOrphanDir, 'residual.tmp'), 'residue-data', 'utf-8');
 
+        const shutdownStartMs = Date.now();
         const shutdownRes = await httpRequest(`http://127.0.0.1:${pcPort}/api/system/shutdown`, { method: 'POST' });
+        const shutdownElapsedMs = Date.now() - shutdownStartMs;
         const guestExportsRemoved = !fs.existsSync(boot.guestExportsDir);
         const walPath = boot.sqlitePath + '-wal';
         const walClean = !fs.existsSync(walPath) || fs.statSync(walPath).size === 0;
 
-        recordCheck(4, 'Arrêt gracieux POST /api/system/shutdown -> SQLite WAL fermé + temp_guest_exports/ supprimé intégralement',
-            shutdownRes.status === 200 && guestExportsRemoved && walClean,
-            `HTTP ${shutdownRes.status}, guestExportsRemoved=${guestExportsRemoved}, walClean=${walClean}`
+        recordCheck(4, 'Arrêt gracieux POST /api/system/shutdown (<= 500ms) -> SQLite WAL fermé + temp_guest_exports/ supprimé',
+            shutdownRes.status === 200 && guestExportsRemoved && walClean && shutdownElapsedMs <= 500,
+            `HTTP ${shutdownRes.status}, elapsed=${shutdownElapsedMs}ms, guestExportsRemoved=${guestExportsRemoved}, walClean=${walClean}`
+        );
+
+        // 7A. Vérification immédiate de #session-ended-overlay (app_closed) sur Owner ET Guest + blocage des clics derrière
+        const inspectSessionEnded = async (win) => {
+            return await win.webContents.executeJavaScript(`
+                (function() {
+                    const ov = document.getElementById('session-ended-overlay');
+                    const title = document.getElementById('session-ended-title');
+                    const sub = document.getElementById('session-ended-subtitle');
+                    const visible = Boolean(ov && ov.classList.contains('visible') && getComputedStyle(ov).display !== 'none');
+                    const reason = ov ? ov.getAttribute('data-reason') : '';
+                    const cx = Math.floor(window.innerWidth / 2);
+                    const cy = Math.floor(window.innerHeight / 2);
+                    const navEl = document.querySelector('.bottom-nav');
+                    const navRect = navEl ? navEl.getBoundingClientRect() : null;
+                    const navX = navRect ? Math.floor(navRect.left + navRect.width / 2) : cx;
+                    const navY = navRect ? Math.min(window.innerHeight - 4, Math.floor(navRect.top + navRect.height / 2)) : Math.max(10, window.innerHeight - 24);
+                    const elCenter = document.elementFromPoint(cx, cy);
+                    const elNav = document.elementFromPoint(navX, navY);
+                    const blocksCenter = Boolean(ov && elCenter && (elCenter === ov || ov.contains(elCenter)));
+                    const blocksNav = Boolean(ov && elNav && (elNav === ov || ov.contains(elNav)));
+                    return {
+                        visible,
+                        reason,
+                        title: title ? title.textContent.trim() : '',
+                        subtitle: sub ? sub.textContent.trim() : '',
+                        blocksCenter,
+                        blocksNav
+                    };
+                })();
+            `);
+        };
+
+        const cleanShutdownCheck = await waitFor(async () => {
+            const [oEv, gEv] = await Promise.all([inspectSessionEnded(ownerWin), inspectSessionEnded(guestWin)]);
+            return (oEv.visible && gEv.visible) ? { oEv, gEv } : null;
+        }, { timeoutMs: 2500, intervalMs: 60, label: 'Overlay Session terminée (app_closed) instantané sur Owner et Guest' });
+
+        // Laisser 400 ms pour prouver qu'aucune boucle de reconnexion / erreur console ne se lance après app_closed
+        await new Promise((r) => setTimeout(r, 400));
+        const cleanShutdownErrors = consoleErrors.owner.length + consoleErrors.guest.length;
+
+        recordCheck(7, 'Extinction propre (app_closed) : #session-ended-overlay instantané sur Owner & Guest, clics bloqués, 0 erreur console',
+            Boolean(
+                cleanShutdownCheck &&
+                cleanShutdownCheck.oEv.reason === 'app_closed' &&
+                cleanShutdownCheck.gEv.reason === 'app_closed' &&
+                /Session terminée/i.test(cleanShutdownCheck.oEv.title) &&
+                /fermé sur le PC/i.test(cleanShutdownCheck.oEv.subtitle) &&
+                /fermé sur le PC/i.test(cleanShutdownCheck.gEv.subtitle) &&
+                cleanShutdownCheck.oEv.blocksCenter && cleanShutdownCheck.oEv.blocksNav &&
+                cleanShutdownCheck.gEv.blocksCenter && cleanShutdownCheck.gEv.blocksNav &&
+                cleanShutdownErrors === 0
+            ),
+            `owner=${JSON.stringify(cleanShutdownCheck.oEv)}, guest=${JSON.stringify(cleanShutdownCheck.gEv)}, consoleErrs=${cleanShutdownErrors}`
+        );
+
+        // =========================================================================
+        // SCÉNARIO 7B : Bouton « Reconnecter » (PC hors ligne -> PC revenu : 200 Owner / 401 Guest)
+        // =========================================================================
+        console.log('\n--- SCÉNARIO 7B : Bouton Reconnecter (hors ligne -> reprise 200 Owner & 401 PIN Guest) ---');
+        allowExpectedOfflineNetworkLogs = true;
+
+        // 1) Serveur LAN toujours éteint -> clic Reconnecter affiche feedback discret « PC toujours hors ligne »
+        await ownerWin.webContents.executeJavaScript(`document.getElementById('btn-session-reconnect').click(); true;`);
+        const stillOfflineFeedback = await waitFor(async () => ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const ov = document.getElementById('session-ended-overlay');
+                const fb = document.getElementById('session-ended-feedback');
+                const btn = document.getElementById('btn-session-reconnect');
+                if (!ov || !ov.classList.contains('visible') || !fb || !fb.classList.contains('visible') || (btn && btn.disabled)) return null;
+                return fb.textContent.trim();
+            })();
+        `), { timeoutMs: 6000, label: 'Feedback PC toujours hors ligne sur Owner' });
+
+        recordCheck(7, 'Bouton Reconnecter alors que PC éteint -> reste sur overlay avec feedback discret « PC toujours hors ligne »',
+            Boolean(stillOfflineFeedback && /hors ligne|offline/i.test(stillOfflineFeedback)),
+            `feedback="${stillOfflineFeedback}"`
+        );
+
+        // 2) Redémarrer le serveur LAN sur le même port (Owner token persiste -> 200, Guest RAM purgé -> 401)
+        const restartLanRes = await httpRequest(`http://127.0.0.1:${pcPort}/api/remote/toggle`, {
+            method: 'POST',
+            json: { enabled: true, port: lanPort },
+        });
+        await waitFor(async () => {
+            try {
+                const r = await httpRequest(`http://127.0.0.1:${lanPort}/api/info`, { timeout: 1500 });
+                return r.status === 200;
+            } catch (_) { return false; }
+        }, { timeoutMs: 6000, label: 'Serveur LAN redémarré' });
+
+        allowExpectedOfflineNetworkLogs = false;
+
+        // Clic Reconnecter sur Owner -> 200 OK -> overlay masqué + WS rétabli
+        await ownerWin.webContents.executeJavaScript(`document.getElementById('btn-session-reconnect').click(); true;`);
+        const ownerResumed = await waitFor(async () => ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const ov = document.getElementById('session-ended-overlay');
+                const rem = document.getElementById('screen-remote');
+                const dot = document.getElementById('conn-dot');
+                return Boolean(ov && !ov.classList.contains('visible') && rem && rem.classList.contains('active') && dot && dot.classList.contains('online'));
+            })();
+        `), { timeoutMs: 8000, label: 'Reprise complète Owner après clic Reconnecter (200)' });
+
+        // Clic Reconnecter sur Guest -> 401 -> overlay masqué + retour écran PIN
+        await guestWin.webContents.executeJavaScript(`document.getElementById('btn-session-reconnect').click(); true;`);
+        const guestReturnedToPin = await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            (function() {
+                const ov = document.getElementById('session-ended-overlay');
+                const pin = document.getElementById('screen-pin');
+                return Boolean(ov && !ov.classList.contains('visible') && pin && pin.classList.contains('active'));
+            })();
+        `), { timeoutMs: 8000, label: 'Retour écran PIN Guest après clic Reconnecter (401)' });
+
+        recordCheck(7, 'Bouton Reconnecter après redémarrage PC : Owner (200) reprend la session, Guest (401) revient sur l\'écran PIN',
+            Boolean(restartLanRes.status === 200 && ownerResumed && guestReturnedToPin),
+            `restartLan=${restartLanRes.status}, ownerResumed=${ownerResumed}, guestReturnedToPin=${guestReturnedToPin}`
+        );
+
+        // =========================================================================
+        // SCÉNARIO 7C : Perte brutale de serveur (kill processus) -> bannière reconnexion -> overlay connection_lost
+        // =========================================================================
+        console.log('\n--- SCÉNARIO 7C : Perte brutale de connexion (kill serveur) -> bannière grâce -> connection_lost ---');
+        allowExpectedOfflineNetworkLogs = true;
+
+        // Tuer brutalement le processus Python (zéro server_shutdown, zéro close 1001)
+        try { pyProc.kill(); } catch (_) {}
+
+        // 1) Bannière non bloquante « Reconnexion en cours… » affichée pendant la fenêtre de grâce (overlay pas encore affiché)
+        const bannerSeen = await waitFor(async () => ownerWin.webContents.executeJavaScript(`
+            (function() {
+                const b = document.getElementById('reconnecting-banner');
+                const ov = document.getElementById('session-ended-overlay');
+                if (!b || !b.classList.contains('visible')) return null;
+                return { bannerText: b.textContent.trim(), overlayAlreadyVisible: Boolean(ov && ov.classList.contains('visible')) };
+            })();
+        `), { timeoutMs: 4000, intervalMs: 60, label: 'Bannière Reconnexion en cours sur Owner' });
+
+        // 2) À l'issue de la fenêtre de grâce (~6.5s) -> bascule sur #session-ended-overlay (connection_lost)
+        const brutalLostCheck = await waitFor(async () => {
+            const oEv = await inspectSessionEnded(ownerWin);
+            return (oEv.visible && oEv.reason === 'connection_lost') ? oEv : null;
+        }, { timeoutMs: 12000, intervalMs: 120, label: 'Overlay connection_lost après fenêtre de grâce' });
+
+        // 3) Guest déjà sur l'écran PIN (non authentifié) ne doit PAS être recouvert par l'overlay
+        const guestPinUntouched = await guestWin.webContents.executeJavaScript(`
+            (function() {
+                const ov = document.getElementById('session-ended-overlay');
+                const pin = document.getElementById('screen-pin');
+                return Boolean(pin && pin.classList.contains('active') && ov && !ov.classList.contains('visible'));
+            })();
+        `);
+
+        recordCheck(7, 'Perte brutale serveur : bannière « Reconnexion en cours… » -> #session-ended-overlay (connection_lost) sur Owner, écran PIN Guest épargné',
+            Boolean(
+                bannerSeen && !bannerSeen.overlayAlreadyVisible && /Reconnexion|Reconnecting/i.test(bannerSeen.bannerText) &&
+                brutalLostCheck && /Connexion perdue/i.test(brutalLostCheck.title) && /ne répond plus/i.test(brutalLostCheck.subtitle) &&
+                guestPinUntouched
+            ),
+            `banner=${JSON.stringify(bannerSeen)}, lost=${JSON.stringify(brutalLostCheck)}, guestPinUntouched=${guestPinUntouched}`
         );
 
     } catch (err) {

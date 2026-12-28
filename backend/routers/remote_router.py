@@ -50,7 +50,7 @@ async def toggle_remote_server(req: RemoteToggleRequest):
 
     if req.enabled:
         return remote_control_service.start(port=int(port))
-    return remote_control_service.stop()
+    return remote_control_service.stop(reason="remote_disabled")
 
 
 @router.post("/api/remote/regenerate-pin")

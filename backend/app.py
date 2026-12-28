@@ -117,7 +117,7 @@ async def app_shutdown_sync_watcher():
     except Exception:
         pass
     try:
-        remote_control_service.stop(timeout=2.0)
+        remote_control_service.stop(timeout=2.0, reason="app_closed")
     except Exception:
         pass
     try:

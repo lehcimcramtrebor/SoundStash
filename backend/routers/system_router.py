@@ -681,7 +681,7 @@ async def graceful_shutdown_endpoint():
     except Exception:
         pass
     try:
-        remote_control_service.stop(timeout=2.0)
+        remote_control_service.stop(timeout=2.0, reason="app_closed")
     except Exception:
         pass
 
@@ -780,19 +780,20 @@ async def prepare_graceful_backend_shutdown(request: Request):
     except Exception:
         pass
     try:
+        loudness_analyzer.stop(wait=False)
+    except Exception:
+        pass
+    # Checkpoint WAL SQLite TOUJOURS EN PREMIER pour respecter le budget d'arrêt Electron (<= 500 ms)
+    try:
+        await asyncio.to_thread(close_sqlite_connections)
+    except Exception:
+        pass
+    try:
         radio_manager.stream_manager.stop()
     except Exception:
         pass
     try:
-        loudness_analyzer.stop(wait=False)
-    except Exception:
-        pass
-    try:
-        remote_control_service.stop(timeout=0.3)
-    except Exception:
-        pass
-    try:
-        await asyncio.to_thread(close_sqlite_connections)
+        remote_control_service.stop(timeout=0.25, reason="app_closed")
     except Exception:
         pass
     guest_exports_cleaned = False

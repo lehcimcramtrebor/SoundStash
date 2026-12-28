@@ -1590,4 +1590,24 @@
                 fourTabsOk && onlinePaneOk && ownerSasUiOk && noEmoji4,
                 JSON.stringify({ fourTabsOk, onlinePaneOk, ownerSasUiOk, noEmoji4 })
             );
+
+            // 4.3.18 Finition v8.1.0 — Détection extinction PC & perte réseau (#session-ended-overlay, #reconnecting-banner, ping/pong, FR/EN & 0 emoji)
+            const shutdownUiOk = Boolean(
+                rHtml4.includes('id="session-ended-overlay"') &&
+                rHtml4.includes('id="btn-session-reconnect"') &&
+                rHtml4.includes('id="reconnecting-banner"') &&
+                rHtml4.includes('type === "server_shutdown"') &&
+                rHtml4.includes('type === "pong"') &&
+                rHtml4.includes('ev.code === 1001') &&
+                rHtml4.includes('window.addEventListener("offline"') &&
+                rHtml4.includes("SESSION_I18N") &&
+                rHtml4.includes("SoundStash a été fermé sur le PC.") &&
+                rHtml4.includes("SoundStash was closed on the PC.") &&
+                noEmoji4
+            );
+            assert(
+                "Télécommande LAN v8.1.0 — Détection extinction PC & perte réseau (#session-ended-overlay, ping/pong, FR/EN & 0 emoji)",
+                shutdownUiOk,
+                JSON.stringify({ shutdownUiOk, noEmoji4 })
+            );
         }

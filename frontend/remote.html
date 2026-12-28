@@ -1822,6 +1822,121 @@
             font-weight: 600;
             cursor: pointer;
         }
+
+        /* Bannière de reconnexion non bloquante & Overlay Session terminée (v8.1.0) */
+        .reconnecting-banner {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 8px 14px;
+            background: rgba(245, 158, 11, 0.16);
+            border-bottom: 1px solid rgba(245, 158, 11, 0.4);
+            color: #fde68a;
+            font-size: 0.81rem;
+            font-weight: 600;
+        }
+        .reconnecting-banner.visible { display: flex; }
+        @keyframes ss-spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .ss-spin {
+            animation: ss-spin 0.9s linear infinite;
+            flex-shrink: 0;
+        }
+        .session-ended-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 2000;
+            background: rgba(8, 10, 16, 0.92);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            align-items: center;
+            justify-content: center;
+            padding: 24px;
+            pointer-events: auto;
+        }
+        .session-ended-overlay.visible {
+            display: flex;
+        }
+        .session-ended-card {
+            width: 100%;
+            max-width: 360px;
+            padding: 28px 22px 24px;
+            border-radius: 22px;
+            background: var(--card);
+            border: 1px solid var(--border);
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            gap: 14px;
+        }
+        .session-ended-icon-wrap {
+            width: 60px;
+            height: 60px;
+            border-radius: 18px;
+            background: rgba(255, 42, 75, 0.14);
+            border: 1px solid rgba(255, 42, 75, 0.35);
+            color: var(--accent);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .session-ended-overlay[data-reason="connection_lost"] .session-ended-icon-wrap {
+            background: rgba(245, 158, 11, 0.14);
+            border-color: rgba(245, 158, 11, 0.38);
+            color: #fbbf24;
+        }
+        .session-ended-title {
+            margin: 0;
+            font-size: 1.24rem;
+            font-weight: 800;
+            color: var(--text);
+            letter-spacing: -0.01em;
+        }
+        .session-ended-subtitle {
+            margin: 0;
+            font-size: 0.9rem;
+            line-height: 1.48;
+            color: var(--muted);
+            max-width: 300px;
+        }
+        .session-ended-btn {
+            margin-top: 6px;
+            width: 100%;
+            min-height: 46px;
+            padding: 0 18px;
+            border: none;
+            border-radius: 13px;
+            background: var(--accent);
+            color: #ffffff;
+            font-size: 0.94rem;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 9px;
+            cursor: pointer;
+            transition: opacity 0.18s ease, transform 0.12s ease;
+        }
+        .session-ended-btn:active { transform: scale(0.98); }
+        .session-ended-btn:disabled { opacity: 0.7; cursor: wait; }
+        .session-ended-btn .ico-spin { display: none; }
+        .session-ended-btn.loading .ico-static { display: none; }
+        .session-ended-btn.loading .ico-spin { display: inline-block; }
+        .session-ended-feedback {
+            min-height: 18px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #fca5a5;
+            opacity: 0;
+            transition: opacity 0.18s ease;
+        }
+        .session-ended-feedback.visible { opacity: 1; }
     </style>
 </head>
 <body>
@@ -1896,6 +2011,13 @@
         </header>
 
         <div class="top-banners-stack">
+        <div id="reconnecting-banner" class="reconnecting-banner" role="status" aria-live="polite">
+            <svg class="ss-spin" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+            </svg>
+            <span id="reconnecting-banner-text">Reconnexion en cours…</span>
+        </div>
+
         <div id="party-banner" class="party-banner" role="status">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="5" y="11" width="14" height="10" rx="2"/>
@@ -2304,6 +2426,40 @@
         </nav>
     </div>
 
+    <!-- OVERLAY BLOQUANT SESSION TERMINÉE / CONNEXION PERDUE (v8.1.0) -->
+    <div id="session-ended-overlay" class="session-ended-overlay" role="alertdialog" aria-modal="true" aria-hidden="true" aria-labelledby="session-ended-title" aria-describedby="session-ended-subtitle">
+        <div class="session-ended-card">
+            <div class="session-ended-icon-wrap" aria-hidden="true">
+                <svg id="session-ended-ico-power" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+                    <line x1="12" y1="2" x2="12" y2="12"/>
+                </svg>
+                <svg id="session-ended-ico-lost" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+                    <line x1="1" y1="1" x2="23" y2="23"/>
+                    <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/>
+                    <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/>
+                    <path d="M10.71 5.05A16 16 0 0 1 22.58 9"/>
+                    <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/>
+                    <path d="M8.53 16.11a6 6 0 0 1 6.95 0"/>
+                    <line x1="12" y1="20" x2="12.01" y2="20"/>
+                </svg>
+            </div>
+            <h2 id="session-ended-title" class="session-ended-title">Session terminée</h2>
+            <p id="session-ended-subtitle" class="session-ended-subtitle">SoundStash a été fermé sur le PC.</p>
+            <button id="btn-session-reconnect" class="session-ended-btn" type="button">
+                <svg class="ico-static" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="23 4 23 10 17 10"/>
+                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                </svg>
+                <svg class="ico-spin ss-spin" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 12a9 9 0 1 1-6.219-8.56"/>
+                </svg>
+                <span id="btn-session-reconnect-label">Reconnecter</span>
+            </button>
+            <div id="session-ended-feedback" class="session-ended-feedback" role="status" aria-live="polite"></div>
+        </div>
+    </div>
+
     <script>
         (function () {
             const TOKEN_KEY = "soundstash_remote_token";
@@ -2341,8 +2497,46 @@
                 online: true
             };
             let ws = null;
-            let reconnectDelay = 1000;
             let reconnectTimer = null;
+            const RECONNECT_GRACE_MS = 6500;
+            const RECONNECT_RETRY_DELAYS = [1500, 2000, 2500];
+            const HEARTBEAT_INTERVAL_MS = 12000;
+            const HEARTBEAT_PONG_TIMEOUT_MS = 5000;
+            const REACHABILITY_TIMEOUT_MS = 3000;
+            const SESSION_I18N = {
+                fr: {
+                    titleEnded: "Session terminée",
+                    titleLost: "Connexion perdue",
+                    subAppClosed: "SoundStash a été fermé sur le PC.",
+                    subRemoteDisabled: "La télécommande LAN a été désactivée sur le PC.",
+                    subConnectionLost: "Le PC SoundStash ne répond plus ou l'application a été fermée.",
+                    reconnectBtn: "Reconnecter",
+                    reconnectingBtn: "Reconnexion…",
+                    reconnectingBanner: "Reconnexion en cours…",
+                    stillOffline: "PC toujours hors ligne.",
+                    sessionExpiredPin: "Session expirée. Saisissez le code PIN."
+                },
+                en: {
+                    titleEnded: "Session ended",
+                    titleLost: "Connection lost",
+                    subAppClosed: "SoundStash was closed on the PC.",
+                    subRemoteDisabled: "The LAN remote was disabled on the PC.",
+                    subConnectionLost: "The SoundStash PC is no longer responding or the app was closed.",
+                    reconnectBtn: "Reconnect",
+                    reconnectingBtn: "Reconnecting…",
+                    reconnectingBanner: "Reconnecting…",
+                    stillOffline: "PC still offline.",
+                    sessionExpiredPin: "Session expired. Enter the PIN code."
+                }
+            };
+            let sessionEndedReason = null;
+            let graceDeadline = 0;
+            let graceTimer = null;
+            let graceRetryIndex = 0;
+            let heartbeatTimer = null;
+            let heartbeatPongTimer = null;
+            let manualReconnectBusy = false;
+            let resumeCheckBusy = false;
             let lastCoverVer = -1;
             let isSeeking = false;
             let isDraggingQueue = false;
@@ -2376,6 +2570,16 @@
             const guestBadge = document.getElementById("guest-badge");
             const guestBadgeText = document.getElementById("guest-badge-text");
             const partyBanner = document.getElementById("party-banner");
+            const reconnectingBanner = document.getElementById("reconnecting-banner");
+            const reconnectingBannerText = document.getElementById("reconnecting-banner-text");
+            const sessionEndedOverlay = document.getElementById("session-ended-overlay");
+            const sessionEndedIcoPower = document.getElementById("session-ended-ico-power");
+            const sessionEndedIcoLost = document.getElementById("session-ended-ico-lost");
+            const sessionEndedTitle = document.getElementById("session-ended-title");
+            const sessionEndedSubtitle = document.getElementById("session-ended-subtitle");
+            const btnSessionReconnect = document.getElementById("btn-session-reconnect");
+            const btnSessionReconnectLabel = document.getElementById("btn-session-reconnect-label");
+            const sessionEndedFeedback = document.getElementById("session-ended-feedback");
             const jukeboxBanner = document.getElementById("jukebox-banner");
             const rmRequestedBy = document.getElementById("rm-requested-by");
             const btnOwnerGuests = document.getElementById("btn-owner-guests");
@@ -2791,7 +2995,7 @@
             }
 
             async function pollDownloadJobStatus(jobId) {
-                if (!token || !activeDownloadJob || activeDownloadJob.job_id !== jobId) {
+                if (sessionEndedReason || !token || !activeDownloadJob || activeDownloadJob.job_id !== jobId) {
                     if (downloadPollTimer) { clearInterval(downloadPollTimer); downloadPollTimer = null; }
                     return;
                 }
@@ -3298,7 +3502,7 @@
             }
 
             async function fetchOwnerGuests() {
-                if (clientRole !== "owner" || !token) return;
+                if (sessionEndedReason || clientRole !== "owner" || !token) return;
                 try {
                     const res = await fetch("/api/guests", { headers: { "Authorization": "Bearer " + token } });
                     if (res.ok) {
@@ -3314,9 +3518,347 @@
                 try { localStorage.removeItem(OWNER_ROLE_KEY); } catch (e) {}
             }
 
-            function showPinScreen(msg) {
+            function getSessionStrings() {
+                return isEnLang() ? SESSION_I18N.en : SESSION_I18N.fr;
+            }
+
+            function isRemoteScreenActive() {
+                return Boolean(screenRemote && screenRemote.classList.contains("active") && token);
+            }
+
+            function fetchWithTimeout(url, options, timeoutMs) {
+                const ms = Number(timeoutMs) || REACHABILITY_TIMEOUT_MS;
+                if (typeof AbortController === "undefined") {
+                    return fetch(url, options);
+                }
+                const ctrl = new AbortController();
+                const timer = setTimeout(function () {
+                    try { ctrl.abort(); } catch (e) {}
+                }, ms);
+                const opts = Object.assign({}, options || {}, { signal: ctrl.signal });
+                return fetch(url, opts).finally(function () {
+                    clearTimeout(timer);
+                });
+            }
+
+            function stopHeartbeat() {
+                if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+                if (heartbeatPongTimer) { clearTimeout(heartbeatPongTimer); heartbeatPongTimer = null; }
+            }
+
+            function onWsActivity() {
+                if (heartbeatPongTimer) {
+                    clearTimeout(heartbeatPongTimer);
+                    heartbeatPongTimer = null;
+                }
+            }
+
+            function sendWsPing() {
+                if (document.hidden || sessionEndedReason || !isRemoteScreenActive()) return;
+                if (!ws || ws.readyState !== WebSocket.OPEN) return;
+                if (heartbeatPongTimer) return;
+                try {
+                    ws.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+                } catch (e) {
+                    const broken = ws;
+                    ws = null;
+                    if (broken) {
+                        broken._intentionalClose = true;
+                        try { broken.close(); } catch (err) {}
+                    }
+                    startGraceReconnect();
+                    return;
+                }
+                heartbeatPongTimer = setTimeout(function () {
+                    heartbeatPongTimer = null;
+                    stopHeartbeat();
+                    if (sessionEndedReason || !isRemoteScreenActive()) return;
+                    const ghost = ws;
+                    ws = null;
+                    if (ghost) {
+                        ghost._intentionalClose = true;
+                        try { ghost.close(); } catch (e) {}
+                    }
+                    connDot.classList.remove("online");
+                    startGraceReconnect();
+                }, HEARTBEAT_PONG_TIMEOUT_MS);
+            }
+
+            function startHeartbeat() {
+                stopHeartbeat();
+                if (document.hidden || sessionEndedReason || !ws || ws.readyState !== WebSocket.OPEN) return;
+                heartbeatTimer = setInterval(sendWsPing, HEARTBEAT_INTERVAL_MS);
+            }
+
+            function setReconnectingBannerVisible(visible) {
+                if (!reconnectingBanner) return;
+                if (visible && reconnectingBannerText) {
+                    reconnectingBannerText.textContent = getSessionStrings().reconnectingBanner;
+                }
+                reconnectingBanner.classList.toggle("visible", Boolean(visible));
+            }
+
+            function clearGraceReconnect() {
+                if (graceTimer) { clearTimeout(graceTimer); graceTimer = null; }
                 if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
-                if (ws) { try { ws.close(); } catch (e) {} ws = null; }
+                graceDeadline = 0;
+                graceRetryIndex = 0;
+                setReconnectingBannerVisible(false);
+            }
+
+            function stopAllBackgroundTimers() {
+                clearGraceReconnect();
+                stopHeartbeat();
+                closeDownloadCard(false);
+                if (typeof stopSasPolling === "function") stopSasPolling();
+                if (ownerReqTimer) { clearInterval(ownerReqTimer); ownerReqTimer = null; }
+                if (typeof setGuestPendingRequest === "function") setGuestPendingRequest(null);
+                if (toastTimer) { clearTimeout(toastTimer); toastTimer = null; }
+                if (toastEl) {
+                    toastEl.classList.remove("visible");
+                    toastEl.classList.remove("clickable");
+                }
+            }
+
+            function updateSessionEndedOverlayText() {
+                if (!sessionEndedReason || !sessionEndedOverlay) return;
+                const s = getSessionStrings();
+                const isLost = sessionEndedReason === "connection_lost";
+                if (sessionEndedIcoPower) sessionEndedIcoPower.style.display = isLost ? "none" : "block";
+                if (sessionEndedIcoLost) sessionEndedIcoLost.style.display = isLost ? "block" : "none";
+                if (sessionEndedTitle) {
+                    sessionEndedTitle.textContent = isLost ? s.titleLost : s.titleEnded;
+                }
+                if (sessionEndedSubtitle) {
+                    if (sessionEndedReason === "remote_disabled") {
+                        sessionEndedSubtitle.textContent = s.subRemoteDisabled;
+                    } else if (sessionEndedReason === "connection_lost") {
+                        sessionEndedSubtitle.textContent = s.subConnectionLost;
+                    } else {
+                        sessionEndedSubtitle.textContent = s.subAppClosed;
+                    }
+                }
+                if (btnSessionReconnectLabel && !manualReconnectBusy) {
+                    btnSessionReconnectLabel.textContent = s.reconnectBtn;
+                }
+            }
+
+            function hideSessionEndedOverlay() {
+                sessionEndedReason = null;
+                if (sessionEndedOverlay) {
+                    sessionEndedOverlay.classList.remove("visible");
+                    sessionEndedOverlay.setAttribute("aria-hidden", "true");
+                    sessionEndedOverlay.removeAttribute("data-reason");
+                }
+                if (sessionEndedFeedback) {
+                    sessionEndedFeedback.textContent = "";
+                    sessionEndedFeedback.classList.remove("visible");
+                }
+                if (screenRemote) screenRemote.removeAttribute("aria-hidden");
+            }
+
+            function handleSessionEnded(reason) {
+                const cleanReason = (reason === "remote_disabled" || reason === "connection_lost")
+                    ? reason
+                    : "app_closed";
+                stopAllBackgroundTimers();
+                if (ws) {
+                    ws._intentionalClose = true;
+                    try { ws.close(); } catch (e) {}
+                    ws = null;
+                }
+                connDot.classList.remove("online");
+                // Ne jamais recouvrir l'écran PIN si l'utilisateur n'est pas authentifié
+                if (!isRemoteScreenActive()) {
+                    hideSessionEndedOverlay();
+                    return;
+                }
+                sessionEndedReason = cleanReason;
+                ownerPendingRequests = [];
+                renderOwnerRequestBanner();
+                if (ownerGuestsDrawer) ownerGuestsDrawer.classList.remove("visible");
+                if (ownerSasEditModal) ownerSasEditModal.classList.remove("visible");
+                if (sessionEndedFeedback) {
+                    sessionEndedFeedback.textContent = "";
+                    sessionEndedFeedback.classList.remove("visible");
+                }
+                if (sessionEndedOverlay) {
+                    sessionEndedOverlay.setAttribute("data-reason", cleanReason);
+                    updateSessionEndedOverlayText();
+                    sessionEndedOverlay.classList.add("visible");
+                    sessionEndedOverlay.setAttribute("aria-hidden", "false");
+                }
+                if (screenRemote) screenRemote.setAttribute("aria-hidden", "true");
+            }
+
+            function startGraceReconnect() {
+                if (!isRemoteScreenActive() || sessionEndedReason) return;
+                stopHeartbeat();
+                connDot.classList.remove("online");
+                setReconnectingBannerVisible(true);
+                const now = Date.now();
+                if (!graceDeadline) {
+                    graceDeadline = now + RECONNECT_GRACE_MS;
+                    graceRetryIndex = 0;
+                    graceTimer = setTimeout(function () {
+                        graceTimer = null;
+                        if (!sessionEndedReason && isRemoteScreenActive() && (!ws || ws.readyState !== WebSocket.OPEN)) {
+                            handleSessionEnded("connection_lost");
+                        }
+                    }, RECONNECT_GRACE_MS);
+                }
+                const remaining = graceDeadline - Date.now();
+                if (remaining <= 250 || reconnectTimer) return;
+                const delay = RECONNECT_RETRY_DELAYS[Math.min(graceRetryIndex, RECONNECT_RETRY_DELAYS.length - 1)];
+                graceRetryIndex += 1;
+                if (delay >= remaining) return;
+                reconnectTimer = setTimeout(function () {
+                    reconnectTimer = null;
+                    if (!sessionEndedReason && isRemoteScreenActive()) {
+                        connectWs();
+                    }
+                }, delay);
+            }
+
+            function applyMeResponse(info) {
+                if (!info || typeof info !== "object") return;
+                clientRole = info.role === "owner" ? "owner" : "guest";
+                if (typeof info.nickname === "string") {
+                    clientNickname = info.nickname;
+                }
+                if (typeof info.session_id === "string") {
+                    clientSessionId = info.session_id;
+                }
+                if (info.permissions) {
+                    setClientPermissions(info.permissions);
+                }
+                if (info.instance_name || info.instance_id) {
+                    applyInstanceInfo(info.instance_name, info.instance_id);
+                }
+                if (typeof info.download_transcode_available === "boolean") {
+                    downloadTranscodeAvailable = info.download_transcode_available;
+                }
+                if (clientRole === "owner" && Array.isArray(info.pending_requests)) {
+                    syncOwnerPendingRequests(info.pending_requests);
+                }
+                updateRoleUI();
+                updateDownloadModeUI(false);
+                if (currentState) renderState(currentState);
+            }
+
+            async function verifyReachabilityOnResume() {
+                if (resumeCheckBusy || !isRemoteScreenActive() || sessionEndedReason) return;
+                resumeCheckBusy = true;
+                try {
+                    const res = await fetchWithTimeout("/api/me", {
+                        headers: { "Authorization": "Bearer " + token }
+                    }, REACHABILITY_TIMEOUT_MS);
+                    if (sessionEndedReason || !isRemoteScreenActive()) return;
+                    if (res.status === 401) {
+                        showPinScreen(getSessionStrings().sessionExpiredPin);
+                        return;
+                    }
+                    if (res.ok) {
+                        const info = await res.json().catch(function () { return null; });
+                        applyMeResponse(info);
+                        fetchState();
+                        if (activeDownloadJob && activeDownloadJob.job_id && activeDownloadJob.status === "preparing") {
+                            pollDownloadJobStatus(activeDownloadJob.job_id);
+                        }
+                        if (clientRole === "owner") {
+                            fetchOwnerGuests();
+                            if (onlineState.subtab === "sas") fetchOwnerSas(true);
+                        }
+                        if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+                            connectWs();
+                        } else if (ws.readyState === WebSocket.OPEN) {
+                            startHeartbeat();
+                            sendWsPing();
+                        }
+                        return;
+                    }
+                    if (ws) {
+                        ws._intentionalClose = true;
+                        try { ws.close(); } catch (e) {}
+                        ws = null;
+                    }
+                    startGraceReconnect();
+                } catch (e) {
+                    if (sessionEndedReason || !isRemoteScreenActive()) return;
+                    if (ws) {
+                        ws._intentionalClose = true;
+                        try { ws.close(); } catch (err) {}
+                        ws = null;
+                    }
+                    handleSessionEnded("connection_lost");
+                } finally {
+                    resumeCheckBusy = false;
+                }
+            }
+
+            async function attemptManualReconnect() {
+                if (manualReconnectBusy) return;
+                manualReconnectBusy = true;
+                const s = getSessionStrings();
+                if (btnSessionReconnect) {
+                    btnSessionReconnect.disabled = true;
+                    btnSessionReconnect.classList.add("loading");
+                }
+                if (btnSessionReconnectLabel) btnSessionReconnectLabel.textContent = s.reconnectingBtn;
+                if (sessionEndedFeedback) {
+                    sessionEndedFeedback.textContent = "";
+                    sessionEndedFeedback.classList.remove("visible");
+                }
+                try {
+                    const headers = token ? { "Authorization": "Bearer " + token } : {};
+                    const res = await fetchWithTimeout("/api/me", { headers: headers }, REACHABILITY_TIMEOUT_MS);
+                    if (res.status === 200) {
+                        const info = await res.json().catch(function () { return null; });
+                        hideSessionEndedOverlay();
+                        applyMeResponse(info);
+                        clearGraceReconnect();
+                        connectWs();
+                        fetchState();
+                        if (clientRole === "owner") {
+                            fetchOwnerGuests();
+                            if (onlineState.subtab === "sas") fetchOwnerSas(true);
+                        }
+                        return;
+                    }
+                    if (res.status === 401) {
+                        hideSessionEndedOverlay();
+                        showPinScreen(s.sessionExpiredPin);
+                        fetchInstanceInfo();
+                        return;
+                    }
+                    if (sessionEndedFeedback) {
+                        sessionEndedFeedback.textContent = s.stillOffline;
+                        sessionEndedFeedback.classList.add("visible");
+                    }
+                } catch (e) {
+                    if (sessionEndedFeedback) {
+                        sessionEndedFeedback.textContent = s.stillOffline;
+                        sessionEndedFeedback.classList.add("visible");
+                    }
+                } finally {
+                    manualReconnectBusy = false;
+                    if (btnSessionReconnect) {
+                        btnSessionReconnect.disabled = false;
+                        btnSessionReconnect.classList.remove("loading");
+                    }
+                    if (btnSessionReconnectLabel) btnSessionReconnectLabel.textContent = getSessionStrings().reconnectBtn;
+                }
+            }
+
+            function showPinScreen(msg) {
+                stopAllBackgroundTimers();
+                hideSessionEndedOverlay();
+                if (ws) {
+                    ws._intentionalClose = true;
+                    try { ws.close(); } catch (e) {}
+                    ws = null;
+                }
+                connDot.classList.remove("online");
                 token = "";
                 clientRole = "guest";
                 clientNickname = "";
@@ -3325,9 +3867,6 @@
                 ownerPendingRequests = [];
                 renderOwnerRequestBanner();
                 downloadModeActive = false;
-                closeDownloadCard(false);
-                if (typeof setGuestPendingRequest === "function") setGuestPendingRequest(null);
-                if (typeof stopSasPolling === "function") stopSasPolling();
                 libState.loadedOnce = false;
                 updateRoleUI();
                 clearAllStoredTokens();
@@ -3344,37 +3883,16 @@
             async function verifySessionRole() {
                 if (!token) return false;
                 try {
-                    const res = await fetch("/api/me", {
+                    const res = await fetchWithTimeout("/api/me", {
                         headers: { "Authorization": "Bearer " + token }
-                    });
+                    }, REACHABILITY_TIMEOUT_MS);
                     if (res.status === 401) {
-                        showPinScreen("Session expirée ou révoquée. Saisissez le PIN.");
+                        showPinScreen(getSessionStrings().sessionExpiredPin);
                         return false;
                     }
                     if (res.ok) {
                         const info = await res.json();
-                        clientRole = info && info.role === "owner" ? "owner" : "guest";
-                        if (info && typeof info.nickname === "string") {
-                            clientNickname = info.nickname;
-                        }
-                        if (info && typeof info.session_id === "string") {
-                            clientSessionId = info.session_id;
-                        }
-                        if (info && info.permissions) {
-                            setClientPermissions(info.permissions);
-                        }
-                        if (info && (info.instance_name || info.instance_id)) {
-                            applyInstanceInfo(info.instance_name, info.instance_id);
-                        }
-                        if (info && typeof info.download_transcode_available === "boolean") {
-                            downloadTranscodeAvailable = info.download_transcode_available;
-                        }
-                        if (clientRole === "owner" && info && Array.isArray(info.pending_requests)) {
-                            syncOwnerPendingRequests(info.pending_requests);
-                        }
-                        updateRoleUI();
-                        updateDownloadModeUI(false);
-                        if (currentState) renderState(currentState);
+                        applyMeResponse(info);
                         if (clientRole === "owner") fetchOwnerGuests();
                         return true;
                     }
@@ -3383,12 +3901,14 @@
             }
 
             function showRemoteScreen() {
+                hideSessionEndedOverlay();
+                clearGraceReconnect();
                 screenPin.classList.remove("active");
                 screenRemote.classList.add("active");
                 pinError.textContent = "";
                 updateRoleUI();
                 verifySessionRole().then(function (ok) {
-                    if (!ok) return;
+                    if (!ok || sessionEndedReason) return;
                     connectWs();
                     fetchState();
                 });
@@ -3447,13 +3967,14 @@
             }
 
             async function fetchState() {
-                if (!token) return;
+                if (!token || sessionEndedReason) return;
                 try {
                     const res = await fetch("/api/remote/state", {
                         headers: { "Authorization": "Bearer " + token }
                     });
+                    if (sessionEndedReason) return;
                     if (res.status === 401) {
-                        showPinScreen("Session expirée. Saisissez le PIN.");
+                        showPinScreen(getSessionStrings().sessionExpiredPin);
                         return;
                     }
                     if (res.ok) {
@@ -3464,7 +3985,7 @@
             }
 
             function sendCommand(cmd, payload) {
-                if (!token) return;
+                if (!token || sessionEndedReason) return;
                 if (currentState && currentState.partyLocked && clientRole !== "owner") return;
                 if (ws && ws.readyState === WebSocket.OPEN) {
                     ws.send(JSON.stringify({ cmd: cmd, payload: payload !== undefined ? payload : null }));
@@ -3483,23 +4004,42 @@
             }
 
             function connectWs() {
-                if (!token) return;
+                if (!token || sessionEndedReason || !isRemoteScreenActive()) return;
                 if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
                 const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
                 const url = proto + "//" + window.location.host + "/ws/remote?token=" + encodeURIComponent(token);
+                let sock = null;
                 try {
-                    ws = new WebSocket(url);
+                    sock = new WebSocket(url);
                 } catch (e) {
-                    scheduleReconnect();
+                    startGraceReconnect();
                     return;
                 }
-                ws.onopen = function () {
-                    reconnectDelay = 1000;
+                sock._intentionalClose = false;
+                ws = sock;
+                sock.onopen = function () {
+                    if (ws !== sock) {
+                        sock._intentionalClose = true;
+                        try { sock.close(); } catch (e) {}
+                        return;
+                    }
+                    clearGraceReconnect();
                     connDot.classList.add("online");
+                    startHeartbeat();
                 };
-                ws.onmessage = function (ev) {
+                sock.onmessage = function (ev) {
+                    if (ws !== sock) return;
+                    onWsActivity();
                     try {
                         const msg = JSON.parse(ev.data);
+                        if (msg && msg.type === "pong") {
+                            return;
+                        }
+                        if (msg && msg.type === "server_shutdown") {
+                            const reason = msg.reason === "remote_disabled" ? "remote_disabled" : "app_closed";
+                            handleSessionEnded(reason);
+                            return;
+                        }
                         if (msg && msg.role) {
                             clientRole = msg.role === "owner" ? "owner" : "guest";
                             if (msg.session_id) clientSessionId = String(msg.session_id);
@@ -3604,31 +4144,35 @@
                         }
                     } catch (e) {}
                 };
-                ws.onclose = function (ev) {
-                    connDot.classList.remove("online");
-                    ws = null;
+                sock.onclose = function (ev) {
+                    if (ws === sock) {
+                        ws = null;
+                        connDot.classList.remove("online");
+                        stopHeartbeat();
+                    }
+                    if (sock._intentionalClose || sessionEndedReason || !isRemoteScreenActive()) {
+                        return;
+                    }
+                    if (ev && ev.code === 1001) {
+                        const r = ev.reason === "remote_disabled" ? "remote_disabled" : "app_closed";
+                        handleSessionEnded(r);
+                        return;
+                    }
                     if (ev && ev.code === 4403) {
                         showPinScreen(isEnLang() ? "You have been disconnected by the host." : "Vous avez été déconnecté par l'hôte.");
                         return;
                     }
                     if (ev && ev.code === 4401) {
-                        showPinScreen("Session déconnectée par SoundStash.");
+                        showPinScreen(isEnLang() ? "Session disconnected by SoundStash." : "Session déconnectée par SoundStash.");
                         return;
                     }
-                    scheduleReconnect();
+                    startGraceReconnect();
                 };
-                ws.onerror = function () {
-                    connDot.classList.remove("online");
+                sock.onerror = function () {
+                    if (ws === sock) {
+                        connDot.classList.remove("online");
+                    }
                 };
-            }
-
-            function scheduleReconnect() {
-                if (!token || reconnectTimer) return;
-                reconnectTimer = setTimeout(function () {
-                    reconnectTimer = null;
-                    connectWs();
-                    reconnectDelay = Math.min(10000, reconnectDelay * 1.8);
-                }, reconnectDelay);
             }
 
             function renderState(st) {
@@ -3645,6 +4189,12 @@
                 if (navLib) navLib.textContent = isEn ? "Library" : "Bibliothèque";
                 const navOnl = document.getElementById("nav-label-online");
                 if (navOnl) navOnl.textContent = isEn ? "Online" : "En ligne";
+                if (reconnectingBanner && reconnectingBanner.classList.contains("visible") && reconnectingBannerText) {
+                    reconnectingBannerText.textContent = getSessionStrings().reconnectingBanner;
+                }
+                if (sessionEndedReason) {
+                    updateSessionEndedOverlayText();
+                }
                 if (typeof syncOnlineTabRoleUI === "function") syncOnlineTabRoleUI();
                 const tabArt = document.getElementById("lib-tab-artists");
                 const tabAlb = document.getElementById("lib-tab-albums");
@@ -5331,8 +5881,15 @@
                 return row;
             }
 
+            function stopSasPolling() {
+                if (ownerSasPollTimer) {
+                    clearInterval(ownerSasPollTimer);
+                    ownerSasPollTimer = null;
+                }
+            }
+
             async function fetchOwnerSas(renderIfOpen) {
-                if (clientRole !== "owner" || !token) return;
+                if (sessionEndedReason || clientRole !== "owner" || !token) return;
                 try {
                     const res = await fetch("/api/owner/sas", { headers: { "Authorization": "Bearer " + token } });
                     if (!res.ok) return;
@@ -5722,20 +6279,37 @@
                 });
             }
 
-            // Réhydratation automatique après réveil/verrouillage du smartphone
+            if (btnSessionReconnect) {
+                btnSessionReconnect.addEventListener("click", function () {
+                    attemptManualReconnect();
+                });
+            }
+
+            // Réhydratation et détection de perte réseau (réveil mobile + online/offline)
             document.addEventListener("visibilitychange", function () {
-                if (!document.hidden && token) {
-                    fetchState();
-                    if (activeDownloadJob && activeDownloadJob.job_id && activeDownloadJob.status === "preparing") {
-                        pollDownloadJobStatus(activeDownloadJob.job_id);
-                    }
-                    if (clientRole === "owner") {
-                        fetchOwnerGuests();
-                        if (onlineState.subtab === "sas") fetchOwnerSas(true);
-                    }
-                    if (!ws || ws.readyState === WebSocket.CLOSED) {
-                        connectWs();
-                    }
+                if (document.hidden) {
+                    stopHeartbeat();
+                    return;
+                }
+                if (isRemoteScreenActive() && !sessionEndedReason) {
+                    verifyReachabilityOnResume();
+                }
+            });
+
+            window.addEventListener("offline", function () {
+                if (!isRemoteScreenActive() || sessionEndedReason) return;
+                if (ws) {
+                    ws._intentionalClose = true;
+                    try { ws.close(); } catch (e) {}
+                    ws = null;
+                }
+                startGraceReconnect();
+            });
+
+            window.addEventListener("online", function () {
+                if (!isRemoteScreenActive() || sessionEndedReason) return;
+                if (!ws || ws.readyState === WebSocket.CLOSED) {
+                    connectWs();
                 }
             });
 

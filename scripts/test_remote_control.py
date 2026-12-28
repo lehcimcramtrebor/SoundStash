@@ -2940,6 +2940,188 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
             finally:
                 svc.stop(timeout=3.0)
 
+    # ------------------------------------------------------------------
+    # 24. Ping/Pong WS & extinction propre (server_shutdown + code 1001)
+    # ------------------------------------------------------------------
+    def test_24_ws_ping_pong_and_server_shutdown_reasons(self):
+        import base64
+        import os as _os
+        import struct
+        import time as _time
+
+        class _MinimalWsClient:
+            """Client WebSocket RFC 6455 100 % stdlib pour tester ping/pong, server_shutdown et code 1001."""
+
+            def __init__(self, host: str, port: int, path: str, timeout: float = 3.0):
+                self.sock = socket.create_connection((host, port), timeout=timeout)
+                self.sock.settimeout(timeout)
+                key = base64.b64encode(_os.urandom(16)).decode("ascii")
+                req = (
+                    f"GET {path} HTTP/1.1\r\n"
+                    f"Host: {host}:{port}\r\n"
+                    f"Upgrade: websocket\r\n"
+                    f"Connection: Upgrade\r\n"
+                    f"Sec-WebSocket-Key: {key}\r\n"
+                    f"Sec-WebSocket-Version: 13\r\n\r\n"
+                )
+                self.sock.sendall(req.encode("ascii"))
+                buf = b""
+                while b"\r\n\r\n" not in buf:
+                    chunk = self.sock.recv(4096)
+                    if not chunk:
+                        raise RuntimeError("Handshake WS interrompu")
+                    buf += chunk
+                head, self._extra = buf.split(b"\r\n\r\n", 1)
+                if b"101 " not in head.splitlines()[0]:
+                    raise RuntimeError(f"Handshake WS refusé : {head!r}")
+
+            def _read_exact(self, n: int) -> bytes:
+                while len(self._extra) < n:
+                    chunk = self.sock.recv(max(4096, n - len(self._extra)))
+                    if not chunk:
+                        raise EOFError("Socket WS fermé")
+                    self._extra += chunk
+                out, self._extra = self._extra[:n], self._extra[n:]
+                return out
+
+            def send_json(self, obj: dict) -> None:
+                payload = json.dumps(obj).encode("utf-8")
+                mask = _os.urandom(4)
+                hdr = bytearray([0x81])  # FIN + text frame
+                length = len(payload)
+                if length < 126:
+                    hdr.append(0x80 | length)
+                elif length < 65536:
+                    hdr.append(0x80 | 126)
+                    hdr.extend(struct.pack("!H", length))
+                else:
+                    hdr.append(0x80 | 127)
+                    hdr.extend(struct.pack("!Q", length))
+                hdr.extend(mask)
+                masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+                self.sock.sendall(bytes(hdr) + masked)
+
+            def recv_frame(self):
+                """Retourne (opcode, payload_bytes)."""
+                while True:
+                    b1, b2 = self._read_exact(2)
+                    opcode = b1 & 0x0F
+                    is_masked = bool(b2 & 0x80)
+                    length = b2 & 0x7F
+                    if length == 126:
+                        length = struct.unpack("!H", self._read_exact(2))[0]
+                    elif length == 127:
+                        length = struct.unpack("!Q", self._read_exact(8))[0]
+                    mask_key = self._read_exact(4) if is_masked else None
+                    data = self._read_exact(length)
+                    if mask_key:
+                        data = bytes(b ^ mask_key[i % 4] for i, b in enumerate(data))
+                    if opcode == 0x9:  # WS protocol ping -> respond pong
+                        continue
+                    return opcode, data
+
+            def recv_json(self) -> dict:
+                opcode, data = self.recv_frame()
+                if opcode != 0x1:
+                    raise AssertionError(f"Attendu frame texte (0x1), reçu opcode={opcode} data={data!r}")
+                return json.loads(data.decode("utf-8"))
+
+            def recv_until_close(self):
+                """Lit les messages JSON jusqu'à la frame Close (0x8) et retourne (messages, close_code, close_reason)."""
+                msgs = []
+                close_code = None
+                close_reason = ""
+                for _ in range(16):
+                    try:
+                        opcode, data = self.recv_frame()
+                    except (EOFError, OSError):
+                        break
+                    if opcode == 0x1:
+                        msgs.append(json.loads(data.decode("utf-8")))
+                    elif opcode == 0x8:
+                        if len(data) >= 2:
+                            close_code = struct.unpack("!H", data[:2])[0]
+                            close_reason = data[2:].decode("utf-8", errors="replace")
+                        break
+                return msgs, close_code, close_reason
+
+            def close(self) -> None:
+                try:
+                    self.sock.close()
+                except Exception:
+                    pass
+
+        for expected_reason in ("app_closed", "remote_disabled"):
+            with tempfile.TemporaryDirectory(prefix=f"ss_ws_sd_{expected_reason}_") as tmp:
+                port = _find_free_port()
+                svc = rc_mod.RemoteControlService(port=port, owner_store_path=Path(tmp) / "owner.json")
+                svc.set_owner_pin("445566")
+                ws_owner = None
+                ws_guest = None
+                try:
+                    st = svc.start(port=port)
+                    self.assertTrue(st["running"])
+
+                    o_tok = svc.check_pin_and_issue_token("445566", "10.0.5.1", nickname="Owner")["token"]
+                    g_tok = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.5.2", nickname="Guest")["token"]
+
+                    ws_owner = _MinimalWsClient("127.0.0.1", port, f"/ws/remote?token={o_tok}")
+                    ws_guest = _MinimalWsClient("127.0.0.1", port, f"/ws/remote?token={g_tok}")
+
+                    # 1) Consommer les messages d'état initiaux
+                    init_o = ws_owner.recv_json()
+                    init_g = ws_guest.recv_json()
+                    self.assertEqual(init_o["type"], "state")
+                    self.assertEqual(init_g["type"], "state")
+
+                    # 2) Ping applicatif léger -> réponse immédiate {"type": "pong"}
+                    ws_owner.send_json({"type": "ping"})
+                    pong_o = None
+                    for _ in range(5):
+                        m = ws_owner.recv_json()
+                        if m.get("type") == "pong":
+                            pong_o = m
+                            break
+                    self.assertEqual(pong_o, {"type": "pong"})
+
+                    ws_guest.send_json({"type": "ping", "ts": 12345})
+                    pong_g = None
+                    for _ in range(5):
+                        m = ws_guest.recv_json()
+                        if m.get("type") == "pong":
+                            pong_g = m
+                            break
+                    self.assertEqual(pong_g, {"type": "pong", "ts": 12345})
+
+                    # 3) Arrêt avec reason explicite -> broadcast server_shutdown + close code 1001 (rapide <= 500 ms)
+                    t0 = _time.monotonic()
+                    stopped = svc.stop(timeout=0.5, reason=expected_reason)
+                    elapsed_ms = (_time.monotonic() - t0) * 1000.0
+                    self.assertFalse(stopped["running"])
+                    self.assertLess(elapsed_ms, 800.0, f"stop() trop lent: {elapsed_ms:.1f} ms")
+
+                    o_msgs, o_code, o_reason = ws_owner.recv_until_close()
+                    g_msgs, g_code, g_reason = ws_guest.recv_until_close()
+
+                    self.assertTrue(
+                        any(m.get("type") == "server_shutdown" and m.get("reason") == expected_reason for m in o_msgs),
+                        f"Owner n'a pas reçu server_shutdown({expected_reason}) : {o_msgs}",
+                    )
+                    self.assertTrue(
+                        any(m.get("type") == "server_shutdown" and m.get("reason") == expected_reason for m in g_msgs),
+                        f"Guest n'a pas reçu server_shutdown({expected_reason}) : {g_msgs}",
+                    )
+                    self.assertEqual(o_code, 1001, f"Attendu close code 1001 pour Owner, reçu {o_code}")
+                    self.assertEqual(g_code, 1001, f"Attendu close code 1001 pour Guest, reçu {g_code}")
+                    self.assertEqual(o_reason, expected_reason)
+                    self.assertEqual(g_reason, expected_reason)
+                finally:
+                    if ws_owner is not None:
+                        ws_owner.close()
+                    if ws_guest is not None:
+                        ws_guest.close()
+                    svc.stop(timeout=1.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

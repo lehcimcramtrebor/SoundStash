@@ -1682,7 +1682,51 @@ class RemoteControlService:
         self._close_ws_by_role("guest")
         return revoked
 
-    def disconnect_all(self) -> int:
+    def _broadcast_shutdown_and_close_ws(self, reason: str = "app_closed", ws_timeout: float = 0.1) -> None:
+        """Diffuse `server_shutdown` puis ferme proprement chaque WS LAN en code 1001 (borné <= 100 ms)."""
+        clean_reason = str(reason or "app_closed").strip() or "app_closed"
+        bounded_timeout = min(0.1, max(0.01, float(ws_timeout)))
+        with self._lock:
+            loop = self._server_loop
+            th = self._server_thread
+            ws_list = list(self._ws_clients.keys())
+            for ws in ws_list:
+                self._ws_clients.pop(ws, None)
+            remaining = len(self._ws_clients)
+
+        if loop and loop.is_running() and ws_list:
+            payload = {"type": "server_shutdown", "reason": clean_reason}
+            close_reason = clean_reason[:120]
+
+            async def _shutdown_one(ws: WebSocket) -> None:
+                try:
+                    await ws.send_json(payload)
+                except Exception:
+                    pass
+                try:
+                    await ws.close(code=1001, reason=close_reason)
+                except Exception:
+                    pass
+
+            async def _shutdown_all() -> None:
+                try:
+                    await asyncio.wait_for(
+                        asyncio.gather(*(_shutdown_one(ws) for ws in ws_list), return_exceptions=True),
+                        timeout=bounded_timeout,
+                    )
+                except Exception:
+                    pass
+
+            try:
+                fut = asyncio.run_coroutine_threadsafe(_shutdown_all(), loop)
+                if threading.current_thread() is not th:
+                    fut.result(timeout=bounded_timeout)
+            except Exception:
+                pass
+
+        dispatch_remote_clients_changed(remaining)
+
+    def disconnect_all(self, close_ws: bool = True) -> int:
         """Ferme toutes les sessions invitées, demandes pending et connexions WS actives (sans effacer les tokens owner persistés)."""
         with self._lock:
             revoked = len(self._sessions)
@@ -1695,9 +1739,10 @@ class RemoteControlService:
             self._approved_guest_downloads.clear()
             self._sessions.clear()
         self._cancel_all_downloads()
-        for cr in cancelled_reqs:
-            self._broadcast_request_resolved(cr, notify_guest=False)
-        self._close_ws_by_role(None)
+        if close_ws:
+            for cr in cancelled_reqs:
+                self._broadcast_request_resolved(cr, notify_guest=False)
+            self._close_ws_by_role(None)
         return revoked
 
     # ------------------------------------------------------------------
@@ -6897,6 +6942,12 @@ self.addEventListener("fetch", (event) => {
                     if cur_sess is None:
                         await websocket.close(code=4401, reason="Session revoked")
                         break
+                    if isinstance(msg, dict) and msg.get("type") == "ping":
+                        pong_msg: Dict[str, Any] = {"type": "pong"}
+                        if "ts" in msg:
+                            pong_msg["ts"] = msg.get("ts")
+                        await websocket.send_json(pong_msg)
+                        continue
                     if isinstance(msg, dict) and msg.get("cmd"):
                         res = service.handle_mobile_command(
                             msg.get("cmd", ""),
@@ -7020,11 +7071,17 @@ self.addEventListener("fetch", (event) => {
                 logger.info(f"[LanRemote] Serveur télécommande actif sur http://{detect_lan_ip()}:{self._port}/")
         return self.get_status()
 
-    def stop(self, timeout: float = 3.0) -> Dict[str, Any]:
+    def stop(self, timeout: float = 3.0, reason: str = "app_closed") -> Dict[str, Any]:
+        started_at = time.monotonic()
+        clean_reason = str(reason or "app_closed").strip() or "app_closed"
         with self._lock:
             for rid in list(self._play_now_timers.keys()):
                 self._cancel_play_now_timer_unlocked(rid)
-        self.disconnect_all()
+
+        ws_budget = min(0.1, max(0.02, float(timeout) * 0.4))
+        self._broadcast_shutdown_and_close_ws(reason=clean_reason, ws_timeout=ws_budget)
+        self.disconnect_all(close_ws=False)
+
         with self._lock:
             self._enabled = False
             server = self._uvicorn_server
@@ -7033,7 +7090,9 @@ self.addEventListener("fetch", (event) => {
                 server.should_exit = True
 
         if th is not None and th.is_alive() and threading.current_thread() is not th:
-            th.join(timeout=timeout)
+            elapsed = time.monotonic() - started_at
+            join_timeout = max(0.05, float(timeout) - elapsed)
+            th.join(timeout=join_timeout)
 
         with self._lock:
             self._running = False
