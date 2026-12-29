@@ -61,6 +61,10 @@ function openWorkshopDrawer(targetTab = null) {
 function closeWorkshopDrawer() {
     if (!isWorkshopDrawerOpen) return;
 
+    if (window.CdRipperUI && typeof window.CdRipperUI.stopPreview === "function") {
+        window.CdRipperUI.stopPreview(true);
+    }
+
     if (currentAlbumPath && editorDirtyState[currentAlbumPath]) {
         saveCurrentEditorDraft();
     }
@@ -168,6 +172,10 @@ function switchWorkflowTab(tabId) {
         saveCurrentEditorDraft();
     }
 
+    if (tabId !== "tab-cd-rip" && window.CdRipperUI && typeof window.CdRipperUI.stopPreview === "function") {
+        window.CdRipperUI.stopPreview(true);
+    }
+
     lastWorkflowTab = tabId;
 
     // Activer l'onglet dans le tiroir
@@ -189,6 +197,10 @@ function switchWorkflowTab(tabId) {
     if (tabId === "tab-search") {
         if (typeof currentSearchResults !== "undefined" && currentSearchResults && currentSearchResults.length > 0) {
             enrichItemsWithLibraryStatus(currentSearchResults);
+        }
+    } else if (tabId === "tab-cd-rip") {
+        if (window.CdRipperUI && typeof window.CdRipperUI.onTabOpened === "function") {
+            window.CdRipperUI.onTabOpened();
         }
     } else if (tabId === "tab-editor") {
         if (forceTempSource) {

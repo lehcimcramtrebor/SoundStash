@@ -42,7 +42,7 @@
 
 | Fragment HTML (`frontend/partials/`) | Contenu |
 | :--- | :--- |
-| `workshop_search_download.html` | Onglets Atelier `#tab-search` et `#tab-download`. |
+| `workshop_search_download.html` | Onglets Atelier `#tab-search`, `#tab-download` et `#tab-cd-rip` (**Rip CD** dedie). |
 | `workshop_editor_library_export.html` | Onglets Atelier `#tab-editor` (**Sas & Éditeur** unifié) et `#tab-export` (**Export USB / Externe** 3 profils). |
 | `settings_and_migration_modals.html` | Paramètres (Collection + indicateur `.soundstash/`, Connexion YouTube CDP, Mix local, Diagnostic) & Migration. |
 | `radios_export_workshop_modals.html` | Modales Radios, App Updater, Export (panier + bilan avec **Ouvrir le dossier**), Aperçu Pistes, Reconstitution, MusicBrainz & Théâtre Vidéo. |
@@ -54,7 +54,8 @@
 ### Modules JavaScript Clés (`frontend/js/`)
 - **`core/`** : `i18n.js`, `icons.js` (registre SVG unifié `UI_ICONS_SVG` / `getUiIconSvg` / `hydrateUiIcons`), `utils.js`, `modals.js`, `websocket.js` (debounces module `_wsTempUpdatedTimer` 300 ms / `_wsLibraryUpdatedTimer` 450 ms, séparation `temp_updated` / `library_updated`, carte live `#temp-live-download-card`, console `#console-output` mise à jour en place et plafonnée à 250 lignes), `app_updater.js`.
 - **`workshop/`** :
-  - `workbench.js` : tiroir Atelier ramené à **4 onglets** (*Rechercher*, *Télécharger*, *Sas & Éditeur* portant `#temp-count-badge`, *Export USB / Externe*) avec redirection transparente de `tab-library`/`tab-temp`.
+  - `workbench.js` : tiroir Atelier a **5 onglets** (*Rechercher*, *Télécharger*, *Rip CD*, *Sas & Éditeur* portant `#temp-count-badge`, *Export USB / Externe*) avec redirection transparente de `tab-library`/`tab-temp`.
+  - `cd_ripper_ui.js` : controleur `window.CdRipperUI` pour l'onglet dedie `#tab-cd-rip` (detection paresseuse lecteur optique, MusicBrainz/CD-Text, 6 formats avec `aac_256` par defaut, modes `standard`/`paranoid`, garde `PartyLock`, progression WS temps reel, modale rapport qualite `.cd_rip_report.json`).
   - `search.js` : enrichissement asynchrone des compteurs (`/api/search/enrich-counts`), pré-enrichissement avant insertion DOM sur « Voir plus », pré-écoute in-place `{ keepWorkshopOpen: true }`, clic Artiste direct avec retour & restauration du scroll, `prefetchOnlineTrack()` (modale + survol 150 ms), `syncPreviewPlayingState()` (égaliseur animé `.preview-eq-bars` + toggle Play/Pause).
   - `download.js` : file d'attente, formulaires URL/import local et annulation propre.
   - `exporter.js` : **3 profils 1-clic** (*Autoradio Universel*, *Qualité Originale / Baladeur*, *Personnalisé* avec réglages avancés repliables), détection clés USB (`/api/export/removable-drives`), jauge d'occupation dynamique, portée *Panier* / *Toute ma collection*, *Mise à jour rapide* (incrémental) & *Normaliser le volume*, polling HTTP coupé tant que WS est connecté, garde `PartyLock`.
@@ -74,7 +75,8 @@
 | Égaliseur 10 bandes, Loudness, Sortie audio | `frontend/js/player/audio_fader_and_eq.js`, `audio_output_devices.js`, `frontend/css/equalizer.css` |
 | Recherche, Pré-écoute in-place, Modale Pistes | `frontend/js/workshop/search.js`, `frontend/css/workshop.css` |
 | Téléchargement, WS live, Staging UI | `frontend/js/workshop/download.js`, `frontend/js/core/websocket.js`, `frontend/js/workshop/workbench.js` |
-| Sas & Éditeur 1-clic, Kid3, MusicBrainz | `frontend/js/editor/*.js`, `frontend/js/library/library_manager.js`, `frontend/css/editor.css` |
+| Sas & Éditeur 1-clic, Kid3, MusicBrainz | `frontend/js/editor/*.js`, `frontend/js/library/library_manager.js` (filtre Sas `Tous / Web / CD` + pastille qualite CD), `frontend/css/editor.css` |
+| Rip CD Audio (onglet dedie `#tab-cd-rip`) | `frontend/js/workshop/cd_ripper_ui.js`, `frontend/partials/workshop_search_download.html`, `frontend/css/workshop.css` |
 | Export USB / Externe (3 profils, clés USB) | `frontend/js/workshop/exporter.js`, `frontend/css/export.css`, `frontend/partials/workshop_editor_library_export.html` |
 | Mode Ambiance (5 univers, Cinéma, Dock) | `frontend/js/ambient/*.js`, `frontend/css/ambient.css`, `frontend/css/video.css`, `frontend/assets/backdrops/*.webp` |
 | Radios Web, Bouquets, Timeshifting | `frontend/js/player/radio_manager.js`, `frontend/css/radios.css` |

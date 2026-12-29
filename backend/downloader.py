@@ -3,6 +3,7 @@ import json
 import os
 import re
 import shutil
+import threading
 import uuid
 import time
 import tempfile
@@ -188,24 +189,42 @@ def _get_download_lock_paths() -> list[Path]:
             pass
     return paths
 
-def set_download_lock_state(active: bool, task_info: str = ""):
-    """Crée ou supprime le fichier flag indiquant un téléchargement en cours pour l'installeur NSIS."""
-    for lock_path in _get_download_lock_paths():
-        try:
-            if active:
-                lock_path.parent.mkdir(parents=True, exist_ok=True)
-                lock_path.write_text(
-                    f"active={active}\ntimestamp={time.time()}\npid={os.getpid()}\ninfo={task_info}\n",
-                    encoding="utf-8"
-                )
+_DOWNLOAD_LOCK_MUTEX = threading.Lock()
+_ACTIVE_LOCK_SOURCES: dict[str, str] = {}
+
+
+def set_download_lock_state(active: bool, task_info: str = "", source: str = "download", force: bool = False):
+    """Crée ou supprime le fichier flag indiquant une tâche active (download / cd_rip) pour l'installeur NSIS."""
+    src_key = (source or "download").strip() or "download"
+    with _DOWNLOAD_LOCK_MUTEX:
+        if active:
+            _ACTIVE_LOCK_SOURCES[src_key] = task_info or src_key
+        else:
+            if force:
+                _ACTIVE_LOCK_SOURCES.clear()
             else:
-                if lock_path.exists():
-                    lock_path.unlink(missing_ok=True)
-        except Exception as e:
-            logger.debug(f"Erreur gestion flag lock ({lock_path}): {e}")
+                _ACTIVE_LOCK_SOURCES.pop(src_key, None)
+
+        still_active = len(_ACTIVE_LOCK_SOURCES) > 0
+        combined_info = " | ".join(v for v in _ACTIVE_LOCK_SOURCES.values() if v)
+        sources_csv = ",".join(sorted(_ACTIVE_LOCK_SOURCES.keys()))
+
+        for lock_path in _get_download_lock_paths():
+            try:
+                if still_active:
+                    lock_path.parent.mkdir(parents=True, exist_ok=True)
+                    lock_path.write_text(
+                        f"active=True\ntimestamp={time.time()}\npid={os.getpid()}\nsources={sources_csv}\ninfo={combined_info}\n",
+                        encoding="utf-8"
+                    )
+                else:
+                    if lock_path.exists():
+                        lock_path.unlink(missing_ok=True)
+            except Exception as e:
+                logger.debug(f"Erreur gestion flag lock ({lock_path}): {e}")
 
 # Nettoyage automatique au déchargement du processus
-atexit.register(lambda: set_download_lock_state(False))
+atexit.register(lambda: set_download_lock_state(False, force=True))
 
 class DownloadManager:
     def __init__(self):

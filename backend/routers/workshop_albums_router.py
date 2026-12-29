@@ -358,6 +358,7 @@ async def retag_album(req: RetagRequest):
                 custom_album_type=req.custom_album_type,
                 allow_dedup=False,
                 manual_edit=True,
+                multi_disc=req.multi_disc,
             )
         finally:
             if ctx is not None:

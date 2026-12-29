@@ -561,13 +561,17 @@ function setupEditorActions() {
 
         const isVideoItem = isCurrentEditorItemVideo();
         const expertColsHidden = Boolean(document.getElementById("editor-tracks-table")?.classList.contains("hide-expert-cols"));
+        const editorMdToggle = document.getElementById("editor-multidisc-toggle");
+        const isMultiDiscActive = Boolean(!isVideoItem && editorMdToggle && editorMdToggle.checked);
 
         // Récupérer les pistes personnalisées (sans écraser le genre global par une colonne experte masquée)
         const customTracks = [];
         const rows = document.querySelectorAll("#tracks-table-body tr:not(.missing-track-row)");
         rows.forEach((row, idx) => {
             const filename = row.getAttribute("data-filename");
+            const filepath = row.getAttribute("data-filepath") || "";
             const trackNum = row.getAttribute("data-track-num") || (idx + 1);
+            const discInput = row.querySelector(".editor-trk-disc-input");
             const titleInput = row.querySelector(".track-title-input");
             const artistInput = row.querySelector(".track-artist-input");
             const genreInput = row.querySelector(".track-genre-input");
@@ -578,13 +582,16 @@ function setupEditorActions() {
                 }
                 const isCustomTrackGenre = Boolean(!isVideoItem && !expertColsHidden && genreInput && genreInput.dataset.customGenre === "1");
                 const effectiveRowGenre = isVideoItem ? "" : (isCustomTrackGenre ? genreInput.value.trim() : genre);
+                const discNumVal = isMultiDiscActive ? Math.max(1, parseInt(discInput ? discInput.value : "1", 10) || 1) : 1;
                 customTracks.push({
+                    filepath: filepath || undefined,
                     filename: filename,
                     title: cleanTitle,
                     artist: isVideoItem ? albumArtist : (artistInput ? artistInput.value.trim() : ""),
                     genre: effectiveRowGenre,
                     track_genre_custom: isCustomTrackGenre,
-                    track_number: isVideoItem ? "" : trackNum
+                    track_number: isVideoItem ? "" : trackNum,
+                    disc_number: discNumVal
                 });
             }
         });
@@ -618,7 +625,8 @@ function setupEditorActions() {
                     clean_titles: true,
                     custom_tracks: customTracks.length > 0 ? customTracks : undefined,
                     is_playlist: currentAlbumIsPlaylist,
-                    custom_album_type: currentAlbumManualType || (isVideoItem ? "video" : "auto")
+                    custom_album_type: currentAlbumManualType || (isVideoItem ? "video" : "auto"),
+                    multi_disc: isVideoItem ? false : isMultiDiscActive
                 })
             });
 
@@ -1045,15 +1053,91 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
         const tbody = document.getElementById("tracks-table-body");
         tbody.innerHTML = "";
 
+        const discFolderRe = /(?:^|[\\/])(?:cd|disc|disque|disk)\s*(\d+)(?:[\\/]|$)/i;
+        const detectTrackDisc = (t) => {
+            const dn = parseInt(t && t.disc_number, 10);
+            if (dn > 0) return dn;
+            const fp = (t && (t.filepath || t.path)) || "";
+            const m = fp.match(discFolderRe);
+            return m ? Math.max(1, parseInt(m[1], 10) || 1) : 1;
+        };
+
+        const tracksForMultiCheck = Array.isArray(info.tracks) ? info.tracks : [];
+        const distinctEditorDiscs = new Set(tracksForMultiCheck.map(detectTrackDisc));
+        const initialMultiDisc = Boolean(
+            !isCurrentEditorItemVideo() && (
+                info.is_multi_disc
+                || distinctEditorDiscs.size > 1
+                || tracksForMultiCheck.some(t => detectTrackDisc(t) > 1 || (parseInt(t.disc_total, 10) || 1) > 1 || discFolderRe.test(String(t.filepath || t.path || "")))
+            )
+        );
+        const editorTableEl = document.getElementById("editor-tracks-table");
+        const editorMdToggle = document.getElementById("editor-multidisc-toggle");
+        const editorToolbarEl = document.getElementById("editor-tracks-toolbar");
+        const editorRenumBtn = document.getElementById("editor-renumber-tracks-btn");
+
+        const syncEditorMultiDiscUI = (enabled) => {
+            if (editorTableEl) {
+                editorTableEl.classList.toggle("show-multidisc-col", Boolean(enabled));
+            }
+            if (editorMdToggle) {
+                editorMdToggle.checked = Boolean(enabled);
+            }
+        };
+        if (editorToolbarEl) {
+            editorToolbarEl.style.display = isCurrentEditorItemVideo() ? "none" : "flex";
+        }
+        syncEditorMultiDiscUI(initialMultiDisc);
+        if (editorMdToggle) {
+            editorMdToggle.onchange = () => {
+                const active = Boolean(editorMdToggle.checked);
+                syncEditorMultiDiscUI(active);
+                if (active && tbody) {
+                    tbody.querySelectorAll(".editor-trk-disc-input").forEach((inp) => {
+                        if (!inp.value || parseInt(inp.value, 10) < 1) inp.value = "1";
+                    });
+                }
+                if (typeof markEditorDirty === "function") markEditorDirty();
+            };
+        }
+        if (editorRenumBtn) {
+            editorRenumBtn.onclick = () => {
+                if (!tbody) return;
+                const multiOn = Boolean(editorMdToggle && editorMdToggle.checked);
+                const rowsList = tbody.querySelectorAll("tr:not(.missing-track-row)");
+                const perDisc = {};
+                let seqAll = 0;
+                rowsList.forEach((row) => {
+                    let nextNum = 1;
+                    if (multiOn) {
+                        const dInp = row.querySelector(".editor-trk-disc-input");
+                        const dNum = Math.max(1, parseInt(dInp ? dInp.value : "1", 10) || 1);
+                        perDisc[dNum] = (perDisc[dNum] || 0) + 1;
+                        nextNum = perDisc[dNum];
+                    } else {
+                        seqAll += 1;
+                        nextNum = seqAll;
+                    }
+                    const padded = String(nextNum).padStart(2, "0");
+                    row.setAttribute("data-track-num", String(nextNum));
+                    const badge = row.querySelector(".track-num-badge");
+                    if (badge) badge.textContent = padded;
+                });
+                if (typeof markEditorDirty === "function") markEditorDirty();
+            };
+        }
+
         function getTrackFieldValues(track) {
+            const trackDisc = detectTrackDisc(track);
             if (activeDraft && activeDraft.tracks && Array.isArray(activeDraft.tracks)) {
-                const dt = activeDraft.tracks.find(d => d.filename === track.filename);
+                const dt = activeDraft.tracks.find(d => (d.filepath && track.filepath && d.filepath === track.filepath) || d.filename === track.filename);
                 if (dt) {
                     return {
                         title: dt.title !== undefined ? dt.title : (track.title || ""),
                         artist: dt.artist !== undefined ? dt.artist : (track.artist || info.album_artist || ""),
                         genre: dt.genre !== undefined ? dt.genre : (track.genre || info.genre || ""),
-                        track_number: dt.track_number !== undefined ? dt.track_number : null
+                        track_number: dt.track_number !== undefined ? dt.track_number : null,
+                        disc_number: dt.disc_number !== undefined ? dt.disc_number : trackDisc
                     };
                 }
             }
@@ -1061,7 +1145,8 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
                 title: track.title || "",
                 artist: track.artist || info.album_artist || "",
                 genre: track.genre || info.genre || "",
-                track_number: null
+                track_number: null,
+                disc_number: trackDisc
             };
         }
 
@@ -1069,7 +1154,9 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
             const isTempRow = (targetMode === "temp");
             const tr = document.createElement("tr");
             tr.setAttribute("data-filename", track.filename);
+            if (track.filepath) tr.setAttribute("data-filepath", track.filepath);
             tr.setAttribute("data-track-num", trackNum);
+            const discVal = Math.max(1, parseInt(fields.disc_number, 10) || 1);
             const isCustomArtist = Boolean(
                 fields.artist &&
                 effectiveArtist &&
@@ -1081,6 +1168,7 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
                 fields.genre.trim().toLowerCase() !== effectiveGenre.trim().toLowerCase()
             );
             tr.innerHTML = `
+                <td class="col-multidisc-only"><input type="number" min="1" max="99" class="editor-trk-disc-input" value="${discVal}" title="Numéro de disque"></td>
                 <td><span class="track-num-badge">${trackNum || "--"}</span></td>
                 <td><input type="text" class="track-title-input" value="${escapeHtml(fields.title)}" placeholder="Titre de la piste"></td>
                 <td><input type="text" class="track-artist-input" list="editor-artists-datalist" data-custom-artist="${isCustomArtist ? "1" : "0"}" value="${escapeHtml(fields.artist)}" placeholder="Artiste"></td>
@@ -1104,9 +1192,11 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
             `;
 
             if (isCurrentEditorItemVideo()) {
-                const tdNum = tr.children[0];
-                const tdArtist = tr.children[2];
-                const tdGenre = tr.children[3];
+                const tdDisc = tr.children[0];
+                const tdNum = tr.children[1];
+                const tdArtist = tr.children[3];
+                const tdGenre = tr.children[4];
+                if (tdDisc) tdDisc.style.display = "none";
                 if (tdNum) tdNum.style.display = "none";
                 if (tdArtist) tdArtist.style.display = "none";
                 if (tdGenre) tdGenre.style.display = "none";

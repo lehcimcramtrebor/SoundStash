@@ -64,6 +64,42 @@ def parse_duration_to_seconds(dur_val: Any) -> Optional[int]:
             pass
     return None
 
+def _parse_disc_pair(raw_val: Any) -> Tuple[Optional[int], Optional[int]]:
+    """Parse '2/3', '2', 'CD 2' into (disc_number, disc_total)."""
+    if raw_val is None:
+        return None, None
+    s = str(raw_val).strip()
+    if not s:
+        return None, None
+    if "/" in s:
+        parts = s.split("/", 1)
+        m1 = re.search(r"\d+", parts[0])
+        m2 = re.search(r"\d+", parts[1])
+        d_num = int(m1.group(0)) if m1 else None
+        d_tot = int(m2.group(0)) if m2 else None
+        if d_num is not None and d_num <= 0:
+            d_num = None
+        if d_tot is not None and d_tot <= 0:
+            d_tot = None
+        return d_num, d_tot
+    m = re.search(r"\d+", s)
+    if m:
+        val = int(m.group(0))
+        return (val if val > 0 else None), None
+    return None, None
+
+
+def _infer_disc_from_dir_name(dir_name: str) -> Optional[int]:
+    """Extract disc number from folder names matching DISC_SUBFOLDER_RE (CD 1, Disc 2...)."""
+    if not dir_name or not DISC_SUBFOLDER_RE.match(dir_name):
+        return None
+    m = re.search(r"\d+", dir_name)
+    if m:
+        val = int(m.group(0))
+        return val if val > 0 else None
+    return None
+
+
 def _parse_vorbis_comments_into_meta(buf: bytes, meta: dict) -> None:
     """Parse un bloc binaire Vorbis Comment (uint32_le) pour FLAC, OGG et OPUS."""
     if not buf or len(buf) < 8:
@@ -109,6 +145,16 @@ def _parse_vorbis_comments_into_meta(buf: bytes, meta: dict) -> None:
                 meta["genre"] = clean_genre_str(v_s) or ""
             elif k_s == "title" and not meta["title"]:
                 meta["title"] = v_s
+            elif k_s in ("discnumber", "disc", "disc_number") and meta.get("disc_number") is None:
+                d_num, d_tot = _parse_disc_pair(v_s)
+                if d_num is not None:
+                    meta["disc_number"] = d_num
+                if d_tot is not None and meta.get("disc_total") is None:
+                    meta["disc_total"] = d_tot
+            elif k_s in ("disctotal", "totaldiscs", "disc_total") and meta.get("disc_total") is None:
+                d_tot, _ = _parse_disc_pair(v_s)
+                if d_tot is not None:
+                    meta["disc_total"] = d_tot
         if not meta["artist"]:
             meta["artist"] = album_artist_val or track_artist_val
     except Exception:
@@ -121,7 +167,17 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
     depuis un fichier audio (MP4/M4A, MP3 ID3v2, FLAC, OGG/OPUS) sans sous-processus.
     Retourne : {'artist': str, 'album': str, 'year': str, 'genre': str, 'title': str, 'duration': str, 'duration_sec': Optional[int]}
     """
-    meta = {'artist': '', 'album': '', 'year': '', 'genre': '', 'title': '', 'duration': '', 'duration_sec': None}
+    meta = {
+        'artist': '',
+        'album': '',
+        'year': '',
+        'genre': '',
+        'title': '',
+        'duration': '',
+        'duration_sec': None,
+        'disc_number': None,
+        'disc_total': None,
+    }
     try:
         p = Path(filepath)
         if not p.is_file():
@@ -181,6 +237,23 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
                             if code > 0:
                                 meta['genre'] = clean_genre_str(str(code - 1)) or ""
 
+                # Extraction du numéro de disque MP4/M4A via l'atome 'disk'
+                idx_disk = data.find(b'disk')
+                if idx_disk != -1:
+                    d_idx_disk = data.find(b'data', idx_disk)
+                    if d_idx_disk != -1 and d_idx_disk - idx_disk < 40 and d_idx_disk + 18 <= len(data):
+                        asz_disk = struct.unpack('>I', data[d_idx_disk-4:d_idx_disk])[0]
+                        if asz_disk >= 22 and d_idx_disk + 18 <= len(data):
+                            _, d_num, d_tot = struct.unpack('>HHH', data[d_idx_disk+12:d_idx_disk+18])
+                            if d_num > 0:
+                                meta['disc_number'] = d_num
+                            if d_tot > 0:
+                                meta['disc_total'] = d_tot
+                        elif asz_disk >= 20 and d_idx_disk + 16 <= len(data):
+                            _, d_num = struct.unpack('>HH', data[d_idx_disk+12:d_idx_disk+16])
+                            if d_num > 0:
+                                meta['disc_number'] = d_num
+
                 # Extraction ultra-rapide de la durée MP4/M4A via l'atome mvhd
                 idx_m = data.find(b'mvhd')
                 if idx_m != -1:
@@ -238,7 +311,7 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
                     except Exception:
                         return ""
 
-                wanted_frames = {b"TPE2", b"TPE1", b"TALB", b"TIT2", b"TDRC", b"TYER", b"TCON", b"TLEN"}
+                wanted_frames = {b"TPE2", b"TPE1", b"TALB", b"TIT2", b"TDRC", b"TYER", b"TCON", b"TLEN", b"TPOS"}
                 while pos + 10 <= len(data):
                     fr_id = data[pos : pos + 4]
                     if fr_id == b"\x00\x00\x00\x00" or not re.match(rb"^[A-Z0-9]{4}$", fr_id):
@@ -275,6 +348,13 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
                     m = re.search(r'\b(19\d\d|20\d\d)\b', y_raw)
                     meta['year'] = m.group(1) if m else y_raw[:4]
                 meta['genre'] = clean_genre_str(_read_frame(b'TCON')) or ""
+                tpos_raw = _read_frame(b'TPOS')
+                if tpos_raw:
+                    d_num, d_tot = _parse_disc_pair(tpos_raw)
+                    if d_num is not None:
+                        meta['disc_number'] = d_num
+                    if d_tot is not None:
+                        meta['disc_total'] = d_tot
 
                 tlen_str = _read_frame(b'TLEN')
                 if tlen_str and tlen_str.isdigit():
@@ -347,6 +427,87 @@ def extract_audio_tags_fast(filepath: Path) -> dict:
                     _parse_vorbis_comments_into_meta(stream_payload[opus_idx + 8 :], meta)
                 elif vorbis_idx != -1:
                     _parse_vorbis_comments_into_meta(stream_payload[vorbis_idx + 7 :], meta)
+
+            # RIFF / WAVE
+            elif hdr[:4] == b'RIFF' and hdr[8:12] == b'WAVE':
+                f.seek(12)
+                byte_rate = 0
+                data_size = 0
+                info_map = {b'INAM': 'title', b'IART': 'artist', b'IPRD': 'album', b'ICRD': 'year', b'IGNR': 'genre'}
+                for _ in range(64):
+                    ch_hdr = f.read(8)
+                    if len(ch_hdr) < 8:
+                        break
+                    cid, csz = struct.unpack('<4sI', ch_hdr)
+                    c_end = f.tell() + csz + (csz & 1)
+                    if cid == b'fmt ' and csz >= 16:
+                        fmt_b = f.read(16)
+                        if len(fmt_b) >= 12:
+                            byte_rate = struct.unpack_from('<I', fmt_b, 8)[0]
+                    elif cid == b'data':
+                        data_size = csz
+                    elif cid == b'LIST' and csz >= 4:
+                        ltype = f.read(4)
+                        if ltype == b'INFO':
+                            lbuf = f.read(min(csz - 4, 65536))
+                            lp = 0
+                            while lp + 8 <= len(lbuf):
+                                sid, ssz = struct.unpack_from('<4sI', lbuf, lp)
+                                lp += 8
+                                if lp + ssz > len(lbuf):
+                                    break
+                                field = info_map.get(sid)
+                                if field and not meta[field]:
+                                    val = lbuf[lp : lp + ssz].decode('utf-8', errors='replace').strip('\x00').strip()
+                                    if val:
+                                        if field == 'year':
+                                            ym = re.search(r'\b(19\d\d|20\d\d)\b', val)
+                                            meta[field] = ym.group(1) if ym else val[:4]
+                                        elif field == 'genre':
+                                            meta[field] = clean_genre_str(val) or ""
+                                        else:
+                                            meta[field] = val
+                                lp += ssz + (ssz & 1)
+                    elif cid in (b'id3 ', b'ID3 ') and csz >= 10:
+                        ibuf = f.read(min(csz, 512 * 1024))
+                        if ibuf[:3] == b'ID3':
+                            iver = ibuf[3]
+                            ip = 10
+                            id3_map = {b'TPE2': 'artist', b'TPE1': 'artist', b'TALB': 'album', b'TIT2': 'title', b'TDRC': 'year', b'TYER': 'year', b'TCON': 'genre', b'TPOS': 'tpos'}
+                            while ip + 10 <= len(ibuf):
+                                fid = ibuf[ip : ip + 4]
+                                if fid == b'\x00\x00\x00\x00':
+                                    break
+                                fsz = (((ibuf[ip+4] & 0x7f) << 21) | ((ibuf[ip+5] & 0x7f) << 14) | ((ibuf[ip+6] & 0x7f) << 7) | (ibuf[ip+7] & 0x7f)) if iver >= 4 else struct.unpack_from('>I', ibuf, ip + 4)[0]
+                                if fsz <= 0 or ip + 10 + fsz > len(ibuf):
+                                    break
+                                field = id3_map.get(fid)
+                                if field and (field == 'tpos' or not meta[field]):
+                                    pay = ibuf[ip + 10 : ip + 10 + fsz]
+                                    enc = pay[0] if pay else 0
+                                    raw_s = pay[1:]
+                                    val = (raw_s.decode('utf-16', errors='replace') if enc == 1 else raw_s.decode('utf-16-be', errors='replace') if enc == 2 else raw_s.decode('utf-8', errors='replace') if enc == 3 else raw_s.decode('latin-1', errors='replace')).split('\x00', 1)[0].strip()
+                                    if val:
+                                        if field == 'tpos':
+                                            d_num, d_tot = _parse_disc_pair(val)
+                                            if d_num is not None and meta['disc_number'] is None:
+                                                meta['disc_number'] = d_num
+                                            if d_tot is not None and meta['disc_total'] is None:
+                                                meta['disc_total'] = d_tot
+                                        else:
+                                            meta[field] = (clean_genre_str(val) or "") if field == 'genre' else (val[:4] if field == 'year' else val)
+                                ip += 10 + fsz
+                    f.seek(c_end)
+                if byte_rate > 0 and data_size > 0:
+                    sec = int(round(data_size / byte_rate))
+                    meta['duration_sec'] = sec
+                    m, s = divmod(sec, 60)
+                    meta['duration'] = f"{m}:{s:02d}"
+
+        if meta['disc_number'] is None:
+            inferred_disc = _infer_disc_from_dir_name(p.parent.name)
+            if inferred_disc is not None:
+                meta['disc_number'] = inferred_disc
 
         if meta['duration_sec'] is None:
             try:
@@ -636,6 +797,10 @@ class IndexedTrack(BaseModel):
     duration_str: str = ""
     bitrate_kbps: Optional[int] = None
     filename: str = ""
+    rel_path: str = ""
+    track_number: Optional[int] = None
+    disc_number: int = 1
+    disc_total: int = 1
     lufs: Optional[float] = None
     gain_db: Optional[float] = None
 
@@ -652,6 +817,7 @@ class IndexedAlbum(BaseModel):
     norm_artist: str = ""
     norm_album: str = ""
     source: str = "library"  # "library", "export", "temp"
+    is_flac: bool = False
     tracks: List[IndexedTrack] = []
 
 def extract_album_tracks_fast(folder: Path | str) -> List[IndexedTrack]:
@@ -672,7 +838,7 @@ def extract_album_tracks_fast(folder: Path | str) -> List[IndexedTrack]:
             elif it.is_dir() and DISC_SUBFOLDER_RE.match(it.name):
                 disc_subnames.append(it)
 
-        disc_subnames.sort(key=lambda x: x.name.lower())
+        disc_subnames.sort(key=lambda x: (_infer_disc_from_dir_name(x.name) or 999, x.name.lower()))
         for d in disc_subnames:
             for it in d.iterdir():
                 if it.is_file() and it.suffix.lower() in AUDIO_EXTENSIONS:
@@ -687,12 +853,9 @@ def extract_album_tracks_fast(folder: Path | str) -> List[IndexedTrack]:
     for f in audio_files:
         try:
             tags = extract_audio_tags_fast(f)
-            tit = (tags.get("title") or "").strip()
-            if not tit:
-                from backend.tagger import parse_track_filename
-                _, tit = parse_track_filename(f.name)
-            if not tit:
-                tit = f.stem
+            from backend.tagger import parse_track_filename
+            parsed_num, parsed_tit = parse_track_filename(f.name)
+            tit = (tags.get("title") or "").strip() or parsed_tit or f.stem
 
             dur_sec = tags.get("duration_sec")
             dur_str = tags.get("duration") or ""
@@ -714,6 +877,13 @@ def extract_album_tracks_fast(folder: Path | str) -> List[IndexedTrack]:
             except Exception:
                 pass
 
+            d_num = tags.get("disc_number") or _infer_disc_from_dir_name(f.parent.name) or 1
+            d_tot = tags.get("disc_total") or 1
+            try:
+                rel_p = str(f.relative_to(folder_p)).replace("\\", "/")
+            except Exception:
+                rel_p = f.name
+
             tracks.append(IndexedTrack(
                 title=tit,
                 norm_title=norm_tit,
@@ -721,10 +891,22 @@ def extract_album_tracks_fast(folder: Path | str) -> List[IndexedTrack]:
                 duration_sec=dur_sec,
                 duration_str=dur_str,
                 bitrate_kbps=bitrate_kbps,
-                filename=f.name
+                filename=f.name,
+                rel_path=rel_p,
+                track_number=parsed_num,
+                disc_number=max(1, int(d_num)),
+                disc_total=max(1, int(d_tot)),
             ))
         except Exception:
             pass
+
+    if tracks:
+        max_disc = max(t.disc_number for t in tracks)
+        if max_disc > 1:
+            for t in tracks:
+                if t.disc_total < max_disc:
+                    t.disc_total = max_disc
+        tracks.sort(key=lambda t: (t.disc_number or 1, t.track_number if t.track_number is not None else 999, (t.filename or "").lower()))
 
     return tracks
 
@@ -822,20 +1004,26 @@ class LibraryIndexer:
 
         track_rows: List[Dict[str, Any]] = []
         seen_paths = set()
+        max_disc_num = max((max(1, int(getattr(tr, "disc_number", 1) or 1)) for tr in tracks_list), default=1)
         for idx, tr in enumerate(tracks_list):
             fname = tr.filename or f"{idx + 1:02d}_{tr.title or 'track'}"
-            cand_path = normalize_db_path(Path(alb.path) / fname)
+            rel_p = (getattr(tr, "rel_path", "") or "").strip() or fname
+            cand_path = normalize_db_path(Path(alb.path) / rel_p)
             if cand_path in seen_paths:
                 cand_path = f"{cand_path}#{idx}"
             seen_paths.add(cand_path)
 
-            tr_num: Optional[int] = None
-            m_num = re.match(r"^(\d{1,3})[\s.\-_]", fname)
-            if m_num:
-                try:
-                    tr_num = int(m_num.group(1))
-                except ValueError:
-                    tr_num = None
+            tr_num: Optional[int] = getattr(tr, "track_number", None)
+            if tr_num is None:
+                m_num = re.match(r"^(\d{1,3})[\s.\-_]", fname)
+                if m_num:
+                    try:
+                        tr_num = int(m_num.group(1))
+                    except ValueError:
+                        tr_num = None
+
+            d_num = max(1, int(getattr(tr, "disc_number", 1) or 1))
+            d_tot = max(d_num, max_disc_num, int(getattr(tr, "disc_total", 1) or 1))
 
             track_rows.append({
                 "path": cand_path,
@@ -846,7 +1034,8 @@ class LibraryIndexer:
                 "genre": alb.genre,
                 "year": alb.year,
                 "track_number": tr_num,
-                "disc_number": None,
+                "disc_number": d_num,
+                "disc_total": d_tot,
                 "duration": tr.duration_sec,
                 "bitrate": tr.bitrate_kbps,
                 "sample_rate": None,
@@ -863,6 +1052,9 @@ class LibraryIndexer:
                     "duration_str": tr.duration_str or "",
                     "bitrate_kbps": tr.bitrate_kbps,
                     "filename": tr.filename or "",
+                    "rel_path": rel_p,
+                    "disc_number": d_num,
+                    "disc_total": d_tot,
                     "order_index": idx,
                 },
             })
@@ -909,6 +1101,23 @@ class LibraryIndexer:
             if not isinstance(order_idx, int):
                 order_idx = tr_row.get("track_number") if isinstance(tr_row.get("track_number"), int) else 999999
 
+            raw_dn = tr_row.get("disc_number")
+            if raw_dn is None:
+                raw_dn = extra.get("disc_number")
+            d_num = int(raw_dn) if isinstance(raw_dn, int) and raw_dn > 0 else 1
+            raw_dt = tr_row.get("disc_total")
+            if raw_dt is None:
+                raw_dt = extra.get("disc_total")
+            d_tot = int(raw_dt) if isinstance(raw_dt, int) and raw_dt > 0 else 1
+            t_num = tr_row.get("track_number") if isinstance(tr_row.get("track_number"), int) else None
+            rel_p = str(extra.get("rel_path") or "")
+            if not rel_p:
+                tr_p_raw = tr_row.get("path") or ""
+                try:
+                    rel_p = str(Path(tr_p_raw).relative_to(Path(tr_row.get("folder_path") or ""))).replace("\\", "/")
+                except Exception:
+                    rel_p = str(extra.get("filename") or Path(tr_p_raw).name)
+
             indexed_tr = IndexedTrack(
                 title=str(tr_row.get("title") or ""),
                 norm_title=str(extra.get("norm_title") or normalize_text(tr_row.get("title") or "")),
@@ -917,10 +1126,15 @@ class LibraryIndexer:
                 duration_str=str(extra.get("duration_str") or ""),
                 bitrate_kbps=br_kbps,
                 filename=str(extra.get("filename") or Path(tr_row.get("path") or "").name),
+                rel_path=rel_p,
+                track_number=t_num,
+                disc_number=d_num,
+                disc_total=max(d_num, d_tot),
                 lufs=tr_row.get("lufs"),
                 gain_db=tr_row.get("gain_db"),
             )
-            tracks_by_folder.setdefault(folder_k, []).append((order_idx, indexed_tr))
+            sort_key = (d_num, t_num if t_num is not None else 999999, order_idx)
+            tracks_by_folder.setdefault(folder_k, []).append((sort_key, indexed_tr))
 
         import tempfile
         sys_temp = str(Path(tempfile.gettempdir()).resolve()).lower()
@@ -945,6 +1159,9 @@ class LibraryIndexer:
             artist_val = str(row.get("artist") or "")
             album_val = str(row.get("name") or "")
 
+            is_flac_alb = bool(ordered_tracks) and all(
+                (t.filename or t.path or "").lower().endswith(".flac") for t in ordered_tracks
+            )
             valid_albums.append(IndexedAlbum(
                 path=p_str,
                 folder_name=str(extra.get("folder_name") or Path(p_str).name),
@@ -958,6 +1175,7 @@ class LibraryIndexer:
                 norm_artist=str(extra.get("norm_artist") or normalize_text(artist_val)),
                 norm_album=str(extra.get("norm_album") or normalize_text(album_val)),
                 source=str(extra.get("source") or "library"),
+                is_flac=is_flac_alb,
                 tracks=ordered_tracks,
             ))
 
@@ -1405,11 +1623,21 @@ class LibraryIndexer:
                             pass
 
                 if p_str in existing_cache and existing_cache[p_str].mtime == effective_mtime:
-                    # Dossier inchangé : réutiliser le cache sans aucune lecture de fichier audio
+                    # Vérifier que les métadonnées multi-disques ne sont pas obsolètes (anciennes bases SQLite avec disc_number null)
                     cached_item = existing_cache[p_str]
-                    cached_item.source = source
-                    out_list.append(cached_item)
-                    continue
+                    stale_multidisc = bool(
+                        disc_subnames
+                        and (
+                            not cached_item.tracks
+                            or (len(disc_subnames) > 1 and all(getattr(t, "disc_number", 1) <= 1 for t in cached_item.tracks))
+                            or any(not getattr(t, "rel_path", "") for t in cached_item.tracks)
+                        )
+                    )
+                    if not stale_multidisc:
+                        # Dossier inchangé : réutiliser le cache sans aucune lecture de fichier audio
+                        cached_item.source = source
+                        out_list.append(cached_item)
+                        continue
                 # ── FIN OPTIMISATION ──
 
                 # Dossier nouveau ou modifié : extraire les tags audio réels
@@ -1453,6 +1681,9 @@ class LibraryIndexer:
                 inferred_genre = tags_meta.get("genre")
 
                 item_tracks = extract_album_tracks_fast(folder_p)
+                is_flac_scan = bool(item_tracks) and all(
+                    (t.filename or t.path or "").lower().endswith(".flac") for t in item_tracks
+                )
                 item = IndexedAlbum(
                     path=p_str,
                     folder_name=folder_p.name,
@@ -1466,6 +1697,7 @@ class LibraryIndexer:
                     norm_artist=normalize_text(artist),
                     norm_album=normalize_text(album),
                     source=source,
+                    is_flac=is_flac_scan,
                     tracks=item_tracks
                 )
                 out_list.append(item)
@@ -1724,6 +1956,7 @@ class LibraryIndexer:
         norm_alb = normalize_text(album_name)
 
         indexed_tracks = extract_album_tracks_fast(p)
+        is_flac_upd = bool(audio_files) and all(f.suffix.lower() == ".flac" for f in audio_files)
         indexed = IndexedAlbum(
             path=str(p.resolve()),
             folder_name=p.name,
@@ -1737,6 +1970,7 @@ class LibraryIndexer:
             norm_artist=norm_art,
             norm_album=norm_alb,
             source="library",
+            is_flac=is_flac_upd,
             tracks=indexed_tracks
         )
 

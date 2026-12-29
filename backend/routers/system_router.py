@@ -632,19 +632,23 @@ async def get_system_busy_status():
     from backend.library_sync import is_library_syncing
     from backend.video_sync import is_video_syncing
     from backend.library_migrator import is_migrating
+    from backend.cd_ripper_pkg.service import cd_ripper_manager
 
     is_downloading = bool(download_manager.is_downloading or (download_manager.queue and len(download_manager.queue) > 0))
+    is_cd_ripping = bool(cd_ripper_manager.is_ripping)
     is_lib_sync = bool(is_library_syncing())
     is_vid_sync = bool(is_video_syncing())
     is_migr = bool(is_migrating())
     is_exporting = bool(getattr(export_manager, "is_running", False))
     is_restoring_covers = bool(get_restoration_status().get("running"))
 
-    is_busy = is_downloading or is_lib_sync or is_vid_sync or is_migr or is_exporting or is_restoring_covers
+    is_busy = is_downloading or is_cd_ripping or is_lib_sync or is_vid_sync or is_migr or is_exporting or is_restoring_covers
 
     details = []
     if is_downloading:
         details.append("Téléchargement ou conversion en cours")
+    if is_cd_ripping:
+        details.append("Extraction CD en cours")
     if is_lib_sync:
         details.append("Synchronisation et organisation de la collection musicale")
     if is_vid_sync:
@@ -659,6 +663,7 @@ async def get_system_busy_status():
     return {
         "busy": is_busy,
         "is_downloading": is_downloading,
+        "is_cd_ripping": is_cd_ripping,
         "is_library_syncing": is_lib_sync,
         "is_video_syncing": is_vid_sync,
         "is_migrating": is_migr,
@@ -678,11 +683,16 @@ async def graceful_shutdown_endpoint():
     from backend.library_sync import request_library_sync_stop, is_library_syncing
     from backend.video_sync import request_video_sync_stop, is_video_syncing
     from backend.library_migrator import request_migrator_stop, is_migrating
+    from backend.cd_ripper_pkg.service import cd_ripper_manager
 
     logger.info("🛑 Arrêt propre (graceful shutdown) sollicité : interruption sécurisée en cours...")
     request_library_sync_stop()
     request_video_sync_stop()
     request_migrator_stop()
+    try:
+        cd_ripper_manager.stop(timeout=1.5)
+    except Exception:
+        pass
     try:
         export_manager.cancel_export()
     except Exception:
@@ -693,7 +703,7 @@ async def graceful_shutdown_endpoint():
         pass
     download_manager.cancel_all()
     try:
-        set_download_lock_state(False)
+        set_download_lock_state(False, force=True)
     except Exception:
         pass
     try:
@@ -712,11 +722,11 @@ async def graceful_shutdown_endpoint():
     # Attente asynchrone sécurisée que les opérations actives terminent leur micro-opération unitaire (fichier en cours)
     start_time = time.time()
     while time.time() - start_time < 3.5:
-        if not is_library_syncing() and not is_video_syncing() and not is_migrating() and not download_manager.is_downloading:
+        if not is_library_syncing() and not is_video_syncing() and not is_migrating() and not download_manager.is_downloading and not cd_ripper_manager.is_ripping:
             break
         await asyncio.sleep(0.1)
 
-    still_busy = bool(is_library_syncing() or is_video_syncing() or is_migrating() or download_manager.is_downloading)
+    still_busy = bool(is_library_syncing() or is_video_syncing() or is_migrating() or download_manager.is_downloading or cd_ripper_manager.is_ripping)
     try:
         from backend.config import cleanup_guest_exports_dir
         await asyncio.to_thread(cleanup_guest_exports_dir)
@@ -897,6 +907,15 @@ async def prepare_graceful_backend_shutdown(request: Request):
     # Checkpoint WAL SQLite TOUJOURS EN PREMIER pour respecter le budget d'arrêt Electron (<= 500 ms)
     try:
         await asyncio.to_thread(close_sqlite_connections)
+    except Exception:
+        pass
+    try:
+        from backend.cd_ripper_pkg.service import cd_ripper_manager
+        cd_ripper_manager.stop(timeout=0.35)
+    except Exception:
+        pass
+    try:
+        set_download_lock_state(False, force=True)
     except Exception:
         pass
     try:

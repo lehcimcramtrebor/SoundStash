@@ -3563,6 +3563,603 @@ body.light-mode .btn-preview-play-all:hover {
     max-width: 540px;
 }
 
+/* =========================================================================
+   RIP CD AUDIO (5e onglet Atelier, panneau #tab-cd-rip, switch Sas & rapport)
+   ========================================================================= */
+
+#main-nav-tabs {
+    flex-wrap: nowrap;
+    gap: 4px;
+}
+#main-nav-tabs .nav-tab {
+    white-space: nowrap;
+    padding: 8px 12px;
+    font-size: 0.86rem;
+}
+
+#workshop-drawer #tab-cd-rip {
+    width: 100%;
+    max-width: var(--atelier-max-editor, 1320px);
+    margin-inline: auto;
+    padding-inline: var(--atelier-gutter, clamp(12px, 2vw, 24px));
+    box-sizing: border-box;
+}
+
+.cd-rip-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 100%;
+}
+
+.cd-rip-header-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.cd-rip-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 4px 0;
+}
+
+.cd-rip-subtitle {
+    margin: 0;
+    font-size: 0.84rem;
+}
+
+.cd-rip-drive-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.cd-rip-inline-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.cd-drive-select {
+    min-width: 112px;
+    width: auto;
+    height: 34px;
+    padding: 4px 10px;
+    font-size: 0.85rem;
+}
+
+.cd-state-banner {
+    margin-top: 10px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    font-size: 0.84rem;
+}
+
+.cd-banner-info {
+    background: rgba(99, 102, 241, 0.12);
+    border: 1px solid rgba(99, 102, 241, 0.35);
+    color: var(--text-main);
+}
+
+.cd-banner-error {
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.4);
+    color: var(--danger);
+}
+
+.cd-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 36px 20px;
+    gap: 10px;
+}
+
+.cd-empty-icon-ring {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(128, 128, 128, 0.12);
+    color: var(--accent);
+}
+
+.cd-empty-title {
+    margin: 4px 0 0 0;
+    font-size: 1.05rem;
+}
+
+.cd-empty-desc {
+    margin: 0;
+    max-width: 520px;
+    font-size: 0.86rem;
+}
+
+.cd-notice-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(245, 158, 11, 0.35);
+    font-size: 0.82rem;
+    color: var(--text-main);
+}
+
+.cd-disc-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+    gap: 14px;
+    align-items: start;
+}
+
+.cd-mb-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.cd-mb-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.cd-mb-ok {
+    background: rgba(34, 197, 94, 0.16);
+    color: #22c55e;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.cd-mb-muted {
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--text-muted);
+    border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.cd-mb-release-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+}
+
+.cd-meta-header {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    margin-bottom: 14px;
+}
+
+.cd-cover-wrap {
+    width: 112px;
+    height: 112px;
+    flex-shrink: 0;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    border: 1px solid var(--border-color);
+    background: rgba(0, 0, 0, 0.15);
+}
+
+.cd-cover-wrap img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.cd-meta-fields-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+}
+
+.cd-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.cd-field label {
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.cd-tracks-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+}
+
+.cd-tracks-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+}
+
+.cd-tracks-table th,
+.cd-tracks-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border-color);
+    text-align: left;
+}
+
+.cd-tracks-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--bg-card, var(--surface-card));
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    z-index: 1;
+}
+
+.cd-col-check { width: 32px; text-align: center; }
+.cd-col-num { width: 38px; color: var(--text-muted); }
+.cd-col-dur { width: 64px; text-align: right; color: var(--text-muted); }
+.cd-mono { font-family: var(--font-mono); }
+
+.cd-track-row-data {
+    opacity: 0.55;
+}
+
+.cd-data-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    background: rgba(148, 163, 184, 0.2);
+    color: var(--text-muted);
+}
+
+.cd-options-col {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    position: sticky;
+    top: 12px;
+    align-self: start;
+}
+
+.cd-options-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.cd-checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.84rem;
+    cursor: pointer;
+}
+
+.cd-action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.cd-progress-header,
+.cd-result-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.cd-progress-track-label {
+    font-size: 0.8rem;
+    margin-bottom: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cd-progress-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.cd-result-summary {
+    font-size: 0.83rem;
+    margin: 6px 0 12px 0;
+}
+
+/* Switch 3 etats dans la barre du Sas */
+.temp-sas-source-filter {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(128, 128, 128, 0.14);
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    padding: 2px;
+    gap: 2px;
+    margin-left: 6px;
+}
+
+.sas-filter-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.74rem;
+    font-weight: 600;
+    padding: 2px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sas-filter-btn.active {
+    background: var(--accent);
+    color: #ffffff;
+}
+
+/* Pastille qualite CD sur les cartes du Sas */
+.cd-quality-badge,
+.sas-cd-quality-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    border: 1px solid transparent;
+}
+
+.sas-cd-quality-pill {
+    cursor: pointer;
+    margin-left: 6px;
+}
+
+.cd-q-perfect {
+    background: rgba(34, 197, 94, 0.16);
+    color: #16a34a;
+    border-color: rgba(34, 197, 94, 0.35);
+}
+
+.cd-q-corrected {
+    background: rgba(245, 158, 11, 0.16);
+    color: #d97706;
+    border-color: rgba(245, 158, 11, 0.35);
+}
+
+.cd-q-degraded {
+    background: rgba(239, 68, 68, 0.16);
+    color: #dc2626;
+    border-color: rgba(239, 68, 68, 0.35);
+}
+
+/* Modale rapport qualite CD */
+.cd-report-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2500;
+    padding: 16px;
+}
+
+.cd-report-modal-card {
+    width: min(560px, 100%);
+    max-height: 80vh;
+    overflow-y: auto;
+}
+
+.cd-report-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+
+.cd-report-overview {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+/* Autocompletion temps reel #tab-cd-rip */
+.cd-ac-dropdown {
+    position: fixed;
+    z-index: 2600;
+    background: var(--bg-surface-elevated, var(--bg-surface));
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 4px;
+    display: none;
+}
+
+.cd-ac-item {
+    padding: 6px 10px;
+    font-size: 0.83rem;
+    color: var(--text-main);
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cd-ac-item:hover,
+.cd-ac-item.is-active {
+    background: var(--accent-soft, rgba(239, 68, 68, 0.16));
+    color: var(--accent-text, var(--accent));
+}
+
+/* Badge HD pour albums FLAC (Sas & Collection) */
+.hd-flac-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1.3;
+    background: rgba(245, 158, 11, 0.16);
+    color: #d97706;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+    vertical-align: middle;
+    flex-shrink: 0;
+}
+
+[data-theme="dark"] .hd-flac-badge,
+:root:not([data-theme="light"]) .hd-flac-badge {
+    color: #fbbf24;
+    border-color: rgba(251, 191, 36, 0.42);
+}
+
+/* Suppression des fleches natives (spin-buttons) sur champs numeriques Atelier / Editeurs */
+#tab-cd-rip input[type="number"]::-webkit-outer-spin-button,
+#tab-cd-rip input[type="number"]::-webkit-inner-spin-button,
+#tab-editor input[type="number"]::-webkit-outer-spin-button,
+#tab-editor input[type="number"]::-webkit-inner-spin-button,
+#collection-edit-modal-backdrop input[type="number"]::-webkit-outer-spin-button,
+#collection-edit-modal-backdrop input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+#tab-cd-rip input[type="number"],
+#tab-editor input[type="number"],
+#collection-edit-modal-backdrop input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+/* Bouton pre-ecoute piste CD dans #tab-cd-rip */
+.cd-col-preview {
+    width: 34px;
+    text-align: center;
+    padding-left: 2px !important;
+    padding-right: 2px !important;
+}
+
+.cd-preview-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface-elevated, var(--bg-surface));
+    color: var(--text-main);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.cd-preview-btn:hover:not(:disabled) {
+    background: var(--accent-soft, rgba(239, 68, 68, 0.14));
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.cd-preview-btn.is-playing {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #ffffff;
+}
+
+.cd-preview-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* Gestion multi-disques dans Sas & Editeur */
+.editor-tracks-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.editor-multidisc-toggle-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-main);
+    cursor: pointer;
+    user-select: none;
+}
+
+#editor-tracks-table:not(.show-multidisc-col) .col-multidisc-only {
+    display: none;
+}
+
+.editor-trk-disc-input,
+.editor-trk-num-input {
+    width: 48px;
+    padding: 4px 6px;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background: var(--bg-surface);
+    color: var(--text-main);
+}
+
+@media (max-width: 1024px) {
+    .cd-disc-grid {
+        grid-template-columns: 1fr;
+    }
+    .cd-options-col {
+        position: static;
+    }
+    #main-nav-tabs .nav-tab {
+        padding: 7px 9px;
+        font-size: 0.8rem;
+    }
+}
+
+@media (max-width: 780px) {
+    .cd-meta-header {
+        flex-direction: column;
+    }
+    .cd-meta-fields-grid {
+        width: 100%;
+        grid-template-columns: 1fr;
+    }
+}
+
 
 
 

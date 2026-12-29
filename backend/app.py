@@ -20,7 +20,9 @@ from backend.logger import get_logger
 from backend.loudness_analyzer import loudness_analyzer
 from backend.remote_control import remote_control_service
 from backend.radio_manager import init_stations_cache_worker, radio_manager
+from backend.cd_ripper_pkg.service import cd_ripper_manager
 from backend.routers import (
+    cd_rip_router,
     doctor_backup_router,
     exporter_router,
     library_collection_router,
@@ -127,6 +129,10 @@ async def app_shutdown_sync_watcher():
     except Exception:
         pass
     try:
+        cd_ripper_manager.stop(timeout=1.5)
+    except Exception:
+        pass
+    try:
         download_manager.cancel_all()
     except Exception:
         pass
@@ -135,7 +141,7 @@ async def app_shutdown_sync_watcher():
     except Exception:
         pass
     try:
-        set_download_lock_state(False)
+        set_download_lock_state(False, force=True)
     except Exception:
         pass
     try:
@@ -205,6 +211,7 @@ app.include_router(radio_router.router)
 app.include_router(remote_router.router)
 app.include_router(exporter_router.router)
 app.include_router(doctor_backup_router.router)
+app.include_router(cd_rip_router.router)
 
 
 @app.websocket("/ws/logs")

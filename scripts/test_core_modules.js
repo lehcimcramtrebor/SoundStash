@@ -334,7 +334,7 @@ app.whenReady().then(async () => {
                 if (typeof window.openWorkshopDrawer === 'function') window.openWorkshopDrawer('tab-export');
                 await new Promise(r => setTimeout(r, 80));
 
-                const tabs = ['tab-export', 'tab-search', 'tab-download', 'tab-editor'];
+                const tabs = ['tab-export', 'tab-search', 'tab-download', 'tab-cd-rip', 'tab-editor'];
                 const tabOverflow = {};
                 const tabBounds = {};
                 for (const tid of tabs) {

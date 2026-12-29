@@ -341,7 +341,29 @@ def get_album_info(album_dir: Path | str) -> dict:
         except Exception:
             pass
 
-    missing_tracks, max_track = check_track_gaps(tracks, expected_total=meta_expected_total)
+    # Tri multi-disques canonique (disc_number, track_number, filename) et détection multi-disques
+    has_disc_subdirs = any(
+        DISC_SUBFOLDER_RE.match(Path(t["filepath"]).parent.name)
+        for t in tracks
+        if t.get("filepath") and Path(t["filepath"]).parent != album_dir
+    )
+    distinct_discs = {int(t.get("disc_number") or 1) for t in tracks}
+    max_disc_num = max(distinct_discs, default=1)
+    max_disc_tot = max((int(t.get("disc_total") or 1) for t in tracks), default=1)
+    is_multi_disc = bool(
+        has_disc_subdirs
+        or len(distinct_discs) > 1
+        or max_disc_num > 1
+        or max_disc_tot > 1
+    )
+    if is_multi_disc:
+        eff_disc_tot = max(max_disc_num, max_disc_tot, len(distinct_discs))
+        for t in tracks:
+            t["disc_number"] = max(1, int(t.get("disc_number") or 1))
+            t["disc_total"] = max(t["disc_number"], eff_disc_tot)
+        tracks.sort(key=lambda t: (int(t.get("disc_number") or 1), extract_track_num(t) or 999, (t.get("filename") or "").lower()))
+
+    missing_tracks, max_track = ([], len(tracks)) if is_multi_disc else check_track_gaps(tracks, expected_total=meta_expected_total)
     warning = None
     if missing_tracks and not is_playlist_folder and not is_single_file_mode:
         missing_str = ", ".join(f"{n:02d}" for n in missing_tracks)
@@ -430,6 +452,8 @@ def get_album_info(album_dir: Path | str) -> dict:
         "genre": genre,
         "total_tracks": len(tracks),
         "max_track": max_track,
+        "is_multi_disc": is_multi_disc,
+        "disc_total": max(max_disc_num, max_disc_tot) if is_multi_disc else 1,
         "missing_tracks": [] if (is_playlist_folder or is_single_file_mode) else missing_tracks,
         "warning": warning,
         "cover_art": cover_art,

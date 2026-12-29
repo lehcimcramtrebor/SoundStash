@@ -423,3 +423,200 @@
                 </div><!-- /.download-col-secondary -->
                 </div><!-- /.download-workshop-layout -->
             </section>
+
+            <!-- ONGLET DEDIE : RIP CD AUDIO (Separe de Telecharger) -->
+            <section id="tab-cd-rip" class="tab-pane">
+                <div class="cd-rip-layout">
+                    <div class="card cd-rip-header-card">
+                        <div class="cd-rip-header-top">
+                            <div class="cd-rip-heading">
+                                <h2 class="card-title cd-rip-title">
+                                    <span class="ui-icon" data-ui-icon="cdDisc" data-ui-icon-size="20"></span>
+                                    <span data-i18n="cdRip.title">Extraction de CD Audio</span>
+                                </h2>
+                                <p class="text-muted cd-rip-subtitle" data-i18n="cdRip.subtitle">Les pistes extraites passent par le Sas temporaire pour vérifier les tags, le genre et la jaquette avant intégration.</p>
+                            </div>
+                            <div class="cd-rip-drive-controls">
+                                <label for="cd-drive-select" class="cd-rip-inline-label" data-i18n="cdRip.driveLabel">Lecteur optique</label>
+                                <select id="cd-drive-select" class="form-control cd-drive-select"></select>
+                                <button type="button" id="cd-refresh-drives-btn" class="btn btn-secondary btn-sm">
+                                    <span class="ui-icon" data-ui-icon="refresh" data-ui-icon-size="14"></span>
+                                    <span data-i18n="cdRip.refreshDrivesBtn">Actualiser</span>
+                                </button>
+                                <button type="button" id="cd-scan-btn" class="btn btn-primary btn-sm">
+                                    <span class="ui-icon" data-ui-icon="search" data-ui-icon-size="14"></span>
+                                    <span data-i18n="cdRip.scanBtn">Analyser le CD</span>
+                                </button>
+                                <button type="button" id="cd-eject-btn" class="btn btn-secondary btn-sm">
+                                    <span class="ui-icon" data-ui-icon="eject" data-ui-icon-size="14"></span>
+                                    <span data-i18n="cdRip.ejectBtn">Éjecter</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="cd-state-banner" class="cd-state-banner" style="display: none;"></div>
+                    </div>
+
+                    <!-- Etat vide / sans lecteur / disque donnees -->
+                    <div id="cd-empty-state" class="card cd-empty-state" style="display: none;">
+                        <div class="cd-empty-icon-ring">
+                            <span class="ui-icon" data-ui-icon="cdDisc" data-ui-icon-size="28"></span>
+                        </div>
+                        <h3 id="cd-empty-title" class="cd-empty-title" data-i18n="cdRip.noDriveTitle">Aucun lecteur optique détecté</h3>
+                        <p id="cd-empty-desc" class="cd-empty-desc text-muted" data-i18n="cdRip.noDriveDesc">Branchez un lecteur CD/DVD USB ou interne puis cliquez sur Actualiser.</p>
+                        <div class="cd-empty-actions">
+                            <button type="button" id="cd-data-disc-go-local-btn" class="btn btn-secondary btn-sm" style="display: none;">
+                                <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
+                                <span data-i18n="cdRip.dataDiscGoLocalBtn">Importer via Médias locaux</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Panneau Disque + Pistes + Options -->
+                    <div id="cd-disc-workspace" class="cd-disc-workspace" style="display: none;">
+                        <div id="cd-enhanced-notice" class="cd-notice-pill" style="display: none;">
+                            <span class="ui-icon" data-ui-icon="warning" data-ui-icon-size="14"></span>
+                            <span data-i18n="cdRip.enhancedCdNotice">CD-Extra multi-session détecté : la piste de données finale est automatiquement ignorée.</span>
+                        </div>
+
+                        <div class="cd-disc-grid">
+                            <!-- Colonne gauche : Metadonnees & Pistes -->
+                            <div class="card cd-meta-tracks-card">
+                                <div class="cd-mb-bar">
+                                    <span id="cd-mb-status-pill" class="cd-mb-pill"></span>
+                                    <div id="cd-mb-release-wrap" class="cd-mb-release-wrap" style="display: none;">
+                                        <label for="cd-mb-release-select" data-i18n="cdRip.releaseSelectLabel">Édition MusicBrainz</label>
+                                        <select id="cd-mb-release-select" class="form-control"></select>
+                                    </div>
+                                </div>
+
+                                <div class="cd-meta-header">
+                                    <div class="cd-cover-wrap">
+                                        <img id="cd-cover-preview" src="/static/placeholder-cover.svg" alt="Cover" referrerpolicy="no-referrer" onerror="this.src='/static/placeholder-cover.svg';">
+                                    </div>
+                                    <div class="cd-meta-fields-grid">
+                                        <div class="cd-field">
+                                            <label for="cd-field-album" data-i18n="cdRip.fieldAlbum">Album</label>
+                                            <input type="text" id="cd-field-album" class="form-control" autocomplete="off">
+                                        </div>
+                                        <div class="cd-field">
+                                            <label for="cd-field-artist" data-i18n="cdRip.fieldArtist">Artiste</label>
+                                            <input type="text" id="cd-field-artist" class="form-control" autocomplete="off">
+                                        </div>
+                                        <div class="cd-field">
+                                            <label for="cd-field-year" data-i18n="cdRip.fieldYear">Année</label>
+                                            <input type="text" id="cd-field-year" class="form-control" maxlength="4" autocomplete="off">
+                                        </div>
+                                        <div class="cd-field">
+                                            <label for="cd-field-genre" data-i18n="cdRip.fieldGenre">Genre</label>
+                                            <input type="text" id="cd-field-genre" class="form-control" autocomplete="off">
+                                        </div>
+                                        <div class="cd-field cd-field-compact">
+                                            <label for="cd-field-disc-num" data-i18n="cdRip.fieldDisc">Disque</label>
+                                            <input type="number" id="cd-field-disc-num" class="form-control" min="1" max="99" value="1">
+                                        </div>
+                                        <div class="cd-field cd-field-compact">
+                                            <label for="cd-field-total-discs" data-i18n="cdRip.fieldTotalDiscs">Total disques</label>
+                                            <input type="number" id="cd-field-total-discs" class="form-control" min="1" max="99" value="1">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="cd-tracks-table-wrap">
+                                    <table class="cd-tracks-table">
+                                        <thead>
+                                            <tr>
+                                                <th class="cd-col-check"><input type="checkbox" id="cd-select-all-tracks" checked title="Tout sélectionner"></th>
+                                                <th class="cd-col-preview"></th>
+                                                <th class="cd-col-num">#</th>
+                                                <th data-i18n="cdRip.trackColTitle">Titre</th>
+                                                <th data-i18n="cdRip.trackColArtist">Artiste</th>
+                                                <th class="cd-col-dur" data-i18n="cdRip.trackColDuration">Durée</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="cd-tracks-tbody"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <!-- Colonne droite : Options, Progression & Bilan -->
+                            <div class="cd-options-col">
+                                <div class="card cd-options-card">
+                                    <div class="cd-field">
+                                        <label for="cd-format-select" data-i18n="cdRip.formatLabel">Format audio</label>
+                                        <select id="cd-format-select" class="form-control">
+                                            <option value="aac_256" selected data-i18n="cdRip.format.aac_256">AAC 256 kbps (.m4a) — Recommandé</option>
+                                            <option value="flac" data-i18n="cdRip.format.flac">FLAC sans perte (.flac)</option>
+                                            <option value="alac" data-i18n="cdRip.format.alac">Apple Lossless (.m4a)</option>
+                                            <option value="mp3_320" data-i18n="cdRip.format.mp3_320">MP3 320 kbps (.mp3)</option>
+                                            <option value="opus_192" data-i18n="cdRip.format.opus_192">Opus 192 kbps (.opus)</option>
+                                            <option value="wav" data-i18n="cdRip.format.wav">WAV PCM non compressé (.wav)</option>
+                                        </select>
+                                    </div>
+                                    <div class="cd-field">
+                                        <label for="cd-mode-select" data-i18n="cdRip.modeLabel">Mode de lecture</label>
+                                        <select id="cd-mode-select" class="form-control">
+                                            <option value="standard" selected data-i18n="cdRip.modeStandard">Standard (rapide)</option>
+                                            <option value="paranoid" data-i18n="cdRip.modeParanoid">Correction poussée (CD rayés)</option>
+                                        </select>
+                                    </div>
+                                    <div class="cd-field">
+                                        <label for="cd-speed-select" data-i18n="cdRip.speedLabel">Vitesse de lecture</label>
+                                        <select id="cd-speed-select" class="form-control">
+                                            <option value="0" selected data-i18n="cdRip.speed.max">Max (vitesse maximale)</option>
+                                            <option value="16" data-i18n="cdRip.speed.16">16x</option>
+                                            <option value="8" data-i18n="cdRip.speed.8">8x</option>
+                                            <option value="4" data-i18n="cdRip.speed.4">4x (silencieux / CD fragile)</option>
+                                            <option value="2" data-i18n="cdRip.speed.2">2x</option>
+                                        </select>
+                                    </div>
+                                    <label class="cd-checkbox-row">
+                                        <input type="checkbox" id="cd-eject-when-done">
+                                        <span data-i18n="cdRip.ejectWhenDone">Éjecter le CD à la fin de l'extraction</span>
+                                    </label>
+                                    <div class="cd-action-buttons">
+                                        <button type="button" id="cd-start-rip-btn" class="btn btn-primary btn-large">
+                                            <span class="ui-icon" data-ui-icon="cdDisc" data-ui-icon-size="16"></span>
+                                            <span data-i18n="cdRip.startRipBtn">Lancer l'extraction</span>
+                                        </button>
+                                        <button type="button" id="cd-cancel-rip-btn" class="btn btn-danger btn-sm" style="display: none;">
+                                            <span class="ui-icon" data-ui-icon="stop" data-ui-icon-size="14"></span>
+                                            <span data-i18n="cdRip.cancelRipBtn">Annuler l'extraction</span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Progression live -->
+                                <div id="cd-progress-card" class="card cd-progress-card" style="display: none;">
+                                    <div class="cd-progress-header">
+                                        <strong id="cd-progress-phase" data-i18n="cdRip.statusRipping">Extraction audio en cours...</strong>
+                                        <span id="cd-progress-percent" class="cd-mono">0%</span>
+                                    </div>
+                                    <div id="cd-progress-track-label" class="text-muted cd-progress-track-label"></div>
+                                    <div class="progress-bar-container">
+                                        <div id="cd-progress-fill" class="progress-bar-fill" style="width: 0%;"></div>
+                                    </div>
+                                    <div class="cd-progress-metrics">
+                                        <span id="cd-metric-speed" class="metric-badge">--x</span>
+                                        <span id="cd-metric-eta" class="metric-badge">ETA: --:--</span>
+                                        <span id="cd-metric-sectors" class="metric-badge">0 / 0 / 0</span>
+                                    </div>
+                                </div>
+
+                                <!-- Bilan fin de rip -->
+                                <div id="cd-result-card" class="card cd-result-card" style="display: none;">
+                                    <div class="cd-result-header">
+                                        <span id="cd-result-badge" class="cd-quality-badge"></span>
+                                        <strong data-i18n="cdRip.reportTitle">Rapport d'extraction CD</strong>
+                                    </div>
+                                    <p id="cd-result-summary" class="text-muted cd-result-summary"></p>
+                                    <button type="button" id="cd-open-in-sas-btn" class="btn btn-primary btn-sm">
+                                        <span class="ui-icon" data-ui-icon="tempFolder" data-ui-icon-size="14"></span>
+                                        <span data-i18n="cdRip.openInSasBtn">Ouvrir dans le Sas</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>

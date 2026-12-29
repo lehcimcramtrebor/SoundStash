@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from backend.config import FFMPEG_PATH, atomic_write_json, config
-from backend.library_indexer import extract_audio_tags_fast, library_indexer, sanitize_folder_name
+from backend.library_indexer import DISC_SUBFOLDER_RE, _infer_disc_from_dir_name, extract_audio_tags_fast, library_indexer, sanitize_folder_name
 from backend.logger import get_logger
 from backend.video_indexer import video_indexer
 
@@ -106,6 +106,13 @@ def compute_audio_target_path(
     track_num = item.get("track_num", idx)
     from_playlist = bool(item.get("from_playlist", False))
     pl_mode = item.get("playlist_export_mode")
+    is_multi_disc = bool(item.get("is_multi_disc", False))
+    try:
+        disc_num = max(1, int(item.get("disc_number") or 1))
+    except Exception:
+        disc_num = 1
+    if disc_num > 1:
+        is_multi_disc = True
 
     clean_art_folder = _clean_export_segment(artist, car_safe=car_safe, max_len=55, fallback="Artist", is_folder=True)
     clean_alb_folder = _clean_export_segment(album, car_safe=car_safe, max_len=55, fallback="Album", is_folder=True)
@@ -123,6 +130,8 @@ def compute_audio_target_path(
     except Exception:
         t_num_prefix = _clean_export_segment(str(track_num), car_safe=car_safe, max_len=6, fallback=f"{idx:02d}")
 
+    flat_track_prefix = f"{disc_num}-{t_num_prefix}" if is_multi_disc else t_num_prefix
+
     if pl_mode == "playlist_folder":
         pl_name = item.get("playlist_name") or "Playlist"
         clean_pl_dir = _clean_export_segment(pl_name, car_safe=car_safe, max_len=64, fallback="Playlist", is_folder=True)
@@ -133,21 +142,27 @@ def compute_audio_target_path(
         base_stem = f"{pl_seq_prefix} - {clean_art_file} - {clean_title}"
     elif pl_mode == "artist_album":
         target_folder = dest_root / clean_art_folder / clean_alb_folder
+        if is_multi_disc:
+            target_folder = target_folder / f"CD {disc_num}"
         base_stem = f"{t_num_prefix} - {clean_title}"
     elif folder_structure == "flat":
         target_folder = dest_root
         if car_safe or from_playlist or is_extracted_video:
             base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
         else:
-            base_stem = f"{clean_art_file} - {clean_alb_file} - {t_num_prefix} - {clean_title}"
+            base_stem = f"{clean_art_file} - {clean_alb_file} - {flat_track_prefix} - {clean_title}"
     elif folder_structure == "artist_album_combined":
         target_folder = dest_root / _clean_export_segment(f"{artist} - {album}", car_safe=car_safe, max_len=75, fallback="Album", is_folder=True)
+        if is_multi_disc:
+            target_folder = target_folder / f"CD {disc_num}"
         if car_safe and from_playlist:
             base_stem = f"{seq_prefix} - {clean_art_file} - {clean_title}"
         else:
             base_stem = f"{t_num_prefix} - {clean_title}"
     else:  # "artist_album_track"
         target_folder = dest_root / clean_art_folder / clean_alb_folder
+        if is_multi_disc:
+            target_folder = target_folder / f"CD {disc_num}"
         base_stem = f"{t_num_prefix} - {clean_title}"
 
     if car_safe and len(base_stem) > 80:
@@ -751,7 +766,7 @@ class ExportManager:
                 norm_db_path = os.path.normpath(t_str)
                 conn = db_inst.get_connection()
                 r = conn.execute(
-                    "SELECT title, artist, album, album_artist, year, genre, track_number, duration FROM tracks WHERE path = ? OR LOWER(path) = LOWER(?) LIMIT 1",
+                    "SELECT title, artist, album, album_artist, year, genre, track_number, disc_number, disc_total, duration FROM tracks WHERE path = ? OR LOWER(path) = LOWER(?) LIMIT 1",
                     (norm_db_path, norm_db_path),
                 ).fetchone()
                 if r is not None:
@@ -857,10 +872,33 @@ class ExportManager:
         if not track_num:
             track_num = 1
 
+        from backend.library_indexer import _infer_disc_from_dir_name
+        dir_disc_num = _infer_disc_from_dir_name(parent_dir.name) if parent_dir else None
+        disc_num = (
+            dir_disc_num
+            or _parse_pos_track_num(getattr(t_meta, "disc_number", None) if t_meta is not None else None)
+            or _parse_pos_track_num(db_row.get("disc_number"))
+            or _parse_pos_track_num(raw.get("disc_number"))
+            or _parse_pos_track_num(fast_tags.get("disc_number"))
+            or 1
+        )
+        disc_tot = (
+            _parse_pos_track_num(getattr(t_meta, "disc_total", None) if t_meta is not None else None)
+            or _parse_pos_track_num(db_row.get("disc_total"))
+            or _parse_pos_track_num(raw.get("disc_total"))
+            or _parse_pos_track_num(fast_tags.get("disc_total"))
+            or 1
+        )
+
+        is_in_disc_subdir = bool(parent_dir and DISC_SUBFOLDER_RE.match(parent_dir.name))
         album_path = (
             str(getattr(alb_meta, "path", ""))
             if (alb_meta and getattr(alb_meta, "path", None))
-            else (str(parent_dir) if parent_dir.is_dir() else None)
+            else (
+                str(parent_dir.parent)
+                if (is_in_disc_subdir and parent_dir.parent.is_dir())
+                else (str(parent_dir) if parent_dir.is_dir() else None)
+            )
         )
 
         return {
@@ -874,6 +912,9 @@ class ExportManager:
             "year": year,
             "genre": genre,
             "track_num": track_num,
+            "disc_number": disc_num,
+            "disc_total": max(disc_num, disc_tot),
+            "is_multi_disc": bool(is_in_disc_subdir or disc_num > 1 or disc_tot > 1),
             "duration_sec": int(duration_sec or 0),
             "album_path": album_path,
             "from_playlist": bool(raw.get("from_playlist", False)),
@@ -1146,9 +1187,12 @@ class ExportManager:
                     alb_genre = getattr(alb, "genre", "") or ""
 
                     tracks_meta_map = {}
+                    tracks_rel_map = {}
                     for t in (alb.tracks or []):
                         if hasattr(t, "filename") and t.filename:
                             tracks_meta_map[t.filename.lower()] = t
+                        if getattr(t, "rel_path", ""):
+                            tracks_rel_map[t.rel_path.replace("\\", "/").lower()] = t
 
                     audio_files = [f for f in alb_path.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
                     audio_files.sort(key=lambda x: str(x).lower())
@@ -1157,9 +1201,19 @@ class ExportManager:
                         f_str = str(track_file)
                         f_key = self._norm_path_key(track_file)
                         if f_key not in seen_paths:
-                            t_meta = tracks_meta_map.get(track_file.name.lower())
+                            try:
+                                rel_k = str(track_file.relative_to(alb_path)).replace("\\", "/").lower()
+                            except Exception:
+                                rel_k = track_file.name.lower()
+                            t_meta = tracks_rel_map.get(rel_k) or tracks_meta_map.get(track_file.name.lower())
                             t_title = (getattr(t_meta, "title", None) if t_meta else None) or track_file.stem
                             t_dur = int(getattr(t_meta, "duration_sec", None) or 0) if t_meta else 0
+                            dir_d = _infer_disc_from_dir_name(track_file.parent.name)
+                            d_num = dir_d or (getattr(t_meta, "disc_number", None) if t_meta else None) or 1
+                            d_tot = (getattr(t_meta, "disc_total", None) if t_meta else None) or 1
+                            is_sub_d = bool(track_file.parent != alb_path and DISC_SUBFOLDER_RE.match(track_file.parent.name))
+                            m_trk = re.match(r"^\s*(\d{1,3})[\s.\-_]+", track_file.stem)
+                            parsed_tnum = int(m_trk.group(1)) if m_trk else None
                             entry = {
                                 "source_path": f_str,
                                 "source_key": f_key,
@@ -1170,7 +1224,10 @@ class ExportManager:
                                 "album": alb_title,
                                 "year": alb_year,
                                 "genre": alb_genre,
-                                "track_num": (getattr(t_meta, "track_number", None) if t_meta else None) or idx,
+                                "track_num": (getattr(t_meta, "track_number", None) if t_meta else None) or parsed_tnum or idx,
+                                "disc_number": max(1, int(d_num)),
+                                "disc_total": max(1, int(d_tot), int(d_num)),
+                                "is_multi_disc": bool(is_sub_d or d_num > 1 or d_tot > 1),
                                 "duration_sec": t_dur,
                                 "album_path": str(alb_path),
                                 "from_playlist": False,
@@ -1183,6 +1240,20 @@ class ExportManager:
                             _record_dup()
             except Exception as e:
                 logger.error(f"Erreur lors de la résolution de toute la bibliothèque pour export: {e}")
+            album_groups_all: Dict[str, List[Dict[str, Any]]] = {}
+            for it in resolved:
+                if it.get("item_type") != "track":
+                    continue
+                grp_key = (
+                    str(it.get("album_path") or "").strip().lower()
+                    or f"{str(it.get('artist') or '').strip().lower()}::{str(it.get('album') or '').strip().lower()}"
+                )
+                album_groups_all.setdefault(grp_key, []).append(it)
+            for grp_items in album_groups_all.values():
+                discs_in_grp = {max(1, int(it.get("disc_number") or 1)) for it in grp_items}
+                if len(discs_in_grp) > 1 or any(bool(it.get("is_multi_disc")) for it in grp_items):
+                    for it in grp_items:
+                        it["is_multi_disc"] = True
             return resolved
 
         albums_by_path, tracks_by_path, videos_by_path = self._build_library_lookups()
@@ -1394,6 +1465,23 @@ class ExportManager:
                     })
             else:
                 _append_resolved_entry(raw)
+
+        # Propager le drapeau is_multi_disc à toutes les pistes d'un même album multi-disques
+        # (garantit que le CD 1 d'un album 2 CDs est bien placé dans CD 1/ même si seule une piste du CD 2 porte disc_number=2)
+        album_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for it in resolved:
+            if it.get("item_type") != "track":
+                continue
+            grp_key = (
+                str(it.get("album_path") or "").strip().lower()
+                or f"{str(it.get('artist') or '').strip().lower()}::{str(it.get('album') or '').strip().lower()}"
+            )
+            album_groups.setdefault(grp_key, []).append(it)
+        for grp_items in album_groups.values():
+            discs_in_grp = {max(1, int(it.get("disc_number") or 1)) for it in grp_items}
+            if len(discs_in_grp) > 1 or any(bool(it.get("is_multi_disc")) for it in grp_items):
+                for it in grp_items:
+                    it["is_multi_disc"] = True
 
         return resolved
 
@@ -1880,21 +1968,26 @@ class ExportManager:
                         with self.lock:
                             self.audio_exported_count += 1
 
-                    # Copie de cover.jpg réelle (JPEG baseline) par dossier d'album (y compris playlist en mode artist_album)
+                    # Copie de cover.jpg réelle (JPEG baseline) à la racine du dossier d'album (remonte hors de CD <N>/)
                     allow_cover_folder = (pl_mode == "artist_album") or (pl_mode != "playlist_folder" and folder_structure != "flat")
-                    if copy_cover_art and album_path and allow_cover_folder and target_folder != dest_root:
-                        folder_key = str(target_folder).lower()
+                    cover_target_dir = (
+                        target_folder.parent
+                        if (DISC_SUBFOLDER_RE.match(target_folder.name) and target_folder.parent != dest_root)
+                        else target_folder
+                    )
+                    if copy_cover_art and album_path and allow_cover_folder and cover_target_dir != dest_root:
+                        folder_key = str(cover_target_dir).lower()
                         should_copy_cover = False
                         with copied_covers_lock:
                             if folder_key not in copied_covers_folders:
                                 copied_covers_folders.add(folder_key)
                                 should_copy_cover = True
                         if should_copy_cover:
-                            cov_rel = (target_folder / "cover.jpg").relative_to(dest_root).as_posix()
-                            if incremental and (target_folder / "cover.jpg").is_file() and (target_folder / "cover.jpg").stat().st_size > 0:
+                            cov_rel = (cover_target_dir / "cover.jpg").relative_to(dest_root).as_posix()
+                            if incremental and (cover_target_dir / "cover.jpg").is_file() and (cover_target_dir / "cover.jpg").stat().st_size > 0:
                                 with manifest_lock:
                                     new_manifest_covers.append(cov_rel)
-                            elif self._copy_album_cover_art(Path(album_path), target_folder, car_safe=car_safe):
+                            elif self._copy_album_cover_art(Path(album_path), cover_target_dir, car_safe=car_safe):
                                 with manifest_lock:
                                     new_manifest_covers.append(cov_rel)
 

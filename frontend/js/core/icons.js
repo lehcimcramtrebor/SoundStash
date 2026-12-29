@@ -93,7 +93,9 @@ const UI_ICON_PATHS = {
     lyrics: `<path d="M4 6h16"/><path d="M4 11h12"/><path d="M4 16h8"/><path d="M18 15v5a2 2 0 1 1-2-2h2"/><path d="M18 15l3-1"/>`,
     miniPlayer: `<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="11" y="11" width="9" height="7" rx="1.2"/>`,
     smartphone: `<rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>`,
-    bellOff: `<path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/>`
+    bellOff: `<path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/>`,
+    cdDisc: `<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M12 6.5a5.5 5.5 0 0 1 4.76 2.75"/><path d="M12 17.5a5.5 5.5 0 0 1-4.76-2.75"/>`,
+    eject: `<polygon points="12 5 5 14 19 14 12 5"/><line x1="5" y1="18" x2="19" y2="18"/>`
 };
 
 function getUiIconSvg(name, size = 16, extraClass = "") {

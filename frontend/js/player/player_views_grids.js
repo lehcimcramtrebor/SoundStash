@@ -497,6 +497,11 @@ Object.assign(window.AudioPlayer, {
                 ? `<span class="player-card-genre-tag" title="Genre : ${escapeHtml(genreStr)}"><svg viewBox="0 0 24 24" width="10" height="10" fill="currentColor" class="genre-tag-icon"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg><span>${escapeHtml(genreStr)}</span></span>`
                 : `<span class="player-card-genre-tag is-empty" title="Genre non renseigné"><span>Non classé</span></span>`;
 
+            const hdTitle = (window.I18n && typeof window.I18n.tk === "function" && window.I18n.tk("cdRip.hdBadgeTitle") !== "cdRip.hdBadgeTitle")
+                ? window.I18n.tk("cdRip.hdBadgeTitle")
+                : "FLAC sans perte";
+            const hdBadgeHtml = alb.is_flac ? `<span class="hd-flac-badge" title="${escapeHtml(hdTitle)}">HD</span>` : "";
+
             htmlParts.push(`
                 <div class="player-album-card" data-path="${escapeHtml(alb.path)}" title="${escapeHtml(alb.artist)} — ${escapeHtml(alb.title)}">
                     <div class="player-card-thumb-wrap">
@@ -536,6 +541,7 @@ Object.assign(window.AudioPlayer, {
                         <div class="player-card-artist">${escapeHtml(alb.artist)}</div>
                         <div class="player-card-meta">
                             <span>${tracksStr}</span>
+                            ${hdBadgeHtml}
                             ${yearStr}
                         </div>
                     </div>
@@ -777,10 +783,19 @@ Object.assign(window.AudioPlayer, {
         const effectiveYear = (albMatch && albMatch.year) || (info && info.year) || "";
         const coverUrl = (albMatch && albMatch.cover_url) || (info && info.cover_url) || `/api/audio/cover?path=${encodeURIComponent(albumPath)}${albMatch && albMatch.mtime ? `&v=${Math.floor(albMatch.mtime)}` : ''}`;
         const rawTracks = (info.tracks || []).slice().sort((a, b) => {
+            const da = parseInt(a.disc_number, 10) || 1;
+            const db = parseInt(b.disc_number, 10) || 1;
+            if (da !== db) return da - db;
             const na = parseInt(a.track_number, 10) || 0;
             const nb = parseInt(b.track_number, 10) || 0;
-            return na - nb;
+            if (na !== nb) return na - nb;
+            return String(a.filename || a.title || "").localeCompare(String(b.filename || b.title || ""));
         });
+
+        const distinctDiscs = new Set(rawTracks.map(t => parseInt(t.disc_number, 10) || 1));
+        const maxDiscNum = rawTracks.reduce((m, t) => Math.max(m, parseInt(t.disc_number, 10) || 1), 1);
+        const isMultiDisc = distinctDiscs.size > 1 || maxDiscNum > 1;
+        const discsCountNum = Math.max(distinctDiscs.size, maxDiscNum);
 
         this.detailAlbumTitle = albumTitle;
         this.detailAlbumArtist = albumArtist;
@@ -789,7 +804,14 @@ Object.assign(window.AudioPlayer, {
 
         const firstFormat = (rawTracks[0] && (rawTracks[0].format || (rawTracks[0].filepath && rawTracks[0].filepath.split('.').pop()))) || "M4A";
         const yearStr = effectiveYear ? `${escapeHtml(String(effectiveYear))} • ` : "";
-        const tracksCountStr = `${rawTracks.length} titre${rawTracks.length > 1 ? "s" : ""}`;
+        const discsPrefix = isMultiDisc
+            ? `${escapeHtml(
+                (window.I18n && typeof window.I18n.tk === "function" && window.I18n.tk("collection.discsCount", { count: discsCountNum }) !== "collection.discsCount")
+                    ? window.I18n.tk("collection.discsCount", { count: discsCountNum })
+                    : `${discsCountNum} disques`
+            )} • `
+            : "";
+        const tracksCountStr = `${discsPrefix}${rawTracks.length} titre${rawTracks.length > 1 ? "s" : ""}`;
         const isPlayingThisAlbum = this.isAlbumCurrentlyActive(albumPath);
 
         if (this.currentAlbum && this.currentAlbum.path === albumPath) {
@@ -801,7 +823,18 @@ Object.assign(window.AudioPlayer, {
 
         // OPT: Array.push + join au lieu de concaténation string (évite la pression O(n²))
         const trackParts = [];
+        let lastRenderedDisc = null;
         rawTracks.forEach((trk, trkIdx) => {
+            if (isMultiDisc) {
+                const curDisc = parseInt(trk.disc_number, 10) || 1;
+                if (curDisc !== lastRenderedDisc) {
+                    lastRenderedDisc = curDisc;
+                    const discTxt = (window.I18n && typeof window.I18n.tk === "function" && window.I18n.tk("collection.discLabel", { n: curDisc }) !== "collection.discLabel")
+                        ? window.I18n.tk("collection.discLabel", { n: curDisc })
+                        : `Disque ${curDisc}`;
+                    trackParts.push(`<div class="player-disc-separator" data-disc-num="${curDisc}"><span>${escapeHtml(discTxt)}</span></div>`);
+                }
+            }
             const trkPath = trk.filepath || trk.path || (albumPath && trk.filename ? `${albumPath}\\${trk.filename}` : "");
             const isThisTrackPlaying = this.isTrackCurrentlyPlaying({
                 trackPath: trkPath,
