@@ -15,6 +15,7 @@ from backend.ytm_client import (
     search_ytm_continuation,
     browse_artist_discography,
     enrich_album_counts_batch,
+    _is_valid_strict_video_id,
 )
 from backend.library_indexer import smart_matcher
 from backend.schemas import DownloadRequest, SearchEnrichCountsRequest
@@ -399,7 +400,8 @@ async def preview_online_album(url_or_id: str, enrich_owned: bool = True) -> dic
                 not track_title or
                 track_title.strip() in ["[Private video]", "[Deleted video]", "NA"] or
                 entry.get("availability") in ["private", "unlisted_subscriber_only"] or
-                not track_id
+                not track_id or
+                not _is_valid_strict_video_id(track_id)
             )
 
             is_available = not is_unavailable

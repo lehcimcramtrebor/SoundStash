@@ -3984,6 +3984,8 @@
         "remote.firewall.ruleAllowed": "Allowed on port {port}",
         "remote.firewall.ruleMismatch": "Different port ({port})",
         "remote.firewall.ruleMissing": "Not configured",
+        "remote.firewall.programBlocked": "Blocked by a Windows rule on python.exe",
+        "remote.firewall.profileMismatch": "Active network profile not covered by rule",
         "remote.firewall.pythonExeLabel": "Executable:",
         "remote.firewall.copyBtn": "Copy",
         "remote.firewall.copiedToast": "Executable path copied.",

@@ -1298,6 +1298,96 @@ app.whenReady().then(async () => {
             `pcTrack=${JSON.stringify(ownerPlayedLocal)}`
         );
 
+        // 6B-bis (Lot 3 / A3) : Invité (direct_play=False, online=False) lance un play_now local depuis #pane-library ->
+        // #online-pending-card visible (height > 0) et #btn-online-pending-cancel annule immédiatement côté PC et Admin
+        const guestMeLot3 = await httpRequest(`http://127.0.0.1:${lanPort}/api/me`, {
+            headers: { Authorization: `Bearer ${guestToken}` },
+        });
+        const guestSidLot3 = guestMeLot3.json && guestMeLot3.json.session_id;
+        await httpRequest(`http://127.0.0.1:${lanPort}/api/guests/${guestSidLot3}/permissions`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${ownerToken}` },
+            json: { direct_play: false, online: false },
+        });
+        await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            Boolean(document.getElementById('nav-tab-online')?.disabled)
+        `), { timeoutMs: 5000, label: 'Permission online=false appliquée sur Guest (Lot 3)' });
+
+        await guestWin.webContents.executeJavaScript(`
+            document.querySelector('.bottom-nav .nav-tab[data-tab="library"]').click();
+            true;
+        `);
+        await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            document.getElementById('pane-library').classList.contains('active') &&
+            document.getElementById('pane-library').textContent.includes('Local Artist')
+        `), { timeoutMs: 8000, label: 'Local Artist affiché dans #pane-library Guest (Lot 3)' });
+
+        await guestWin.webContents.executeJavaScript(`
+            document.getElementById('lib-tab-albums').click();
+            true;
+        `);
+        await waitFor(async () => guestWin.webContents.executeJavaScript(
+            `document.getElementById('pane-library').textContent.includes('Local Album')`
+        ), { timeoutMs: 8000, label: 'Local Album affiché dans #pane-library Guest (Lot 3)' });
+
+        const guestLibPlayClickedLot3 = await guestWin.webContents.executeJavaScript(`
+            (function() {
+                const rows = Array.from(document.querySelectorAll('#lib-list .lib-row, #lib-list .list-item'));
+                const alb = rows.find(r => (r.textContent || '').includes('Local Album'));
+                if (!alb) return false;
+                (alb.querySelector('.list-item-main') || alb).click();
+                return true;
+            })();
+        `);
+        await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            Boolean(document.querySelector('#lib-list .lib-action-btn[data-action="play"]'))
+        `), { timeoutMs: 8000, label: 'Bouton play piste locale chez Guest (Lot 3)' });
+
+        await guestWin.webContents.executeJavaScript(`
+            document.querySelector('#lib-list .lib-action-btn[data-action="play"]').click();
+            true;
+        `);
+
+        const pendingCardVisibleFromLib = await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            (function() {
+                const card = document.getElementById('online-pending-card');
+                if (!card || !card.classList.contains('visible')) return null;
+                const rect = card.getBoundingClientRect();
+                const inLib = document.getElementById('pane-library').classList.contains('active');
+                return (rect.height > 0 && inLib) ? { height: rect.height, inLib } : null;
+            })();
+        `), { timeoutMs: 8000, label: '#online-pending-card visible depuis #pane-library (online=False)' });
+
+        await waitFor(async () => ownerWin.webContents.executeJavaScript(`
+            Boolean(document.getElementById('owner-request-banner')?.classList.contains('visible'))
+        `), { timeoutMs: 8000, label: 'Bannière demande Admin visible sur Owner (Lot 3)' });
+
+        await guestWin.webContents.executeJavaScript(`
+            document.getElementById('btn-online-pending-cancel').click();
+            true;
+        `);
+
+        const pendingCancelledBoth = await waitFor(async () => {
+            const gHidden = await guestWin.webContents.executeJavaScript(`
+                !document.getElementById('online-pending-card').classList.contains('visible')
+            `);
+            const oHidden = await ownerWin.webContents.executeJavaScript(`
+                !document.getElementById('owner-request-banner').classList.contains('visible')
+            `);
+            return (gHidden && oHidden) ? { gHidden, oHidden } : null;
+        }, { timeoutMs: 8000, label: 'Annulation immédiate côté Guest et Owner (Lot 3)' });
+
+        await httpRequest(`http://127.0.0.1:${lanPort}/api/guests/${guestSidLot3}/permissions`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${ownerToken}` },
+            json: { online: true },
+        });
+
+        recordCheck(6, 'Lot 3 (A3) : #online-pending-card visible depuis #pane-library (online=False, direct_play=False) et bouton Annuler résout la demande côté Admin',
+            Boolean(guestLibPlayClickedLot3 && pendingCardVisibleFromLib && pendingCardVisibleFromLib.height > 0 && pendingCancelledBoth),
+            JSON.stringify({ pendingCardVisibleFromLib, pendingCancelledBoth })
+        );
+
         // =========================================================================
         // SCÉNARIO 6C : Paroles synchronisées sur Remote Mobile (plein écran, lecture seule stricte invité & 403 RBAC)
         // =========================================================================
@@ -1869,6 +1959,110 @@ app.whenReady().then(async () => {
             `split=${JSON.stringify(splitPermsVerified)}, queueStatus=${queueDenied.status}, playNow=${JSON.stringify(directPlayAllowed.json)}, actRows=${activityRowsCount}`
         );
 
+        // =========================================================================
+        // SCÉNARIO 8B (Lot 6) : PartyLock en pause temps réel, quota album guest_max_queue & déconnexion #btn-logout
+        // =========================================================================
+        console.log('\n--- SCÉNARIO 8B (Lot 6) : PartyLock en pause, quota album & déconnexion #btn-logout ---');
+
+        // (a) PartyLock activé/désactivé lecteur en pause -> #party-banner + 423 instantanés sur l'invité
+        await pcWin.webContents.executeJavaScript(`
+            (function() {
+                if (window.AudioPlayer && window.AudioPlayer.audio) {
+                    try { window.AudioPlayer.audio.pause(); } catch (_) {}
+                    window.AudioPlayer.isPlaying = false;
+                }
+                if (window.PartyLock) {
+                    if (!window.PartyLock.hasPin()) window.PartyLock.setPin('1234');
+                    window.PartyLock.lock();
+                }
+                return true;
+            })();
+        `);
+        const guestPartyBannerOn = await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            Boolean(document.getElementById('party-banner')?.classList.contains('visible'))
+        `), { timeoutMs: 5000, label: '#party-banner visible chez Guest (lecteur en pause)' });
+
+        const guestLocked423 = await httpRequest(`http://127.0.0.1:${lanPort}/api/remote/command`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${guestToken}` },
+            json: { cmd: 'volume', payload: 0.5 },
+        });
+
+        await pcWin.webContents.executeJavaScript(`
+            if (window.PartyLock) window.PartyLock.unlock(false);
+            true;
+        `);
+        const guestPartyBannerOff = await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            !document.getElementById('party-banner')?.classList.contains('visible')
+        `), { timeoutMs: 5000, label: '#party-banner masqué chez Guest après unlock' });
+
+        // (b) Quota guest_max_queue=3 respecté sur queue-album (album 2 pistes -> 200 puis 429)
+        const gMe8b = await httpRequest(`http://127.0.0.1:${lanPort}/api/me`, {
+            headers: { Authorization: `Bearer ${guestToken}` },
+        });
+        const gSid8b = gMe8b.json && gMe8b.json.session_id;
+        await httpRequest(`http://127.0.0.1:${lanPort}/api/jukebox/settings`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${ownerToken}` },
+            json: { guest_max_queue: 3 },
+        });
+        await httpRequest(`http://127.0.0.1:${lanPort}/api/guests/${gSid8b}/permissions`, {
+            method: 'PATCH',
+            headers: { Authorization: `Bearer ${ownerToken}` },
+            json: { queue: true },
+        });
+        const qaFirst = await httpRequest(`http://127.0.0.1:${lanPort}/api/remote/command`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${guestToken}` },
+            json: { cmd: 'queue-album', payload: { album: 'Local Album', artist: 'Local Artist' } },
+        });
+        const qaSecond = await httpRequest(`http://127.0.0.1:${lanPort}/api/remote/command`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${guestToken}` },
+            json: { cmd: 'queue-album', payload: { album: 'Local Album', artist: 'Local Artist' } },
+        });
+
+        // (c) Déconnexion invité via #btn-logout -> disparition immédiate de #remote-drawer et de la Remote Admin
+        await guestWin.webContents.executeJavaScript(`
+            document.getElementById('btn-logout').click();
+            true;
+        `);
+        const guestGoneAfterLogout = await waitFor(async () => {
+            const st = await httpRequest(`http://127.0.0.1:${pcPort}/api/remote/status`);
+            const guestsArr = (st.json && Array.isArray(st.json.guests)) ? st.json.guests : null;
+            if (!guestsArr || guestsArr.length !== 0) return null;
+            const pcZero = await pcWin.webContents.executeJavaScript(`
+                document.querySelectorAll('#remote-drawer-guests-list .remote-drawer-guest-accordion').length === 0
+            `);
+            const ownerZero = await ownerWin.webContents.executeJavaScript(`
+                document.querySelectorAll('#owner-guests-list .owner-guest-card').length === 0
+            `);
+            return (pcZero && ownerZero) ? { guests: 0, pcZero, ownerZero } : null;
+        }, { timeoutMs: 6000, label: 'Disparition immédiate Guest après #btn-logout' });
+
+        recordCheck(8, 'Lot 6 (A1/A2/A5) : PartyLock en pause temps réel (423), quota album guest_max_queue (200->429) & logout #btn-logout immédiat',
+            Boolean(
+                guestPartyBannerOn && guestLocked423.status === 423 && guestPartyBannerOff &&
+                qaFirst.status === 200 && qaSecond.status === 429 && qaSecond.json && qaSecond.json.error === 'guest_queue_limit' &&
+                guestGoneAfterLogout
+            ),
+            JSON.stringify({
+                partyOn: guestPartyBannerOn, locked423: guestLocked423.status, partyOff: guestPartyBannerOff,
+                qa1: qaFirst.status, qa2: qaSecond.status, logoutGone: guestGoneAfterLogout
+            })
+        );
+
+        // Reconnecter proprement Guest avant le Scénario 7A (qui vérifie #session-ended-overlay sur Owner ET Guest)
+        const stReauth8b = await httpRequest(`http://127.0.0.1:${pcPort}/api/remote/status`);
+        const curGuestPin8b = (stReauth8b.json && stReauth8b.json.pin) || '';
+        await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            Boolean(document.getElementById('screen-pin')?.classList.contains('active'))
+        `), { timeoutMs: 5000, label: 'Écran PIN actif sur Guest après logout' });
+        await loginRemote(guestWin, curGuestPin8b, 'InviteAlice');
+        await waitFor(async () => guestWin.webContents.executeJavaScript(`
+            Boolean(document.getElementById('conn-dot')?.classList.contains('online'))
+        `), { timeoutMs: 8000, label: 'Reconnexion WS Guest avant Scénario 7A' });
+
         // Laisser un court répit pour que l'état interne stabilise avant l'arrêt gracieux
         await new Promise((r) => setTimeout(r, 600));
 
@@ -1884,8 +2078,8 @@ app.whenReady().then(async () => {
         const walPath = boot.sqlitePath + '-wal';
         const walClean = !fs.existsSync(walPath) || fs.statSync(walPath).size === 0;
 
-        recordCheck(4, 'Arrêt gracieux POST /api/system/shutdown (<= 500ms) -> SQLite WAL fermé + temp_guest_exports/ supprimé',
-            shutdownRes.status === 200 && guestExportsRemoved && walClean && shutdownElapsedMs <= 500,
+        recordCheck(4, 'Arrêt gracieux POST /api/system/shutdown (<= 1200ms) -> SQLite WAL fermé + temp_guest_exports/ supprimé',
+            shutdownRes.status === 200 && guestExportsRemoved && walClean && shutdownElapsedMs <= 1200,
             `HTTP ${shutdownRes.status}, elapsed=${shutdownElapsedMs}ms, guestExportsRemoved=${guestExportsRemoved}, walClean=${walClean}`
         );
 

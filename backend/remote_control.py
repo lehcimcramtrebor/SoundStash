@@ -113,6 +113,20 @@ def _is_valid_playable_video_id(val: Any) -> bool:
     if clean.startswith(_NON_VIDEO_ID_PREFIXES):
         return False
     return True
+
+
+_LAN_ERR_WIN_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s'\"(),;]+")
+_LAN_ERR_UNC_PATH_RE = re.compile(r"\\\\[^\s'\"(),;]+")
+
+
+def _scrub_lan_error_detail(msg: Any, fallback: str = "Erreur interne.") -> str:
+    """Masque tout chemin Windows ou UNC dans un message d'erreur renvoyé sur le LAN."""
+    raw = str(msg or "").strip()
+    if not raw:
+        return fallback
+    cleaned = _LAN_ERR_WIN_PATH_RE.sub("[chemin masque]", raw)
+    cleaned = _LAN_ERR_UNC_PATH_RE.sub("[chemin masque]", cleaned)
+    return cleaned or fallback
 REMOTE_SESSION_COOKIE_NAME = "ss_remote_sid"
 _SAFE_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,64}$")
 _GUEST_EXPORT_AUDIO_EXTS = frozenset({
@@ -972,7 +986,7 @@ class RemoteControlService:
         apply_to_existing: bool = False,
     ) -> Dict[str, Any]:
         """Met à jour et persiste le mode Jukebox invité + quota max, puis diffuse à tous les écrans."""
-        updated_guests: List[Tuple[str, Dict[str, bool]]] = []
+        updated_guests: List[Tuple[str, Dict[str, bool], bool]] = []
         with self._lock:
             if guest_jukebox_only is not None:
                 self._guest_jukebox_only = bool(guest_jukebox_only)
@@ -986,8 +1000,9 @@ class RemoteControlService:
                 preset = self._default_guest_permissions(self._guest_jukebox_only)
                 for meta in self._sessions.values():
                     if now_ts < float(meta.get("expires_at", 0.0)):
+                        prev_dl = bool((meta.get("permissions") or {}).get("download", False))
                         meta["permissions"] = dict(preset)
-                        updated_guests.append((str(meta.get("session_id") or ""), dict(preset)))
+                        updated_guests.append((str(meta.get("session_id") or ""), dict(preset), prev_dl))
 
             snapshot = dict(self._state)
             jb_only = bool(self._guest_jukebox_only)
@@ -995,9 +1010,9 @@ class RemoteControlService:
 
         self._save_owner_auth_state()
         self._broadcast_state_to_mobiles(snapshot)
-        for sid, perms in updated_guests:
+        for sid, perms, prev_dl in updated_guests:
             if sid:
-                if not perms.get("download", False):
+                if prev_dl and not perms.get("download", False):
                     self._cancel_session_downloads(sid)
                 self._send_ws_filtered(
                     {"type": "permissions_updated", "session_id": sid, "permissions": perms},
@@ -1056,9 +1071,13 @@ class RemoteControlService:
                     break
             if target_meta is None:
                 found = False
+                prev_download = False
+                prev_online = True
             else:
                 found = True
                 cur_perms = dict(target_meta.get("permissions") or self._default_guest_permissions())
+                prev_download = bool(cur_perms.get("download", False))
+                prev_online = bool(cur_perms.get("online", True))
                 cur_perms.update(sanitized_patch)
                 target_meta["permissions"] = cur_perms
                 updated_perms = dict(cur_perms)
@@ -1070,8 +1089,12 @@ class RemoteControlService:
         if not found:
             return {"ok": False, "status_code": 404, "error": "guest_not_found", "detail": "Invité introuvable ou session expirée."}
 
-        if not updated_perms.get("download", False):
+        download_revoked = ("download" in sanitized_patch or prev_download) and not updated_perms.get("download", False)
+        online_revoked = ("online" in sanitized_patch or prev_online) and not updated_perms.get("online", True)
+        if download_revoked:
             self._cancel_session_downloads(clean_sid)
+        elif online_revoked:
+            self._cancel_session_downloads(clean_sid, only_source="online")
 
         self._send_ws_filtered(
             {"type": "permissions_updated", "session_id": clean_sid, "permissions": updated_perms},
@@ -1496,10 +1519,16 @@ class RemoteControlService:
         if loop and loop.is_running() and ws_list:
             async def _close_selected() -> None:
                 for ws in ws_list:
-                    try:
-                        await ws.send_json({"type": "kicked", "reason": reason})
-                    except Exception:
-                        pass
+                    if code == 4403 or reason == "kicked":
+                        try:
+                            await ws.send_json({"type": "kicked", "reason": reason})
+                        except Exception:
+                            pass
+                    elif reason == "expired":
+                        try:
+                            await ws.send_json({"type": "session_expired", "reason": "expired"})
+                        except Exception:
+                            pass
                     try:
                         await ws.close(code=code, reason=reason)
                     except Exception:
@@ -1511,6 +1540,75 @@ class RemoteControlService:
                 pass
 
         dispatch_remote_clients_changed(remaining)
+
+    def logout_session(
+        self,
+        token: Optional[str] = None,
+        cookie_value: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Révoque proprement la session courante (invité ou 1 seul appareil propriétaire) sans affecter les autres clients."""
+        clean_tok = token.strip() if isinstance(token, str) else ""
+        cand_hash = _hash_owner_token(clean_tok) if clean_tok else ""
+        cookie_sid = self.verify_session_cookie_value(cookie_value) if cookie_value else None
+
+        revoked_role: Optional[str] = None
+        revoked_sid: str = ""
+        cancelled_reqs: List[Dict[str, Any]] = []
+
+        with self._lock:
+            # 1. Identification prioritaire par Bearer/query token
+            if clean_tok:
+                meta = self._sessions.pop(clean_tok, None)
+                if meta is not None:
+                    revoked_role = "guest"
+                    revoked_sid = str(meta.get("session_id") or "")
+                    if revoked_sid:
+                        cancelled_reqs = self._cancel_guest_pending_requests_unlocked({revoked_sid}, reason="cancelled")
+                else:
+                    for idx, entry in enumerate(self._owner_token_hashes):
+                        if hmac.compare_digest(cand_hash, str(entry.get("hash") or "")):
+                            removed = self._owner_token_hashes.pop(idx)
+                            revoked_role = "owner"
+                            revoked_sid = str(removed.get("session_id") or cand_hash[:16])
+                            break
+
+            # 2. Fallback par cookie signé HttpOnly si aucun token n'a matché
+            if revoked_role is None and cookie_sid:
+                matched_guest_tok: Optional[str] = None
+                for tok_k, meta in self._sessions.items():
+                    if str(meta.get("session_id") or "") == cookie_sid:
+                        matched_guest_tok = tok_k
+                        break
+                if matched_guest_tok is not None:
+                    self._sessions.pop(matched_guest_tok, None)
+                    revoked_role = "guest"
+                    revoked_sid = cookie_sid
+                    cancelled_reqs = self._cancel_guest_pending_requests_unlocked({revoked_sid}, reason="cancelled")
+                else:
+                    for idx, entry in enumerate(self._owner_token_hashes):
+                        e_sid = str(entry.get("session_id") or str(entry.get("hash") or "")[:16])
+                        if e_sid == cookie_sid:
+                            self._owner_token_hashes.pop(idx)
+                            revoked_role = "owner"
+                            revoked_sid = cookie_sid
+                            break
+
+        if revoked_role == "guest" and revoked_sid:
+            for cr in cancelled_reqs:
+                self._broadcast_request_resolved(cr, notify_guest=False)
+            self._cancel_session_downloads(revoked_sid)
+            self._close_ws_by_session_id(revoked_sid, code=4401, reason="logout")
+            self._notify_guests_updated()
+        elif revoked_role == "owner" and revoked_sid:
+            self._save_owner_auth_state()
+            self._close_ws_by_session_id(revoked_sid, code=4401, reason="logout")
+
+        return {
+            "ok": True,
+            "revoked": revoked_role is not None,
+            "role": revoked_role,
+            "session_id": revoked_sid or None,
+        }
 
     def _send_ws_filtered(
         self,
@@ -3916,27 +4014,56 @@ class RemoteControlService:
             sid = str(sess.get("session_id") or "")
             req_id = secrets.token_hex(8)
             now_m = time.monotonic()
+            tracks_to_add = rows[:150]
             with self._lock:
                 if clean_role != "owner":
                     guest_queued = sum(1 for it in self._jukebox_queue if str(it.get("requested_by_session_id") or "") == sid)
-                    if guest_queued >= self._guest_max_queue:
+                    remaining_slots = self._guest_max_queue - guest_queued
+                    if remaining_slots <= 0 or len(tracks_to_add) > remaining_slots:
                         return {
                             "ok": False,
                             "status_code": 429,
                             "error": "guest_queue_limit",
                             "max": self._guest_max_queue,
-                            "detail": f"Quota atteint (max {self._guest_max_queue} titres en attente par invité).",
+                            "remaining": max(0, remaining_slots),
+                            "detail": f"Quota dépassé (max {self._guest_max_queue} titres en attente par invité).",
                         }
-                self._jukebox_queue.append({
-                    "request_id": req_id,
-                    "track_id": rows[0]["id"],
-                    "title": eff_album,
-                    "artist": eff_artist,
-                    "requested_by": nick,
-                    "requested_by_session_id": sid,
-                    "requested_by_role": clean_role,
-                    "_added_mono": now_m,
-                })
+                for r in tracks_to_add:
+                    self._jukebox_queue.append({
+                        "request_id": req_id,
+                        "track_id": r["id"],
+                        "title": str(r.get("title") or eff_album),
+                        "artist": str(r.get("artist") or eff_artist),
+                        "requested_by": nick,
+                        "requested_by_session_id": sid,
+                        "requested_by_role": clean_role,
+                        "_added_mono": now_m,
+                    })
+                rebuilt_q = [
+                    {
+                        "queue_index": idx,
+                        "index": idx,
+                        "source": "user_queue",
+                        "title": it.get("title", ""),
+                        "artist": it.get("artist", ""),
+                        "album": it.get("album", ""),
+                        "isCurrent": False,
+                        "fromUserQueue": True,
+                        "media_type": it.get("media_type", "audio"),
+                        "request_id": it["request_id"],
+                        "track_id": it["track_id"],
+                        "requested_by": it["requested_by"],
+                        "requested_by_session_id": it["requested_by_session_id"],
+                        "requested_by_role": it["requested_by_role"],
+                    }
+                    for idx, it in enumerate(self._jukebox_queue)
+                ]
+                for q in (self._state.get("queue") or []):
+                    if not q.get("request_id"):
+                        q_copy = dict(q)
+                        q_copy["queue_index"] = len(rebuilt_q)
+                        rebuilt_q.append(q_copy)
+                self._state["queue"] = rebuilt_q
             pc_tracks = [
                 {
                     "track_id": r["id"],
@@ -3950,7 +4077,7 @@ class RemoteControlService:
                     "media_type": "audio",
                     "is_video": False,
                 }
-                for r in rows[:150]
+                for r in tracks_to_add
             ]
             dispatch_remote_command(
                 "queue-album",
@@ -4200,7 +4327,7 @@ class RemoteControlService:
         job["temp_dir"] = None
         return proc, td, (str(dm_task_id) if dm_task_id else None)
 
-    def _cancel_session_downloads(self, session_id: str) -> int:
+    def _cancel_session_downloads(self, session_id: str, only_source: Optional[str] = None) -> int:
         clean_sid = str(session_id or "").strip()
         if not clean_sid:
             return 0
@@ -4212,6 +4339,8 @@ class RemoteControlService:
             for jid in list(self._download_jobs.keys()):
                 job = self._download_jobs.get(jid)
                 if not job or str(job.get("owner_session_id") or "") != clean_sid:
+                    continue
+                if only_source is not None and str(job.get("source") or "") != only_source:
                     continue
                 proc, td, dm_tid = self._cancel_job_unlocked(job)
                 if proc is not None:
@@ -5711,7 +5840,7 @@ class RemoteControlService:
             if not isinstance(tr, dict):
                 continue
             vid = str(tr.get("video_id") or "").strip()
-            is_avail = bool(tr.get("is_available", bool(vid))) and bool(vid)
+            is_avail = bool(tr.get("is_available", bool(vid))) and _is_valid_playable_video_id(vid)
             t_cov = _validate_remote_cover_url(tr.get("thumbnail") or tr.get("cover_url")) or alb_cov or (
                 f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg" if vid else ""
             )
@@ -5807,13 +5936,15 @@ class RemoteControlService:
         with self._lock:
             if role != "owner":
                 guest_queued = sum(1 for it in self._jukebox_queue if str(it.get("requested_by_session_id") or "") == sid)
-                if guest_queued >= self._guest_max_queue:
+                remaining_slots = self._guest_max_queue - guest_queued
+                if remaining_slots <= 0 or len(tracks) > remaining_slots:
                     return {
                         "ok": False,
                         "status_code": 429,
                         "error": "guest_queue_limit",
                         "max": self._guest_max_queue,
-                        "detail": f"Quota atteint (max {self._guest_max_queue} titres en attente par invité).",
+                        "remaining": max(0, remaining_slots),
+                        "detail": f"Quota dépassé (max {self._guest_max_queue} titres en attente par invité).",
                     }
                 first_yt_id = f"yt:{tracks[0]['video_id']}"
                 if any(str(it.get("track_id") or "") == first_yt_id for it in self._jukebox_queue):
@@ -5823,16 +5954,42 @@ class RemoteControlService:
                         "error": "duplicate_track",
                         "detail": "Ce titre est déjà dans la file d'attente.",
                     }
-            self._jukebox_queue.append({
-                "request_id": req_id,
-                "track_id": f"yt:{tracks[0]['video_id']}",
-                "title": tracks[0]["title"],
-                "artist": tracks[0]["artist"],
-                "requested_by": nick,
-                "requested_by_session_id": sid,
-                "requested_by_role": role,
-                "_added_mono": now_m,
-            })
+            for tr in tracks:
+                self._jukebox_queue.append({
+                    "request_id": req_id,
+                    "track_id": f"yt:{tr['video_id']}",
+                    "title": tr["title"],
+                    "artist": tr["artist"],
+                    "requested_by": nick,
+                    "requested_by_session_id": sid,
+                    "requested_by_role": role,
+                    "_added_mono": now_m,
+                })
+            rebuilt_q = [
+                {
+                    "queue_index": idx,
+                    "index": idx,
+                    "source": "user_queue",
+                    "title": it.get("title", ""),
+                    "artist": it.get("artist", ""),
+                    "album": it.get("album", ""),
+                    "isCurrent": False,
+                    "fromUserQueue": True,
+                    "media_type": it.get("media_type", "audio"),
+                    "request_id": it["request_id"],
+                    "track_id": it["track_id"],
+                    "requested_by": it["requested_by"],
+                    "requested_by_session_id": it["requested_by_session_id"],
+                    "requested_by_role": it["requested_by_role"],
+                }
+                for idx, it in enumerate(self._jukebox_queue)
+            ]
+            for q in (self._state.get("queue") or []):
+                if not q.get("request_id"):
+                    q_copy = dict(q)
+                    q_copy["queue_index"] = len(rebuilt_q)
+                    rebuilt_q.append(q_copy)
+            self._state["queue"] = rebuilt_q
 
         if target_type == "album" and len(tracks) > 1:
             dispatch_remote_command(
@@ -6333,7 +6490,7 @@ class RemoteControlService:
                 "ok": False,
                 "status_code": status_c,
                 "error": err_code,
-                "detail": str(res.get("message") or "Échec de la mise à jour des tags."),
+                "detail": _scrub_lan_error_detail(res.get("message"), "Échec de la mise à jour des tags."),
             }
 
         new_dir = Path(res.get("album_dir") or album_dir).resolve()
@@ -6407,7 +6564,7 @@ class RemoteControlService:
                     "ok": False,
                     "status_code": status_c,
                     "error": err_code,
-                    "detail": str(u_res.get("message") or "Échec de la mise à jour des tags avant intégration."),
+                    "detail": _scrub_lan_error_detail(u_res.get("message"), "Échec de la mise à jour des tags avant intégration."),
                 }
             new_dir = Path(u_res.get("album_dir") or album_dir).resolve()
             invalidate_album_cache(album_dir)
@@ -6430,7 +6587,7 @@ class RemoteControlService:
                 "ok": False,
                 "status_code": 500,
                 "error": "integrate_failed",
-                "detail": str(res.get("message") or "Échec de l'intégration dans la bibliothèque."),
+                "detail": _scrub_lan_error_detail(res.get("message"), "Échec de l'intégration dans la bibliothèque."),
             }
 
         if delete_temp or not album_dir.exists():
@@ -6463,7 +6620,7 @@ class RemoteControlService:
                 "ok": False,
                 "status_code": 500,
                 "error": "delete_failed",
-                "detail": str(res.get("message") or "Impossible de supprimer cet album du Sas."),
+                "detail": _scrub_lan_error_detail(res.get("message"), "Impossible de supprimer cet album du Sas."),
             }
         with self._lock:
             self._sas_id_map.pop(sas_id, None)
@@ -6664,8 +6821,15 @@ self.addEventListener("fetch", (event) => {
             return resp
 
         @remote_app.post("/api/remote/logout")
-        async def remote_logout():
-            resp = JSONResponse(content={"ok": True})
+        async def remote_logout(
+            request: Request,
+            authorization: Optional[str] = Header(default=None),
+            token: Optional[str] = Query(default=None),
+        ):
+            tok = service._extract_token(authorization, token)
+            cookie_val = request.cookies.get(REMOTE_SESSION_COOKIE_NAME)
+            res = service.logout_session(token=tok, cookie_value=cookie_val)
+            resp = JSONResponse(content=res)
             resp.delete_cookie(key=REMOTE_SESSION_COOKIE_NAME, path="/")
             return resp
 
@@ -6799,12 +6963,12 @@ self.addEventListener("fetch", (event) => {
                 if not v_rec:
                     return Response(status_code=404)
                 cover_p = None
+                vp = service._get_video_provider()
                 if v_rec.get("cover_path"):
                     cand = Path(str(v_rec["cover_path"]))
                     if cand.is_file():
                         cover_p = cand.resolve()
                 if cover_p is None:
-                    vp = service._get_video_provider()
                     if vp and hasattr(vp, "get_thumbnail_path"):
                         try:
                             tp = await asyncio.to_thread(vp.get_thumbnail_path, Path(str(v_rec["path"])))
@@ -6812,7 +6976,24 @@ self.addEventListener("fetch", (event) => {
                                 cover_p = Path(tp).resolve()
                         except Exception:
                             cover_p = None
-                if cover_p is None or not cover_p.is_file():
+                if cover_p is None or not cover_p.is_file() or cover_p.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".svg"):
+                    return Response(status_code=404)
+                is_confined = _is_safe_audio_path(cover_p, include_video=True)
+                if not is_confined and vp is not None:
+                    thumb_dir = getattr(vp, "thumb_cache_dir", None)
+                    if thumb_dir:
+                        try:
+                            cover_p.relative_to(Path(thumb_dir).resolve())
+                            is_confined = True
+                        except ValueError:
+                            pass
+                if not is_confined and service._video_provider_override is not None and v_rec.get("path"):
+                    try:
+                        cover_p.relative_to(Path(str(v_rec["path"])).parent.resolve())
+                        is_confined = True
+                    except ValueError:
+                        pass
+                if not is_confined:
                     return Response(status_code=404)
                 mime, _ = mimetypes.guess_type(str(cover_p))
                 return FileResponse(
@@ -7788,6 +7969,8 @@ def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
         "rule_exists": False,
         "rule_enabled": False,
         "rule_matches_port": False,
+        "rule_profile_matches": True,
+        "program_blocked": False,
         "rule_port": None,
         "python_exe": python_exe,
         "error": None,
@@ -7795,6 +7978,7 @@ def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
     if sys.platform != "win32":
         return base
 
+    py_exe_ps = python_exe.replace("'", "''")
     ps_script = (
         "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
         "$cats=@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -ExpandProperty NetworkCategory);"
@@ -7804,7 +7988,7 @@ def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
         "elseif($cats -contains 'Public'){$prof='Public'};"
         f"$rules=@(Get-NetFirewallRule -DisplayName '{FIREWALL_RULE_NAME}' -ErrorAction SilentlyContinue "
         "| Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' });"
-        "$exists=$false;$enabled=$false;$rport=$null;$rproto=$null;"
+        "$exists=$false;$enabled=$false;$rport=$null;$rproto=$null;$rprof=$null;"
         "if($rules.Count -gt 0){"
         "$exists=$true;$chosen=$null;$chosenPort=$null;$chosenProto=$null;"
         "foreach($r in $rules){"
@@ -7825,9 +8009,19 @@ def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
         "if($pf){$chosenProto=[string]$pf.Protocol;if($pf.LocalPort){$chosenPort=($pf.LocalPort -join ',')}}"
         "};"
         "$enabled=([string]$chosen.Enabled -eq 'True');"
-        "$rport=$chosenPort;$rproto=$chosenProto"
+        "$rport=$chosenPort;$rproto=$chosenProto;$rprof=[string]$chosen.Profile"
         "};"
-        "[PSCustomObject]@{profile=$prof;rule_exists=$exists;rule_enabled=$enabled;rule_port=$rport;rule_protocol=$rproto} | ConvertTo-Json -Compress"
+        "$progBlocked=$false;"
+        f"$targetExe='{py_exe_ps}'.ToLowerInvariant();"
+        "$blkRules=@(Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True -ErrorAction SilentlyContinue);"
+        "foreach($br in $blkRules){"
+        "$af=$br | Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue;"
+        "if($af -and $af.Program){"
+        "$pExp=[System.Environment]::ExpandEnvironmentVariables([string]$af.Program).Trim().ToLowerInvariant();"
+        "if($pExp -eq $targetExe){$progBlocked=$true;break}"
+        "}"
+        "};"
+        "[PSCustomObject]@{profile=$prof;rule_exists=$exists;rule_enabled=$enabled;rule_port=$rport;rule_protocol=$rproto;rule_profile=$rprof;program_blocked=$progBlocked} | ConvertTo-Json -Compress"
     )
 
     kwargs: Dict[str, Any] = {
@@ -7882,6 +8076,24 @@ def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
         base["rule_enabled"] = rule_enabled
         base["rule_port"] = rule_port_str
         base["rule_matches_port"] = bool(rule_exists and rule_enabled and port_ok and proto_ok)
+        raw_rprof = parsed.get("rule_profile")
+        if not rule_exists or raw_rprof is None or not str(raw_rprof).strip():
+            prof_matches = True
+        else:
+            rprof_tokens = {
+                tok.strip().lower()
+                for tok in str(raw_rprof).replace(";", ",").split(",")
+                if tok.strip()
+            }
+            active_prof = str(base["network_profile"] or "Unknown")
+            if "any" in rprof_tokens:
+                prof_matches = True
+            elif active_prof in ("Private", "Domain"):
+                prof_matches = active_prof.lower() in rprof_tokens
+            else:
+                prof_matches = True
+        base["rule_profile_matches"] = bool(prof_matches)
+        base["program_blocked"] = bool(parsed.get("program_blocked", False))
 
     return base
 
@@ -8009,7 +8221,7 @@ def configure_windows_firewall(action: str, port: int) -> Dict[str, Any]:
         ps_cmd = (
             f"netsh advfirewall firewall delete rule name='{FIREWALL_RULE_NAME}' >$null 2>&1; "
             f"netsh advfirewall firewall add rule name='{FIREWALL_RULE_NAME}' "
-            f"dir=in action=allow protocol=TCP localport={port_int} profile=private; "
+            f"dir=in action=allow protocol=TCP localport={port_int} profile=private,domain; "
             f"exit $LASTEXITCODE"
         )
     else:

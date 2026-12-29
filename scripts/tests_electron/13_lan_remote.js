@@ -84,6 +84,19 @@
                 JSON.stringify({ status: remoteHtmlRes.status, noExternalCdn, hasEmoji: emojiRe.test(remoteHtmlText) })
             );
 
+            // 43.4b Vérification structurelle DOM remote.html : #online-pending-card hors #pane-online (enfant de .top-banners-stack)
+            const remoteDoc = new DOMParser().parseFromString(remoteHtmlText, "text/html");
+            const pendingCardEl = remoteDoc.getElementById("online-pending-card");
+            const topBannersStackEl = remoteDoc.querySelector(".top-banners-stack");
+            const paneOnlineEl = remoteDoc.getElementById("pane-online");
+            const inTopStack = Boolean(pendingCardEl && topBannersStackEl && pendingCardEl.parentElement === topBannersStackEl);
+            const outsidePaneOnline = Boolean(pendingCardEl && (!paneOnlineEl || !paneOnlineEl.contains(pendingCardEl)));
+            assert(
+                "Télécommande LAN — #online-pending-card placé dans .top-banners-stack hors #pane-online",
+                inTopStack && outsidePaneOnline,
+                JSON.stringify({ hasCard: Boolean(pendingCardEl), inTopStack, outsidePaneOnline })
+            );
+
             // 43.5 Parité stricte i18n FR/EN des 12 clés remote.settings.* (0 emoji)
             const [frRes, enRes] = await Promise.all([
                 fetch("/static/locales/fr.json").then(r => r.json()),
@@ -215,7 +228,46 @@
                 });
                 const warnHidden = fwWarn && fwWarn.style.display === "none";
                 const removeHidden = fwRemove && fwRemove.style.display === "none";
-                fwRenderOk = Boolean(warnShown && removeShown && exeShown && warnHidden && removeHidden);
+
+                // Lot 6 (A6) : program_blocked=true -> badge orange + texte blocage python.exe
+                window.renderRemoteFirewallUI({
+                    supported: true,
+                    port: 8766,
+                    network_profile: "Private",
+                    rule_exists: true,
+                    rule_enabled: true,
+                    rule_matches_port: true,
+                    rule_profile_matches: true,
+                    program_blocked: true,
+                    rule_port: "8766",
+                    python_exe: "C:\\SoundStash\\python_runtime\\python.exe"
+                });
+                const progBlockedOrange = Boolean(
+                    fwRule &&
+                    /245,\s*158,\s*11|#f59e0b/i.test(fwRule.style.color || "") &&
+                    /python\.exe/i.test(fwRule.textContent || "")
+                );
+
+                // Lot 6 (A6) : rule_profile_matches=false -> badge orange + CTA "Mettre à jour la règle"
+                window.renderRemoteFirewallUI({
+                    supported: true,
+                    port: 8766,
+                    network_profile: "Domain",
+                    rule_exists: true,
+                    rule_enabled: true,
+                    rule_matches_port: true,
+                    rule_profile_matches: false,
+                    program_blocked: false,
+                    rule_port: "8766",
+                    python_exe: "C:\\SoundStash\\python_runtime\\python.exe"
+                });
+                const profMismatchOrange = Boolean(
+                    fwRule &&
+                    /245,\s*158,\s*11|#f59e0b/i.test(fwRule.style.color || "") &&
+                    fwAllowLbl && /Mettre à jour|Update rule/i.test(fwAllowLbl.textContent || "")
+                );
+
+                fwRenderOk = Boolean(warnShown && removeShown && exeShown && warnHidden && removeHidden && progBlockedOrange && profMismatchOrange);
             }
 
             const fwKeys = [
@@ -231,6 +283,8 @@
                 "remote.firewall.ruleAllowed",
                 "remote.firewall.ruleMismatch",
                 "remote.firewall.ruleMissing",
+                "remote.firewall.programBlocked",
+                "remote.firewall.profileMismatch",
                 "remote.firewall.pythonExeLabel",
                 "remote.firewall.copyBtn",
                 "remote.firewall.copiedToast",
@@ -2098,5 +2152,123 @@
                     rb.setEnabled(prevEnabled);
                     rb.setConnectedClients(prevClients);
                 }
+            }
+
+            // 43.20 Lot 1 (A1 & A8) : Synchro temps réel PartyLock à l'arrêt/pause + verrou anti-double-clic RemoteRequestBanner
+            const apLot1 = window.AudioPlayer;
+            const origFetchLot1 = window.fetch;
+            const prevRbEnabledLot1 = rb.enabled;
+            const prevPartyLot1 = Boolean(window.isPartyLockActive);
+            const prevPlayingLot1 = Boolean(apLot1 && apLot1.isPlaying);
+            const pinKeyLot1 = (window.PartyLock && window.PartyLock.PIN_STORAGE_KEY) || "soundstash_party_pin_hash";
+            const prevPinValLot1 = localStorage.getItem(pinKeyLot1);
+            try {
+                // 1) PartyLock.lock() / unlock(false) avec lecteur en pause -> 2 snapshots immédiats (partyLocked: true puis false)
+                if (!window.PartyLock.hasPin()) {
+                    localStorage.setItem(pinKeyLot1, "1234");
+                }
+                const postedStates = [];
+                window.fetch = async (url, opts) => {
+                    const u = String(url || "");
+                    if (u.includes("/api/remote/state") && opts && opts.body) {
+                        try { postedStates.push(JSON.parse(opts.body)); } catch (_) {}
+                        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+                    }
+                    return origFetchLot1(url, opts);
+                };
+                if (apLot1) apLot1.isPlaying = false;
+                rb.setEnabled(true);
+                postedStates.length = 0;
+
+                window.PartyLock.lock();
+                await new Promise((r) => setTimeout(r, 20));
+                window.PartyLock.unlock(false);
+                await new Promise((r) => setTimeout(r, 20));
+
+                const hasTrueSnap = postedStates.some((s) => s && s.partyLocked === true);
+                const hasFalseSnap = postedStates.some((s) => s && s.partyLocked === false);
+                const firstTrueIdx = postedStates.findIndex((s) => s && s.partyLocked === true);
+                const lastFalseIdx = postedStates.map((s) => Boolean(s && s.partyLocked)).lastIndexOf(false);
+
+                assert(
+                    "Lot 1 (A1) — PartyLock.lock()/unlock() en pause pousse immédiatement partyLocked: true puis false",
+                    hasTrueSnap && hasFalseSnap && firstTrueIdx >= 0 && lastFalseIdx > firstTrueIdx,
+                    JSON.stringify({ count: postedStates.length, states: postedStates.map((s) => s.partyLocked) })
+                );
+
+                // 2) Verrou anti-double-clic sur RemoteRequestBanner.resolveActive + résilience sur rejet réseau
+                const rrb = window.RemoteRequestBanner;
+                let resolveCalls = 0;
+                window.fetch = async (url, opts) => {
+                    const u = String(url || "");
+                    if (u.includes("/api/remote/requests/") && u.endsWith("/resolve")) {
+                        resolveCalls += 1;
+                        await new Promise((r) => setTimeout(r, 30));
+                        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+                    }
+                    return origFetchLot1(url, opts);
+                };
+                rrb.showRequest({
+                    request_id: "lot1-dedup-req",
+                    kind: "play_now",
+                    title: "Dedup Track",
+                    artist: "Artist",
+                    guest_name: "Alice",
+                    expires_at: Date.now() / 1000 + 600
+                });
+                await Promise.all([
+                    rrb.resolveActive("accept"),
+                    rrb.resolveActive("accept")
+                ]);
+                const dedupOk = resolveCalls === 1 && !rrb._active;
+
+                // Cas rejet réseau : la bannière reste affichée et les boutons sont réactivés
+                window.fetch = async (url, opts) => {
+                    const u = String(url || "");
+                    if (u.includes("/api/remote/requests/") && u.endsWith("/resolve")) {
+                        return Promise.reject(new Error("Network down"));
+                    }
+                    return origFetchLot1(url, opts);
+                };
+                rrb.showRequest({
+                    request_id: "lot1-neterr-req",
+                    kind: "play_now",
+                    title: "NetErr Track",
+                    artist: "Artist",
+                    guest_name: "Bob",
+                    expires_at: Date.now() / 1000 + 600
+                });
+                await rrb.resolveActive("accept");
+                const btnAcc = document.getElementById("remote-req-accept");
+                const btnQ = document.getElementById("remote-req-queue");
+                const btnDec = document.getElementById("remote-req-decline");
+                const netErrKeptOk = Boolean(
+                    rrb._active &&
+                    rrb._active.request_id === "lot1-neterr-req" &&
+                    (!btnAcc || !btnAcc.disabled) &&
+                    (!btnQ || !btnQ.disabled) &&
+                    (!btnDec || !btnDec.disabled)
+                );
+                rrb.dismissRequest("lot1-neterr-req");
+
+                assert(
+                    "Lot 1 (A8) — RemoteRequestBanner.resolveActive déduplique les doubles clics et préserve la bannière sur erreur réseau",
+                    dedupOk && netErrKeptOk,
+                    JSON.stringify({ resolveCalls, dedupOk, netErrKeptOk })
+                );
+            } finally {
+                window.fetch = origFetchLot1;
+                if (apLot1) apLot1.isPlaying = prevPlayingLot1;
+                if (prevPartyLot1 && !window.isPartyLockActive) {
+                    window.PartyLock.lock();
+                } else if (!prevPartyLot1 && window.isPartyLockActive) {
+                    window.PartyLock.unlock(false);
+                }
+                if (prevPinValLot1 === null) {
+                    localStorage.removeItem(pinKeyLot1);
+                } else {
+                    localStorage.setItem(pinKeyLot1, prevPinValLot1);
+                }
+                rb.setEnabled(prevRbEnabledLot1);
             }
         }

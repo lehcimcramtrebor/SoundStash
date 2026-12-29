@@ -304,6 +304,43 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertTrue(d_udp["rule_exists"])
                 self.assertFalse(d_udp["rule_matches_port"])
 
+            # Lot 6 (A6) : profil réseau actif Domain non couvert par règle Private -> rule_profile_matches == False
+            with mock.patch.object(
+                rc_mod.subprocess,
+                "run",
+                return_value=_fake_ps({
+                    "profile": "Domain",
+                    "rule_exists": True,
+                    "rule_enabled": True,
+                    "rule_port": "8766",
+                    "rule_protocol": "TCP",
+                    "rule_profile": "Private",
+                    "program_blocked": False,
+                }),
+            ):
+                d_prof_mismatch = rc_mod.get_firewall_diagnostic(8766)
+                self.assertTrue(d_prof_mismatch["rule_matches_port"])
+                self.assertFalse(d_prof_mismatch["rule_profile_matches"])
+                self.assertFalse(d_prof_mismatch["program_blocked"])
+
+            # Lot 6 (A6) : règle Block entrante sur python.exe -> program_blocked == True
+            with mock.patch.object(
+                rc_mod.subprocess,
+                "run",
+                return_value=_fake_ps({
+                    "profile": "Private",
+                    "rule_exists": True,
+                    "rule_enabled": True,
+                    "rule_port": "8766",
+                    "rule_protocol": "TCP",
+                    "rule_profile": "Private, Domain",
+                    "program_blocked": True,
+                }),
+            ):
+                d_prog_blk = rc_mod.get_firewall_diagnostic(8766)
+                self.assertTrue(d_prog_blk["rule_profile_matches"])
+                self.assertTrue(d_prog_blk["program_blocked"])
+
             # 4D. Annulation UAC (ERROR_CANCELLED = 1223) mockée sans jamais déclencher UAC
             fake_shell32 = mock.MagicMock()
             fake_shell32.ShellExecuteExW.return_value = 0
@@ -352,7 +389,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertFalse(res_allow["cancelled"])
                 self.assertTrue(res_allow["diagnostic"]["rule_matches_port"])
                 self.assertIn("localport=8766", captured_cmds[0])
-                self.assertIn("profile=private", captured_cmds[0])
+                self.assertIn("profile=private,domain", captured_cmds[0])
                 self.assertIn("SoundStash Remote", captured_cmds[0])
 
                 # Si la règle est toujours présente après remove -> ne doit PAS renvoyer ok=True
@@ -3572,6 +3609,320 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                     self.assertTrue(json.loads(b_imm_onl).get("immediate"))
                     self.assertEqual(_http_req(f"{base}/api/remote/command", method="POST", payload={"cmd": "play-track", "payload": {"track_id": 1}}, headers=g_hdr)[0], 200)
             finally:
+                svc.stop(timeout=2.0)
+                db.close_all_connections()
+
+        # 27D. Filtrage strict 11 car. préfixés UC/PL sur _is_valid_youtube_video_id, /api/video/stream et fallback yt-dlp preview_online_album
+        for prefixed_bad_id in ("UC123456789", "PL123456789"):
+            self.assertFalse(sc_router._is_valid_youtube_video_id(prefixed_bad_id))
+            r_vid = client.get("/api/video/stream", params={"id": prefixed_bad_id})
+            self.assertEqual(r_vid.status_code, 400, f"/api/video/stream should reject {prefixed_bad_id}, got {r_vid.status_code}")
+
+        fake_ytdlp_payload = json.dumps({
+            "title": "Album Fallback",
+            "uploader": "Artiste Test",
+            "entries": [
+                {"id": "UC123456789", "title": "Chaine Deguisée", "uploader": "Artiste Test", "duration": 180},
+                {"id": "a5uQMwRMHcs", "title": "Piste Valide", "uploader": "Artiste Test", "duration": 210},
+            ],
+        }).encode("utf-8")
+
+        class _FakeProc:
+            async def communicate(self):
+                return fake_ytdlp_payload, b""
+
+        async def _fake_create_subproc(*args, **kwargs):
+            return _FakeProc()
+
+        import asyncio as _asyncio
+
+        with mock.patch.object(sd_router, "extract_ytm_browse_id", return_value=None), \
+             mock.patch.object(sd_router.asyncio, "create_subprocess_exec", side_effect=_fake_create_subproc):
+            preview_res = _asyncio.run(
+                sd_router.preview_online_album(
+                    url_or_id="https://www.youtube.com/playlist?list=PLfakeFallback123",
+                    enrich_owned=False,
+                )
+            )
+        self.assertTrue(preview_res.get("success"))
+        tracks_res = preview_res.get("tracks") or []
+        self.assertEqual(len(tracks_res), 2)
+        self.assertFalse(tracks_res[0]["is_available"])
+        self.assertIsNone(tracks_res[0]["video_id"])
+        self.assertTrue(tracks_res[1]["is_available"])
+        self.assertEqual(tracks_res[1]["video_id"], "a5uQMwRMHcs")
+
+    # ------------------------------------------------------------------
+    # 28. Lot 4 : survie téléchargement invité sur patch tiers, quota album par piste & sanitisation erreurs SAS
+    # ------------------------------------------------------------------
+    def test_28_lot4_guest_download_survival_album_queue_quota_and_sas_error_scrubbing(self):
+        from backend.db import SoundStashDB
+
+        with tempfile.TemporaryDirectory(prefix="ss_lot4_") as tmp:
+            tmp_path = Path(tmp)
+            alb_dir = tmp_path / "MusicLib" / "Quota Artist" / "Quota Album"
+            alb_dir.mkdir(parents=True, exist_ok=True)
+            t1_bytes = b"FLAC_LOT4_TRACK_01_" * 64
+            t2_bytes = b"FLAC_LOT4_TRACK_02_" * 64
+            t1_path = alb_dir / "01 First.flac"
+            t2_path = alb_dir / "02 Second.flac"
+            t1_path.write_bytes(t1_bytes)
+            t2_path.write_bytes(t2_bytes)
+
+            sas_root = tmp_path / "SecretSasRoot"
+            sas_alb = sas_root / "Daft Punk - Discovery"
+            sas_alb.mkdir(parents=True, exist_ok=True)
+            (sas_alb / "01 One More Time.m4a").write_bytes(b"FAKE_M4A" * 32)
+
+            db = SoundStashDB(tmp_path / "lot4.db")
+            db.upsert_tracks_batch([
+                {"path": str(t1_path), "title": "First", "artist": "Quota Artist", "album": "Quota Album", "duration": 180.0, "track_number": 1},
+                {"path": str(t2_path), "title": "Second", "artist": "Quota Artist", "album": "Quota Album", "duration": 200.0, "track_number": 2},
+            ])
+
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(port=port, owner_store_path=tmp_path / "owner.json", db=db)
+            svc.set_owner_pin("445566")
+            svc.update_jukebox_settings(guest_jukebox_only=True, guest_max_queue=3, apply_to_existing=True)
+            base = f"http://127.0.0.1:{port}"
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+                o_tok = svc.check_pin_and_issue_token("445566", "10.0.28.1", nickname="Admin")["token"]
+                g_res = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.28.2", nickname="Clara")
+                o_hdr = {"Authorization": f"Bearer {o_tok}"}
+                g_hdr = {"Authorization": f"Bearer {g_res['token']}"}
+                g_cookie_hdr = {"Cookie": f"{rc_mod.REMOTE_SESSION_COOKIE_NAME}={svc.sign_session_cookie_value(g_res['session_id'])}"}
+
+                # 28A. Invité avec download=False prépare un téléchargement Bibliothèque -> patch {"volume": False} -> ticket reste valide (HTTP 200)
+                self.assertFalse(g_res["permissions"]["download"])
+                c_prep, b_prep, _ = _http_req(
+                    f"{base}/api/library/download/prepare",
+                    method="POST",
+                    payload={"type": "track", "track_id": 1, "format": "original"},
+                    headers=g_hdr,
+                )
+                self.assertEqual(c_prep, 200, b_prep)
+                dl_url = json.loads(b_prep)["download_url"]
+
+                c_patch, _, _ = _http_req(
+                    f"{base}/api/guests/{g_res['session_id']}/permissions",
+                    method="PATCH",
+                    payload={"volume": False},
+                    headers=o_hdr,
+                )
+                self.assertEqual(c_patch, 200)
+
+                dl_req = urllib.request.Request(f"{base}{dl_url}", headers=g_cookie_hdr)
+                with urllib.request.urlopen(dl_req, timeout=4.0) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.read(), t1_bytes)
+
+                # 28B. Avec guest_max_queue=3, un invité empile un album de 2 pistes (200, queued_count=2),
+                # puis tente d'empiler à nouveau cet album de 2 pistes (2 + 2 > 3) -> rejet HTTP 429 (guest_queue_limit)
+                with mock.patch.object(rc_mod, "dispatch_remote_command"):
+                    c_q1, b_q1, _ = _http_req(
+                        f"{base}/api/remote/command",
+                        method="POST",
+                        payload={"cmd": "queue-album", "payload": {"album": "Quota Album", "artist": "Quota Artist"}},
+                        headers=g_hdr,
+                    )
+                    self.assertEqual(c_q1, 200, b_q1)
+                    self.assertEqual(json.loads(b_q1).get("queued_count"), 2)
+
+                    c_q2, b_q2, _ = _http_req(
+                        f"{base}/api/remote/command",
+                        method="POST",
+                        payload={"cmd": "queue-album", "payload": {"album": "Quota Album", "artist": "Quota Artist"}},
+                        headers=g_hdr,
+                    )
+                    self.assertEqual(c_q2, 429, b_q2)
+                    self.assertEqual(json.loads(b_q2).get("error"), "guest_queue_limit")
+
+                # 28C. Échec export_album contenant un chemin Windows -> réponse 500 sans SecretMusic ni :\
+                with mock.patch.object(rc_mod.config, "temp_download_dir", str(sas_root)):
+                    c_sas, b_sas, _ = _http_req(f"{base}/api/owner/sas", headers=o_hdr)
+                    self.assertEqual(c_sas, 200, b_sas)
+                    sas_id = json.loads(b_sas)["albums"][0]["sas_id"]
+
+                    with mock.patch(
+                        "backend.tagger.export_album",
+                        return_value={"success": False, "message": r"Permission denied: D:\SecretMusic\Album\01.flac"},
+                    ):
+                        c_err, b_err, _ = _http_req(
+                            f"{base}/api/owner/sas/{sas_id}/integrate",
+                            method="POST",
+                            payload={"delete_temp": True},
+                            headers=o_hdr,
+                        )
+                    self.assertEqual(c_err, 500, b_err)
+                    self.assertNotIn("SecretMusic", b_err)
+                    self.assertNotIn(":\\", b_err)
+            finally:
+                svc.stop(timeout=2.0)
+                db.close_all_connections()
+
+    # ------------------------------------------------------------------
+    # 29. Lot 2 : Révocation complète /api/remote/logout (guest & owner isolé) + WS session_expired (4401) vs kicked
+    # ------------------------------------------------------------------
+    def test_29_lot2_logout_revocation_and_ws_session_expired_distinction(self):
+        import base64
+        import os as _os
+        import struct
+        import time as _time
+        from backend.db import SoundStashDB
+
+        class _WsClientLot2:
+            def __init__(self, host: str, port: int, path: str, timeout: float = 3.0):
+                self.sock = socket.create_connection((host, port), timeout=timeout)
+                self.sock.settimeout(timeout)
+                key = base64.b64encode(_os.urandom(16)).decode("ascii")
+                req = (
+                    f"GET {path} HTTP/1.1\r\n"
+                    f"Host: {host}:{port}\r\n"
+                    f"Upgrade: websocket\r\n"
+                    f"Connection: Upgrade\r\n"
+                    f"Sec-WebSocket-Key: {key}\r\n"
+                    f"Sec-WebSocket-Version: 13\r\n\r\n"
+                )
+                self.sock.sendall(req.encode("ascii"))
+                buf = b""
+                while b"\r\n\r\n" not in buf:
+                    chunk = self.sock.recv(4096)
+                    if not chunk:
+                        raise RuntimeError("Handshake WS interrompu")
+                    buf += chunk
+                head, self._extra = buf.split(b"\r\n\r\n", 1)
+                if b"101 " not in head.splitlines()[0]:
+                    raise RuntimeError(f"Handshake WS refusé : {head!r}")
+
+            def _read_exact(self, n: int) -> bytes:
+                while len(self._extra) < n:
+                    chunk = self.sock.recv(max(4096, n - len(self._extra)))
+                    if not chunk:
+                        raise EOFError("Socket WS fermé")
+                    self._extra += chunk
+                out, self._extra = self._extra[:n], self._extra[n:]
+                return out
+
+            def recv_frame(self):
+                while True:
+                    b1, b2 = self._read_exact(2)
+                    opcode = b1 & 0x0F
+                    is_masked = bool(b2 & 0x80)
+                    length = b2 & 0x7F
+                    if length == 126:
+                        length = struct.unpack("!H", self._read_exact(2))[0]
+                    elif length == 127:
+                        length = struct.unpack("!Q", self._read_exact(8))[0]
+                    mask_key = self._read_exact(4) if is_masked else None
+                    data = self._read_exact(length)
+                    if mask_key:
+                        data = bytes(b ^ mask_key[i % 4] for i, b in enumerate(data))
+                    if opcode == 0x9:
+                        continue
+                    return opcode, data
+
+            def recv_until_close(self):
+                msgs = []
+                close_code = None
+                close_reason = ""
+                for _ in range(16):
+                    try:
+                        opcode, data = self.recv_frame()
+                    except (EOFError, OSError):
+                        break
+                    if opcode == 0x1:
+                        msgs.append(json.loads(data.decode("utf-8")))
+                    elif opcode == 0x8:
+                        if len(data) >= 2:
+                            close_code = struct.unpack("!H", data[:2])[0]
+                            close_reason = data[2:].decode("utf-8", errors="replace")
+                        break
+                return msgs, close_code, close_reason
+
+            def close(self) -> None:
+                try:
+                    self.sock.close()
+                except Exception:
+                    pass
+
+        with tempfile.TemporaryDirectory(prefix="ss_lot2_") as tmp:
+            tmp_path = Path(tmp)
+            t1_p = tmp_path / "01 Song.flac"
+            t1_p.write_bytes(b"fLaC" + b"\x00" * 64)
+            db = SoundStashDB(tmp_path / "lot2.db")
+            db.upsert_tracks_batch([
+                {"path": str(t1_p), "title": "Song One", "artist": "Art", "album": "Alb", "duration": 180.0, "track_number": 1},
+            ])
+
+            port = _find_free_port()
+            svc = rc_mod.RemoteControlService(
+                port=port,
+                owner_store_path=tmp_path / "owner.json",
+                db=db,
+                guest_session_ttl=60.0,
+            )
+            svc.set_owner_pin("778899")
+            svc.update_jukebox_settings(guest_jukebox_only=True, apply_to_existing=True)
+            base = f"http://127.0.0.1:{port}"
+            ws_exp = None
+            try:
+                self.assertTrue(svc.start(port=port)["running"])
+
+                # 29A. Invité "Alice" + demande play_now -> POST /api/remote/logout révoque token, purge guests & pending_requests
+                g_alice = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.29.2", nickname="Alice")
+                g_hdr = {"Authorization": f"Bearer {g_alice['token']}"}
+                c_pn, b_pn, _ = _http_req(f"{base}/api/library/play-now", method="POST", payload={"track_id": 1}, headers=g_hdr)
+                self.assertEqual(c_pn, 200, b_pn)
+                self.assertEqual(len(svc.get_pending_requests()), 1)
+
+                c_out, _, _ = _http_req(f"{base}/api/remote/logout", method="POST", headers=g_hdr)
+                self.assertEqual(c_out, 200)
+
+                self.assertEqual(_http_req(f"{base}/api/me", headers=g_hdr)[0], 401)
+                self.assertEqual(svc.get_status()["guests"], [])
+                self.assertEqual(svc.get_pending_requests(), [])
+
+                # 29B. 2 tokens owner -> logout du 1er renvoie 401 sur le 1er mais laisse le 2nd à 200 (owner_tokens_count == 1)
+                o1 = svc.check_pin_and_issue_token("778899", "10.0.29.10", nickname="Phone 1")
+                o2 = svc.check_pin_and_issue_token("778899", "10.0.29.11", nickname="Phone 2")
+                o1_hdr = {"Authorization": f"Bearer {o1['token']}"}
+                o2_hdr = {"Authorization": f"Bearer {o2['token']}"}
+                self.assertEqual(svc.get_status()["owner_tokens_count"], 2)
+
+                c_o1_out, _, _ = _http_req(f"{base}/api/remote/logout", method="POST", headers=o1_hdr)
+                self.assertEqual(c_o1_out, 200)
+                self.assertEqual(_http_req(f"{base}/api/me", headers=o1_hdr)[0], 401)
+                self.assertEqual(_http_req(f"{base}/api/me", headers=o2_hdr)[0], 200)
+                self.assertEqual(svc.get_status()["owner_tokens_count"], 1)
+
+                # 29C. Expiration TTL d'un invité connecté en WS -> trame type=="session_expired" (jamais "kicked") + close code 4401
+                g_bob = svc.check_pin_and_issue_token(svc.get_pin(), "10.0.29.3", nickname="Bob")
+                ws_exp = _WsClientLot2("127.0.0.1", port, f"/ws/remote?token={g_bob['token']}")
+                # Consommer la trame d'état initiale
+                op0, d0 = ws_exp.recv_frame()
+                self.assertEqual(op0, 0x1)
+                self.assertEqual(json.loads(d0.decode("utf-8"))["type"], "state")
+
+                # Forcer l'expiration TTL en mémoire et déclencher la purge
+                with svc._lock:
+                    svc._sessions[g_bob["token"]]["expires_at"] = _time.time() - 1.0
+                svc._prune_and_finalize_expired_guests(notify_overview=True)
+
+                msgs, close_code, close_reason = ws_exp.recv_until_close()
+                self.assertTrue(
+                    any(m.get("type") == "session_expired" for m in msgs),
+                    f"Attendu trame session_expired, reçu : {msgs}",
+                )
+                self.assertFalse(
+                    any(m.get("type") == "kicked" for m in msgs),
+                    f"Aucune trame kicked ne doit être émise sur expiration TTL : {msgs}",
+                )
+                self.assertEqual(close_code, 4401)
+                self.assertEqual(close_reason, "expired")
+            finally:
+                if ws_exp is not None:
+                    ws_exp.close()
                 svc.stop(timeout=2.0)
                 db.close_all_connections()
 

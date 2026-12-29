@@ -15,6 +15,7 @@
         _lastKey: "",
         _ambientObserver: null,
         _lastObservedAmbient: false,
+        _lastObservedPartyLock: false,
 
         _isAmbientActive() {
             if (window.AmbientVisualizer && window.AmbientVisualizer.isActive) return true;
@@ -26,11 +27,14 @@
         _syncAmbientObserver() {
             if (this.enabled && !this._ambientObserver && typeof MutationObserver !== "undefined" && document.body) {
                 this._lastObservedAmbient = this._isAmbientActive();
+                this._lastObservedPartyLock = Boolean(window.isPartyLockActive || document.body.classList.contains("party-lock-active"));
                 try {
                     this._ambientObserver = new MutationObserver(() => {
                         const cur = this._isAmbientActive();
-                        if (cur !== this._lastObservedAmbient) {
+                        const curParty = Boolean(window.isPartyLockActive || document.body.classList.contains("party-lock-active"));
+                        if (cur !== this._lastObservedAmbient || curParty !== this._lastObservedPartyLock) {
                             this._lastObservedAmbient = cur;
+                            this._lastObservedPartyLock = curParty;
                             this.pushState(true);
                         }
                     });
@@ -1569,16 +1573,39 @@
 
         async resolveActive(decision) {
             if (!this._active || !this._active.request_id) return false;
-            const reqId = this._active.request_id;
+            if (!this._resolvingIds) this._resolvingIds = new Set();
+            const reqId = String(this._active.request_id);
+            if (this._resolvingIds.has(reqId)) return false;
+            const getActionBtns = () => [
+                document.getElementById("remote-req-accept"),
+                document.getElementById("remote-req-queue"),
+                document.getElementById("remote-req-decline")
+            ].filter(Boolean);
             const runResolve = async () => {
+                if (this._resolvingIds.has(reqId)) return;
+                this._resolvingIds.add(reqId);
+                const btns = getActionBtns();
+                btns.forEach((b) => { b.disabled = true; });
+                let dismissed = false;
                 try {
-                    await fetch(`/api/remote/requests/${encodeURIComponent(reqId)}/resolve`, {
+                    const res = await fetch(`/api/remote/requests/${encodeURIComponent(reqId)}/resolve`, {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
                         body: JSON.stringify({ decision })
                     });
-                } catch (e) {}
-                this.dismissRequest(reqId);
+                    if (res && (res.ok || res.status === 404 || res.status === 409)) {
+                        this.dismissRequest(reqId);
+                        dismissed = true;
+                    }
+                } catch (e) {
+                } finally {
+                    this._resolvingIds.delete(reqId);
+                    if (!dismissed) {
+                        getActionBtns().forEach((b) => { b.disabled = false; });
+                    } else {
+                        getActionBtns().forEach((b) => { b.disabled = false; });
+                    }
+                }
             };
             if (window.isPartyLockActive && window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
                 window.PartyLock.requestUnlock("Déverrouillez le Mode Soirée pour répondre à cette demande.", runResolve);

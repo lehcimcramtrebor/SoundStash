@@ -1197,6 +1197,7 @@
             display: none;
             flex-direction: column;
             gap: 8px;
+            margin: 0 12px 6px;
             padding: 11px 12px;
             border-radius: 12px;
             background: rgba(255, 42, 75, 0.12);
@@ -2279,6 +2280,22 @@
                 <button type="button" id="owner-req-decline" class="owner-req-btn">Refuser</button>
             </div>
         </div>
+
+        <!-- Carte demande invité en attente de validation Admin (10 min + Annuler, globale multi-onglets) -->
+        <div id="online-pending-card" class="online-pending-card" role="status" aria-live="polite">
+            <div class="online-pending-top">
+                <span class="online-pending-title">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                    <span id="online-pending-label">En attente de validation Admin…</span>
+                </span>
+                <span id="online-pending-cd" class="owner-req-cd">10:00</span>
+            </div>
+            <div id="online-pending-sub" class="online-pending-sub"></div>
+            <div class="online-pending-bottom">
+                <span id="online-pending-hint" style="font-size:0.72rem;color:var(--muted);">Validation sur PC ou Remote Admin</span>
+                <button type="button" id="btn-online-pending-cancel" class="dl-cancel-btn">Annuler</button>
+            </div>
+        </div>
         </div>
 
         <!-- ONGLET LECTEUR (avec section À suivre intégrée) -->
@@ -2449,22 +2466,6 @@
                         <span id="online-subtab-sas-label">Sas PC</span>
                         <span id="online-sas-count" class="online-sas-pill">0</span>
                     </button>
-                </div>
-
-                <!-- Carte demande invité en attente de validation Admin (10 min + Annuler) -->
-                <div id="online-pending-card" class="online-pending-card" role="status" aria-live="polite">
-                    <div class="online-pending-top">
-                        <span class="online-pending-title">
-                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-                            <span id="online-pending-label">En attente de validation Admin…</span>
-                        </span>
-                        <span id="online-pending-cd" class="owner-req-cd">10:00</span>
-                    </div>
-                    <div id="online-pending-sub" class="online-pending-sub"></div>
-                    <div class="online-pending-bottom">
-                        <span id="online-pending-hint" style="font-size:0.72rem;color:var(--muted);">Validation sur PC ou Remote Admin</span>
-                        <button type="button" id="btn-online-pending-cancel" class="dl-cancel-btn">Annuler</button>
-                    </div>
                 </div>
 
                 <!-- VUE RECHERCHE EN LIGNE -->
@@ -4485,6 +4486,10 @@
                             showPinScreen(isEnLang() ? "You have been disconnected by the host." : "Vous avez été déconnecté par l'hôte.");
                             return;
                         }
+                        if (msg && msg.type === "session_expired") {
+                            showPinScreen(isEnLang() ? "Session expired. Enter the PIN code." : "Session expirée. Saisissez le code PIN.");
+                            return;
+                        }
                         if (msg && msg.type === "guests_updated" && clientRole === "owner") {
                             renderOwnerGuestsDrawer(msg);
                         }
@@ -4614,7 +4619,11 @@
                         return;
                     }
                     if (ev && ev.code === 4401) {
-                        showPinScreen(isEnLang() ? "Session disconnected by SoundStash." : "Session déconnectée par SoundStash.");
+                        if (ev.reason === "expired") {
+                            showPinScreen(isEnLang() ? "Session expired. Enter the PIN code." : "Session expirée. Saisissez le code PIN.");
+                        } else {
+                            showPinScreen(isEnLang() ? "Session disconnected by SoundStash." : "Session déconnectée par SoundStash.");
+                        }
                         return;
                     }
                     startGraceReconnect();
@@ -4679,7 +4688,7 @@
                 const canSkipSeek = !locked && hasPerm("skip_seek");
                 const canRadios = !locked && hasPerm("radios");
                 const canAmbient = !locked && hasPerm("ambient");
-                const anyRestricted = !isOwner && (!canVolume || !canPlayback || !canSkipSeek || !canRadios || !canAmbient || !hasPerm("queue"));
+                const anyRestricted = !isOwner && (!canVolume || !canPlayback || !canSkipSeek || !canRadios || !canAmbient || !hasPerm("queue") || !hasPerm("direct_play") || !hasPerm("online"));
 
                 document.getElementById("party-banner-text").textContent = (partyActive && isOwner)
                     ? (isEn ? "Party Lock active for guests (owner access enabled)." : "Mode Soirée actif pour les invités (accès propriétaire actif).")
@@ -4711,7 +4720,17 @@
                 seekEl.disabled = !canSkipSeek || Boolean(st.isRadio);
                 btnAmbient.disabled = !canAmbient;
                 const radioTabBtn = document.querySelector('.nav-tab[data-tab="radios"]');
-                if (radioTabBtn) radioTabBtn.classList.toggle("disabled", !canRadios);
+                if (radioTabBtn) {
+                    radioTabBtn.disabled = !canRadios;
+                    radioTabBtn.classList.toggle("disabled", !canRadios);
+                }
+                if (!canRadios) {
+                    const paneRadios = document.getElementById("pane-radios");
+                    if (paneRadios && paneRadios.classList.contains("active")) {
+                        const playerTab = document.querySelector('.nav-tab[data-tab="player"]');
+                        if (playerTab) playerTab.click();
+                    }
+                }
                 applyLibraryQueuePermission();
                 updateDownloadModeUI(false);
 
@@ -5479,7 +5498,14 @@
                 });
             }
             document.getElementById("btn-logout").addEventListener("click", function () {
-                try { fetch("/api/remote/logout", { method: "POST" }).catch(function () {}); } catch (e) {}
+                const tokToRevoke = token;
+                try {
+                    fetch("/api/remote/logout", {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: tokToRevoke ? { "Authorization": "Bearer " + tokToRevoke } : {}
+                    }).catch(function () {});
+                } catch (e) {}
                 showPinScreen("");
             });
             document.getElementById("owner-req-accept").addEventListener("click", function () { resolveOwnerRequest("accept"); });
@@ -5726,6 +5752,10 @@
                     const target = tabBtn.getAttribute("data-tab");
                     if (target === "online" && clientRole !== "owner" && !hasPerm("online")) {
                         showMobileToast(isEnLang() ? "Online access disabled by host." : "Accès En ligne désactivé par l'hôte.");
+                        return;
+                    }
+                    if (target === "radios" && clientRole !== "owner" && (!hasPerm("radios") || (currentState && currentState.partyLocked))) {
+                        showMobileToast(isEnLang() ? "Web Radios disabled by host." : "Accès Radios désactivé par l'hôte.");
                         return;
                     }
                     if (microbarEl) microbarEl.classList.remove("is-hidden");
@@ -6165,8 +6195,9 @@
                             cover_url: alb.cover_url || "",
                             tracks: availTracks
                         };
+                        const askAlbumPlay = !isOwner && !hasPerm("direct_play");
                         onlineAlbumActions.appendChild(mkActBtn(
-                            isEn ? "Play" : "Lire",
+                            askAlbumPlay ? (isEn ? "Ask" : "Demander") : (isEn ? "Play" : "Lire"),
                             '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>',
                             "primary",
                             !availTracks.length || (!isOwner && ((currentState && currentState.partyLocked) || !hasPerm("online"))),
@@ -6386,7 +6417,8 @@
                 btnPlay.className = "lib-action-btn" + (isOwner ? " primary" : "");
                 btnPlay.setAttribute("data-action", "play");
                 btnPlay.disabled = !canPlayOnline;
-                btnPlay.title = isEn ? "Play now" : "Lire maintenant";
+                const askTrackPlay = !isOwner && !hasPerm("direct_play");
+                btnPlay.title = askTrackPlay ? (isEn ? "Ask to play" : "Demander la lecture") : (isEn ? "Play now" : "Lire maintenant");
                 btnPlay.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
                 btnPlay.addEventListener("click", function (ev) { ev.stopPropagation(); sendOnlinePlayNow(trkPayload); });
                 acts.appendChild(btnPlay);

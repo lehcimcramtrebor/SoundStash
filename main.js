@@ -765,7 +765,7 @@ async function doQuit() {
         } catch (e) {}
         displayWakeLockId = null;
     }
-    await shutdownAndKillPythonServer(500);
+    await shutdownAndKillPythonServer(1500);
     trayMini.destroyAll();
     app.quit();
 }
@@ -886,8 +886,8 @@ ipcMain.handle('install-update', async (event, installerPath) => {
         displayWakeLockId = null;
     }
 
-    // 3. Fermer proprement le backend Python (checkpoint WAL <= 500ms puis taskkill) pour libérer TOUS les fichiers
-    await shutdownAndKillPythonServer(500);
+    // 3. Fermer proprement le backend Python (checkpoint WAL <= 1500ms puis taskkill) pour libérer TOUS les fichiers
+    await shutdownAndKillPythonServer(1500);
 
     // 4. Détruire le Systray et le Mini-lecteur
     trayMini.destroyAll();
@@ -1187,8 +1187,8 @@ function createMainWindow(port) {
 let _gracefulShutdownSent = false;
 let _gracefulShutdownDone = false;
 
-// Pré-arrêt gracieux du backend (checkpoint SQLite WAL TRUNCATE, plafond strict 500 ms)
-function requestGracefulBackendShutdown(timeoutMs = 500) {
+// Pré-arrêt gracieux du backend (checkpoint SQLite WAL TRUNCATE, plafond 1500 ms)
+function requestGracefulBackendShutdown(timeoutMs = 1500) {
     if (_gracefulShutdownSent || !pythonProcess || !serverPort) {
         return Promise.resolve(false);
     }
@@ -1201,7 +1201,8 @@ function requestGracefulBackendShutdown(timeoutMs = 500) {
             clearTimeout(timer);
             resolve(ok);
         };
-        const timer = setTimeout(() => finish(false), Math.max(100, Math.min(500, Number(timeoutMs) || 500)));
+        const effTimeout = Math.max(100, Math.min(1500, Number(timeoutMs) || 1500));
+        const timer = setTimeout(() => finish(false), effTimeout);
         if (typeof timer.unref === 'function') timer.unref();
         try {
             const req = http.request({
@@ -1210,7 +1211,7 @@ function requestGracefulBackendShutdown(timeoutMs = 500) {
                 path: '/api/system/shutdown',
                 method: 'POST',
                 headers: { 'Content-Length': '0' },
-                timeout: timeoutMs
+                timeout: effTimeout
             }, (res) => {
                 res.resume();
                 res.on('end', () => finish(res.statusCode === 200));
@@ -1263,7 +1264,7 @@ function killPythonServer() {
     }
 }
 
-async function shutdownAndKillPythonServer(timeoutMs = 500) {
+async function shutdownAndKillPythonServer(timeoutMs = 1500) {
     try {
         await requestGracefulBackendShutdown(timeoutMs);
     } catch (_) {}
@@ -1395,7 +1396,7 @@ app.on('before-quit', (event) => {
     isQuitting = true;
     if (pythonProcess && !_gracefulShutdownDone) {
         event.preventDefault();
-        shutdownAndKillPythonServer(500).finally(() => {
+        shutdownAndKillPythonServer(1500).finally(() => {
             trayMini.destroyAll();
             app.quit();
         });

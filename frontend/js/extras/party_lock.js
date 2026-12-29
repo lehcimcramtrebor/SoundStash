@@ -162,6 +162,9 @@ const PartyLock = {
         } catch (e) {}
         document.body.classList.add("party-lock-active");
         this.updateUI();
+        if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+            window.RemoteBridge.pushState(true);
+        }
 
         if (typeof showToast === "function") {
             showToast("Mode Soirée Activé ! L'application est verrouillée en mode lecteur.", "success");
@@ -176,6 +179,9 @@ const PartyLock = {
         document.body.classList.remove("party-lock-active");
         this.updateUI();
         this.closeUnlockModal();
+        if (window.RemoteBridge && window.RemoteBridge.enabled && typeof window.RemoteBridge.pushState === "function") {
+            window.RemoteBridge.pushState(true);
+        }
 
         if (notify && typeof showToast === "function") {
             showToast("Mode Soirée Déverrouillé.", "info");

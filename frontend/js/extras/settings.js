@@ -4680,8 +4680,12 @@ function setupLanRemoteControls() {
             const rid = btn.getAttribute("data-request-id");
             const dec = btn.getAttribute("data-decision");
             if (!rid || !dec) return;
+            const peerBtns = el.querySelectorAll('.btn-remote-pending-resolve[data-request-id="' + CSS.escape(rid) + '"]');
+            if (Array.from(peerBtns).some((b) => b.disabled)) return;
             _runWithPartyLockGuard(async () => {
-                btn.disabled = true;
+                const lockedBtns = el.querySelectorAll('.btn-remote-pending-resolve[data-request-id="' + CSS.escape(rid) + '"]');
+                if (Array.from(lockedBtns).some((b) => b.disabled)) return;
+                lockedBtns.forEach((b) => { b.disabled = true; });
                 try {
                     const res = await fetch(`/api/remote/requests/${encodeURIComponent(rid)}/resolve`, {
                         method: "POST",
@@ -4696,7 +4700,7 @@ function setupLanRemoteControls() {
                     }
                 } catch (e) {
                 } finally {
-                    btn.disabled = false;
+                    lockedBtns.forEach((b) => { b.disabled = false; });
                 }
             });
         });
@@ -5292,7 +5296,13 @@ function renderRemoteFirewallUI(diag) {
     }
 
     if (ruleEl) {
-        if (diag.rule_matches_port) {
+        if (diag.program_blocked === true) {
+            ruleEl.textContent = _fwTr("remote.firewall.programBlocked", "Bloqué par une règle Windows sur python.exe");
+            ruleEl.style.color = "#f59e0b";
+        } else if (diag.rule_exists && diag.rule_matches_port && diag.rule_profile_matches === false) {
+            ruleEl.textContent = _fwTr("remote.firewall.profileMismatch", "Profil réseau non couvert par la règle");
+            ruleEl.style.color = "#f59e0b";
+        } else if (diag.rule_matches_port) {
             ruleEl.textContent = _fwTr("remote.firewall.ruleAllowed", "Autorisé sur le port {port}", { port: diag.port });
             ruleEl.style.color = "#10b981";
         } else if (diag.rule_exists) {
@@ -5306,7 +5316,7 @@ function renderRemoteFirewallUI(diag) {
 
     if (allowBtn) allowBtn.style.display = "inline-flex";
     if (allowLbl) {
-        allowLbl.textContent = (diag.rule_exists && !diag.rule_matches_port)
+        allowLbl.textContent = (diag.rule_exists && (!diag.rule_matches_port || diag.rule_profile_matches === false))
             ? _fwTr("remote.firewall.updateBtn", "Mettre à jour la règle")
             : _fwTr("remote.firewall.allowBtn", "Autoriser dans le Pare-feu Windows");
     }

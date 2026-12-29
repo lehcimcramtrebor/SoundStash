@@ -865,7 +865,7 @@ async def stream_video_endpoint(id: str = Query(..., min_length=1)):
     pour le lecteur vidéo natif HTML5 intégré (évite les blocages YouTube Error 150).
     """
     video_id = id.strip()
-    if not re.match(r'^[a-zA-Z0-9_-]{11}$', video_id):
+    if not _is_valid_youtube_video_id(video_id):
         raise HTTPException(status_code=400, detail="Identifiant média invalide.")
     preview_dir = Path(PREVIEW_CACHE_DIR)
     preview_dir.mkdir(parents=True, exist_ok=True)
