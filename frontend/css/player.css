@@ -1977,6 +1977,40 @@ body.player-mode-active .nav-tabs {
     min-width: 0;
 }
 
+.player-disc-separator {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 8px 5px;
+    margin-top: 6px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted, #a1a1aa);
+    user-select: none;
+}
+
+.player-disc-separator:first-child {
+    margin-top: 0;
+    padding-top: 4px;
+}
+
+.player-disc-separator::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border-color, rgba(255, 255, 255, 0.12));
+}
+
+[data-theme="light"] .player-disc-separator {
+    color: #52525b;
+}
+
+[data-theme="light"] .player-disc-separator::after {
+    background: rgba(0, 0, 0, 0.12);
+}
+
 .player-track-item {
     display: flex;
     align-items: center;

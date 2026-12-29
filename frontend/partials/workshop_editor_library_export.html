@@ -55,6 +55,11 @@
                             <div class="temp-sas-bar-title-group">
                                 <span class="ui-icon" data-ui-icon="tempFolder" data-ui-icon-size="14"></span>
                                 <span class="temp-sas-bar-title">En attente dans le sas</span>
+                                <div id="temp-sas-source-filter" class="temp-sas-source-filter" role="group" aria-label="Filtrer le sas par source">
+                                    <button type="button" class="sas-filter-btn active" data-sas-filter="all" data-i18n="cdRip.sasFilterAll">Tous</button>
+                                    <button type="button" class="sas-filter-btn" data-sas-filter="web" data-i18n="cdRip.sasFilterWeb">Web</button>
+                                    <button type="button" class="sas-filter-btn" data-sas-filter="cd" data-i18n="cdRip.sasFilterCd">CD</button>
+                                </div>
                                 <button type="button" id="open-hors-analyse-btn" class="btn btn-secondary btn-sm temp-sas-hors-btn" style="display: none;" title="Ouvrir la zone des fichiers non-médias isolés">
                                     <span class="ui-icon" data-ui-icon="warning" data-ui-icon-size="13"></span>
                                     <span>Fichiers isolés (<span id="hors-analyse-count">0</span>)</span>
@@ -97,6 +102,10 @@
                             <button type="button" id="btn-empty-sas-go-download" class="btn btn-secondary">
                                 <span class="ui-icon" data-ui-icon="import" data-ui-icon-size="15"></span>
                                 <span>Coller une URL / Importer</span>
+                            </button>
+                            <button type="button" id="btn-empty-sas-go-cd" class="btn btn-secondary">
+                                <span class="ui-icon" data-ui-icon="cdDisc" data-ui-icon-size="15"></span>
+                                <span data-i18n="cdRip.sasEmptyGoCd">Extraire un CD Audio</span>
                             </button>
                             <button type="button" id="btn-empty-sas-go-collection" class="btn btn-secondary">
                                 <span class="ui-icon" data-ui-icon="albums" data-ui-icon-size="15"></span>
@@ -385,11 +394,24 @@
                         </button>
                     </div>
 
+                    <!-- Barre options multi-disques et numérotation pistes du Sas & Éditeur -->
+                    <div class="editor-tracks-toolbar" id="editor-tracks-toolbar">
+                        <label class="editor-multidisc-toggle-label" for="editor-multidisc-toggle">
+                            <input type="checkbox" id="editor-multidisc-toggle">
+                            <span data-i18n="editor.multiDiscLabel">Gestion multi-disques</span>
+                        </label>
+                        <button type="button" id="editor-renumber-tracks-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 5px;">
+                            <span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="13"></span>
+                            <span data-i18n="editor.renumberTracksBtn">Renuméroter 01..N</span>
+                        </button>
+                    </div>
+
                     <!-- Tableau des pistes (colonnes expertes Genre par piste & Fichier actuel masquées par défaut) -->
                     <div class="tracks-table-container">
                         <table id="editor-tracks-table" class="tracks-table hide-expert-cols">
                             <thead>
                                 <tr>
+                                    <th id="th-track-disc" class="col-multidisc-only" style="width: 66px; text-align: center;" data-i18n="editor.discColShort" title="Numéro de disque">CD</th>
                                     <th id="th-track-num" style="width: 75px;">N° Piste</th>
                                     <th id="th-track-title" style="width: 44%; min-width: 180px;">Titre</th>
                                     <th id="th-track-artist" style="width: 34%; min-width: 140px;">Artiste</th>
@@ -959,3 +981,16 @@
                     </div><!-- /.usb-export-layout -->
                 </div>
             </section>
+
+            <!-- Modale legere : Rapport qualite extraction CD -->
+            <div id="cd-rip-report-modal" class="cd-report-modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="cd-report-modal-title">
+                <div class="cd-report-modal-card card">
+                    <div class="cd-report-modal-header">
+                        <h3 id="cd-report-modal-title" data-i18n="cdRip.reportTitle">Rapport d'extraction CD</h3>
+                        <button type="button" id="cd-report-modal-close" class="btn btn-ghost btn-sm" aria-label="Fermer">
+                            <span class="ui-icon" data-ui-icon="x" data-ui-icon-size="15"></span>
+                        </button>
+                    </div>
+                    <div id="cd-report-modal-body" class="cd-report-modal-body"></div>
+                </div>
+            </div>

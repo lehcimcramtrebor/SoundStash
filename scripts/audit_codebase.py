@@ -26,16 +26,27 @@ def run_audit():
         route_sources.extend(sorted(routers_dir.glob("*.py")))
 
     # Match @app.get('/api/...'), @router.post('/api/...'), @remote_app.get('/api/...'), etc.
-    route_pattern = re.compile(r'@(?:app|router|remote_app)\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)["\']')
+    route_pattern = re.compile(r'@(app|router|remote_app)\.(get|post|put|delete|patch)\(\s*["\']([^"\']+)["\']')
+    router_prefix_pattern = re.compile(r'APIRouter\([^)]*?\bprefix\s*=\s*["\']([^"\']+)["\']', re.DOTALL)
     backend_routes = {}
     for src_path in route_sources:
         if not src_path.is_file():
             continue
         code_txt = src_path.read_text(encoding="utf-8")
+        prefix_match = router_prefix_pattern.search(code_txt)
+        router_prefix = prefix_match.group(1).strip().rstrip('/') if prefix_match else ""
+        if router_prefix and not router_prefix.startswith('/'):
+            router_prefix = '/' + router_prefix
         for match in route_pattern.finditer(code_txt):
-            method, path = match.groups()
-            norm_path = re.sub(r'\{[^}]+\}', '*', path).rstrip('/')
-            backend_routes[(method.upper(), norm_path)] = path
+            target_obj, method, path = match.groups()
+            full_path = path
+            if target_obj == "router" and router_prefix:
+                clean_sub = path if path.startswith('/') else ('/' + path)
+                if not (clean_sub == router_prefix or clean_sub.startswith(router_prefix + '/')):
+                    full_path = router_prefix + clean_sub
+            full_path = re.sub(r'/+', '/', full_path)
+            norm_path = re.sub(r'\{[^}]+\}', '*', full_path).rstrip('/')
+            backend_routes[(method.upper(), norm_path)] = full_path
 
     print(f"Backend routes registered across app.py, routers/*.py & remote_control.py: {len(backend_routes)}")
 
@@ -78,7 +89,10 @@ def run_audit():
         r_parts = route_norm.split("/")
         if len(c_parts) != len(r_parts):
             return False
-        return all(cp == rp or cp == "*" or rp == "*" for cp, rp in zip(c_parts, r_parts))
+        return all(
+            cp == rp or cp == "*" or rp == "*" or (cp.endswith("*") and cp[:-1] == rp)
+            for cp, rp in zip(c_parts, r_parts)
+        )
 
     route_issues = []
     for src_file, api_path, method in frontend_calls:

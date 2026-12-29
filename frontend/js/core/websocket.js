@@ -23,6 +23,7 @@ window.currentTaskIsSingle = false;
 
 const _tempLiveDownloadState = {
     active: false,
+    source: "download", // "download" | "cd_rip"
     title: "",
     artist: "",
     phase: "downloading", // "downloading" | "retry" | "tagging"
@@ -100,7 +101,11 @@ function renderTempLiveDownloadCardInGrid(gridEl = null) {
 
     let liveCard = tempGrid.querySelector("#temp-live-download-card");
 
-    if (!_tempLiveDownloadState.active) {
+    const sasFilter = window.tempSasSourceFilter || "all";
+    const isCdSource = _tempLiveDownloadState.source === "cd_rip";
+    const hiddenByFilter = (isCdSource && sasFilter === "web") || (!isCdSource && sasFilter === "cd");
+
+    if (!_tempLiveDownloadState.active || hiddenByFilter) {
         if (liveCard) {
             liveCard.remove();
         }
@@ -145,12 +150,20 @@ function renderTempLiveDownloadCardInGrid(gridEl = null) {
         const detailsBtn = liveCard.querySelector(".btn-temp-live-details");
         if (detailsBtn) {
             detailsBtn.addEventListener("click", () => {
-                if (typeof switchTab === "function") switchTab("tab-download");
+                const targetTab = _tempLiveDownloadState.source === "cd_rip" ? "tab-cd-rip" : "tab-download";
+                if (typeof switchWorkflowTab === "function") switchWorkflowTab(targetTab);
+                else if (typeof switchTab === "function") switchTab(targetTab);
             });
         }
         const cancelLiveBtn = liveCard.querySelector(".btn-temp-live-cancel");
         if (cancelLiveBtn) {
             cancelLiveBtn.addEventListener("click", async () => {
+                if (_tempLiveDownloadState.source === "cd_rip") {
+                    if (window.CdRipperUI && typeof window.CdRipperUI.cancelRip === "function") {
+                        await window.CdRipperUI.cancelRip().catch(() => {});
+                    }
+                    return;
+                }
                 const cancelBtn = document.getElementById("cancel-download-btn");
                 if (cancelBtn) {
                     cancelBtn.click();
@@ -179,7 +192,13 @@ function renderTempLiveDownloadCardInGrid(gridEl = null) {
     const cancelLiveBtn = liveCard.querySelector(".btn-temp-live-cancel");
 
     if (phaseLabelEl) {
-        if (_tempLiveDownloadState.phase === "retry") {
+        if (_tempLiveDownloadState.source === "cd_rip") {
+            if (_tempLiveDownloadState.phase === "tagging") {
+                phaseLabelEl.textContent = _tempLiveTk("cdRip.statusTagging", "Application des tags et de la jaquette...");
+            } else {
+                phaseLabelEl.textContent = _tempLiveTk("cdRip.liveSasBadge", "Extraction CD en cours");
+            }
+        } else if (_tempLiveDownloadState.phase === "retry") {
             phaseLabelEl.textContent = _tempLiveTk("tempLive.badgeRetry", "Rattrapage automatique");
         } else if (_tempLiveDownloadState.phase === "tagging") {
             phaseLabelEl.textContent = _tempLiveTk("tempLive.badgeTagging", "Uniformisation des tags");
@@ -530,6 +549,51 @@ function handleWsEvent(data) {
         return;
     }
 
+    if (data.type === "cd_rip_progress" || data.type === "cd_rip_status") {
+        const isProgress = data.type === "cd_rip_progress";
+        if (window.CdRipperUI) {
+            if (isProgress && typeof window.CdRipperUI.handleWsProgress === "function") {
+                window.CdRipperUI.handleWsProgress(data);
+            } else if (!isProgress && typeof window.CdRipperUI.handleWsStatus === "function") {
+                window.CdRipperUI.handleWsStatus(data);
+            }
+        }
+
+        const st = String(data.state || "");
+        const isActiveRip = st === "starting" || st === "ripping" || st === "tagging" || st === "promoting";
+        const globalBadge = document.getElementById("global-status-badge");
+        if (globalBadge) {
+            if (isActiveRip) {
+                const pct = Math.round(Number(data.overall_percent || 0));
+                globalBadge.textContent = `Rip CD ${pct}%`;
+                globalBadge.classList.add("working");
+            } else if (!window.currentDownloadingItem) {
+                globalBadge.textContent = "Connecté";
+                globalBadge.classList.remove("working");
+            }
+        }
+
+        if (typeof updateTempLiveDownloadCard === "function") {
+            if (isActiveRip) {
+                const ripTitle = [data.artist, data.album].filter(Boolean).join(" — ") || "CD Audio";
+                updateTempLiveDownloadCard({
+                    active: true,
+                    source: "cd_rip",
+                    title: ripTitle,
+                    phase: st === "tagging" ? "tagging" : "downloading",
+                    itemCurrent: Number(data.current_track || 0) || null,
+                    itemTotal: Number(data.total_tracks || 0) || null,
+                    percent: Number(data.overall_percent || 0),
+                    subtitle: data.current_track_title || "Extraction CD en cours...",
+                    queuedCount: 0
+                });
+            } else if (!window.currentDownloadingItem) {
+                updateTempLiveDownloadCard({ active: false, source: "download" });
+            }
+        }
+        return;
+    }
+
     if (data.type === "temp_updated") {
         if (_wsTempUpdatedTimer) {
             clearTimeout(_wsTempUpdatedTimer);
@@ -602,6 +666,7 @@ function handleWsEvent(data) {
         if (data.is_downloading && data.current) {
             updateTempLiveDownloadCard({
                 active: true,
+                source: "download",
                 title: _formatLiveDownloadTitle(data.current),
                 artist: data.current.custom_artist || "",
                 queuedCount: (data.queue || []).length

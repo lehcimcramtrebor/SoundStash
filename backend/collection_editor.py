@@ -163,23 +163,105 @@ def _move_to_recycle_bin(target_path: Path) -> bool:
         return False
 
 
-def _remove_fs_target(target_path: Path, permanent: bool = False) -> bool:
+_DELETE_RETRY_WINERRORS = (5, 32, 145)
+_DELETE_RETRY_DELAYS = (0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.40, 0.40)
+
+
+def _is_retryable_delete_error(exc: BaseException) -> bool:
+    if isinstance(exc, PermissionError):
+        return True
+    if isinstance(exc, OSError):
+        return getattr(exc, "winerror", None) in _DELETE_RETRY_WINERRORS
+    return False
+
+
+def _clear_readonly_and_retry(func, path_str: str, _exc_info) -> None:
+    try:
+        os.chmod(path_str, stat.S_IWRITE | stat.S_IREAD)
+    except Exception:
+        pass
+    func(path_str)
+
+
+def _robust_rmtree(target_path: Path) -> bool:
+    """Supprime un dossier (incluant sous-dossiers CD 1/CD 2) avec retries et retrait read-only."""
     if not target_path.exists():
         return True
-    if permanent:
-        if target_path.is_dir():
-            return safe_rmtree(target_path)
+    last_exc: Optional[BaseException] = None
+    for attempt in range(len(_DELETE_RETRY_DELAYS) + 1):
+        try:
+            shutil.rmtree(str(target_path), onerror=_clear_readonly_and_retry)
+            if not target_path.exists():
+                return True
+        except Exception as exc:
+            last_exc = exc
+            if not _is_retryable_delete_error(exc) or attempt >= len(_DELETE_RETRY_DELAYS):
+                break
+            delay = _DELETE_RETRY_DELAYS[attempt]
+            logger.debug(
+                f"Retry suppression dossier {attempt + 1}/{len(_DELETE_RETRY_DELAYS)} "
+                f"pour '{target_path}' après erreur verrou ({exc})"
+            )
+            time.sleep(delay)
+    if target_path.exists():
+        logger.error(
+            f"Échec suppression définitive du dossier '{target_path}' après "
+            f"{len(_DELETE_RETRY_DELAYS) + 1} tentatives : {last_exc}"
+        )
+        return False
+    return True
+
+
+def _robust_unlink(target_path: Path) -> bool:
+    """Supprime un fichier avec retries à backoff court et retrait de l'attribut lecture seule."""
+    if not target_path.exists():
+        return True
+    last_exc: Optional[BaseException] = None
+    for attempt in range(len(_DELETE_RETRY_DELAYS) + 1):
         try:
             os.chmod(str(target_path), stat.S_IWRITE | stat.S_IREAD)
         except Exception:
             pass
         try:
             target_path.unlink(missing_ok=True)
-        except Exception as e:
-            logger.error(f"Erreur suppression définitive '{target_path}': {e}")
-            return False
-        return not target_path.exists()
-    return _move_to_recycle_bin(target_path)
+            if not target_path.exists():
+                return True
+        except Exception as exc:
+            last_exc = exc
+            if not _is_retryable_delete_error(exc) or attempt >= len(_DELETE_RETRY_DELAYS):
+                break
+            delay = _DELETE_RETRY_DELAYS[attempt]
+            logger.debug(
+                f"Retry suppression fichier {attempt + 1}/{len(_DELETE_RETRY_DELAYS)} "
+                f"pour '{target_path}' après erreur verrou ({exc})"
+            )
+            time.sleep(delay)
+    if target_path.exists():
+        logger.error(
+            f"Échec suppression définitive du fichier '{target_path}' après "
+            f"{len(_DELETE_RETRY_DELAYS) + 1} tentatives : {last_exc}"
+        )
+        return False
+    return True
+
+
+def _remove_fs_target(target_path: Path, permanent: bool = False) -> bool:
+    if not target_path.exists():
+        return True
+    if permanent:
+        if target_path.is_dir():
+            return _robust_rmtree(target_path)
+        return _robust_unlink(target_path)
+    for attempt, delay in enumerate((0.0, 0.15, 0.25, 0.35), start=1):
+        if delay > 0:
+            time.sleep(delay)
+        if _move_to_recycle_bin(target_path):
+            return True
+        if not target_path.exists():
+            return True
+        logger.debug(f"Retry corbeille {attempt}/4 pour '{target_path}'")
+    logger.error(f"Échec mise à la corbeille de '{target_path}' après 4 tentatives.")
+    return False
 
 
 def _list_album_media_files(album_dir: Path) -> List[Path]:
@@ -215,7 +297,7 @@ def _cleanup_empty_disc_subdirs(album_dir: Path):
         if entry.is_dir() and DISC_SUBFOLDER_RE.match(entry.name):
             media_left = [f for f in entry.rglob("*") if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
             if not media_left:
-                safe_rmtree(entry)
+                _robust_rmtree(entry)
 
 
 def _detect_album_separator(audio_files: List[Path]) -> str:
@@ -886,7 +968,8 @@ def _two_phase_rename_tracks(
         used_dest.add(key)
         final_plan.append((src, candidate))
 
-    # Phase 1 : déplacer vers des noms temporaires uniques uniquement si src != dst
+    # Phase 1 : déplacer vers des noms temporaires uniques (audio + éventuel .lrc associé)
+    staged_lrc: List[Tuple[Path, Path, Path]] = []
     for i, (src, dst) in enumerate(final_plan):
         src_res = src.resolve()
         dst_res = dst.resolve()
@@ -895,12 +978,23 @@ def _two_phase_rename_tracks(
             continue
         dst.parent.mkdir(parents=True, exist_ok=True)
         tmp_path = dst.parent / f"__ss_reorg_{pid}_{i}_{time.time_ns()}{src.suffix.lower()}"
+        src_lrc = src_res.with_suffix(".lrc")
         try:
             shutil.move(str(src_res), str(tmp_path))
             staged.append((src_res, tmp_path, dst))
+            if src_lrc.is_file():
+                tmp_lrc = tmp_path.with_suffix(".lrc")
+                shutil.move(str(src_lrc), str(tmp_lrc))
+                staged_lrc.append((src_lrc, tmp_lrc, dst.with_suffix(".lrc")))
         except Exception as e:
             logger.error(f"Erreur phase 1 renommage '{src.name}' -> '{tmp_path.name}': {e}")
             # Rollback des éléments déjà déplacés
+            for prev_orig_lrc, prev_tmp_lrc, _ in staged_lrc:
+                try:
+                    if prev_tmp_lrc.exists():
+                        shutil.move(str(prev_tmp_lrc), str(prev_orig_lrc))
+                except Exception:
+                    pass
             for prev_orig, prev_tmp, _ in staged:
                 try:
                     if prev_tmp.exists():
@@ -910,6 +1004,7 @@ def _two_phase_rename_tracks(
             raise
 
     # Phase 2 : déplacer des noms temporaires vers les noms finaux
+    lrc_by_tmp = {str(tmp_p): (orig_lrc, tmp_lrc) for orig_lrc, tmp_lrc, _ in staged_lrc}
     for orig, tmp_path, dst in staged:
         try:
             if dst.exists() and dst.resolve() != tmp_path.resolve():
@@ -921,6 +1016,14 @@ def _two_phase_rename_tracks(
                 dst = dst.parent / f"{stem} ({idx}){ext}"
             shutil.move(str(tmp_path), str(dst))
             file_mappings[str(orig)] = str(dst.resolve())
+            lrc_pair = lrc_by_tmp.get(str(tmp_path.with_suffix(".lrc")))
+            if lrc_pair:
+                _, tmp_lrc = lrc_pair
+                if tmp_lrc.exists():
+                    try:
+                        shutil.move(str(tmp_lrc), str(dst.with_suffix(".lrc")))
+                    except Exception as lrc_err:
+                        logger.warning(f"Déplacement .lrc associé ignoré ({tmp_lrc.name}): {lrc_err}")
         except Exception as e:
             logger.error(f"Erreur phase 2 renommage '{tmp_path.name}' -> '{dst.name}': {e}")
             try:
@@ -942,6 +1045,7 @@ def update_and_reorganize_album(
     album_type: Optional[str] = None,
     tracks: Optional[List[dict]] = None,
     allow_merge: bool = False,
+    multi_disc: Optional[bool] = None,
 ) -> dict:
     """Met à jour et réorganise atomiquement un album (métadonnées, artiste, dossier, ordre et noms de pistes)."""
     src_dir = _validate_target_path(album_dir, include_video=False)
@@ -1040,9 +1144,52 @@ def update_and_reorganize_album(
                 seen_paths.add(ak)
                 ordered_entries.append((af.resolve(), {}))
 
+        from backend.library_indexer import _infer_disc_from_dir_name
+
         total_tracks = len(ordered_entries)
-        has_disc_subdirs = any(p.parent.resolve() != src_dir.resolve() for p, _ in ordered_entries)
-        should_flatten = has_disc_subdirs and bool(tracks)
+        has_disc_subdirs = any(
+            p.parent.resolve() != src_dir.resolve() and DISC_SUBFOLDER_RE.match(p.parent.name)
+            for p, _ in ordered_entries
+        )
+
+        # Déterminer le numéro de disque de chaque piste et le mode multi-disques effectif
+        entry_disc_nums: List[int] = []
+        for af, item in ordered_entries:
+            tmeta = meta_map.get(str(af).lower(), {})
+            raw_dn = item.get("disc_number") if item else None
+            parsed_dn: Optional[int] = None
+            if raw_dn is not None and str(raw_dn).strip():
+                try:
+                    parsed_dn = max(1, int(str(raw_dn).split("/")[0].strip()))
+                except Exception:
+                    parsed_dn = None
+            if parsed_dn is None:
+                tm_dn = tmeta.get("disc_number")
+                if tm_dn is not None:
+                    try:
+                        parsed_dn = max(1, int(str(tm_dn).split("/")[0].strip()))
+                    except Exception:
+                        parsed_dn = None
+            if parsed_dn is None and af.parent.resolve() != src_dir.resolve():
+                parsed_dn = _infer_disc_from_dir_name(af.parent.name)
+            entry_disc_nums.append(parsed_dn or 1)
+
+        if multi_disc is not None:
+            effective_multi_disc = bool(multi_disc)
+        else:
+            effective_multi_disc = bool(
+                has_disc_subdirs
+                or len(set(entry_disc_nums)) > 1
+                or any(d > 1 for d in entry_disc_nums)
+            )
+
+        disc_counts: Dict[int, int] = {}
+        if effective_multi_disc:
+            for d_n in entry_disc_nums:
+                disc_counts[d_n] = disc_counts.get(d_n, 0) + 1
+            disc_total = max(max(disc_counts.keys(), default=1), len(disc_counts), 1)
+        else:
+            disc_total = 1
 
         # Phase A : Écriture groupée des tags Kid3 sur tous les fichiers
         commands: List[str] = []
@@ -1054,8 +1201,9 @@ def update_and_reorganize_album(
         esc_alb_art = _kid3_escape(final_artist)
         esc_year = _kid3_escape(final_year) if final_year else ""
         esc_genre = _kid3_escape(final_genre) if final_genre else ""
+        disc_seq_counter: Dict[int, int] = {}
 
-        for idx, (af, item) in enumerate(ordered_entries, start=1):
+        for idx, ((af, item), d_num) in enumerate(zip(ordered_entries, entry_disc_nums), start=1):
             tmeta = meta_map.get(str(af).lower(), {})
             raw_t_title = (item.get("title") if item else None)
             if raw_t_title is None or not str(raw_t_title).strip():
@@ -1073,12 +1221,21 @@ def update_and_reorganize_album(
             else:
                 t_artist = clean_artist_name(str(raw_t_artist).strip())
 
-            t_num = idx
-            if item and item.get("track_number") is not None and not tracks:
+            eff_d = d_num if effective_multi_disc else 1
+            disc_seq_counter[eff_d] = disc_seq_counter.get(eff_d, 0) + 1
+            default_t_num = disc_seq_counter[eff_d] if effective_multi_disc else idx
+
+            t_num = default_t_num
+            if item and item.get("track_number") is not None and str(item.get("track_number")).strip():
                 try:
-                    t_num = max(1, int(str(item["track_number"]).split("/")[0]))
+                    parsed_tn = int(str(item["track_number"]).split("/")[0].strip())
+                    if parsed_tn > 0:
+                        t_num = parsed_tn
                 except Exception:
-                    t_num = idx
+                    t_num = default_t_num
+
+            total_for_this_disc = disc_counts.get(eff_d, total_tracks) if effective_multi_disc else total_tracks
+            disc_tag_val = f"{eff_d}/{disc_total}" if effective_multi_disc else "1/1"
 
             af_dir = af.parent.resolve()
             if af_dir != last_dir:
@@ -1090,9 +1247,8 @@ def update_and_reorganize_album(
             commands.append(f'set artist "{_kid3_escape(t_artist)}"')
             commands.append(f'set \'album artist\' "{esc_alb_art}"')
             commands.append(f'set album "{esc_album}"')
-            commands.append(f'set track "{t_num}/{total_tracks}"')
-            if should_flatten:
-                commands.append('set discnumber "1/1"')
+            commands.append(f'set \'track number\' "{t_num:02d}/{total_for_this_disc:02d}"')
+            commands.append(f'set \'disc number\' "{disc_tag_val}"')
             if final_year:
                 commands.append(f'set year "{esc_year}"')
                 commands.append(f'set date "{esc_year}"')
@@ -1100,7 +1256,7 @@ def update_and_reorganize_album(
                 commands.append(f'set genre "{esc_genre}"')
             commands.append("save")
 
-            target_parent = src_dir if should_flatten else af.parent.resolve()
+            target_parent = (src_dir / f"CD {eff_d}") if effective_multi_disc else src_dir
             ext = af.suffix.lower()
             safe_t_title = _safe_folder_label(clean_track_title(t_title) if not t_title else t_title)
             new_filename = f"{t_num:02d}{sep}{safe_t_title}{ext}"
@@ -1111,16 +1267,18 @@ def update_and_reorganize_album(
                 "album_title": final_album,
                 "album": final_album,
                 "genre": final_genre or tmeta.get("genre", ""),
+                "disc_number": eff_d,
+                "disc_total": disc_total,
             }
 
         _run_kid3_batch(commands, src_dir)
 
-        # Phase B : Renommage en deux phases sans collision
+        # Phase B : Renommage en deux phases sans collision (création CD <N>/ ou remontée racine + .lrc)
         rename_plan = [(af, dst) for af, _, _, _, dst in prepared_tracks]
         inner_file_map = _two_phase_rename_tracks(rename_plan)
 
-        if should_flatten:
-            _cleanup_empty_disc_subdirs(src_dir)
+        # Nettoyer tout sous-dossier CD <N>/ devenu vide (multi -> mono ou réaffectation)
+        _cleanup_empty_disc_subdirs(src_dir)
 
         # Phase C : Marqueurs de métadonnées (.playlist_meta.json, .album_type, .album_meta.json)
         meta_file = src_dir / ".playlist_meta.json"

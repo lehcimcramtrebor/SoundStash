@@ -93,6 +93,7 @@ KID3_FIELD_MAP = {
     'album': 'album',
     'artiste de l\'album': 'album_artist', 'artiste de l’album': 'album_artist', 'album artist': 'album_artist',
     'numéro de piste': 'track_number', 'numero de piste': 'track_number', 'track number': 'track_number', 'track': 'track_number',
+    'numéro de disque': 'disc_number', 'numero de disque': 'disc_number', 'disc number': 'disc_number', 'discnumber': 'disc_number', 'disc': 'disc_number', 'disque': 'disc_number', 'tpos': 'disc_number',
     'genre': 'genre',
     'date': 'year', 'année': 'year', 'annee': 'year', 'year': 'year',
     'commentaire': 'comment', 'comment': 'comment'
@@ -131,6 +132,13 @@ def _finalize_track_metadata(file_path: Path, raw_fields: dict) -> dict:
     if year:
         year = extract_4digit_year(year)
 
+    from backend.library_indexer import _infer_disc_from_dir_name, _parse_disc_pair
+    d_num, d_tot = _parse_disc_pair(raw_fields.get("disc_number"))
+    if d_num is None:
+        d_num = _infer_disc_from_dir_name(file_path.parent.name)
+    disc_number = max(1, int(d_num)) if d_num is not None else 1
+    disc_total = max(disc_number, int(d_tot)) if d_tot is not None else 1
+
     is_vid = file_path.suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov"}
 
     dur_str, bitrate_val, fmt_val = get_audio_info_fast(file_path)
@@ -147,6 +155,8 @@ def _finalize_track_metadata(file_path: Path, raw_fields: dict) -> dict:
         "album_artist": album_artist,
         "year": year or "",
         "track_number": str(track_number) if track_number else "",
+        "disc_number": disc_number,
+        "disc_total": disc_total,
         "genre": raw_fields.get("genre", ""),
         "comment": raw_fields.get("comment", ""),
         "duration": dur_str,

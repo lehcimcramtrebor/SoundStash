@@ -248,6 +248,33 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
     has_cover = any((alb_dir / cn).is_file() for cn in ("cover.jpg", "cover.png", "cover.webp", "folder.jpg", "folder.png"))
     is_ready, missing_tags = _is_tag_valid(artist, title) if is_external else (True, [])
 
+    is_cd_rip = False
+    cd_rip_report = None
+    report_candidates = [alb_dir / ".cd_rip_report.json", alb_dir / "CD 1" / ".cd_rip_report.json"]
+    for rep_path in report_candidates:
+        if rep_path.is_file():
+            try:
+                with open(rep_path, "r", encoding="utf-8") as rf:
+                    rep_raw = json.load(rf)
+                if isinstance(rep_raw, dict):
+                    is_cd_rip = True
+                    rep_tracks = rep_raw.get("tracks")
+                    cd_rip_report = {
+                        "status": str(rep_raw.get("status") or "perfect"),
+                        "sectors_clean": int(rep_raw.get("sectors_clean") or 0),
+                        "sectors_corrected": int(rep_raw.get("sectors_corrected") or 0),
+                        "sectors_unreadable": int(rep_raw.get("sectors_unreadable") or 0),
+                        "audio_format": str(rep_raw.get("audio_format") or ""),
+                        "rip_mode": str(rep_raw.get("rip_mode") or ""),
+                        "tracks_count": len(rep_tracks) if isinstance(rep_tracks, list) else int(rep_raw.get("tracks_count") or 0),
+                    }
+                    break
+            except Exception:
+                pass
+
+    audio_only_files = [f for f in media_files if f.suffix.lower() not in {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"}]
+    is_flac = bool(audio_only_files) and all(f.suffix.lower() == ".flac" for f in audio_only_files)
+
     return {
         "name": display_name,
         "title": title or display_name,
@@ -266,6 +293,9 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
         "is_external": is_external,
         "is_ready_for_library": is_ready,
         "missing_tags": missing_tags,
+        "is_cd_rip": is_cd_rip,
+        "cd_rip_report": cd_rip_report,
+        "is_flac": is_flac,
         "mtime": mtime
     }
 

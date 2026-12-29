@@ -40,6 +40,7 @@ class RetagRequest(BaseModel):
     custom_tracks: Optional[List[dict]] = None
     is_playlist: Optional[bool] = None
     custom_album_type: Optional[str] = None
+    multi_disc: Optional[bool] = None
 
 class SetAlbumTypeRequest(BaseModel):
     album_dir: str
@@ -71,6 +72,7 @@ class CollectionUpdateAlbumRequest(BaseModel):
     album_type: Optional[str] = None
     tracks: Optional[List[dict]] = None
     allow_merge: bool = False
+    multi_disc: Optional[bool] = None
 
 class CollectionReorderTracksRequest(BaseModel):
     album_dir: str
@@ -488,3 +490,33 @@ class DoctorActionRequest(BaseModel):
 class BackupExportRequest(BaseModel):
     include_loudness_cache: bool = False
     output_path: Optional[str] = None
+
+
+class CdEjectRequest(BaseModel):
+    drive_letter: str
+
+
+class CdTrackMetaInput(BaseModel):
+    number: int
+    title: str
+    artist: Optional[str] = None
+
+
+class CdRipStartRequest(BaseModel):
+    drive_letter: str
+    audio_format: str = "aac_256"
+    rip_mode: Literal["standard", "paranoid"] = "standard"
+    album: Optional[str] = None
+    artist: Optional[str] = None
+    year: Optional[str] = None
+    genre: Optional[str] = None
+    disc_number: int = 1
+    total_discs: int = 1
+    release_mbid: Optional[str] = None
+    release_group_mbid: Optional[str] = None
+    cover_url: Optional[str] = None
+    tracks: Optional[List[CdTrackMetaInput]] = None
+    selected_tracks: Optional[List[int]] = None
+    eject_when_done: bool = False
+    read_speed: Optional[int] = None
+

@@ -2313,6 +2313,8 @@ const AudioPlayer = {
                         title: t.title,
                         artist: t.artist || foundAlb.artist,
                         track_number: t.track_number,
+                        disc_number: t.disc_number || 1,
+                        disc_total: t.disc_total || 1,
                         duration: t.duration,
                         bitrate: t.bitrate || t.bitrate_kbps,
                         format: t.format,
@@ -2355,9 +2357,13 @@ const AudioPlayer = {
             };
 
             const rawTracks = (albumInfo.tracks || []).slice().sort((a, b) => {
+                const da = parseInt(a.disc_number, 10) || 1;
+                const db = parseInt(b.disc_number, 10) || 1;
+                if (da !== db) return da - db;
                 const na = parseInt(a.track_number, 10) || 0;
                 const nb = parseInt(b.track_number, 10) || 0;
-                return na - nb;
+                if (na !== nb) return na - nb;
+                return String(a.filename || a.title || "").localeCompare(String(b.filename || b.title || ""));
             });
 
             this.playlist = rawTracks.map(t => {

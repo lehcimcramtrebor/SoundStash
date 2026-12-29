@@ -6,7 +6,8 @@
  */
 
 const STARTUP_GUIDE_STORAGE_KEY = "soundstash_show_startup_guide";
-const STARTUP_GUIDE_TOTAL_CARDS = 6;
+const STARTUP_GUIDE_LAST_SEEN_VERSION_KEY = "soundstash_startup_guide_last_seen_version";
+const STARTUP_GUIDE_TOTAL_CARDS = 7;
 
 // =========================================================
 // Verrouillage strict du scroll arrière-plan (Manuel & Découverte)
@@ -260,6 +261,32 @@ function setupUserGuideModal() {
 let _currentStartupSlideIndex = 0;
 let _startupBootEvaluated = false;
 
+function getCurrentAppVersionForGuide(cfg = null) {
+    const sourceCfg = cfg || window.currentConfig || null;
+    const raw = (sourceCfg && sourceCfg.app_version)
+        || (window.currentConfig && window.currentConfig.app_version)
+        || (window.AppUpdater && window.AppUpdater.currentVersion)
+        || "";
+    return String(raw || "").trim();
+}
+
+function getLastSeenStartupGuideVersion() {
+    try {
+        return String(localStorage.getItem(STARTUP_GUIDE_LAST_SEEN_VERSION_KEY) || "").trim();
+    } catch (e) {
+        return "";
+    }
+}
+
+function markStartupGuideVersionSeen(cfg = null) {
+    const ver = getCurrentAppVersionForGuide(cfg);
+    if (!ver) return "";
+    try {
+        localStorage.setItem(STARTUP_GUIDE_LAST_SEEN_VERSION_KEY, ver);
+    } catch (e) {}
+    return ver;
+}
+
 function getEffectiveShowStartupGuide(cfg = null) {
     const sourceCfg = cfg || window.currentConfig || null;
     if (sourceCfg && typeof sourceCfg.show_startup_guide === "boolean") {
@@ -278,6 +305,9 @@ async function persistShowStartupGuide(showOnStartup) {
     try {
         localStorage.setItem(STARTUP_GUIDE_STORAGE_KEY, boolVal ? "true" : "false");
     } catch (e) {}
+    if (!boolVal) {
+        markStartupGuideVersionSeen();
+    }
     if (window.currentConfig && typeof window.currentConfig === "object") {
         window.currentConfig.show_startup_guide = boolVal;
     }
@@ -354,7 +384,7 @@ function goToStartupGuideSlide(index) {
     return clamped;
 }
 
-function openStartupGuideModal(startSlide = 0) {
+function openStartupGuideModal(startSlide = 0, cfg = null) {
     const backdrop = document.getElementById("startup-guide-backdrop");
     if (!backdrop) return false;
 
@@ -365,9 +395,11 @@ function openStartupGuideModal(startSlide = 0) {
         window.I18n.applyLanguageToDOM();
     }
 
+    markStartupGuideVersionSeen(cfg);
+
     const checkbox = document.getElementById("startup-guide-open-checkbox");
     if (checkbox) {
-        checkbox.checked = getEffectiveShowStartupGuide();
+        checkbox.checked = getEffectiveShowStartupGuide(cfg);
     }
 
     goToStartupGuideSlide(startSlide);
@@ -381,6 +413,7 @@ function openStartupGuideModal(startSlide = 0) {
 function closeStartupGuideModal() {
     const backdrop = document.getElementById("startup-guide-backdrop");
     const checkbox = document.getElementById("startup-guide-open-checkbox");
+    markStartupGuideVersionSeen();
     if (checkbox && checkbox.checked !== getEffectiveShowStartupGuide()) {
         persistShowStartupGuide(checkbox.checked);
     }
@@ -437,10 +470,18 @@ function maybeAutoOpenStartupGuide(cfg = null) {
     }
 
     if (!getEffectiveShowStartupGuide(effectiveCfg)) {
+        const currentVer = getCurrentAppVersionForGuide(effectiveCfg);
+        const lastSeenVer = getLastSeenStartupGuideVersion();
+        if (currentVer && lastSeenVer !== currentVer) {
+            markStartupGuideVersionSeen(effectiveCfg);
+            openStartupGuideModal(0, effectiveCfg);
+            return { opened: true, reason: "version_updated", version: currentVer };
+        }
         return { opened: false, reason: "disabled_by_user" };
     }
 
-    openStartupGuideModal(0);
+    markStartupGuideVersionSeen(effectiveCfg);
+    openStartupGuideModal(0, effectiveCfg);
     return { opened: true, reason: "auto_startup" };
 }
 

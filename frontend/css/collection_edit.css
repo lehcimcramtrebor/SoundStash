@@ -471,6 +471,55 @@ body.collection-edit-mode-active .search-track-item .search-track-actions {
     padding-right: 4px;
 }
 
+.col-edit-tracks-toolbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.col-edit-multidisc-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-main, #f4f4f8);
+    cursor: pointer;
+    user-select: none;
+}
+
+.col-edit-tracks-header {
+    display: grid;
+    grid-template-columns: 22px 42px 1fr 0.75fr 78px;
+    gap: 6px;
+    align-items: center;
+    padding: 0 14px 4px 8px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--text-muted, #a1a1aa);
+    user-select: none;
+}
+
+.col-edit-tracks-header.has-multidisc {
+    grid-template-columns: 22px 46px 42px 1fr 0.75fr 78px;
+}
+
+.col-edit-tracks-header:not(.has-multidisc) .col-edit-hdr-disc {
+    display: none;
+}
+
+.col-edit-tracks-header .col-edit-hdr-disc,
+.col-edit-tracks-header .col-edit-hdr-num {
+    text-align: center;
+}
+
+[data-theme="light"] .col-edit-tracks-header {
+    color: #52525b;
+}
+
 .col-edit-track-row {
     display: grid;
     grid-template-columns: 22px 42px 1fr 0.75fr auto;
@@ -480,6 +529,16 @@ body.collection-edit-mode-active .search-track-item .search-track-actions {
     border-radius: 8px;
     background: var(--bg-surface-elevated, rgba(255, 255, 255, 0.04));
     border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+}
+
+.col-edit-track-row.has-multidisc {
+    grid-template-columns: 22px 46px 42px 1fr 0.75fr auto;
+}
+
+.col-edit-track-row input.col-edit-trk-disc {
+    text-align: center;
+    font-family: var(--font-mono, monospace);
+    padding: 5px 4px;
 }
 
 .col-edit-track-row.is-dragging {
@@ -562,6 +621,15 @@ body.collection-edit-mode-active .search-track-item .search-track-actions {
 @media (max-width: 680px) {
     .col-edit-form-grid {
         grid-template-columns: 1fr;
+    }
+    .col-edit-tracks-header {
+        grid-template-columns: 18px 36px 1fr 78px;
+    }
+    .col-edit-tracks-header.has-multidisc {
+        grid-template-columns: 18px 42px 36px 1fr 78px;
+    }
+    .col-edit-tracks-header > span:nth-child(5) {
+        display: none;
     }
     .col-edit-track-row {
         grid-template-columns: 18px 36px 1fr auto;

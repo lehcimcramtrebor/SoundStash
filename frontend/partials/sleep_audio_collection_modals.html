@@ -127,7 +127,21 @@
                 <div id="col-edit-tracks-section" class="col-edit-tracks-section" style="display: none;">
                     <div class="col-edit-tracks-toolbar">
                         <span style="font-size: 0.82rem; font-weight: 600; color: var(--text-main);">Pistes de l'album (glisser-déposer ou flèches)</span>
-                        <button type="button" class="btn btn-sm btn-secondary" id="col-edit-renumber-btn" style="display: inline-flex; align-items: center; gap: 5px;"><span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="14"></span><span>Renuméroter 01..N</span></button>
+                        <div class="col-edit-tracks-toolbar-actions">
+                            <label class="col-edit-multidisc-label" for="col-edit-multidisc-toggle">
+                                <input type="checkbox" id="col-edit-multidisc-toggle">
+                                <span data-i18n="editor.multiDiscLabel">Gestion multi-disques</span>
+                            </label>
+                            <button type="button" class="btn btn-sm btn-secondary" id="col-edit-renumber-btn" style="display: inline-flex; align-items: center; gap: 5px;"><span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="14"></span><span data-i18n="editor.renumberTracksBtn">Renuméroter 01..N</span></button>
+                        </div>
+                    </div>
+                    <div class="col-edit-tracks-header" id="col-edit-tracks-header" aria-hidden="true">
+                        <span></span>
+                        <span class="col-edit-hdr-disc" data-i18n="editor.discColShort" title="Numéro de disque">CD</span>
+                        <span class="col-edit-hdr-num">#</span>
+                        <span data-i18n="cdRip.trackColTitle">Titre</span>
+                        <span data-i18n="cdRip.trackColArtist">Artiste</span>
+                        <span class="col-edit-hdr-actions"></span>
                     </div>
                     <div id="col-edit-tracks-list" class="col-edit-tracks-list"></div>
                 </div>

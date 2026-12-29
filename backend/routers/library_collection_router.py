@@ -104,19 +104,72 @@ async def get_library_artists():
 @router.get("/api/library/tag-suggestions")
 async def get_library_tag_suggestions_endpoint():
     """
-    Retourne les référentiels de tags de la collection musicale maître
-    pour l'autocomplétion dans l'Éditeur de tags (artistes, albums, genres, années, liaisons).
+    Retourne les référentiels de tags de la collection musicale maître fusionnés
+    avec les albums présents dans le Sas temporaire pour l'autocomplétion.
     """
-    if hasattr(library_indexer, "get_tag_suggestions"):
-        return library_indexer.get_tag_suggestions()
+    base = (
+        library_indexer.get_tag_suggestions()
+        if hasattr(library_indexer, "get_tag_suggestions")
+        else {
+            "artists": [],
+            "albums": [],
+            "genres": [],
+            "years": [],
+            "artist_albums_map": {},
+            "album_details": {},
+            "total_collection_albums": 0,
+        }
+    )
+
+    artists_seen = {a.strip().lower(): a for a in (base.get("artists") or []) if isinstance(a, str) and a.strip()}
+    albums_seen = {a.strip().lower(): a for a in (base.get("albums") or []) if isinstance(a, str) and a.strip()}
+    genres_seen = {g.strip().lower(): g for g in (base.get("genres") or []) if isinstance(g, str) and g.strip()}
+
+    temp_dirs = []
+    if config.temp_download_dir and os.path.isdir(config.temp_download_dir):
+        temp_dirs.append(Path(config.temp_download_dir))
+    if Path(TEMP_DOWNLOAD_DIR).exists() and Path(TEMP_DOWNLOAD_DIR).resolve() not in [d.resolve() for d in temp_dirs]:
+        temp_dirs.append(Path(TEMP_DOWNLOAD_DIR))
+
+    for t_dir in temp_dirs:
+        try:
+            for item in t_dir.iterdir():
+                if not item.is_dir() or item.name.startswith(".") or item.name.lower() in RESERVED_TEMP_SCAN_EXCLUDES:
+                    continue
+                audio_files = _collect_album_media_files(item, AUDIO_EXTENSIONS)
+                if not audio_files:
+                    continue
+                tags_meta = extract_album_tags_priority(item, audio_files)
+                art = (tags_meta.get("artist") or "").strip()
+                alb = (tags_meta.get("album") or "").strip()
+                gnr = (tags_meta.get("genre") or "").strip()
+                if art and art.lower() not in {"inconnu", "unknown", "artiste inconnu"} and art.lower() not in artists_seen:
+                    artists_seen[art.lower()] = art
+                if alb and alb.lower() not in {"inconnu", "unknown", "sans titre"} and alb.lower() not in albums_seen:
+                    albums_seen[alb.lower()] = alb
+                if gnr and gnr.lower() not in genres_seen:
+                    genres_seen[gnr.lower()] = gnr
+                meta_path = item / ".album_meta.json"
+                if meta_path.is_file():
+                    try:
+                        with open(meta_path, "r", encoding="utf-8") as mf:
+                            md = json.load(mf)
+                        if isinstance(md, dict) and isinstance(md.get("tracks"), list):
+                            for tr in md["tracks"]:
+                                if isinstance(tr, dict):
+                                    ta = str(tr.get("artist") or "").strip()
+                                    if ta and ta.lower() not in {"inconnu", "unknown", "artiste inconnu"} and ta.lower() not in artists_seen:
+                                        artists_seen[ta.lower()] = ta
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
     return {
-        "artists": [],
-        "albums": [],
-        "genres": [],
-        "years": [],
-        "artist_albums_map": {},
-        "album_details": {},
-        "total_collection_albums": 0
+        **base,
+        "artists": sorted(artists_seen.values(), key=lambda s: s.lower()),
+        "albums": sorted(albums_seen.values(), key=lambda s: s.lower()),
+        "genres": sorted(genres_seen.values(), key=lambda s: s.lower()),
     }
 
 
@@ -197,6 +250,7 @@ async def get_library_albums(source: str = Query("library")):
                             "cover_url": _build_cover_url(p_str),
                             "year": inf_year,
                             "genre": inf_genre,
+                            "is_flac": bool(audio_files) and all(f.suffix.lower() == ".flac" for f in audio_files),
                             "source": "temp"
                         })
 
@@ -237,6 +291,9 @@ async def get_library_albums(source: str = Query("library")):
             seen_paths.add(alb_p_str)
             alb_title = getattr(alb, "album", "") or getattr(alb, "title", "")
             alb_tracks = getattr(alb, "track_count", 0)
+            alb_is_flac = bool(getattr(alb, "is_flac", False))
+            if not alb_is_flac and getattr(alb, "tracks", None):
+                alb_is_flac = all((t.filename or t.path or "").lower().endswith(".flac") for t in alb.tracks)
             albums_data.append({
                 "title": alb_title,
                 "artist": alb.artist,
@@ -248,6 +305,7 @@ async def get_library_albums(source: str = Query("library")):
                 "year": getattr(alb, "year", None),
                 "genre": getattr(alb, "genre", None),
                 "album_type": _classify_type(alb_title, alb.path, alb_tracks),
+                "is_flac": alb_is_flac,
                 "source": getattr(alb, "source", "library")
             })
 
@@ -426,31 +484,48 @@ async def get_library_catalog(source: str = Query("library")):
                         inf_mtime = item.stat().st_mtime
                     except Exception:
                         inf_mtime = None
-                    from backend.library_indexer import extract_album_tracks_fast
+                    from backend.library_indexer import extract_album_tracks_fast, _infer_disc_from_dir_name
                     fast_tracks = extract_album_tracks_fast(item)
-                    track_dur_map = {tr.filename: tr.duration_str for tr in fast_tracks}
-                    track_br_map = {tr.filename: tr.bitrate_kbps for tr in fast_tracks}
+                    track_info_by_rel = {}
+                    track_info_by_name = {}
+                    for tr in fast_tracks:
+                        if getattr(tr, "rel_path", ""):
+                            track_info_by_rel[tr.rel_path.replace("\\", "/").lower()] = tr
+                        track_info_by_name[tr.filename.lower()] = tr
 
                     alb_tracks = []
                     for f in audio_files:
                         num, title = parse_track_filename(f.name)
                         ext = f.suffix.upper().replace('.', '')
+                        try:
+                            rel_k = str(f.relative_to(item)).replace("\\", "/").lower()
+                        except Exception:
+                            rel_k = f.name.lower()
+                        tr_fast = track_info_by_rel.get(rel_k) or track_info_by_name.get(f.name.lower())
+                        d_num = (getattr(tr_fast, "disc_number", None) if tr_fast else None) or _infer_disc_from_dir_name(f.parent.name) or 1
+                        d_tot = (getattr(tr_fast, "disc_total", None) if tr_fast else None) or 1
                         alb_tracks.append({
                             "track_number": f"{num:02d}" if num else "",
-                            "title": title,
+                            "disc_number": max(1, int(d_num)),
+                            "disc_total": max(1, int(d_tot)),
+                            "title": (getattr(tr_fast, "title", None) if tr_fast and getattr(tr_fast, "title", None) else title),
                             "artist": art_name,
                             "album": alb_title,
                             "album_path": p_str,
                             "year": str(inf_year) if inf_year else "",
                             "genre": inf_genre or "",
-                            "duration": track_dur_map.get(f.name, ""),
-                            "bitrate": track_br_map.get(f.name),
+                            "duration": (getattr(tr_fast, "duration_str", "") if tr_fast else ""),
+                            "bitrate": (getattr(tr_fast, "bitrate_kbps", None) if tr_fast else None),
                             "filepath": str(f.resolve()),
                             "format": ext,
                             "stream_url": f"/api/audio/stream-local?path={urllib.parse.quote(str(f.resolve()))}",
                             "cover_url": _build_cover_url(p_str, mtime=inf_mtime)
                         })
-                    alb_tracks.sort(key=lambda t: (int(t["track_number"]) if t["track_number"].isdigit() else 999, t["title"].lower()))
+                    max_d_temp = max((t["disc_number"] for t in alb_tracks), default=1)
+                    if max_d_temp > 1:
+                        for t in alb_tracks:
+                            t["disc_total"] = max(t["disc_total"], max_d_temp)
+                    alb_tracks.sort(key=lambda t: (int(t.get("disc_number") or 1), int(t["track_number"]) if str(t["track_number"]).isdigit() else 999, t["title"].lower()))
 
                     if alb_tracks:
                         albums_catalog.append({
@@ -467,13 +542,19 @@ async def get_library_catalog(source: str = Query("library")):
                             "tracks": alb_tracks
                         })
     else:
+        from backend.library_indexer import _infer_disc_from_dir_name
         for alb in library_indexer.albums:
             p = alb.path
             if not os.path.isdir(p):
                 continue
             alb_tracks = []
-            dur_map = {tr.filename: tr.duration_str for tr in getattr(alb, "tracks", [])}
-            br_map = {tr.filename: tr.bitrate_kbps for tr in getattr(alb, "tracks", [])}
+            tr_by_rel = {}
+            tr_by_name = {}
+            for tr in getattr(alb, "tracks", []):
+                if getattr(tr, "rel_path", ""):
+                    tr_by_rel[tr.rel_path.replace("\\", "/").lower()] = tr
+                if getattr(tr, "filename", ""):
+                    tr_by_name[tr.filename.lower()] = tr
             alb_cover_url = _build_cover_url(alb.path, getattr(alb, "cover_file", None), getattr(alb, "mtime", None))
 
             def scan_dir(dir_path):
@@ -482,16 +563,30 @@ async def get_library_catalog(source: str = Query("library")):
                         if entry.is_file() and os.path.splitext(entry.name)[1].lower() in AUDIO_EXTENSIONS:
                             num, title = parse_track_filename(entry.name)
                             ext = os.path.splitext(entry.name)[1].upper().replace('.', '')
+                            try:
+                                rel_k = os.path.relpath(entry.path, p).replace("\\", "/").lower()
+                            except Exception:
+                                rel_k = entry.name.lower()
+                            tr_idx = tr_by_rel.get(rel_k) or tr_by_name.get(entry.name.lower())
+                            dir_disc = _infer_disc_from_dir_name(os.path.basename(dir_path))
+                            d_num = (
+                                dir_disc
+                                if dir_disc is not None
+                                else (getattr(tr_idx, "disc_number", None) if tr_idx else None)
+                            ) or 1
+                            d_tot = (getattr(tr_idx, "disc_total", None) if tr_idx else None) or 1
                             alb_tracks.append({
                                 "track_number": f"{num:02d}" if num else "",
+                                "disc_number": max(1, int(d_num)),
+                                "disc_total": max(1, int(d_tot)),
                                 "title": title,
                                 "artist": alb.artist,
                                 "album": alb.album,
                                 "album_path": p,
                                 "year": str(alb.year) if alb.year else "",
                                 "genre": alb.genre or "",
-                                "duration": dur_map.get(entry.name, ""),
-                                "bitrate": br_map.get(entry.name),
+                                "duration": (getattr(tr_idx, "duration_str", "") if tr_idx else ""),
+                                "bitrate": (getattr(tr_idx, "bitrate_kbps", None) if tr_idx else None),
                                 "filepath": entry.path,
                                 "format": ext,
                                 "stream_url": f"/api/audio/stream-local?path={urllib.parse.quote(entry.path)}",
@@ -503,7 +598,11 @@ async def get_library_catalog(source: str = Query("library")):
                     pass
 
             scan_dir(p)
-            alb_tracks.sort(key=lambda t: (int(t["track_number"]) if t["track_number"].isdigit() else 999, t["title"].lower()))
+            max_d_lib = max((t["disc_number"] for t in alb_tracks), default=1)
+            if max_d_lib > 1:
+                for t in alb_tracks:
+                    t["disc_total"] = max(t["disc_total"], max_d_lib)
+            alb_tracks.sort(key=lambda t: (int(t.get("disc_number") or 1), int(t["track_number"]) if str(t["track_number"]).isdigit() else 999, t["title"].lower()))
 
             albums_catalog.append({
                 "title": getattr(alb, "album", "") or getattr(alb, "title", ""),
@@ -562,6 +661,8 @@ async def get_all_collection_tracks_endpoint(source: str = Query("library")):
                 "cover_url": cover,
                 "thumbnail_url": cover,
                 "track_number": t.get("track_number") or (idx + 1),
+                "disc_number": int(t.get("disc_number") or 1),
+                "disc_total": int(t.get("disc_total") or 1),
                 "format": t.get("format") or "M4A"
             })
     return {
@@ -859,6 +960,7 @@ async def collection_update_album_endpoint(req: CollectionUpdateAlbumRequest):
             album_type=req.album_type,
             tracks=req.tracks,
             allow_merge=req.allow_merge,
+            multi_disc=req.multi_disc,
         )
     except CollectionEditBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc))

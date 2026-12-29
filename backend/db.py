@@ -38,6 +38,7 @@ _TRACK_CORE_COLUMNS = (
     "year",
     "track_number",
     "disc_number",
+    "disc_total",
     "duration",
     "bitrate",
     "sample_rate",
@@ -80,6 +81,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     year TEXT,
     track_number INTEGER,
     disc_number INTEGER,
+    disc_total INTEGER,
     duration REAL,
     bitrate INTEGER,
     sample_rate INTEGER,
@@ -394,6 +396,10 @@ class SoundStashDB:
         cols = {str(r["name"]).lower() for r in conn.execute("PRAGMA table_info(tracks)").fetchall()}
         if "lyrics_offset_ms" not in cols:
             conn.execute("ALTER TABLE tracks ADD COLUMN lyrics_offset_ms INTEGER NOT NULL DEFAULT 0")
+        if "disc_number" not in cols:
+            conn.execute("ALTER TABLE tracks ADD COLUMN disc_number INTEGER")
+        if "disc_total" not in cols:
+            conn.execute("ALTER TABLE tracks ADD COLUMN disc_total INTEGER")
 
     def _migrate_schema(self, conn: sqlite3.Connection, current_version: int) -> None:
         """Migrations incrémentales de schéma SQLite (v1 -> v2 : cache paroles & lyrics_offset_ms)."""
@@ -564,6 +570,7 @@ class SoundStashDB:
             _safe_str(item.get("year"), None),
             _safe_int(item.get("track_number")),
             _safe_int(item.get("disc_number")),
+            _safe_int(item.get("disc_total")),
             _safe_float(item.get("duration")),
             _safe_int(item.get("bitrate")),
             _safe_int(item.get("sample_rate")),
@@ -597,10 +604,10 @@ class SoundStashDB:
         sql = """
             INSERT INTO tracks (
                 path, title, artist, album, album_artist, genre, year,
-                track_number, disc_number, duration, bitrate, sample_rate,
+                track_number, disc_number, disc_total, duration, bitrate, sample_rate,
                 file_size, mtime, folder_path, cover_path,
                 lufs, gain_db, audio_hash, extra_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
                 title = excluded.title,
                 artist = excluded.artist,
@@ -610,6 +617,7 @@ class SoundStashDB:
                 year = excluded.year,
                 track_number = excluded.track_number,
                 disc_number = excluded.disc_number,
+                disc_total = excluded.disc_total,
                 duration = excluded.duration,
                 bitrate = excluded.bitrate,
                 sample_rate = excluded.sample_rate,
@@ -1190,10 +1198,10 @@ class SoundStashDB:
         track_upsert_sql = """
             INSERT INTO tracks (
                 path, title, artist, album, album_artist, genre, year,
-                track_number, disc_number, duration, bitrate, sample_rate,
+                track_number, disc_number, disc_total, duration, bitrate, sample_rate,
                 file_size, mtime, folder_path, cover_path,
                 lufs, gain_db, audio_hash, extra_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
                 title = excluded.title,
                 artist = excluded.artist,
@@ -1203,6 +1211,7 @@ class SoundStashDB:
                 year = excluded.year,
                 track_number = excluded.track_number,
                 disc_number = excluded.disc_number,
+                disc_total = excluded.disc_total,
                 duration = excluded.duration,
                 bitrate = excluded.bitrate,
                 sample_rate = excluded.sample_rate,
@@ -1295,10 +1304,10 @@ class SoundStashDB:
         track_upsert_sql = """
             INSERT INTO tracks (
                 path, title, artist, album, album_artist, genre, year,
-                track_number, disc_number, duration, bitrate, sample_rate,
+                track_number, disc_number, disc_total, duration, bitrate, sample_rate,
                 file_size, mtime, folder_path, cover_path,
                 lufs, gain_db, audio_hash, extra_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(path) DO UPDATE SET
                 title = excluded.title,
                 artist = excluded.artist,
@@ -1308,6 +1317,7 @@ class SoundStashDB:
                 year = excluded.year,
                 track_number = excluded.track_number,
                 disc_number = excluded.disc_number,
+                disc_total = excluded.disc_total,
                 duration = excluded.duration,
                 bitrate = excluded.bitrate,
                 sample_rate = excluded.sample_rate,

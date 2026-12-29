@@ -543,7 +543,12 @@ Object.assign(window.AudioPlayer, {
             const albTitle = a.title || "";
             const albArtist = a.artist || "";
             const albPath = a.path || "";
-            const rawTracks = (a.tracks || []).slice().sort((t1, t2) => (parseInt(t1.track_number, 10) || 0) - (parseInt(t2.track_number, 10) || 0));
+            const rawTracks = (a.tracks || []).slice().sort((t1, t2) => {
+                const d1 = parseInt(t1.disc_number, 10) || 1;
+                const d2 = parseInt(t2.disc_number, 10) || 1;
+                if (d1 !== d2) return d1 - d2;
+                return (parseInt(t1.track_number, 10) || 0) - (parseInt(t2.track_number, 10) || 0);
+            });
             for (let idx = 0; idx < rawTracks.length; idx++) {
                 const t = rawTracks[idx];
                 const fp = t.filepath || t.path || "";

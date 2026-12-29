@@ -29,7 +29,7 @@ from backend.config import (
 )
 from backend.tagger import AUDIO_EXTENSIONS, extract_embedded_cover, consolidate_album_cover, invalidate_album_cache, embed_cover_with_kid3
 from backend.ytm_client import search_ytm_innertube
-from backend.library_indexer import library_indexer
+from backend.library_indexer import DISC_SUBFOLDER_RE, library_indexer
 from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS, generate_rip_audio_cover
 from backend.ws_manager import ws_manager, dispatch_library_updated
 from backend.schemas import ApplyCoverRequest, StreamPrefetchRequest
@@ -1068,21 +1068,27 @@ async def get_local_album_cover_endpoint(request: Request, path: str = Query(...
             return FileResponse(path=str(placeholder), media_type="image/svg+xml" if placeholder.suffix == ".svg" else "image/png", headers=placeholder_headers)
         raise HTTPException(status_code=404, detail="Dossier d'album introuvable.")
 
-    for cover_name in ("cover.jpg", "cover.png", "cover.jpeg", "folder.jpg", "folder.png", "front.jpg", "front.png"):
-        candidate = p / cover_name
-        if candidate.is_file() and candidate.stat().st_size > 0:
-            m_type = "image/png" if candidate.suffix.lower() == ".png" else "image/jpeg"
-            return _serve_cover_file(request, candidate, m_type)
+    cover_search_dirs = [p]
+    if DISC_SUBFOLDER_RE.match(p.name) and p.parent != p and p.parent.is_dir() and _is_safe_audio_path(p.parent):
+        cover_search_dirs.append(p.parent)
 
-    # Vérifier s'il existe une autre image dans le dossier
-    try:
-        loose_images = [f for f in p.iterdir() if f.is_file() and f.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}]
-        if loose_images:
-            best_img = loose_images[0]
-            m_type = "image/png" if best_img.suffix.lower() == ".png" else "image/jpeg"
-            return _serve_cover_file(request, best_img, m_type)
-    except Exception:
-        pass
+    for search_dir in cover_search_dirs:
+        for cover_name in ("cover.jpg", "cover.png", "cover.jpeg", "folder.jpg", "folder.png", "front.jpg", "front.png"):
+            candidate = search_dir / cover_name
+            if candidate.is_file() and candidate.stat().st_size > 0:
+                m_type = "image/png" if candidate.suffix.lower() == ".png" else "image/jpeg"
+                return _serve_cover_file(request, candidate, m_type)
+
+    # Vérifier s'il existe une autre image dans le dossier (ou dossier parent album si sous-dossier CD <N>)
+    for search_dir in cover_search_dirs:
+        try:
+            loose_images = [f for f in search_dir.iterdir() if f.is_file() and f.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"}]
+            if loose_images:
+                best_img = loose_images[0]
+                m_type = "image/png" if best_img.suffix.lower() == ".png" else "image/jpeg"
+                return _serve_cover_file(request, best_img, m_type)
+        except Exception:
+            pass
 
     # Si aucun fichier image n'est présent, tenter d'extraire la pochette intégrée depuis un fichier audio
     try:

@@ -94,6 +94,35 @@ function setupLibrary() {
     }
 }
 
+window.tempSasSourceFilter = window.tempSasSourceFilter || "all";
+
+function setTempSasSourceFilter(mode) {
+    const valid = (mode === "web" || mode === "cd") ? mode : "all";
+    window.tempSasSourceFilter = valid;
+    const bar = document.getElementById("temp-sas-source-filter");
+    if (bar) {
+        bar.querySelectorAll(".sas-filter-btn").forEach((btn) => {
+            btn.classList.toggle("active", btn.getAttribute("data-sas-filter") === valid);
+        });
+    }
+    if (typeof loadLibrary === "function") {
+        loadLibrary().catch(() => {});
+    }
+}
+window.setTempSasSourceFilter = setTempSasSourceFilter;
+
+function _bindTempSasFilterButtons() {
+    const bar = document.getElementById("temp-sas-source-filter");
+    if (!bar || bar.dataset.bound === "1") return;
+    bar.dataset.bound = "1";
+    bar.querySelectorAll(".sas-filter-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const mode = btn.getAttribute("data-sas-filter") || "all";
+            setTempSasSourceFilter(mode);
+        });
+    });
+}
+
 function createTempAlbumCard(album) {
     const _ic = (name, sz = 12) => (typeof window.getUiIconSvg === "function" ? window.getUiIconSvg(name, sz) : "");
     const card = document.createElement("div");
@@ -130,6 +159,19 @@ function createTempAlbumCard(album) {
         card.classList.add("is-active");
     }
 
+    const cdRep = album.cd_rip_report && typeof album.cd_rip_report === "object" ? album.cd_rip_report : null;
+    let cdPillHtml = "";
+    if (cdRep) {
+        const repSt = String(cdRep.status || "perfect");
+        const repCls = repSt === "degraded" ? "cd-q-degraded" : (repSt === "corrected" ? "cd-q-corrected" : "cd-q-perfect");
+        const repTxt = repSt === "degraded" ? "Partiel" : (repSt === "corrected" ? "Corrigé" : "100 % propre");
+        cdPillHtml = `<button type="button" class="sas-cd-quality-pill ${repCls}" title="Voir le rapport d'extraction CD">${escapeHtml(repTxt)}</button>`;
+    }
+    const hdTitle = (window.I18n && typeof window.I18n.tk === "function" && window.I18n.tk("cdRip.hdBadgeTitle") !== "cdRip.hdBadgeTitle")
+        ? window.I18n.tk("cdRip.hdBadgeTitle")
+        : "FLAC sans perte";
+    const hdBadgeHtml = album.is_flac ? `<span class="hd-flac-badge" title="${escapeHtml(hdTitle)}">HD</span>` : "";
+
     card.innerHTML = `
         <img class="temp-ribbon-cover" src="${escapeHtml(coverSrc)}" alt="" loading="lazy" onerror="window.handleCoverError ? window.handleCoverError(this) : (this.src='/static/placeholder-cover.svg');">
         <div class="temp-ribbon-info">
@@ -143,6 +185,8 @@ function createTempAlbumCard(album) {
                     <span class="sas-status-dot"></span>
                     <span>${escapeHtml(statusLabel)}</span>
                 </span>
+                ${hdBadgeHtml}
+                ${cdPillHtml}
             </div>
         </div>
         <button type="button" class="btn-ribbon-remove" title="Supprimer du sas temporaire" aria-label="Supprimer du sas temporaire">
@@ -158,9 +202,19 @@ function createTempAlbumCard(album) {
     };
 
     card.addEventListener("click", (e) => {
-        if (e.target.closest && e.target.closest(".btn-ribbon-remove")) return;
+        if (e.target.closest && (e.target.closest(".btn-ribbon-remove") || e.target.closest(".sas-cd-quality-pill"))) return;
         selectAlbum();
     });
+
+    const cdPillBtn = card.querySelector(".sas-cd-quality-pill");
+    if (cdPillBtn) {
+        cdPillBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (window.CdRipperUI && typeof window.CdRipperUI.openReportModal === "function") {
+                window.CdRipperUI.openReportModal(album.path).catch(() => {});
+            }
+        });
+    }
     card.addEventListener("keydown", (e) => {
         if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -226,12 +280,19 @@ async function loadLibrary() {
             : await (await fetch("/api/albums")).json();
 
         // Albums temporaires unifiés (temp_downloads + _external)
-        const tempAlbums = (data && Array.isArray(data.temp_albums)) ? data.temp_albums : [];
-        tempAlbumsList = tempAlbums.filter(a => a.track_count > 0);
+        _bindTempSasFilterButtons();
+        const allTempAlbums = (data && Array.isArray(data.temp_albums)) ? data.temp_albums : [];
+        const sasFilter = window.tempSasSourceFilter || "all";
+        const tempAlbums = allTempAlbums.filter((a) => {
+            if (sasFilter === "cd") return Boolean(a && a.is_cd_rip);
+            if (sasFilter === "web") return !Boolean(a && a.is_cd_rip);
+            return true;
+        });
+        tempAlbumsList = allTempAlbums.filter(a => a.track_count > 0);
         window.tempAlbumsList = tempAlbumsList;
-        updateTempTabBadge(tempAlbums.length);
+        updateTempTabBadge(allTempAlbums.length);
         const editorTempBadge = document.getElementById("editor-temp-count-badge");
-        if (editorTempBadge) editorTempBadge.textContent = tempAlbums.length;
+        if (editorTempBadge) editorTempBadge.textContent = allTempAlbums.length;
 
         // Fichiers non-médias isolés (_Hors_Analyse)
         if (data && data.hors_analyse_dir) {
@@ -364,6 +425,9 @@ async function loadLibrary() {
 
         if (typeof window.updateEditorTempViewVisibility === "function") {
             window.updateEditorTempViewVisibility();
+        }
+        if (window.CdRipperUI && typeof window.CdRipperUI.refreshAutocompleteFromSas === "function") {
+            window.CdRipperUI.refreshAutocompleteFromSas();
         }
     } catch (err) {
         console.warn("loadLibrary (rafraîchissement sas temporaire):", err);

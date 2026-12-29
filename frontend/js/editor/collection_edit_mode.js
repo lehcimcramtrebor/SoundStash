@@ -222,14 +222,49 @@ const CollectionEditMode = {
             ? info.paths
             : (path ? [path] : []);
 
-        // Libérer les handles audio/vidéo Chromium pour éviter les verrous NTFS Windows
+        // Libérer les handles audio/vidéo Chromium (même si le lecteur principal est en pause) pour éviter les verrous NTFS Windows
+        const _normPath = (val) => String(val || "").replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+        const normTargets = targetPathsToRelease.map(_normPath).filter(Boolean);
+        let releasedActivePlayerHandle = false;
+
+        const ap = window.AudioPlayer;
+        if (ap && normTargets.length > 0) {
+            const curTrack = (Array.isArray(ap.playlist) && ap.currentIndex >= 0) ? ap.playlist[ap.currentIndex] : null;
+            const curTrackPath = _normPath((curTrack && (curTrack.filepath || curTrack.path)) || "");
+            const curAlbumPath = _normPath((ap.currentAlbum && ap.currentAlbum.path) || "");
+            const matchesTarget = normTargets.some(t =>
+                (curTrackPath && (curTrackPath === t || curTrackPath.startsWith(`${t}/`))) ||
+                (curAlbumPath && (curAlbumPath === t || curAlbumPath.startsWith(`${t}/`)))
+            );
+            if (matchesTarget && ap.audio) {
+                if (window.AudioGapless && typeof window.AudioGapless.cancel === "function") {
+                    window.AudioGapless.cancel("delete");
+                }
+                try { ap.audio.pause(); } catch (_) {}
+                try {
+                    ap.audio.removeAttribute("src");
+                    ap.audio.src = "";
+                    ap.audio.load();
+                } catch (_) {}
+                ap.isPlaying = false;
+                if (typeof ap.updatePlayStateUI === "function") ap.updatePlayStateUI();
+                releasedActivePlayerHandle = true;
+            }
+        }
+
         targetPathsToRelease.forEach(tp => {
             if (typeof releaseMediaHandlesForPath === "function") {
                 releaseMediaHandlesForPath(tp);
+                releasedActivePlayerHandle = true;
             } else if (window.AudioPlayer && typeof window.AudioPlayer.releaseAlbumHandle === "function") {
                 window.AudioPlayer.releaseAlbumHandle(tp);
+                releasedActivePlayerHandle = true;
             }
         });
+
+        if (releasedActivePlayerHandle) {
+            await new Promise((resolve) => setTimeout(resolve, 150));
+        }
 
         try {
             let alreadyTrashed = false;
@@ -648,21 +683,67 @@ const CollectionEditMode = {
 
         const libRoot = this._getLibraryRootDisplay();
         const curType = info.manual_type || info.album_type || "album";
-        let workingTracks = (info.tracks || []).map((t, i) => ({
-            filepath: t.filepath || t.path || (t.filename ? `${albumPath}\\${t.filename}` : ""),
-            filename: t.filename || "",
-            title: t.title || t.filename || `Piste ${i + 1}`,
-            artist: t.artist || info.album_artist || "",
-            track_number: t.track_number || String(i + 1)
-        }));
+        const discFolderRe = /(?:^|[\\/])(?:cd|disc|disque|disk)\s*(\d+)(?:[\\/]|$)/i;
+        let workingTracks = (info.tracks || []).map((t, i) => {
+            const fp = t.filepath || t.path || (t.filename ? `${albumPath}\\${t.filename}` : "");
+            let dNum = parseInt(t.disc_number, 10) || 0;
+            if (!dNum && fp) {
+                const dm = fp.match(discFolderRe);
+                if (dm) dNum = parseInt(dm[1], 10) || 1;
+            }
+            const rawTn = parseInt(String(t.track_number || "").split("/")[0], 10);
+            return {
+                filepath: fp,
+                filename: t.filename || "",
+                title: t.title || t.filename || `Piste ${i + 1}`,
+                artist: t.artist || info.album_artist || "",
+                track_number: (rawTn > 0 ? String(rawTn) : String(i + 1)),
+                disc_number: Math.max(1, dNum || 1),
+                disc_total: Math.max(1, parseInt(t.disc_total, 10) || 1)
+            };
+        });
+
+        const distinctInitDiscs = new Set(workingTracks.map(t => t.disc_number));
+        let isMultiDiscEnabled = Boolean(
+            info.is_multi_disc
+            || distinctInitDiscs.size > 1
+            || workingTracks.some(t => t.disc_number > 1 || t.disc_total > 1 || discFolderRe.test(t.filepath))
+        );
+
+        const computeDisplayNumbers = () => {
+            if (!isMultiDiscEnabled) {
+                return workingTracks.map((t, i) => {
+                    const n = parseInt(String(t.track_number || "").split("/")[0], 10);
+                    return n > 0 ? n : (i + 1);
+                });
+            }
+            const perDisc = {};
+            return workingTracks.map((t) => {
+                const d = Math.max(1, parseInt(t.disc_number, 10) || 1);
+                perDisc[d] = (perDisc[d] || 0) + 1;
+                const n = parseInt(String(t.track_number || "").split("/")[0], 10);
+                return n > 0 ? n : perDisc[d];
+            });
+        };
 
         const renderTracksList = () => {
             const listEl = document.getElementById("col-edit-tracks-list");
+            const headerEl = document.getElementById("col-edit-tracks-header");
+            if (headerEl) {
+                headerEl.classList.toggle("has-multidisc", isMultiDiscEnabled);
+                const discHdr = headerEl.querySelector(".col-edit-hdr-disc");
+                if (discHdr && window.I18n && typeof window.I18n.tk === "function") {
+                    const tip = window.I18n.tk("editor.discColTooltip");
+                    if (tip && tip !== "editor.discColTooltip") discHdr.title = tip;
+                }
+            }
             if (!listEl) return;
+            const displayNums = computeDisplayNumbers();
             listEl.innerHTML = workingTracks.map((t, i) => `
-                <div class="col-edit-track-row" draggable="true" data-idx="${i}">
+                <div class="col-edit-track-row${isMultiDiscEnabled ? " has-multidisc" : ""}" draggable="true" data-idx="${i}">
                     <span class="col-edit-drag-handle" title="Glisser pour réorganiser">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("queue", 13) : ""}</span>
-                    <input type="text" class="col-edit-trk-num" value="${String(i + 1).padStart(2, "0")}" readonly title="Position de piste">
+                    ${isMultiDiscEnabled ? `<input type="number" min="1" max="99" class="col-edit-trk-disc" data-idx="${i}" value="${Math.max(1, parseInt(t.disc_number, 10) || 1)}" title="Numéro de disque">` : ""}
+                    <input type="text" class="col-edit-trk-num" value="${String(displayNums[i]).padStart(2, "0")}" readonly title="Position de piste">
                     <input type="text" class="col-edit-trk-title" data-idx="${i}" value="${escapeHtml(t.title)}" placeholder="Titre">
                     <input type="text" class="col-edit-trk-artist" data-idx="${i}" list="col-edit-artists-datalist" value="${escapeHtml(t.artist)}" placeholder="Artiste">
                     <div class="col-edit-row-btns">
@@ -672,6 +753,14 @@ const CollectionEditMode = {
                     </div>
                 </div>
             `).join("");
+
+            listEl.querySelectorAll(".col-edit-trk-disc").forEach(inp => {
+                inp.addEventListener("input", () => {
+                    const idx = parseInt(inp.getAttribute("data-idx"), 10);
+                    const val = Math.max(1, parseInt(inp.value, 10) || 1);
+                    if (workingTracks[idx]) workingTracks[idx].disc_number = val;
+                });
+            });
 
             listEl.querySelectorAll(".col-edit-trk-title").forEach(inp => {
                 inp.addEventListener("input", () => {
@@ -798,6 +887,7 @@ const CollectionEditMode = {
                 const aInp = document.getElementById("col-edit-alb-artist");
                 const typeSel = document.getElementById("col-edit-alb-type");
                 const renumBtn = document.getElementById("col-edit-renumber-btn");
+                const mdToggle = document.getElementById("col-edit-multidisc-toggle");
 
                 const updatePrev = () => {
                     if (!previewEl || !tInp || !aInp) return;
@@ -820,11 +910,32 @@ const CollectionEditMode = {
                 if (tInp) tInp.addEventListener("input", updatePrev);
                 if (aInp) aInp.addEventListener("input", updatePrev);
                 if (typeSel) typeSel.addEventListener("change", updatePrev);
-                if (renumBtn) {
-                    renumBtn.addEventListener("click", () => {
-                        workingTracks.forEach((t, i) => { t.track_number = String(i + 1); });
+                if (mdToggle) {
+                    mdToggle.checked = isMultiDiscEnabled;
+                    mdToggle.onchange = () => {
+                        isMultiDiscEnabled = Boolean(mdToggle.checked);
+                        if (isMultiDiscEnabled) {
+                            workingTracks.forEach((t) => {
+                                t.disc_number = Math.max(1, parseInt(t.disc_number, 10) || 1);
+                            });
+                        }
                         renderTracksList();
-                    });
+                    };
+                }
+                if (renumBtn) {
+                    renumBtn.onclick = () => {
+                        if (isMultiDiscEnabled) {
+                            const perDisc = {};
+                            workingTracks.forEach((t) => {
+                                const d = Math.max(1, parseInt(t.disc_number, 10) || 1);
+                                perDisc[d] = (perDisc[d] || 0) + 1;
+                                t.track_number = String(perDisc[d]);
+                            });
+                        } else {
+                            workingTracks.forEach((t, i) => { t.track_number = String(i + 1); });
+                        }
+                        renderTracksList();
+                    };
                 }
                 updatePrev();
                 renderTracksList();
@@ -844,6 +955,23 @@ const CollectionEditMode = {
                     : null;
 
                 const sendReq = async (allowMerge = false) => {
+                    const perDiscSeq = {};
+                    const serializedTracks = workingTracks.map((t, i) => {
+                        const dNum = isMultiDiscEnabled ? Math.max(1, parseInt(t.disc_number, 10) || 1) : 1;
+                        perDiscSeq[dNum] = (perDiscSeq[dNum] || 0) + 1;
+                        const parsedNum = parseInt(String(t.track_number || "").split("/")[0], 10);
+                        const tNum = isMultiDiscEnabled
+                            ? (parsedNum > 0 ? parsedNum : perDiscSeq[dNum])
+                            : (i + 1);
+                        return {
+                            filepath: t.filepath,
+                            filename: t.filename,
+                            title: t.title,
+                            artist: t.artist,
+                            track_number: tNum,
+                            disc_number: dNum
+                        };
+                    });
                     const res = await fetch("/api/collection/edit/update-album", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
@@ -854,13 +982,8 @@ const CollectionEditMode = {
                             year: year || null,
                             genre: genre || null,
                             album_type: albumType,
-                            tracks: workingTracks.map((t, i) => ({
-                                filepath: t.filepath,
-                                filename: t.filename,
-                                title: t.title,
-                                artist: t.artist,
-                                track_number: i + 1
-                            })),
+                            multi_disc: isMultiDiscEnabled,
+                            tracks: serializedTracks,
                             allow_merge: allowMerge
                         })
                     });

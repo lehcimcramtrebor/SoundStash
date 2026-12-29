@@ -334,9 +334,9 @@
                 );
 
                 assert(
-                    "Lot 3 — 4 onglets Atelier, pastille #temp-count-badge sur Sas & Éditeur, redirection tab-library, ruban & état vide guidé",
-                    tabIds.length === 4 &&
-                    tabIds.join(",") === "tab-search,tab-download,tab-editor,tab-export" &&
+                    "Lot 3 — 5 onglets Atelier (dont Rip CD), pastille #temp-count-badge sur Sas & Éditeur, redirection tab-library, ruban & état vide guidé",
+                    tabIds.length === 5 &&
+                    tabIds.join(",") === "tab-search,tab-download,tab-cd-rip,tab-editor,tab-export" &&
                     badgeInsideEditorTab &&
                     legacyTabRemoved &&
                     ribbonHasClass &&

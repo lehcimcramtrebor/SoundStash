@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Optional, Dict
 from backend.config import KID3_CLI_PATH, config
 from backend.genre_service import detect_genre_sync
-from backend.library_indexer import normalize_text
+from backend.library_indexer import DISC_SUBFOLDER_RE, normalize_text
 from backend.tagger_pkg.common import logger
 from backend.tagger_pkg.fs_utils import _rename_dir_case_safe, check_writable_media_files, safe_rmtree
 from backend.tagger_pkg.text_utils import classify_album_type, clean_artist_name, clean_track_title, extract_4digit_year, extract_artist_and_title, format_title_with_origin, is_empty_or_na, is_generic_or_empty_genre, sanitize_folder_name, strip_feat_from_artist
@@ -33,7 +33,8 @@ def uniformize_album(
     origin_album: Optional[str] = None,
     custom_album_type: Optional[str] = None,
     allow_dedup: bool = False,
-    manual_edit: bool = False
+    manual_edit: bool = False,
+    multi_disc: Optional[bool] = None
 ) -> dict:
     """Applique le retaggage uniforme sur toutes les pistes d'un album ou d'une playlist via kid3-cli."""
     if not album_dir or not str(album_dir).strip():
@@ -322,10 +323,17 @@ def uniformize_album(
                 final_genre = detected_alb_genre
 
     # Indexation des pistes personnalisées (si fournies par le frontend)
+    custom_by_filepath = {}
     custom_by_file = {}
     custom_by_idx = {}
     if custom_tracks:
         for idx, ct in enumerate(custom_tracks, start=1):
+            fp = ct.get("filepath") or ct.get("path")
+            if fp:
+                try:
+                    custom_by_filepath[str(Path(fp).resolve()).lower()] = ct
+                except Exception:
+                    custom_by_filepath[str(fp).lower()] = ct
             fn = ct.get("filename")
             if fn:
                 custom_by_file[fn] = ct
@@ -388,11 +396,66 @@ def uniformize_album(
     fallback_kid3_runs: list[tuple[Path, str, list[str]]] = []
     pending_track_ops = []
 
+    # Detection multi-CD : preserver ou appliquer disc number N/M et arborescence CD <N>/
+    track_disc_map: dict[int, int] = {}
+    disc_track_totals: dict[int, int] = {}
+    disc_track_seq: dict[int, int] = {}
+    has_existing_disc_folders = False
+    for _i, _t in enumerate(tracks, start=1):
+        _old_p = Path(_t["filepath"])
+        _p = _old_p.parent
+        _ct = (
+            custom_by_filepath.get(str(_old_p.resolve()).lower())
+            or custom_by_file.get(_old_p.name)
+            or custom_by_idx.get(_i, {})
+        )
+        _dnum: Optional[int] = None
+        if _ct and _ct.get("disc_number") is not None and str(_ct.get("disc_number")).strip():
+            try:
+                _dnum = max(1, int(str(_ct["disc_number"]).split("/")[0].strip()))
+            except Exception:
+                _dnum = None
+        if _p != album_dir:
+            _dm = DISC_SUBFOLDER_RE.match(_p.name)
+            if _dm:
+                has_existing_disc_folders = True
+                if _dnum is None:
+                    _dnum = max(1, int(_dm.group(1)))
+        if _dnum is None and _t.get("disc_number") is not None:
+            try:
+                _dnum = max(1, int(str(_t["disc_number"]).split("/")[0].strip()))
+            except Exception:
+                _dnum = None
+        _final_d = _dnum or 1
+        track_disc_map[_i] = _final_d
+
+    if multi_disc is not None:
+        has_multi_disc_folders = bool(multi_disc) and not is_single and not is_video_category
+    else:
+        has_multi_disc_folders = bool(
+            (has_existing_disc_folders or len(set(track_disc_map.values())) > 1 or any(d > 1 for d in track_disc_map.values()))
+            and not is_single
+            and not is_video_category
+        )
+
+    if has_multi_disc_folders:
+        for _i in range(1, len(tracks) + 1):
+            _d = track_disc_map.get(_i, 1)
+            disc_track_totals[_d] = disc_track_totals.get(_d, 0) + 1
+            disc_track_seq[_i] = disc_track_totals[_d]
+        total_discs_for_tag = max(max(disc_track_totals.keys(), default=1), len(disc_track_totals), 1)
+    else:
+        total_discs_for_tag = 1
+
     for index, track in enumerate(tracks, start=1):
         old_path = Path(track["filepath"])
         ext = old_path.suffix
 
-        custom_t = custom_by_file.get(old_path.name) or custom_by_idx.get(index, {})
+        custom_t = (
+            custom_by_filepath.get(str(old_path.resolve()).lower())
+            or custom_by_file.get(old_path.name)
+            or custom_by_idx.get(index, {})
+        )
         current_title = custom_t.get("title") or track["title"]
         pos_key = str(orig_nums[index - 1] if (has_valid_orig_nums and not is_playlist) else index)
         # Priorité : custom frontend > MB > .album_meta.json > yt-dlp > album artist
@@ -478,16 +541,34 @@ def uniformize_album(
             track_num_str = f"{track_idx:02d}/{len(tracks):02d}"
             tag_num_cmds = [f"set 'track number' \"{track_num_str}\"", "set 'disc number' \"1/1\""]
         else:
-            custom_num = custom_t.get("track_number")
-            if custom_num is not None:
-                try:
-                    track_idx = int(custom_num)
-                except (ValueError, TypeError):
-                    track_idx = orig_nums[index - 1] if has_valid_orig_nums else index
+            if has_multi_disc_folders and index in track_disc_map:
+                _disc_num = track_disc_map[index]
+                _disc_total = disc_track_totals[_disc_num]
+                custom_num = custom_t.get("track_number")
+                if custom_num is not None:
+                    try:
+                        track_idx = int(custom_num)
+                    except (ValueError, TypeError):
+                        track_idx = disc_track_seq[index]
+                else:
+                    track_idx = disc_track_seq[index]
+                track_num_str = f"{track_idx:02d}/{_disc_total:02d}"
+                disc_num_str = f"{_disc_num}/{total_discs_for_tag}"
+                tag_num_cmds = [
+                    f"set 'track number' \"{track_num_str}\"",
+                    f"set 'disc number' \"{disc_num_str}\"",
+                ]
             else:
-                track_idx = orig_nums[index - 1] if has_valid_orig_nums else index
-            track_num_str = f"{track_idx:02d}/{total_for_tag:02d}"
-            tag_num_cmds = [f"set 'track number' \"{track_num_str}\"", "set 'disc number' \"1/1\""]
+                custom_num = custom_t.get("track_number")
+                if custom_num is not None:
+                    try:
+                        track_idx = int(custom_num)
+                    except (ValueError, TypeError):
+                        track_idx = orig_nums[index - 1] if has_valid_orig_nums else index
+                else:
+                    track_idx = orig_nums[index - 1] if has_valid_orig_nums else index
+                track_num_str = f"{track_idx:02d}/{total_for_tag:02d}"
+                tag_num_cmds = [f"set 'track number' \"{track_num_str}\"", "set 'disc number' \"1/1\""]
 
         track_cmds = [
             f"select \"{old_path.name}\"",
@@ -574,7 +655,8 @@ def uniformize_album(
             "track_idx": track_idx,
             "track_artist": track_artist,
             "track_num_str": track_num_str,
-            "track_genre": track_genre
+            "track_genre": track_genre,
+            "disc_number": track_disc_map.get(index, 1) if has_multi_disc_folders else 1,
         })
 
     # Exécution batch unique de kid3-cli par dossier parent (gain x15 par rapport à un processus par piste)
@@ -625,6 +707,12 @@ def uniformize_album(
         track_idx = op["track_idx"]
         new_path = old_path
 
+        target_parent_dir = (
+            (album_dir / f"CD {op['disc_number']}")
+            if (has_multi_disc_folders and not is_single_file_mode)
+            else (album_dir if (not is_single_file_mode and (multi_disc is False or has_existing_disc_folders)) else old_path.parent)
+        )
+
         if rename_files:
             safe_title = re.sub(r'[\\/*?:"<>|]', "", final_title).strip()
             if not safe_title or safe_title.startswith("(") or safe_title.startswith("["):
@@ -643,13 +731,13 @@ def uniformize_album(
                 except (ValueError, KeyError, IndexError, TypeError):
                     new_filename = f"{track_idx:02d} {safe_title}{ext}"
 
-            candidate_path = old_path.parent / new_filename
-            cand_key = str(candidate_path.parent.resolve() / candidate_path.name).lower()
+            candidate_path = target_parent_dir / new_filename
+            cand_key = str(candidate_path.parent / candidate_path.name).lower()
             if cand_key in used_target_keys:
                 c_idx = 2
                 while True:
-                    alt_path = old_path.parent / f"{candidate_path.stem}_{c_idx}{ext}"
-                    alt_key = str(alt_path.parent.resolve() / alt_path.name).lower()
+                    alt_path = target_parent_dir / f"{candidate_path.stem}_{c_idx}{ext}"
+                    alt_key = str(alt_path.parent / alt_path.name).lower()
                     if alt_key not in used_target_keys:
                         candidate_path = alt_path
                         cand_key = alt_key
@@ -658,26 +746,41 @@ def uniformize_album(
             used_target_keys.add(cand_key)
             new_path = candidate_path
         else:
-            used_target_keys.add(str(old_path.resolve()).lower())
+            candidate_path = target_parent_dir / old_path.name
+            used_target_keys.add(str(candidate_path).lower())
+            new_path = candidate_path
 
         op["planned_path"] = new_path
         if new_path != old_path or new_path.name != old_path.name:
-            tmp_path = old_path.parent / f"__ss_retag_{pid}_{idx_op}_{time.time_ns()}{ext}"
+            target_parent_dir.mkdir(parents=True, exist_ok=True)
+            tmp_path = target_parent_dir / f"__ss_retag_{pid}_{idx_op}_{time.time_ns()}{ext}"
             staged_renames.append((old_path, tmp_path, new_path, op))
         else:
             op["final_path"] = old_path
             raw_file_renames.append((old_path, old_path))
 
     moved_stage1: list[tuple[Path, Path]] = []
+    moved_lrc_stage1: list[tuple[Path, Path]] = []
     for old_path, tmp_path, _, op in staged_renames:
         try:
-            old_path.rename(tmp_path)
+            shutil.move(str(old_path), str(tmp_path))
             moved_stage1.append((old_path, tmp_path))
+            old_lrc = old_path.with_suffix(".lrc")
+            if old_lrc.is_file():
+                tmp_lrc = tmp_path.with_suffix(".lrc")
+                shutil.move(str(old_lrc), str(tmp_lrc))
+                moved_lrc_stage1.append((old_lrc, tmp_lrc))
         except (PermissionError, OSError) as e:
+            for prev_old_lrc, prev_tmp_lrc in reversed(moved_lrc_stage1):
+                try:
+                    if prev_tmp_lrc.exists():
+                        shutil.move(str(prev_tmp_lrc), str(prev_old_lrc))
+                except Exception:
+                    pass
             for prev_old, prev_tmp in reversed(moved_stage1):
                 try:
                     if prev_tmp.exists():
-                        prev_tmp.rename(prev_old)
+                        shutil.move(str(prev_tmp), str(prev_old))
                 except Exception:
                     pass
             if isinstance(e, PermissionError) or getattr(e, "winerror", None) in (5, 32, 33):
@@ -694,6 +797,7 @@ def uniformize_album(
             logger.error(f"Renommage phase 1 {old_path.name}: {e}")
             return {"success": False, "message": f"Erreur lors du renommage de « {old_path.name} » : {e}"}
 
+    lrc_tmp_set = {str(tmp_lrc) for _, tmp_lrc in moved_lrc_stage1}
     for old_path, tmp_path, target_path, op in staged_renames:
         final_p = target_path
         try:
@@ -702,18 +806,35 @@ def uniformize_album(
                 while (final_p.parent / f"{target_path.stem}_{c_idx}{op['ext']}").exists():
                     c_idx += 1
                 final_p = final_p.parent / f"{target_path.stem}_{c_idx}{op['ext']}"
-            tmp_path.rename(final_p)
+            shutil.move(str(tmp_path), str(final_p))
             op["final_path"] = final_p
             raw_file_renames.append((old_path, final_p))
+            tmp_lrc = tmp_path.with_suffix(".lrc")
+            if str(tmp_lrc) in lrc_tmp_set and tmp_lrc.exists():
+                try:
+                    shutil.move(str(tmp_lrc), str(final_p.with_suffix(".lrc")))
+                except Exception:
+                    pass
         except Exception as e:
             logger.error(f"Renommage phase 2 {old_path.name} -> {final_p.name}: {e}")
             try:
                 if tmp_path.exists():
-                    tmp_path.rename(old_path)
+                    shutil.move(str(tmp_path), str(old_path))
             except Exception:
                 pass
             op["final_path"] = old_path
             raw_file_renames.append((old_path, old_path))
+
+    # Nettoyer les sous-dossiers CD <N>/ devenus vides (passage multi -> mono ou réaffectation)
+    if not is_single_file_mode and album_dir.is_dir():
+        for sub in list(album_dir.iterdir()):
+            if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
+                try:
+                    rem = [x for x in sub.iterdir() if x.name.lower() not in {"desktop.ini", "thumbs.db", ".ds_store"}]
+                    if not rem:
+                        safe_rmtree(sub)
+                except Exception:
+                    pass
 
     new_path = pending_track_ops[-1]["final_path"] if pending_track_ops else p
     for op in pending_track_ops:
@@ -727,6 +848,8 @@ def uniformize_album(
             "album": final_album,
             "album_artist": final_artist,
             "track_number": op["track_num_str"],
+            "disc_number": op["disc_number"],
+            "disc_total": total_discs_for_tag,
             "year": final_year,
             "genre": track_genre or final_genre or "",
             "filename": final_p.name
@@ -1006,11 +1129,13 @@ def uniformize_album(
                     md["year"] = final_year
                 elif manual_edit and custom_year is not None:
                     md["year"] = ""
+                md["total_discs"] = total_discs_for_tag if has_multi_disc_folders else 1
                 if isinstance(md.get("tracks"), list) and len(md["tracks"]) == len(updated_tracks):
                     for m_trk, u_trk in zip(md["tracks"], updated_tracks):
                         if isinstance(m_trk, dict):
                             m_trk["title"] = u_trk.get("title", m_trk.get("title"))
                             m_trk["artist"] = u_trk.get("artist", m_trk.get("artist"))
+                            m_trk["disc_number"] = u_trk.get("disc_number", 1)
                 with open(meta_json, "w", encoding="utf-8") as mf:
                     json.dump(md, mf, indent=2, ensure_ascii=False)
         except Exception as e:
