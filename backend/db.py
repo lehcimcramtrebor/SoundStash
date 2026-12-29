@@ -1652,6 +1652,8 @@ class SoundStashDB:
             conn.execute("DELETE FROM albums")
             conn.execute("DELETE FROM usb_profiles")
             conn.execute("DELETE FROM app_meta")
+            conn.execute("DELETE FROM lyrics_cache")
+            conn.execute("DELETE FROM lyrics_offsets")
 
         self._run_write_tx(_op)
 

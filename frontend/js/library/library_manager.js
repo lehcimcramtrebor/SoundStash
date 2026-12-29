@@ -42,22 +42,28 @@ function setupLibrary() {
                     const result = await res.json();
                     if (result.success) {
                         resetEditorState();
-                        const urlEl = document.getElementById("url-input");
-                        if (urlEl) urlEl.value = "";
-                        const startBtn = document.getElementById("start-download-btn");
-                        if (startBtn) {
-                            startBtn.disabled = false;
-                            startBtn.style.display = "inline-flex";
-                        }
-                        const cancelBtn = document.getElementById("cancel-download-btn");
-                        if (cancelBtn) cancelBtn.style.display = "none";
-                        const progEl = document.getElementById("progress-container");
-                        if (progEl) progEl.style.display = "none";
-                        const gBadge = document.getElementById("global-status-badge");
-                        if (gBadge) {
-                            gBadge.className = "badge badge-idle";
-                            gBadge.textContent = "Atelier";
-                            gBadge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
+                        const hasActiveDownload = Boolean(
+                            window.currentDownloadingItem ||
+                            (Array.isArray(window.currentDownloadQueue) && window.currentDownloadQueue.length > 0)
+                        );
+                        if (!hasActiveDownload) {
+                            const urlEl = document.getElementById("url-input");
+                            if (urlEl) urlEl.value = "";
+                            const startBtn = document.getElementById("start-download-btn");
+                            if (startBtn) {
+                                startBtn.disabled = false;
+                                startBtn.style.display = "inline-flex";
+                            }
+                            const cancelBtn = document.getElementById("cancel-download-btn");
+                            if (cancelBtn) cancelBtn.style.display = "none";
+                            const progEl = document.getElementById("progress-container");
+                            if (progEl) progEl.style.display = "none";
+                            const gBadge = document.getElementById("global-status-badge");
+                            if (gBadge) {
+                                gBadge.className = "badge badge-idle";
+                                gBadge.textContent = "Atelier";
+                                gBadge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
+                            }
                         }
 
                         loadLibrary();

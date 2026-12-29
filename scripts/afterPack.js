@@ -37,16 +37,15 @@ exports.default = async function(context) {
     const rceditPath = rceditCandidates.find(p => fs.existsSync(p));
     if (!rceditPath) {
         console.warn('[afterPack] rcedit-x64.exe introuvable, injection ignorée.');
-        return;
-    }
-
-    try {
-        console.log(`[afterPack] Patching des métadonnées PE et de l'icône dans ${appName}.exe via rcedit...`);
-        const cmd = `"${rceditPath}" "${exePath}" --set-icon "${iconPath}" --set-version-string "FileDescription" "${appName}" --set-version-string "ProductName" "${appName}" --set-version-string "CompanyName" "Helmicretro" --set-version-string "LegalCopyright" "Copyright © 2026 Helmicretro" --set-version-string "OriginalFilename" "${appName}.exe" --set-file-version "${version}" --set-product-version "${version}"`;
-        execSync(cmd, { stdio: 'inherit' });
-        console.log(`[afterPack] Succès : ${appName}.exe contient désormais l'icône vinyle personnalisée.`);
-    } catch (err) {
-        console.error(`[afterPack] Erreur lors de l'exécution de rcedit :`, err.message);
+    } else {
+        try {
+            console.log(`[afterPack] Patching des métadonnées PE et de l'icône dans ${appName}.exe via rcedit...`);
+            const cmd = `"${rceditPath}" "${exePath}" --set-icon "${iconPath}" --set-version-string "FileDescription" "${appName}" --set-version-string "ProductName" "${appName}" --set-version-string "CompanyName" "Helmicretro" --set-version-string "LegalCopyright" "Copyright © 2026 Helmicretro" --set-version-string "OriginalFilename" "${appName}.exe" --set-file-version "${version}" --set-product-version "${version}"`;
+            execSync(cmd, { stdio: 'inherit' });
+            console.log(`[afterPack] Succès : ${appName}.exe contient désormais l'icône vinyle personnalisée.`);
+        } catch (err) {
+            console.error(`[afterPack] Erreur lors de l'exécution de rcedit :`, err.message);
+        }
     }
 
     // Synchronisation automatique de la version de l'application pour le backend

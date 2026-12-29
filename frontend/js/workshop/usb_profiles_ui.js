@@ -224,7 +224,8 @@
             const ok = await window.showModalConfirm(
                 tKey("usbProfiles.deleteConfirmTitle", "Supprimer le profil USB"),
                 tKey("usbProfiles.deleteConfirmMsg", "Supprimer le profil « {name} » ? Aucun fichier de la clé ne sera supprimé.", { name: active.name }),
-                "danger"
+                tKey("usbProfiles.deleteBtn", "Supprimer"),
+                true
             );
             if (!ok) return false;
         }

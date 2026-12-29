@@ -1213,30 +1213,37 @@
             });
             const enableBtn = document.getElementById("remote-qr-enable-now-btn");
             if (enableBtn) {
-                enableBtn.addEventListener("click", async () => {
-                    enableBtn.disabled = true;
-                    try {
-                        const portInput = document.getElementById("cfg-remote-port");
-                        const portVal = parseInt(portInput ? portInput.value : "8766", 10) || 8766;
-                        const res = await fetch("/api/remote/toggle", {
-                            method: "POST",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ enabled: true, port: portVal })
-                        });
-                        if (res.ok) {
-                            const data = await res.json();
-                            this.render(data);
-                            if (typeof window.renderRemoteLanStatusUI === "function") {
-                                window.renderRemoteLanStatusUI(data);
+                enableBtn.addEventListener("click", () => {
+                    const runEnable = async () => {
+                        enableBtn.disabled = true;
+                        try {
+                            const portInput = document.getElementById("cfg-remote-port");
+                            const portVal = parseInt(portInput ? portInput.value : "8766", 10) || 8766;
+                            const res = await fetch("/api/remote/toggle", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ enabled: true, port: portVal })
+                            });
+                            if (res.ok) {
+                                const data = await res.json();
+                                this.render(data);
+                                if (typeof window.renderRemoteLanStatusUI === "function") {
+                                    window.renderRemoteLanStatusUI(data);
+                                }
+                                if (typeof window.refreshRemoteFirewallStatus === "function") {
+                                    window.refreshRemoteFirewallStatus().catch(() => {});
+                                }
                             }
-                            if (typeof window.refreshRemoteFirewallStatus === "function") {
-                                window.refreshRemoteFirewallStatus().catch(() => {});
-                            }
+                        } catch (e) {
+                        } finally {
+                            enableBtn.disabled = false;
                         }
-                    } catch (e) {
-                    } finally {
-                        enableBtn.disabled = false;
+                    };
+                    if (window.isPartyLockActive && window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+                        window.PartyLock.requestUnlock("Déverrouillez le Mode Soirée pour activer la Télécommande LAN.", runEnable);
+                        return;
                     }
+                    runEnable();
                 });
             }
         }
@@ -1563,14 +1570,21 @@
         async resolveActive(decision) {
             if (!this._active || !this._active.request_id) return false;
             const reqId = this._active.request_id;
-            try {
-                await fetch(`/api/remote/requests/${encodeURIComponent(reqId)}/resolve`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ decision })
-                });
-            } catch (e) {}
-            this.dismissRequest(reqId);
+            const runResolve = async () => {
+                try {
+                    await fetch(`/api/remote/requests/${encodeURIComponent(reqId)}/resolve`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ decision })
+                    });
+                } catch (e) {}
+                this.dismissRequest(reqId);
+            };
+            if (window.isPartyLockActive && window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+                window.PartyLock.requestUnlock("Déverrouillez le Mode Soirée pour répondre à cette demande.", runResolve);
+                return false;
+            }
+            await runResolve();
             return true;
         }
     };
@@ -1825,13 +1839,10 @@
     // Écouteur en phase capture : intercepte Échap avant le Mode Ambiance (sans le quitter)
     // et ouvre/ferme l'overlay QR sur la touche Q (libre dans SoundStash).
     window.addEventListener("keydown", (e) => {
-        if (window.RemoteDrawer && typeof window.RemoteDrawer.isOpen === "function" && window.RemoteDrawer.isOpen() && e.key === "Escape") {
-            e.preventDefault();
-            e.stopPropagation();
-            e.stopImmediatePropagation();
-            window.RemoteDrawer.close();
-            return;
-        }
+        const hasSystemModal = Boolean(document.querySelector(
+            "#close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active, #custom-modal-backdrop.active"
+        ));
+        const hasTopModal = hasSystemModal || Boolean(document.querySelector(".modal-backdrop.active"));
         if (RemoteQrOverlay.isOpen() && e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();
@@ -1839,9 +1850,17 @@
             RemoteQrOverlay.close();
             return;
         }
+        if (window.RemoteDrawer && typeof window.RemoteDrawer.isOpen === "function" && window.RemoteDrawer.isOpen() && e.key === "Escape" && !hasTopModal) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            window.RemoteDrawer.close();
+            return;
+        }
         if (_isEditableTarget(e.target)) return;
         if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
         if (e.code === "KeyQ" || e.key === "q" || e.key === "Q") {
+            if (hasSystemModal) return;
             e.preventDefault();
             e.stopPropagation();
             e.stopImmediatePropagation();

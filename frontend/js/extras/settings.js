@@ -2136,6 +2136,7 @@ async function openGapFinderModal(artistName, browseId = null) {
         }
 
         dlAllBtn.style.display = "inline-flex";
+        dlAllBtn.disabled = false;
         dlAllBtn.textContent = `Tout télécharger (${currentGapMissingAlbums.length})`;
 
         currentGapMissingAlbums.forEach(album => {
@@ -2203,7 +2204,12 @@ if (btnDlAllGap) {
             } catch (e) {}
         }
         showToast(`${added} album(s) ajouté(s) à la file de téléchargement !`, "success");
-        btnDlAllGap.textContent = "✓ Tous ajoutés";
+        if (added > 0) {
+            btnDlAllGap.textContent = "Tous ajoutés";
+        } else {
+            btnDlAllGap.disabled = false;
+            btnDlAllGap.textContent = `Tout télécharger (${currentGapMissingAlbums.length})`;
+        }
     });
 }
 
@@ -2835,6 +2841,8 @@ if (coverSearchModal) {
 }
 document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && coverSearchModal && coverSearchModal.classList.contains("active")) {
+        e.preventDefault();
+        e.stopPropagation();
         closeCoverSearchModal();
     }
 });
@@ -4654,32 +4662,43 @@ function setupLanRemoteControls() {
             }
         });
     }
+    function _runWithPartyLockGuard(actionFn, onCancelFn) {
+        if (window.isPartyLockActive && window.PartyLock && typeof window.PartyLock.requestUnlock === "function") {
+            if (typeof onCancelFn === "function") onCancelFn();
+            window.PartyLock.requestUnlock("Déverrouillez le Mode Soirée pour modifier les réglages Télécommande.", actionFn);
+            return;
+        }
+        if (typeof actionFn === "function") actionFn();
+    }
+
     function _bindPendingListClick(el) {
         if (!el || el._soundstashBound) return;
         el._soundstashBound = true;
-        el.addEventListener("click", async (ev) => {
+        el.addEventListener("click", (ev) => {
             const btn = ev.target && ev.target.closest ? ev.target.closest(".btn-remote-pending-resolve") : null;
             if (!btn) return;
             const rid = btn.getAttribute("data-request-id");
             const dec = btn.getAttribute("data-decision");
             if (!rid || !dec) return;
-            btn.disabled = true;
-            try {
-                const res = await fetch(`/api/remote/requests/${encodeURIComponent(rid)}/resolve`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ decision: dec })
-                });
-                if (res.ok || res.status === 404 || res.status === 409) {
-                    removeRemotePendingRequestUI(rid);
-                    if (window.RemoteRequestBanner && typeof window.RemoteRequestBanner.dismissRequest === "function") {
-                        window.RemoteRequestBanner.dismissRequest(rid);
+            _runWithPartyLockGuard(async () => {
+                btn.disabled = true;
+                try {
+                    const res = await fetch(`/api/remote/requests/${encodeURIComponent(rid)}/resolve`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ decision: dec })
+                    });
+                    if (res.ok || res.status === 404 || res.status === 409) {
+                        removeRemotePendingRequestUI(rid);
+                        if (window.RemoteRequestBanner && typeof window.RemoteRequestBanner.dismissRequest === "function") {
+                            window.RemoteRequestBanner.dismissRequest(rid);
+                        }
                     }
+                } catch (e) {
+                } finally {
+                    btn.disabled = false;
                 }
-            } catch (e) {
-            } finally {
-                btn.disabled = false;
-            }
+            });
         });
     }
     _bindPendingListClick(document.getElementById("remote-pending-requests-list"));
@@ -4712,40 +4731,42 @@ function setupLanRemoteControls() {
                 const pKey = permBtn.getAttribute("data-perm-key");
                 const nextVal = permBtn.getAttribute("data-perm-val") !== "1";
                 if (!sid || !pKey) return;
-                permBtn.disabled = true;
-                try {
-                    const res = await fetch(`/api/remote/guests/${encodeURIComponent(sid)}/permissions`, {
-                        method: "PATCH",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ [pKey]: nextVal })
-                    });
-                    if (res.ok) {
-                        document.querySelectorAll(".remote-perm-chip").forEach((chip) => {
-                            if (chip.getAttribute("data-session-id") === sid && chip.getAttribute("data-perm-key") === pKey) {
-                                chip.setAttribute("data-perm-val", nextVal ? "1" : "0");
-                                chip.setAttribute("aria-pressed", nextVal ? "true" : "false");
-                                chip.classList.toggle("is-on", nextVal);
-                            }
+                _runWithPartyLockGuard(async () => {
+                    permBtn.disabled = true;
+                    try {
+                        const res = await fetch(`/api/remote/guests/${encodeURIComponent(sid)}/permissions`, {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ [pKey]: nextVal })
                         });
-                        const drawerChips = Array.from(document.querySelectorAll("#remote-drawer-guests-list .remote-perm-chip")).filter(
-                            (c) => c.getAttribute("data-session-id") === sid
-                        );
-                        if (drawerChips.length > 0) {
-                            const onCount = drawerChips.filter((c) => c.getAttribute("data-perm-val") === "1").length;
-                            document.querySelectorAll("#remote-drawer-guests-list .remote-guest-perms-summary").forEach((sumEl) => {
-                                if (sumEl.getAttribute("data-session-id") === sid) {
-                                    sumEl.textContent = _fwTr("remote.drawer.permsSummary", "{on}/{total} droits", {
-                                        on: onCount,
-                                        total: REMOTE_GUEST_PERM_META.length
-                                    });
+                        if (res.ok) {
+                            document.querySelectorAll(".remote-perm-chip").forEach((chip) => {
+                                if (chip.getAttribute("data-session-id") === sid && chip.getAttribute("data-perm-key") === pKey) {
+                                    chip.setAttribute("data-perm-val", nextVal ? "1" : "0");
+                                    chip.setAttribute("aria-pressed", nextVal ? "true" : "false");
+                                    chip.classList.toggle("is-on", nextVal);
                                 }
                             });
+                            const drawerChips = Array.from(document.querySelectorAll("#remote-drawer-guests-list .remote-perm-chip")).filter(
+                                (c) => c.getAttribute("data-session-id") === sid
+                            );
+                            if (drawerChips.length > 0) {
+                                const onCount = drawerChips.filter((c) => c.getAttribute("data-perm-val") === "1").length;
+                                document.querySelectorAll("#remote-drawer-guests-list .remote-guest-perms-summary").forEach((sumEl) => {
+                                    if (sumEl.getAttribute("data-session-id") === sid) {
+                                        sumEl.textContent = _fwTr("remote.drawer.permsSummary", "{on}/{total} droits", {
+                                            on: onCount,
+                                            total: REMOTE_GUEST_PERM_META.length
+                                        });
+                                    }
+                                });
+                            }
                         }
+                    } catch (e) {
+                    } finally {
+                        permBtn.disabled = false;
                     }
-                } catch (e) {
-                } finally {
-                    permBtn.disabled = false;
-                }
+                });
                 return;
             }
             const btn = ev.target && ev.target.closest ? ev.target.closest(".btn-remote-kick-guest") : null;
@@ -4753,24 +4774,26 @@ function setupLanRemoteControls() {
             const sid = btn.getAttribute("data-session-id");
             const nick = btn.getAttribute("data-nickname") || "";
             if (!sid) return;
-            btn.disabled = true;
-            try {
-                const res = await fetch(`/api/remote/guests/${encodeURIComponent(sid)}/kick`, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ remove_queued: true })
-                });
-                if (res.ok) {
-                    _expandedDrawerGuestIds.delete(String(sid));
-                    if (typeof showToast === "function") {
-                        showToast(_fwTr("remote.jukebox.kickedToast", "Invité « {name} » déconnecté.", { name: nick }), "info");
+            _runWithPartyLockGuard(async () => {
+                btn.disabled = true;
+                try {
+                    const res = await fetch(`/api/remote/guests/${encodeURIComponent(sid)}/kick`, {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ remove_queued: true })
+                    });
+                    if (res.ok) {
+                        _expandedDrawerGuestIds.delete(String(sid));
+                        if (typeof showToast === "function") {
+                            showToast(_fwTr("remote.jukebox.kickedToast", "Invité « {name} » déconnecté.", { name: nick }), "info");
+                        }
+                        refreshRemoteLanStatus();
                     }
-                    refreshRemoteLanStatus();
+                } catch (e) {
+                } finally {
+                    btn.disabled = false;
                 }
-            } catch (e) {
-            } finally {
-                btn.disabled = false;
-            }
+            });
         });
     }
     _bindGuestsListClick(guestsListEl);
@@ -4813,17 +4836,19 @@ function setupLanRemoteControls() {
         if (stepBtn._soundstashBound) return;
         stepBtn._soundstashBound = true;
         stepBtn.addEventListener("click", () => {
-            const targetId = stepBtn.getAttribute("data-stepper-target") || "";
-            const delta = parseInt(stepBtn.getAttribute("data-stepper-delta") || "0", 10) || 0;
-            const targetInp = document.getElementById(targetId) || jbMaxEl || drawerJbMaxEl;
-            if (!targetInp || !delta) return;
-            const cur = parseInt(targetInp.value || "3", 10) || 3;
-            const nextVal = _syncMaxQueueStepperUI(cur + delta);
-            if (jbMaxEl) jbMaxEl.value = String(nextVal);
-            if (drawerJbMaxEl) drawerJbMaxEl.value = String(nextVal);
-            if (nextVal !== cur) {
-                _saveJukeboxSettings(false);
-            }
+            _runWithPartyLockGuard(() => {
+                const targetId = stepBtn.getAttribute("data-stepper-target") || "";
+                const delta = parseInt(stepBtn.getAttribute("data-stepper-delta") || "0", 10) || 0;
+                const targetInp = document.getElementById(targetId) || jbMaxEl || drawerJbMaxEl;
+                if (!targetInp || !delta) return;
+                const cur = parseInt(targetInp.value || "3", 10) || 3;
+                const nextVal = _syncMaxQueueStepperUI(cur + delta);
+                if (jbMaxEl) jbMaxEl.value = String(nextVal);
+                if (drawerJbMaxEl) drawerJbMaxEl.value = String(nextVal);
+                if (nextVal !== cur) {
+                    _saveJukeboxSettings(false);
+                }
+            });
         });
     });
 
@@ -4909,29 +4934,49 @@ function setupLanRemoteControls() {
     if (drawerOpenSettingsBtn && !drawerOpenSettingsBtn._soundstashBound) {
         drawerOpenSettingsBtn._soundstashBound = true;
         drawerOpenSettingsBtn.addEventListener("click", () => {
-            RemoteDrawer.close();
-            openSettingsModal("subtab-remote");
+            _runWithPartyLockGuard(() => {
+                RemoteDrawer.close();
+                openSettingsModal("subtab-remote");
+            });
         });
     }
     if (drawerJbOnlyEl && !drawerJbOnlyEl._soundstashBound) {
         drawerJbOnlyEl._soundstashBound = true;
         drawerJbOnlyEl.addEventListener("change", () => {
-            if (jbOnlyEl) jbOnlyEl.checked = drawerJbOnlyEl.checked;
-            _saveJukeboxSettings(false);
+            const wantChecked = drawerJbOnlyEl.checked;
+            _runWithPartyLockGuard(
+                () => {
+                    drawerJbOnlyEl.checked = wantChecked;
+                    if (jbOnlyEl) jbOnlyEl.checked = wantChecked;
+                    _saveJukeboxSettings(false);
+                },
+                () => {
+                    drawerJbOnlyEl.checked = !wantChecked;
+                }
+            );
         });
     }
     if (drawerJbMaxEl && !drawerJbMaxEl._soundstashBound) {
         drawerJbMaxEl._soundstashBound = true;
         drawerJbMaxEl.addEventListener("change", () => {
-            const v = _syncMaxQueueStepperUI(drawerJbMaxEl.value || "3");
-            drawerJbMaxEl.value = String(v);
-            if (jbMaxEl) jbMaxEl.value = String(v);
-            _saveJukeboxSettings(false);
+            const desiredRaw = drawerJbMaxEl.value || "3";
+            const prevVal = jbMaxEl ? jbMaxEl.value : "3";
+            _runWithPartyLockGuard(
+                () => {
+                    const v = _syncMaxQueueStepperUI(desiredRaw);
+                    drawerJbMaxEl.value = String(v);
+                    if (jbMaxEl) jbMaxEl.value = String(v);
+                    _saveJukeboxSettings(false);
+                },
+                () => {
+                    drawerJbMaxEl.value = String(prevVal);
+                }
+            );
         });
     }
     if (drawerJbApplyBtn && !drawerJbApplyBtn._soundstashBound) {
         drawerJbApplyBtn._soundstashBound = true;
-        drawerJbApplyBtn.addEventListener("click", () => _saveJukeboxSettings(true));
+        drawerJbApplyBtn.addEventListener("click", () => _runWithPartyLockGuard(() => _saveJukeboxSettings(true)));
     }
     if (drawerPartyBtn && !drawerPartyBtn._soundstashBound) {
         drawerPartyBtn._soundstashBound = true;
@@ -4943,67 +4988,83 @@ function setupLanRemoteControls() {
     }
     if (drawerActNotifEl && !drawerActNotifEl._soundstashBound) {
         drawerActNotifEl._soundstashBound = true;
-        drawerActNotifEl.addEventListener("change", async () => {
+        drawerActNotifEl.addEventListener("change", () => {
             const wantOn = Boolean(drawerActNotifEl.checked);
-            window.remoteActivityNotificationsEnabled = wantOn;
-            if (actNotifToggle) actNotifToggle.checked = wantOn;
-            try {
-                const res = await fetch("/api/remote/activity-notifications", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ enabled: wantOn })
-                });
-                if (res.ok) {
-                    const st = await res.json();
-                    renderRemoteLanStatusUI(st);
+            _runWithPartyLockGuard(
+                async () => {
+                    drawerActNotifEl.checked = wantOn;
+                    window.remoteActivityNotificationsEnabled = wantOn;
+                    if (actNotifToggle) actNotifToggle.checked = wantOn;
+                    try {
+                        const res = await fetch("/api/remote/activity-notifications", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ enabled: wantOn })
+                        });
+                        if (res.ok) {
+                            const st = await res.json();
+                            renderRemoteLanStatusUI(st);
+                        }
+                    } catch (e) {}
+                },
+                () => {
+                    drawerActNotifEl.checked = !wantOn;
                 }
-            } catch (e) {}
+            );
         });
     }
     if (drawerDisconnectBtn && !drawerDisconnectBtn._soundstashBound) {
         drawerDisconnectBtn._soundstashBound = true;
         drawerDisconnectBtn.addEventListener("click", () => {
-            if (discBtn) discBtn.click();
+            _runWithPartyLockGuard(() => {
+                if (discBtn) discBtn.click();
+            });
         });
     }
     if (drawerRegenPinBtn && !drawerRegenPinBtn._soundstashBound) {
         drawerRegenPinBtn._soundstashBound = true;
         drawerRegenPinBtn.addEventListener("click", () => {
-            if (regenBtn) regenBtn.click();
+            _runWithPartyLockGuard(() => {
+                if (regenBtn) regenBtn.click();
+            });
         });
     }
     if (drawerToggleBtn && !drawerToggleBtn._soundstashBound) {
         drawerToggleBtn._soundstashBound = true;
-        drawerToggleBtn.addEventListener("click", async () => {
-            const currentlyActive = drawerToggleBtn.dataset.remoteActive === "1"
-                || Boolean(window.RemoteBridge && window.RemoteBridge.enabled);
-            const wantOn = !currentlyActive;
-            const portVal = parseInt(portEl ? portEl.value : (drawerToggleBtn.dataset.remotePort || "8766"), 10) || 8766;
-            drawerToggleBtn.disabled = true;
-            try {
-                const res = await fetch("/api/remote/toggle", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ enabled: wantOn, port: portVal })
-                });
-                if (res.ok) {
-                    const data = await res.json();
-                    renderRemoteLanStatusUI(data);
-                    refreshRemoteFirewallStatus().catch(() => {});
-                    if (data.last_error && wantOn && typeof showToast === "function") {
-                        showToast(data.last_error, "warning");
+        drawerToggleBtn.addEventListener("click", () => {
+            _runWithPartyLockGuard(async () => {
+                const currentlyActive = drawerToggleBtn.dataset.remoteActive === "1"
+                    || Boolean(window.RemoteBridge && window.RemoteBridge.enabled);
+                const wantOn = !currentlyActive;
+                const portVal = parseInt(portEl ? portEl.value : (drawerToggleBtn.dataset.remotePort || "8766"), 10) || 8766;
+                drawerToggleBtn.disabled = true;
+                try {
+                    const res = await fetch("/api/remote/toggle", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ enabled: wantOn, port: portVal })
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        renderRemoteLanStatusUI(data);
+                        refreshRemoteFirewallStatus().catch(() => {});
+                        if (data.last_error && wantOn && typeof showToast === "function") {
+                            showToast(data.last_error, "warning");
+                        }
                     }
+                } catch (e) {
+                } finally {
+                    drawerToggleBtn.disabled = false;
                 }
-            } catch (e) {
-            } finally {
-                drawerToggleBtn.disabled = false;
-            }
+            });
         });
     }
     if (drawerActClearBtn && !drawerActClearBtn._soundstashBound) {
         drawerActClearBtn._soundstashBound = true;
         drawerActClearBtn.addEventListener("click", () => {
-            if (actClearBtn) actClearBtn.click();
+            _runWithPartyLockGuard(() => {
+                if (actClearBtn) actClearBtn.click();
+            });
         });
     }
     _syncMaxQueueStepperUI(jbMaxEl ? jbMaxEl.value : "3");

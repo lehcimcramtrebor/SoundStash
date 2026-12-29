@@ -149,12 +149,12 @@ class TestFastStreamPrefetch(unittest.IsolatedAsyncioTestCase):
         ytdlp_calls: list[list[str]] = []
         fake_resp_1 = _FakeAsyncResponse(
             status_code=206,
-            headers={"content-type": "audio/mp4", "content-range": "bytes 100-115/500", "content-length": "16"},
+            headers={"content-type": "audio/webm", "content-range": "bytes 100-115/500", "content-length": "16"},
             chunks=[b"abcdefghijklmnop"],
         )
         fake_resp_2 = _FakeAsyncResponse(
             status_code=206,
-            headers={"content-type": "audio/mp4", "content-range": "bytes 0-15/500", "content-length": "16"},
+            headers={"content-type": "audio/webm", "content-range": "bytes 0-15/500", "content-length": "16"},
             chunks=[b"0123456789ABCDEF"],
         )
         fake_client = _FakeSharedHttpClient([fake_resp_1, fake_resp_2])
@@ -163,6 +163,9 @@ class TestFastStreamPrefetch(unittest.IsolatedAsyncioTestCase):
             ytdlp_calls.append(list(cmd))
             payload = {
                 "url": "https://rr2---sn-test.googlevideo.com/videoplayback?id=2",
+                "ext": "webm",
+                "acodec": "opus",
+                "vcodec": "none",
                 "http_headers": {
                     "User-Agent": "ExtractedAgent/2.0",
                     "Origin": "https://music.youtube.com",
@@ -306,6 +309,14 @@ class TestFastStreamPrefetch(unittest.IsolatedAsyncioTestCase):
         c3 = scr.get_stream_http_client()
         self.assertIsNot(c1, c3)
         await scr.close_stream_http_client()
+
+    def test_06_needs_electron_audio_transcode(self):
+        self.assertTrue(
+            scr._needs_electron_audio_transcode("audio/mp4", {"ext": "m4a", "acodec": "mp4a.40.2"})
+        )
+        self.assertFalse(
+            scr._needs_electron_audio_transcode("audio/webm", {"ext": "webm", "acodec": "opus", "vcodec": "none"})
+        )
 
 
 if __name__ == "__main__":

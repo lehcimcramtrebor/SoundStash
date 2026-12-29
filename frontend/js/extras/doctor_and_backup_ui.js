@@ -11,8 +11,8 @@
 
     function _t(key, fallback, vars) {
         let out = fallback || key;
-        if (window.i18n && typeof window.i18n.t === "function") {
-            const translated = window.i18n.t(key);
+        if (window.I18n && typeof window.I18n.tk === "function") {
+            const translated = window.I18n.tk(key);
             if (translated && translated !== key) {
                 out = translated;
             }
@@ -57,7 +57,7 @@
 
     async function _confirm(title, message, confirmLabel, type) {
         if (typeof window.showModalConfirm === "function") {
-            return Boolean(await window.showModalConfirm(title, message, confirmLabel || "Confirmer", type || "warning"));
+            return Boolean(await window.showModalConfirm(title, message, confirmLabel || "Confirmer", type === "danger"));
         }
         return true;
     }
@@ -460,9 +460,24 @@
             );
             _toast(_t("backup.restoreToast", "Profil SoundStash restauré avec succès."), "success");
 
-            if (typeof window.loadSettings === "function") {
+            if (typeof window.loadConfiguration === "function") {
                 try {
-                    await window.loadSettings();
+                    await window.loadConfiguration();
+                } catch (_) {}
+            }
+            if (window.UserPlaylists && typeof window.UserPlaylists.loadAndRenderPlaylists === "function") {
+                try {
+                    await window.UserPlaylists.loadAndRenderPlaylists(true);
+                } catch (_) {}
+            }
+            if (window.RadioManager && typeof window.RadioManager.loadFavorites === "function") {
+                try {
+                    await window.RadioManager.loadFavorites();
+                } catch (_) {}
+            }
+            if (window.UsbProfilesUI && typeof window.UsbProfilesUI.loadProfiles === "function") {
+                try {
+                    await window.UsbProfilesUI.loadProfiles(false);
                 } catch (_) {}
             }
         } catch (err) {

@@ -134,6 +134,19 @@
                 JSON.stringify({ missingFr, missingEn, hasEmoji })
             );
 
+            // Vérification runtime : MiniPlayerBridge reflète la langue EN via window.I18n.currentLang
+            if (window.I18n && window.MiniPlayerBridge && typeof window.MiniPlayerBridge.buildStateSnapshot === "function") {
+                const prevLangMini = window.I18n.getPreference();
+                await window.I18n.setLanguage("en", false);
+                const snapEn = window.MiniPlayerBridge.buildStateSnapshot();
+                await window.I18n.setLanguage(prevLangMini || "fr", false);
+                assert(
+                    "MiniPlayerBridge — Snapshot reflète dynamiquement la langue EN (I18n.currentLang)",
+                    Boolean(snapEn && snapEn.lang === "en"),
+                    JSON.stringify({ lang: snapEn && snapEn.lang })
+                );
+            }
+
             // 42.7 Garde anti-régression main.js : aucune référence orpheline vers les anciens symboles extraits au Lot 4
             const orphanCheck = window.__TEST_MAIN_ORPHAN_CHECK__ || {};
             assert(

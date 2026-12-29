@@ -15,6 +15,7 @@ import httpx
 from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from concurrent.futures import ThreadPoolExecutor
+from starlette.background import BackgroundTask
 from starlette.responses import Response
 from backend.config import (
     config,
@@ -154,7 +155,7 @@ def _prune_preview_disk_cache(max_files: int = _PREVIEW_DISK_CACHE_MAX_FILES) ->
     try:
         items = [
             p for p in preview_dir.iterdir()
-            if p.is_file() and p.suffix.lower() in (".webm", ".opus")
+            if p.is_file() and (p.suffix.lower() in (".webm", ".opus"))
         ]
         if len(items) <= max_files:
             return
@@ -298,7 +299,18 @@ async def _transcode_upstream_to_preview_webm(
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
             )
-            _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+            try:
+                _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+                try:
+                    await proc.wait()
+                except Exception:
+                    pass
+                raise
             if proc.returncode != 0 or not tmp_out.exists() or tmp_out.stat().st_size < 1024:
                 err_txt = (stderr_b or b"").decode("utf-8", errors="ignore").strip()[:240]
                 raise RuntimeError(f"Échec conversion FFmpeg Opus ({proc.returncode}): {err_txt}")
@@ -492,7 +504,18 @@ async def _fetch_audio_stream_url_via_ytdlp(video_id: str) -> Optional[dict]:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=25.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                await proc.wait()
+            except Exception:
+                pass
+            raise
         raw = stdout.decode("utf-8", errors="ignore").strip()
         extracted = None
         try:
@@ -737,7 +760,7 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
             async def aiter_dlp_stream():
                 try:
                     while True:
-                        chunk = await dlp_proc.stdout.read(32 * 1024)
+                        chunk = await asyncio.wait_for(dlp_proc.stdout.read(32 * 1024), timeout=45.0)
                         if not chunk:
                             break
                         yield chunk
@@ -808,18 +831,22 @@ async def stream_track_endpoint(request: Request, id: str = Query(..., min_lengt
                 },
             )
 
+        resp_to_close = resp
+        resp = None
+
         async def aiter_stream():
             try:
-                async for chunk in resp.aiter_bytes(chunk_size=32 * 1024):
+                async for chunk in resp_to_close.aiter_bytes(chunk_size=32 * 1024):
                     yield chunk
             finally:
-                await resp.aclose()
+                await resp_to_close.aclose()
 
         return StreamingResponse(
             aiter_stream(),
-            status_code=resp.status_code,
+            status_code=resp_to_close.status_code,
             media_type=media_type,
             headers=resp_headers,
+            background=BackgroundTask(resp_to_close.aclose),
         )
     except Exception as e:
         if resp is not None:
@@ -842,15 +869,15 @@ async def stream_video_endpoint(id: str = Query(..., min_length=1)):
         raise HTTPException(status_code=400, detail="Identifiant média invalide.")
     preview_dir = Path(PREVIEW_CACHE_DIR)
     preview_dir.mkdir(parents=True, exist_ok=True)
-    cache_file = preview_dir / f"{video_id}.webm"
-    part_file = preview_dir / f"{video_id}.{os.getpid()}_{time.time_ns()}.webm.part"
+    cache_file = preview_dir / f"{video_id}.video.webm"
+    part_file = preview_dir / f".{video_id}.{os.getpid()}_{time.time_ns()}.video.webm.part"
 
     # 1. Si le clip a déjà été entièrement téléchargé et mis en cache
     if cache_file.exists() and cache_file.stat().st_size > 50000:
         return FileResponse(
             path=str(cache_file),
             media_type="video/webm",
-            filename=f"{video_id}.webm"
+            filename=f"{video_id}.video.webm"
         )
 
     # 2. Diffusion à la volée avec yt-dlp + ffmpeg
@@ -858,7 +885,8 @@ async def stream_video_endpoint(id: str = Query(..., min_length=1)):
         YT_DLP_PATH,
         "-4",
         "--no-warnings",
-        "-f", "bv*[height<=720]+ba/b",
+        "-f", "bv*[height<=720][ext=webm]+ba[ext=webm]/b[height<=720][ext=webm]/bv*[height<=720]+ba/b",
+        "--merge-output-format", "webm",
         "-o", "-",
         "--quiet",
         f"https://www.youtube.com/watch?v={video_id}"
@@ -879,7 +907,7 @@ async def stream_video_endpoint(id: str = Query(..., min_length=1)):
             try:
                 with open(part_file, "wb") as f_out:
                     while True:
-                        chunk = await proc.stdout.read(64 * 1024)
+                        chunk = await asyncio.wait_for(proc.stdout.read(64 * 1024), timeout=45.0)
                         if not chunk:
                             break
                         f_out.write(chunk)

@@ -191,7 +191,7 @@ class TestAppUpdater(unittest.TestCase):
                     side_effect=lambda **kw: _FakeAsyncClient(stream_response=stream_resp),
                 ):
                     start = await app_updater.start_download_update(
-                        "https://example.invalid/setup.exe",
+                        "https://github.com/test/SoundStash/releases/download/v8.1.1/setup.exe",
                         "SoundStash-Setup-7.10.0.exe",
                         "7.10.0",
                     )
@@ -216,7 +216,7 @@ class TestAppUpdater(unittest.TestCase):
                     side_effect=lambda **kw: _FakeAsyncClient(stream_response=stream_resp),
                 ):
                     await app_updater.start_download_update(
-                        "https://example.invalid/setup.exe",
+                        "https://github.com/test/SoundStash/releases/download/v8.1.1/setup.exe",
                         "SoundStash-Setup-7.10.0.exe",
                         "7.10.0",
                         expected_sha256="0" * 64,
@@ -244,7 +244,7 @@ class TestAppUpdater(unittest.TestCase):
                     side_effect=lambda **kw: _FakeAsyncClient(stream_response=stream_resp),
                 ):
                     await app_updater.start_download_update(
-                        "https://example.invalid/setup.exe",
+                        "https://github.com/test/SoundStash/releases/download/v8.1.1/setup.exe",
                         "SoundStash-Setup-7.10.0.exe",
                         "7.10.0",
                         expected_sha256=f"sha256:{good_sha}",
@@ -255,6 +255,24 @@ class TestAppUpdater(unittest.TestCase):
             self.assertEqual(app_updater.get_download_progress()["status"], "completed")
             self.assertEqual(existing.read_bytes(), new_bytes)
             self.assertFalse(existing.with_name(f"{existing.name}.part").exists())
+
+    def test_start_download_update_rejects_disallowed_urls(self):
+        async def run_checks():
+            res_host = await app_updater.start_download_update(
+                "https://example.invalid/setup.exe",
+                "SoundStash-Setup-8.1.1.exe",
+                "8.1.1",
+            )
+            res_http = await app_updater.start_download_update(
+                "http://github.com/test/setup.exe",
+                "SoundStash-Setup-8.1.1.exe",
+                "8.1.1",
+            )
+            return res_host, res_http
+
+        res_host, res_http = asyncio.run(run_checks())
+        self.assertEqual(res_host["status"], "error")
+        self.assertEqual(res_http["status"], "error")
 
 
 class TestToolUpdater(unittest.TestCase):

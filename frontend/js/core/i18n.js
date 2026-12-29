@@ -498,6 +498,7 @@
     window.I18n = {
         t,
         tk,
+        get currentLang() { return getEffectiveLang(); },
         getPreference,
         getEffectiveLang,
         setLanguage,

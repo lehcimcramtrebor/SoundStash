@@ -11,7 +11,9 @@ from starlette.responses import Response
 from backend.config import APP_VERSION, FRONTEND_DIR, cleanup_guest_exports_dir, config
 from backend.db import close_all_connections as close_sqlite_connections
 from backend.deps import sync_portable_storage_managers
-from backend.downloader import cleanup_orphan_staging_dirs, download_manager
+from backend.downloader import cleanup_orphan_staging_dirs, download_manager, set_download_lock_state
+from backend.exporter import export_manager
+from backend.cover_restorer import cancel_restoration
 from backend.library_indexer import library_indexer
 from backend.library_sync import heal_album_covers, library_watcher
 from backend.logger import get_logger
@@ -118,6 +120,22 @@ async def app_shutdown_sync_watcher():
         pass
     try:
         remote_control_service.stop(timeout=2.0, reason="app_closed")
+    except Exception:
+        pass
+    try:
+        export_manager.cancel_export()
+    except Exception:
+        pass
+    try:
+        download_manager.cancel_all()
+    except Exception:
+        pass
+    try:
+        cancel_restoration()
+    except Exception:
+        pass
+    try:
+        set_download_lock_state(False)
     except Exception:
         pass
     try:

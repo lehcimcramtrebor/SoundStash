@@ -183,8 +183,13 @@ async def extract_audio_from_video_endpoint(req: ExtractAudioRequest):
         "-b:a", "256k",
         str(out_audio)
     ]
-    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+    try:
+        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        out_audio.unlink(missing_ok=True)
+        raise HTTPException(status_code=504, detail="Délai dépassé lors de l'extraction audio ffmpeg (60s).")
     if res.returncode != 0 or not out_audio.exists():
+        out_audio.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=f"Échec extraction ffmpeg: {res.stderr[:200]}")
 
     # Récupération / génération de la miniature représentative (anti-écran noir)

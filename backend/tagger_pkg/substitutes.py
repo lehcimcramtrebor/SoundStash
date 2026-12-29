@@ -235,12 +235,21 @@ def integrate_substitute_track(
     cmd_args.append(video_url)
 
     logger.info(f"Téléchargement du substitut #{track_number} ({video_id}) via yt-dlp...")
+    def _cleanup_temp_sub():
+        for leftover in album_dir.glob(f"{temp_stem}*"):
+            try:
+                leftover.unlink(missing_ok=True)
+            except Exception:
+                pass
+
     try:
         res = subprocess.run(cmd_args, capture_output=True, text=True, timeout=120)
         if res.returncode != 0:
+            _cleanup_temp_sub()
             logger.error(f"yt-dlp error pour substitut #{track_number}: {res.stderr}")
             return {"success": False, "message": f"Erreur de téléchargement : {res.stderr[:200]}"}
     except Exception as e:
+        _cleanup_temp_sub()
         logger.error(f"Exception lors du téléchargement du substitut #{track_number}: {e}")
         return {"success": False, "message": str(e)}
 

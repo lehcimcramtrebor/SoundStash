@@ -113,14 +113,18 @@
 
             let scrollLockReport = {};
             try {
-                window.scrollTo(0, 72);
-                const initialBgScroll = Math.round(window.scrollY || document.documentElement.scrollTop || 0);
+                if (typeof window.setAppScrollY === "function") window.setAppScrollY(72);
+                else window.scrollTo(0, 72);
+                const initialBgScroll = Math.round(typeof window.getAppScrollY === "function" ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0));
 
                 window.openSettingsModal("libraries");
                 await new Promise(r => setTimeout(r, 40));
 
+                const scrollRootEl = document.getElementById("app-scroll-root");
+                const scrollRootLocked = !scrollRootEl || getComputedStyle(scrollRootEl).overflowY === "hidden";
                 const hasLockClassOpen = document.documentElement.classList.contains("settings-modal-open") &&
-                    document.body.classList.contains("settings-modal-open");
+                    document.body.classList.contains("settings-modal-open") &&
+                    scrollRootLocked;
 
                 const headerEl = settingsModal ? settingsModal.querySelector(".settings-modal-header") : null;
                 const footerEl = settingsModal ? settingsModal.querySelector(".settings-modal-footer") : null;
@@ -156,7 +160,7 @@
                     }
                 }
 
-                const bgScrollWhileOpen = Math.round(window.scrollY || document.documentElement.scrollTop || 0);
+                const bgScrollWhileOpen = Math.round(typeof window.getAppScrollY === "function" ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0));
                 const bgUnchanged = bgScrollWhileOpen === initialBgScroll;
 
                 window.closeSettingsModal();
@@ -183,7 +187,8 @@
             } finally {
                 window.closeSettingsModal();
                 spacer.remove();
-                window.scrollTo(0, 0);
+                if (typeof window.setAppScrollY === "function") window.setAppScrollY(0);
+                else window.scrollTo(0, 0);
             }
 
             assert(

@@ -53,6 +53,8 @@ Object.assign(window.AudioPlayer, {
         // Fermeture automatique avec la touche Échap
         document.addEventListener("keydown", (e) => {
             if (e.key === "Escape" && this.isAudioOutputFlyoutOpen) {
+                e.preventDefault();
+                e.stopPropagation();
                 this.closeAudioOutputFlyout();
             }
         });

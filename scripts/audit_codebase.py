@@ -50,15 +50,23 @@ def run_audit():
 
             # Match fetch("/api/...", { method: "POST" }) including multiline options (without crossing another fetch)
             fetch_matches = re.finditer(
-                r'fetch\(\s*[`"\'](/api/[^`"\'?#\s]+)(?:\?[^`"\'#]*)?[`"\'](?:,\s*\{[^;]{0,300}?\bmethod\s*:\s*["\']([A-Za-z]+)["\'])?',
+                r'fetch\(\s*([`"\']/api/[^,\n;]+?(?:\([^)]*\)[^,\n;]*?)*?)\s*(?:,\s*\{[^;]{0,300}?\bmethod\s*:\s*["\']([A-Za-z]+)["\'])?\s*[,\)]',
                 content,
                 re.DOTALL,
             )
             for m in fetch_matches:
-                raw_api_path = m.group(1).rstrip('/')
-                # Normalize JS template expressions like ${encodeURIComponent(id)} to wildcard *
+                expr = m.group(1).strip()
+                expr = re.sub(r'\$\{[^}]+\}', '*', expr)
+                expr = re.sub(r'["\']\s*\+\s*[^+]+?\s*\+\s*["\']', '*', expr)
+                expr = re.sub(r'["\']\s*\+\s*[^+]+$', '*', expr)
+                raw_api_path = expr.strip('`"\'').split('?')[0].split('#')[0].rstrip('/')
                 api_path = re.sub(r'\$\{[^}]+\}', '*', raw_api_path)
-                method = (m.group(2) or "GET").upper()
+                # Try reading the method from a small window after the matched URL when not captured
+                method = (m.group(2) or "").upper()
+                if not method:
+                    after = content[m.end() - 1 : m.end() + 260]
+                    mm = re.search(r'^\s*,\s*\{[^;]{0,220}?\bmethod\s*:\s*["\']([A-Za-z]+)["\']', after, re.DOTALL)
+                    method = mm.group(1).upper() if mm else "GET"
                 frontend_calls.append((str(file.relative_to(Path("."))), api_path, method))
 
     print(f"Frontend fetch calls identified: {len(frontend_calls)}")

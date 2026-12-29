@@ -760,9 +760,10 @@ class RadioStreamManager:
             self.total_bytes += len(data)
             self.latest_chunk_time = now
 
-            # Éviction FIFO des blocs plus vieux que MAX_BUFFER_SECONDS
+            # Éviction FIFO des blocs plus vieux que MAX_BUFFER_SECONDS ou au-delà du plafond RAM (128 Mo)
+            MAX_BUFFER_BYTES = 128 * 1024 * 1024
             cutoff = now - MAX_BUFFER_SECONDS
-            while self.chunks and self.chunks[0].ts < cutoff:
+            while self.chunks and (self.chunks[0].ts < cutoff or self.total_bytes > MAX_BUFFER_BYTES):
                 old = self.chunks.popleft()
                 self.total_bytes -= len(old.data)
                 if self.chunks:

@@ -224,6 +224,8 @@ function createTrayAndMiniPlayerController(deps) {
         if (mw.isMinimized()) mw.restore();
         mw.show();
         mw.focus();
+        lastThumbarSig = '';
+        updateThumbarButtons();
         updateTrayMenu();
         return true;
     }
@@ -557,6 +559,16 @@ function createTrayAndMiniPlayerController(deps) {
 
         miniWindow.webContents.on('did-finish-load', () => {
             pushStateToMini();
+        });
+
+        miniWindow.webContents.on('will-navigate', (event, navUrl) => {
+            const localOrigin = `http://127.0.0.1:${port}`;
+            if (!navUrl.startsWith(localOrigin)) {
+                event.preventDefault();
+                if (navUrl.startsWith('http://') || navUrl.startsWith('https://')) {
+                    try { require('electron').shell.openExternal(navUrl); } catch (_) {}
+                }
+            }
         });
 
         miniWindow.on('closed', () => {

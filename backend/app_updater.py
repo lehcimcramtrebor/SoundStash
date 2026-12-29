@@ -15,6 +15,7 @@ import subprocess
 import webbrowser
 from pathlib import Path
 from typing import Dict, Any, Optional
+from urllib.parse import urlparse
 
 import httpx
 
@@ -226,6 +227,22 @@ async def check_app_update(current_version: Optional[str] = None) -> Dict[str, A
         }
 
 
+_ALLOWED_UPDATE_HOSTS = {
+    "github.com",
+    "www.github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+}
+
+
+def _is_allowed_update_url(raw_url: str) -> bool:
+    try:
+        parsed = urlparse((raw_url or "").strip())
+        return parsed.scheme == "https" and (parsed.hostname or "").lower() in _ALLOWED_UPDATE_HOSTS
+    except Exception:
+        return False
+
+
 async def start_download_update(
     download_url: str,
     asset_name: str,
@@ -235,8 +252,8 @@ async def start_download_update(
     """Télécharge le fichier d'installation en tâche de fond (.part + remplacement atomique)."""
     global _update_progress, _update_download_task
 
-    if not download_url or not download_url.strip().startswith("https://"):
-        return {"status": "error", "error": "URL de téléchargement invalide (HTTPS requis)."}
+    if not _is_allowed_update_url(download_url):
+        return {"status": "error", "error": "URL de téléchargement invalide (HTTPS GitHub requis)."}
 
     normalized_hash = _normalize_sha256(expected_sha256)
     if expected_sha256 and not normalized_hash:
@@ -364,11 +381,18 @@ def get_download_progress() -> Dict[str, Any]:
 def launch_installer(installer_path: Optional[str] = None) -> Dict[str, Any]:
     """Exécute l'installeur téléchargé et prépare l'arrêt propre de SoundStash."""
     path_to_run = installer_path or _update_progress.get("installer_path")
-    if not path_to_run or not os.path.isfile(path_to_run):
+    if not path_to_run:
         return {"success": False, "status": "error", "error": "Fichier d'installation introuvable sur le disque"}
     try:
-        if os.path.getsize(path_to_run) <= 0:
+        updates_dir = get_updates_dir().resolve()
+        resolved_target = Path(path_to_run).resolve()
+        resolved_target.relative_to(updates_dir)
+        if resolved_target.suffix.lower() != ".exe" or not resolved_target.is_file():
+            return {"success": False, "status": "error", "error": "Chemin d'installation non autorisé"}
+        if resolved_target.stat().st_size <= 0:
             return {"success": False, "status": "error", "error": "Fichier d'installation vide ou corrompu"}
+    except ValueError:
+        return {"success": False, "status": "error", "error": "Chemin d'installation hors du dossier de mises à jour"}
     except OSError as e:
         return {"success": False, "status": "error", "error": str(e)}
 
@@ -383,24 +407,19 @@ def launch_installer(installer_path: Optional[str] = None) -> Dict[str, Any]:
 
     try:
         if sys.platform == "win32":
-            # Détachement absolu de l'arbre de processus Windows via flags du noyau Win32
-            DETACHED_PROCESS = 0x00000008
-            CREATE_NEW_PROCESS_GROUP = 0x00000200
-            subprocess.Popen(
-                [path_to_run],
-                creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
-                close_fds=True
-            )
+            os.startfile(str(resolved_target))
         else:
-            subprocess.Popen([path_to_run], close_fds=True)
+            subprocess.Popen([str(resolved_target)], close_fds=True)
         return {"success": True, "status": "success", "message": "Installeur lancé avec succès"}
     except Exception as e:
-        logger.error(f"Erreur lancement installeur {path_to_run}: {e}")
+        logger.error(f"Erreur lancement installeur {resolved_target}: {e}")
         return {"success": False, "status": "error", "error": str(e)}
 
 def open_release_in_browser(url: Optional[str] = None) -> Dict[str, Any]:
     """Ouvre l'URL de la release GitHub dans le navigateur Web de l'utilisateur."""
     target_url = url or GITHUB_RELEASES_URL
+    if not _is_allowed_update_url(target_url):
+        return {"status": "error", "error": "URL de release non autorisée (HTTPS GitHub requis)."}
     try:
         webbrowser.open(target_url)
         return {"status": "success", "url": target_url}

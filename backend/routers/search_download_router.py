@@ -125,7 +125,18 @@ async def search_online_catalog(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                await proc.wait()
+            except Exception:
+                pass
+            raise
 
         if not stdout:
             err_msg = stderr.decode("utf-8", errors="ignore").strip() if stderr else "Aucun résultat trouvé."
@@ -337,7 +348,18 @@ async def preview_online_album(url_or_id: str, enrich_owned: bool = True) -> dic
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+        try:
+            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=35.0)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                await proc.wait()
+            except Exception:
+                pass
+            raise
 
         if not stdout:
             return {"success": False, "message": "Impossible de charger les informations de cet album."}

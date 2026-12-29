@@ -1,7 +1,7 @@
 {
-  "temp_download_dir": "temp_downloads",
-  "export_dir": "Musique SoundStash",
-  "video_export_dir": "Vidéos SoundStash",
+  "temp_download_dir": null,
+  "export_dir": null,
+  "video_export_dir": null,
   "video_library_dir": null,
   "library_dir": null,
   "default_format": "m4a",

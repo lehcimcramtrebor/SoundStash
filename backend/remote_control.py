@@ -4227,6 +4227,11 @@ class RemoteControlService:
         for proc in to_terminate:
             try:
                 proc.terminate()
+                try:
+                    proc.wait(timeout=1.5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=0.5)
             except Exception:
                 pass
         for td in to_cleanup:
@@ -4255,6 +4260,11 @@ class RemoteControlService:
         for proc in to_terminate:
             try:
                 proc.terminate()
+                try:
+                    proc.wait(timeout=1.5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=0.5)
             except Exception:
                 pass
         for td in to_cleanup:
@@ -4718,7 +4728,9 @@ class RemoteControlService:
             )
 
         actor_nm = str(session.get("nickname") or "").strip()
-        temp_dir = Path(tempfile.mkdtemp(prefix="ss_dl_"))
+        exports_root = self._get_guest_exports_dir()
+        exports_root.mkdir(parents=True, exist_ok=True)
+        temp_dir = Path(tempfile.mkdtemp(prefix="ss_dl_", dir=str(exports_root)))
         job_rec = {
             "job_id": job_id,
             "req_type": clean_type,
@@ -5237,6 +5249,11 @@ class RemoteControlService:
         if proc_to_stop is not None:
             try:
                 proc_to_stop.terminate()
+                try:
+                    proc_to_stop.wait(timeout=1.5)
+                except subprocess.TimeoutExpired:
+                    proc_to_stop.kill()
+                    proc_to_stop.wait(timeout=0.5)
             except Exception:
                 pass
         self._cleanup_temp_dir_safe(td_to_clean)

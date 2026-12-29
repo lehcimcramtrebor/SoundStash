@@ -147,6 +147,8 @@ function setupEditorActions() {
         });
         document.addEventListener("keydown", (e) => {
             if (e.key === "Escape" && typeDropdownMenu.style.display !== "none") {
+                e.preventDefault();
+                e.stopPropagation();
                 typeDropdownMenu.style.display = "none";
                 typeSelectorBtn.setAttribute("aria-expanded", "false");
             }

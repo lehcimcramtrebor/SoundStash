@@ -56,7 +56,7 @@ class TestSoundStashSQLiteFoundation(unittest.TestCase):
 
         user_ver = conn.execute("PRAGMA user_version").fetchone()[0]
         self.assertEqual(user_ver, SCHEMA_VERSION)
-        self.assertEqual(user_ver, 1)
+        self.assertEqual(user_ver, 2)
 
         journal_mode = str(conn.execute("PRAGMA journal_mode").fetchone()[0]).lower()
         self.assertEqual(journal_mode, "wal")
@@ -73,7 +73,7 @@ class TestSoundStashSQLiteFoundation(unittest.TestCase):
                 "SELECT name FROM sqlite_master WHERE type='table'"
             ).fetchall()
         }
-        for expected_table in ("tracks", "albums", "usb_profiles", "app_meta"):
+        for expected_table in ("tracks", "albums", "usb_profiles", "app_meta", "lyrics_cache", "lyrics_offsets"):
             self.assertIn(expected_table, tables)
 
         indexes = {
@@ -105,7 +105,7 @@ class TestSoundStashSQLiteFoundation(unittest.TestCase):
             self.assertIn(col, track_cols)
 
         stats = get_db_stats(db=self.db)
-        self.assertEqual(stats["schema_version"], 1)
+        self.assertEqual(stats["schema_version"], 2)
         self.assertEqual(stats["journal_mode"], "wal")
         self.assertTrue(stats["exists"])
         self.assertFalse(stats["recovered_from_corruption"])

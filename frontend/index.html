@@ -7,7 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
     <script>
         (function() {
-            const savedTheme = localStorage.getItem("soundstash_theme") || localStorage.getItem("stash_theme") || localStorage.getItem("ytm_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+            const savedTheme = localStorage.getItem("ytm_theme") || localStorage.getItem("soundstash_theme") || localStorage.getItem("stash_theme") || (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
             document.documentElement.setAttribute("data-theme", savedTheme);
         })();
     </script>

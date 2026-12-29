@@ -313,7 +313,7 @@
                     // 5) Badge discret (L) dans #lyrics-subtitle-bar : présent, traduit FR/EN et cliquable
                     const badgeEl = document.getElementById("lyrics-shortcut-badge");
                     const badgeTextOk = Boolean(badgeEl && badgeEl.textContent.trim() === "L");
-                    const prevLang = window.I18n && window.I18n.currentLang ? window.I18n.currentLang : "fr";
+                    const prevLang = window.I18n && typeof window.I18n.getPreference === "function" ? window.I18n.getPreference() : "fr";
                     await window.I18n.setLanguage("en", false);
                     const badgeEnTitle = badgeEl ? badgeEl.getAttribute("title") : "";
                     await window.I18n.setLanguage("fr", false);

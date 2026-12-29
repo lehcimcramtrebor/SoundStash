@@ -194,33 +194,38 @@
                         return ev.defaultPrevented;
                     };
 
-                    window.scrollTo(0, 64);
+                    if (typeof window.setAppScrollY === "function") window.setAppScrollY(64);
+                    else window.scrollTo(0, 64);
+                    const scrollRootGuide = document.getElementById("app-scroll-root");
 
                     // A. Guide de découverte ouvert
                     window.openStartupGuideModal(0);
                     await new Promise(r => setTimeout(r, 40));
-                    const sgBgBefore = Math.round(window.scrollY || 0);
+                    const sgBgBefore = Math.round(typeof window.getAppScrollY === "function" ? window.getAppScrollY() : (window.scrollY || 0));
                     const sgHasClass = document.documentElement.classList.contains("startup-guide-modal-open") &&
-                        document.body.classList.contains("startup-guide-modal-open");
+                        document.body.classList.contains("startup-guide-modal-open") &&
+                        (!scrollRootGuide || getComputedStyle(scrollRootGuide).overflowY === "hidden");
                     const sgBlockedBackdrop = dispatchCancelableWheel(startupBackdrop, 120);
                     const sgBlockedHeader = dispatchCancelableWheel(startupModal.querySelector(".startup-guide-header"), 120);
                     const sgBlockedFooter = dispatchCancelableWheel(startupModal.querySelector(".startup-guide-footer"), 120);
                     const sgBody = document.getElementById("startup-guide-body");
                     sgBody.scrollTop = 0;
                     const sgBlockedTopBoundary = dispatchCancelableWheel(sgBody, -100);
-                    const sgBgUnchanged = Math.round(window.scrollY || 0) === sgBgBefore;
+                    const sgBgUnchanged = Math.round(typeof window.getAppScrollY === "function" ? window.getAppScrollY() : (window.scrollY || 0)) === sgBgBefore;
                     window.closeStartupGuideModal();
                     await new Promise(r => setTimeout(r, 230));
                     const sgUnlockedAfterClose = !document.documentElement.classList.contains("startup-guide-modal-open") &&
                         !dispatchCancelableWheel(document.body, 120);
 
                     // B. Manuel Utilisateur v8.0 ouvert
-                    window.scrollTo(0, 64);
+                    if (typeof window.setAppScrollY === "function") window.setAppScrollY(64);
+                    else window.scrollTo(0, 64);
                     window.openUserGuideModal();
                     await new Promise(r => setTimeout(r, 40));
-                    const ugBgBefore = Math.round(window.scrollY || 0);
+                    const ugBgBefore = Math.round(typeof window.getAppScrollY === "function" ? window.getAppScrollY() : (window.scrollY || 0));
                     const ugHasClass = document.documentElement.classList.contains("user-guide-modal-open") &&
-                        document.body.classList.contains("user-guide-modal-open");
+                        document.body.classList.contains("user-guide-modal-open") &&
+                        (!scrollRootGuide || getComputedStyle(scrollRootGuide).overflowY === "hidden");
                     const ugBlockedBackdrop = dispatchCancelableWheel(userGuideBackdrop, 120);
                     const ugBlockedHeader = dispatchCancelableWheel(userGuideModal.querySelector(".user-guide-header"), 120);
                     const ugBlockedFooter = dispatchCancelableWheel(userGuideModal.querySelector(".user-guide-footer"), 120);
@@ -229,7 +234,7 @@
                     const ugAllowsInnerDown = (userGuideContent.scrollHeight > userGuideContent.clientHeight + 5)
                         ? !dispatchCancelableWheel(userGuideContent, 120)
                         : true;
-                    const ugBgUnchanged = Math.round(window.scrollY || 0) === ugBgBefore;
+                    const ugBgUnchanged = Math.round(typeof window.getAppScrollY === "function" ? window.getAppScrollY() : (window.scrollY || 0)) === ugBgBefore;
                     window.closeUserGuideModal();
                     await new Promise(r => setTimeout(r, 230));
                     const ugUnlockedAfterClose = !document.documentElement.classList.contains("user-guide-modal-open") &&

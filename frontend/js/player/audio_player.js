@@ -1247,7 +1247,12 @@ const AudioPlayer = {
         const btnClearQueue = document.getElementById("queue-clear-btn");
         const selectEndBehavior = document.getElementById("queue-end-behavior-select");
 
-        if (btnBarQueue) btnBarQueue.addEventListener("click", () => this.toggleQueueDrawer());
+        if (btnBarQueue) btnBarQueue.addEventListener("click", () => {
+            if (typeof isWorkshopDrawerOpen !== "undefined" && isWorkshopDrawerOpen && typeof closeWorkshopDrawer === "function") {
+                closeWorkshopDrawer();
+            }
+            this.toggleQueueDrawer();
+        });
         if (btnMainQueue) btnMainQueue.addEventListener("click", () => this.toggleQueueDrawer());
         if (btnEdgeQueue) {
             btnEdgeQueue.addEventListener("click", () => {

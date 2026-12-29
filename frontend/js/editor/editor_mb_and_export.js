@@ -45,6 +45,8 @@ function setupEditorMusicBrainzAndGenre() {
     }
     document.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && mbModalBackdrop && mbModalBackdrop.classList.contains("active")) {
+            e.preventDefault();
+            e.stopPropagation();
             closeMusicBrainzModal();
         }
     });
@@ -1171,15 +1173,30 @@ function setupEditorExportActions() {
                         const wb = document.getElementById("editor-warning-banner");
                         if (wb) wb.style.display = "none";
                         
-                        // Réinitialiser le formulaire de téléchargement
-                        document.getElementById("url-input").value = "";
-                        document.getElementById("start-download-btn").disabled = false;
-                        document.getElementById("start-download-btn").style.display = "inline-flex";
-                        document.getElementById("cancel-download-btn").style.display = "none";
-                        document.getElementById("progress-container").style.display = "none";
-                        document.getElementById("global-status-badge").className = "badge badge-idle";
-                        document.getElementById("global-status-badge").textContent = "Atelier";
-                        document.getElementById("global-status-badge").title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
+                        // Réinitialiser le formulaire de téléchargement (sans masquer un téléchargement encore actif)
+                        const hasActiveDownload = Boolean(
+                            window.currentDownloadingItem ||
+                            (Array.isArray(window.currentDownloadQueue) && window.currentDownloadQueue.length > 0)
+                        );
+                        if (!hasActiveDownload) {
+                            const urlEl = document.getElementById("url-input");
+                            if (urlEl) urlEl.value = "";
+                            const startBtn = document.getElementById("start-download-btn");
+                            if (startBtn) {
+                                startBtn.disabled = false;
+                                startBtn.style.display = "inline-flex";
+                            }
+                            const cancelBtn = document.getElementById("cancel-download-btn");
+                            if (cancelBtn) cancelBtn.style.display = "none";
+                            const progEl = document.getElementById("progress-container");
+                            if (progEl) progEl.style.display = "none";
+                            const gBadge = document.getElementById("global-status-badge");
+                            if (gBadge) {
+                                gBadge.className = "badge badge-idle";
+                                gBadge.textContent = "Atelier";
+                                gBadge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
+                            }
+                        }
                     }
                 }
 
@@ -1225,7 +1242,8 @@ function setupEditorExportActions() {
                         saveCurrentEditorDraft();
                     }
                     exportAllEditorBtn.disabled = true;
-                    exportAllEditorBtn.textContent = "Sauvegarde des brouillons...";
+                    const exportAllLbl = document.getElementById("export-all-editor-label");
+                    if (exportAllLbl) exportAllLbl.textContent = "Sauvegarde des brouillons...";
                     for (const [albPath] of dirtyAlbums) {
                         const draft = editorDraftsByAlbum[albPath];
                         if (draft) {

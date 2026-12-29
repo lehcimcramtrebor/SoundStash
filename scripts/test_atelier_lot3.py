@@ -192,7 +192,7 @@ class TestAtelierLot3Backend(unittest.TestCase):
                         {
                             "musicResponsiveListItemRenderer": {
                                 "flexColumns": [
-                                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "One More Time (Sped Up Playback)", "navigationEndpoint": {"watchEndpoint": {"videoId": "vid_sped"}}}]}}},
+                                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "One More Time (Sped Up Playback)", "navigationEndpoint": {"watchEndpoint": {"videoId": "vidSpedUp01"}}}]}}},
                                     {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Titre"}, {"text": " • "}, {"text": "Nightcore Reprise"}]}}}
                                 ]
                             }
@@ -200,7 +200,7 @@ class TestAtelierLot3Backend(unittest.TestCase):
                         {
                             "musicResponsiveListItemRenderer": {
                                 "flexColumns": [
-                                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "One More Time", "navigationEndpoint": {"watchEndpoint": {"videoId": "vid_legit", "watchEndpointMusicSupportedConfigs": {"watchEndpointMusicConfig": {"musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}}}}}]}}},
+                                    {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "One More Time", "navigationEndpoint": {"watchEndpoint": {"videoId": "vidLegit001", "watchEndpointMusicSupportedConfigs": {"watchEndpointMusicConfig": {"musicVideoType": "MUSIC_VIDEO_TYPE_ATV"}}}}}]}}},
                                     {"musicResponsiveListItemFlexColumnRenderer": {"text": {"runs": [{"text": "Titre"}, {"text": " • "}, {"text": "Daft Punk"}]}}}
                                 ]
                             }
@@ -222,7 +222,7 @@ class TestAtelierLot3Backend(unittest.TestCase):
             cont_res = asyncio.run(ytm_client.search_ytm_continuation("tok_next", filter_type="track", query="Daft Punk One More Time"))
 
         cont_ids = [it["id"] for it in cont_res["results"]]
-        self.assertEqual(cont_ids[0], "vid_legit", f"Continuation doit rétrograder le Sped Up/Playback: {cont_ids}")
+        self.assertEqual(cont_ids[0], "vidLegit001", f"Continuation doit rétrograder le Sped Up/Playback: {cont_ids}")
 
     # ------------------------------------------------------------------
     # 3. Homonymes équitables : aucun profil ne doit écraser son homonyme (40/40)

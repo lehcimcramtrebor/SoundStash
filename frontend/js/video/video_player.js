@@ -764,6 +764,8 @@ function setupVideoModal() {
                 return;
             }
             if (backdrop.classList.contains("active") && !document.body.classList.contains("ambient-mode-active")) {
+                e.preventDefault();
+                e.stopPropagation();
                 closeVideoModal(false);
             }
         }

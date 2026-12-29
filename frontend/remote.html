@@ -4277,7 +4277,11 @@
                 clearAllStoredTokens();
                 screenRemote.classList.remove("active");
                 screenPin.classList.add("active");
-                if (msg) pinError.textContent = msg;
+                if (msg) {
+                    pinError.textContent = (isEnLang() && /^Session expirée/i.test(msg))
+                        ? getSessionStrings().sessionExpiredPin
+                        : msg;
+                }
                 if (nicknameInput && !nicknameInput.value.trim()) {
                     nicknameInput.focus();
                 } else {
@@ -5340,8 +5344,12 @@
                                 });
                                 if (res.ok) {
                                     showMobileToast(isEn ? "Removed from queue." : "Retiré de la file.");
+                                } else {
+                                    delBtn.disabled = false;
                                 }
-                            } catch (e) {}
+                            } catch (e) {
+                                delBtn.disabled = false;
+                            }
                         });
                         wrap.appendChild(delBtn);
                     }

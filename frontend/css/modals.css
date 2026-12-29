@@ -820,7 +820,8 @@
 
 /* Verrouillage strict du scroll en arrière-plan lorsque les Paramètres sont ouverts */
 html.settings-modal-open,
-body.settings-modal-open {
+body.settings-modal-open,
+body.settings-modal-open .app-scroll-root {
     overflow: hidden !important;
     overscroll-behavior: none !important;
 }
@@ -1825,8 +1826,10 @@ body.settings-modal-open .queue-drawer-body {
    ========================================================= */
 html.user-guide-modal-open,
 body.user-guide-modal-open,
+body.user-guide-modal-open .app-scroll-root,
 html.startup-guide-modal-open,
-body.startup-guide-modal-open {
+body.startup-guide-modal-open,
+body.startup-guide-modal-open .app-scroll-root {
     overflow: hidden !important;
     overscroll-behavior: none !important;
 }

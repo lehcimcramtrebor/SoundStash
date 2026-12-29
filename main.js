@@ -169,7 +169,11 @@ function bringWindowsExplorerToFront(dirPath) {
     } catch (_) {}
 }
 
-// Handler IPC pour ouvrir un fichier vidéo avec le lecteur système par défaut (permettant la diffusion TV LG / DLNA)
+// Handler IPC pour ouvrir un fichier vidéo/audio avec le lecteur système par défaut (permettant la diffusion TV LG / DLNA)
+const ALLOWED_OPEN_PATH_EXTENSIONS = new Set([
+    '.mp4', '.mkv', '.webm', '.avi', '.mov',
+    '.m4a', '.mp3', '.flac', '.ogg', '.wav', '.aac', '.opus', '.alac'
+]);
 ipcMain.handle('open-path', async (event, targetPath) => {
     try {
         const resolved = normalizeLocalFsPath(targetPath);
@@ -178,6 +182,13 @@ ipcMain.handle('open-path', async (event, targetPath) => {
         }
         if (!fs.existsSync(resolved)) {
             return { success: false, ok: false, error: 'Fichier introuvable sur le disque' };
+        }
+        const stat = fs.statSync(resolved);
+        if (!stat.isDirectory()) {
+            const ext = path.extname(resolved).toLowerCase();
+            if (!ALLOWED_OPEN_PATH_EXTENSIONS.has(ext)) {
+                return { success: false, ok: false, error: 'Extension de fichier non autorisée' };
+            }
         }
         const errMsg = await shell.openPath(resolved);
         if (errMsg) {
@@ -362,7 +373,19 @@ if (isPackaged) {
     ].find((candidate) => fs.existsSync(candidate));
     if (!fs.existsSync(targetConfig) && seedConfig) {
         try {
-            fs.copyFileSync(seedConfig, targetConfig);
+            const rawSeed = fs.readFileSync(seedConfig, 'utf8');
+            const parsedSeed = JSON.parse(rawSeed);
+            const desktopDir = app.getPath('desktop');
+            if (!parsedSeed.temp_download_dir || typeof parsedSeed.temp_download_dir !== 'string' || !path.isAbsolute(parsedSeed.temp_download_dir)) {
+                parsedSeed.temp_download_dir = tempDir;
+            }
+            if (!parsedSeed.export_dir || typeof parsedSeed.export_dir !== 'string' || !path.isAbsolute(parsedSeed.export_dir)) {
+                parsedSeed.export_dir = path.join(desktopDir, 'Musique SoundStash');
+            }
+            if (!parsedSeed.video_export_dir || typeof parsedSeed.video_export_dir !== 'string' || !path.isAbsolute(parsedSeed.video_export_dir)) {
+                parsedSeed.video_export_dir = path.join(desktopDir, 'Vidéos SoundStash');
+            }
+            fs.writeFileSync(targetConfig, JSON.stringify(parsedSeed, null, 2), 'utf8');
             console.log('[Electron] Configuration initiale copiée vers userData:', targetConfig);
         } catch (e) {
             console.error('[Electron] Erreur copie configuration initiale:', e);
@@ -397,7 +420,27 @@ function updateAppConfigField(key, value) {
             data = JSON.parse(fs.readFileSync(configFile, 'utf8'));
         }
         data[key] = value;
-        fs.writeFileSync(configFile, JSON.stringify(data, null, 2), 'utf8');
+        const tmpFile = `${configFile}.tmp`;
+        fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf8');
+        fs.renameSync(tmpFile, configFile);
+        if (pythonProcess && !isQuitting && serverPort) {
+            const payload = JSON.stringify({ [key]: value });
+            const req = http.request({
+                hostname: '127.0.0.1',
+                port: serverPort,
+                path: '/api/config',
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Content-Length': Buffer.byteLength(payload)
+                },
+                timeout: 1500
+            }, (res) => { res.resume(); });
+            req.on('error', () => {});
+            req.on('timeout', () => { try { req.destroy(); } catch (_) {} });
+            req.write(payload);
+            req.end();
+        }
     } catch (e) {
         console.warn('[Electron] Erreur mise à jour config.json:', e.message);
     }
@@ -644,19 +687,20 @@ function loadWindowState() {
 function saveWindowState() {
     if (!mainWindow) return;
     try {
-        const isFullScreen = mainWindow.isFullScreen();
-        const isMaximized = mainWindow.isMaximized();
+        const existing = loadWindowState();
+        const isMinimized = mainWindow.isMinimized();
+        const isFullScreen = isMinimized ? Boolean(existing.isFullScreen) : mainWindow.isFullScreen();
+        const isMaximized = (isMinimized || isFullScreen) ? Boolean(existing.isMaximized) : mainWindow.isMaximized();
         let stateToSave = { isFullScreen, isMaximized };
 
-        if (!isFullScreen && !isMaximized && !mainWindow.isMinimized()) {
+        if (!isFullScreen && !isMaximized && !isMinimized) {
             const bounds = mainWindow.getBounds();
             stateToSave.width = bounds.width;
             stateToSave.height = bounds.height;
             stateToSave.x = bounds.x;
             stateToSave.y = bounds.y;
         } else {
-            // Si la fenêtre est plein écran ou maximisée, préserver la dernière taille normale mémorisée
-            const existing = loadWindowState();
+            // Si la fenêtre est plein écran, maximisée ou minimisée, préserver la dernière taille normale mémorisée
             stateToSave.width = existing.width || DEFAULT_WINDOW_STATE.width;
             stateToSave.height = existing.height || DEFAULT_WINDOW_STATE.height;
             stateToSave.x = existing.x;
@@ -741,9 +785,7 @@ function checkAndQuit() {
                 const data = JSON.parse(rawData);
                 if (data.busy) {
                     if (mainWindow && !mainWindow.isDestroyed()) {
-                        if (mainWindow.isMinimized()) mainWindow.restore();
-                        mainWindow.show();
-                        mainWindow.focus();
+                        trayMini.showMainWindow();
                         mainWindow.webContents.send('show-close-confirm-modal');
                         return;
                     }
@@ -764,7 +806,12 @@ function checkAndQuit() {
 // Handlers IPC pour la zone de notification (Systray) & Fermeture / Minimisation
 ipcMain.on('minimize', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.minimize();
+        const cfg = getAppConfig();
+        if (cfg.minimize_to_tray_on_minimize !== false) {
+            hideToTrayWithNotice();
+        } else {
+            mainWindow.minimize();
+        }
     }
 });
 
@@ -813,9 +860,16 @@ ipcMain.on('confirm-quit', () => {
 // Lancement propre et autonome de la mise à jour
 ipcMain.handle('install-update', async (event, installerPath) => {
     console.log('[Updater] Demande d\'installation de mise à jour reçue:', installerPath);
-    if (!installerPath || !fs.existsSync(installerPath)) {
+    const resolvedInstaller = normalizeLocalFsPath(installerPath);
+    if (!resolvedInstaller || !fs.existsSync(resolvedInstaller)) {
         console.error('[Updater] Fichier d\'installation introuvable:', installerPath);
         return { success: false, error: 'Fichier d\'installation introuvable sur le disque' };
+    }
+    const normalizedLower = resolvedInstaller.toLowerCase();
+    const pathParts = normalizedLower.split(path.sep);
+    if (!normalizedLower.endsWith('.exe') || !pathParts.includes('updates')) {
+        console.error('[Updater] Chemin d\'installation refusé (hors dossier updates ou non-.exe):', resolvedInstaller);
+        return { success: false, error: 'Chemin d\'installation non autorisé' };
     }
 
     isQuitting = true;
@@ -841,15 +895,18 @@ ipcMain.handle('install-update', async (event, installerPath) => {
     // 5. Lancer l'installeur Windows de manière 100% autonome et détachée
     try {
         const { spawn } = require('child_process');
-        const child = spawn(installerPath, [], {
+        const child = spawn(resolvedInstaller, [], {
             detached: true,
             stdio: 'ignore'
+        });
+        child.once('error', () => {
+            shell.openPath(resolvedInstaller);
         });
         child.unref();
         console.log('[Updater] Installeur détaché démarré avec succès');
     } catch (err) {
         console.error('[Updater] Erreur spawn détaché, tentative via shell.openPath:', err);
-        shell.openPath(installerPath);
+        shell.openPath(resolvedInstaller);
     }
 
     // 6. Quitter définitivement Electron après un bref délai pour laisser la commande cmd se lancer
@@ -1031,6 +1088,12 @@ function createMainWindow(port) {
     mainWindow.on('show', () => {
         if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('window-shown');
+            mainWindow.webContents.send('fullscreen-changed', mainWindow.isFullScreen());
+        }
+    });
+    mainWindow.on('restore', () => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('fullscreen-changed', mainWindow.isFullScreen());
         }
     });
 
@@ -1080,6 +1143,7 @@ function createMainWindow(port) {
 
     // Raccourcis clavier : F5 ou Ctrl+R pour recharger sans cache, et blocage navigation Alt+Flèches
     mainWindow.webContents.on('before-input-event', (event, input) => {
+        if (input.type !== 'keyDown') return;
         if (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r')) {
             mainWindow.webContents.reloadIgnoringCache();
             event.preventDefault();
@@ -1096,10 +1160,14 @@ function createMainWindow(port) {
         }
     });
 
-    // Bloquer toute navigation intempestive en arrière vers l'écran temporaire data:
+    // Bloquer toute navigation intempestive hors de l'origine locale
     mainWindow.webContents.on('will-navigate', (event, navUrl) => {
-        if (navUrl.startsWith('data:')) {
+        const localOrigin = `http://127.0.0.1:${serverPort}`;
+        if (!navUrl.startsWith(localOrigin)) {
             event.preventDefault();
+            if (isSafeExternalUrl(navUrl)) {
+                shell.openExternal(navUrl);
+            }
         }
     });
 
@@ -1181,6 +1249,18 @@ function killPythonServer() {
             console.error('[Electron] Erreur arrêt Python:', e);
         }
     }
+    // Filet de sécurité : supprimer d'éventuels verrous NSIS orphelins après arrêt forcé
+    const orphanLocks = [
+        path.join(app.getPath('temp'), 'soundstash_download.lock'),
+        process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'SoundStash', 'download.lock') : ''
+    ].filter(Boolean);
+    for (const lockFile of orphanLocks) {
+        try {
+            if (fs.existsSync(lockFile)) {
+                fs.unlinkSync(lockFile);
+            }
+        } catch (_) {}
+    }
 }
 
 async function shutdownAndKillPythonServer(timeoutMs = 500) {
@@ -1193,10 +1273,7 @@ async function shutdownAndKillPythonServer(timeoutMs = 500) {
 // Cycle de vie Electron
 app.on('second-instance', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        if (!mainWindow.isVisible()) mainWindow.show();
-        mainWindow.focus();
-        updateTrayMenu();
+        trayMini.showMainWindow();
     }
 });
 

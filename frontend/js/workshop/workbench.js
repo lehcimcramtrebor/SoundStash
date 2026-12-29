@@ -24,6 +24,12 @@ function openWorkshopDrawer(targetTab = null) {
         return;
     }
 
+    if (window.RemoteDrawer && typeof window.RemoteDrawer.close === "function") {
+        window.RemoteDrawer.close();
+    }
+    if (window.AudioPlayer && typeof window.AudioPlayer.closeQueueDrawer === "function") {
+        window.AudioPlayer.closeQueueDrawer();
+    }
     savedPlayerScrollY = (typeof window.getAppScrollY === "function") ? window.getAppScrollY() : (window.scrollY || document.documentElement.scrollTop || 0);
     isWorkshopDrawerOpen = true;
     document.body.classList.add("workshop-drawer-open");
@@ -388,6 +394,28 @@ function setupTabs() {
     window.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
             if (typeof isCustomModalOpen === "function" && isCustomModalOpen()) return;
+            const childBackdropIds = [
+                "app-update-modal-backdrop",
+                "audit-modal-backdrop",
+                "gap-modal-backdrop",
+                "reconstitute-modal-backdrop",
+                "preview-modal-backdrop",
+                "add-to-playlist-modal-backdrop",
+                "create-playlist-modal-backdrop",
+                "change-playlist-cover-modal-backdrop",
+                "radios-bouquet-modal-backdrop",
+                "radios-countries-modal-backdrop"
+            ];
+            for (const cid of childBackdropIds) {
+                const cEl = document.getElementById(cid);
+                if (cEl && (cEl.classList.contains("active") || (cEl.style.display && cEl.style.display !== "none"))) {
+                    cEl.classList.remove("active");
+                    if (cEl.style.display && cEl.style.display !== "none") cEl.style.display = "none";
+                    e.preventDefault();
+                    e.stopPropagation();
+                    return;
+                }
+            }
             const partyUnlockModal = document.getElementById("party-lock-unlock-modal");
             if (partyUnlockModal && partyUnlockModal.style.display !== "none") {
                 if (window.PartyLock) window.PartyLock.closeUnlockModal();

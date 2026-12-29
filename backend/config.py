@@ -231,6 +231,22 @@ FFMPEG_PATH = resolve_tool(BIN_DIR / "ffmpeg.exe", "ffmpeg")
 FFPROBE_PATH = resolve_tool(BIN_DIR / "ffprobe.exe", "ffprobe")
 KID3_CLI_PATH = resolve_tool(KID3_DIR / "kid3-cli.exe", "kid3-cli")
 
+def _repair_packaged_path(v, default_val: str) -> str:
+    if not v or not isinstance(v, str) or not v.strip():
+        return default_val
+    is_packaged_root = any(part.lower() in {"resources", "app.asar.unpacked"} for part in PROJECT_ROOT.parts)
+    if is_packaged_root:
+        p = Path(v)
+        if not p.is_absolute():
+            return default_val
+        try:
+            p.resolve().relative_to(PROJECT_ROOT.resolve())
+            return default_val
+        except (ValueError, OSError):
+            pass
+    return v
+
+
 class AppConfig(BaseModel):
     temp_download_dir: str = str(TEMP_DOWNLOAD_DIR)
     export_dir: str = str(DEFAULT_EXPORT_DIR)
@@ -302,6 +318,18 @@ class AppConfig(BaseModel):
     lyrics_ambient_enabled: bool = True
     lyrics_online_enabled: bool = True
     lyrics_font_size: str = "medium"  # "small" | "medium" | "large"
+
+    @validator('temp_download_dir', pre=True, always=True)
+    def repair_temp_download_dir(cls, v):
+        return _repair_packaged_path(v, str(TEMP_DOWNLOAD_DIR))
+
+    @validator('export_dir', pre=True, always=True)
+    def repair_export_dir(cls, v):
+        return _repair_packaged_path(v, str(DEFAULT_EXPORT_DIR))
+
+    @validator('video_export_dir', pre=True, always=True)
+    def repair_video_export_dir(cls, v):
+        return _repair_packaged_path(v, str(DEFAULT_VIDEO_EXPORT_DIR))
 
     @validator('export_dir', 'video_export_dir', 'video_library_dir', 'library_dir', pre=True)
     def ensure_parent_exists(cls, v):

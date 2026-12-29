@@ -366,9 +366,9 @@ const FullscreenEdgeDrawers = {
     },
 
     syncFullscreen(isFs) {
-        if (typeof isFs === "boolean" && !isFs && !document.fullscreenElement) {
-            this._electronFs = false;
-            window.isAppFullscreen = false;
+        if (typeof isFs === "boolean") {
+            this._electronFs = isFs;
+            window.isAppFullscreen = Boolean(isFs || document.fullscreenElement);
         }
         if (!this.isFullscreen()) {
             this.clearEdgeHoldTimer();

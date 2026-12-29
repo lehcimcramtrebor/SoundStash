@@ -690,7 +690,7 @@
                 `shape=${Boolean(shapeSvg)}, icon=${Boolean(iconSvg)}, allSvgs=${allSvgs.length}, oldBadge=${Boolean(oldBadge)}, grips=${gripLines.length}, sym=${iconSymmetryOk}`
             );
 
-            const prevLang = window.I18n && window.I18n.currentLang ? window.I18n.currentLang : "fr";
+            const prevLang = window.I18n && typeof window.I18n.getPreference === "function" ? window.I18n.getPreference() : "fr";
             const savedActiveModals = Array.from(document.querySelectorAll(".modal-backdrop.active, #close-confirm-modal.active, #party-lock-unlock-modal.active, #party-lock-setup-modal.active, #remote-qr-overlay.active"));
             const savedBodyClasses = [
                 "queue-drawer-open",
@@ -939,7 +939,7 @@
                 savedActiveModals.forEach(el => el.classList.add("active"));
                 savedBodyClasses.forEach(c => document.body.classList.add(c));
                 trigger.style.transition = "";
-                if (window.I18n && prevLang && window.I18n.currentLang !== prevLang) {
+                if (window.I18n && prevLang && window.I18n.getPreference() !== prevLang) {
                     await window.I18n.setLanguage(prevLang, false);
                 }
             }

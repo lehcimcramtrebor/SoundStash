@@ -441,6 +441,7 @@ def _convert_image_to_baseline_jpeg(
                 cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                timeout=20,
                 creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
             )
             if res.returncode == 0 and tmp_jpg.is_file() and tmp_jpg.stat().st_size > 0:
@@ -748,13 +749,13 @@ class ExportManager:
 
                 db_inst = get_db()
                 norm_db_path = os.path.normpath(t_str)
-                with db_inst.connection() as conn:
-                    r = conn.execute(
-                        "SELECT title, artist, album, album_artist, year, genre, track_number, duration FROM tracks WHERE path = ? OR LOWER(path) = LOWER(?) LIMIT 1",
-                        (norm_db_path, norm_db_path),
-                    ).fetchone()
-                    if r is not None:
-                        db_row = dict(r)
+                conn = db_inst.get_connection()
+                r = conn.execute(
+                    "SELECT title, artist, album, album_artist, year, genre, track_number, duration FROM tracks WHERE path = ? OR LOWER(path) = LOWER(?) LIMIT 1",
+                    (norm_db_path, norm_db_path),
+                ).fetchone()
+                if r is not None:
+                    db_row = dict(r)
             except Exception:
                 db_row = {}
 
@@ -2163,7 +2164,15 @@ class ExportManager:
                 pass
             raise _ExportCancelledError()
         try:
-            _, stderr_bytes = proc.communicate()
+            try:
+                _, stderr_bytes = proc.communicate(timeout=300)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=2.0)
+                except Exception:
+                    pass
+                raise RuntimeError(f"{context_label} timeout (300s)")
             if self.cancel_requested:
                 raise _ExportCancelledError()
             if proc.returncode != 0:

@@ -193,4 +193,17 @@
                 missingFr.length === 0 && missingEn.length === 0 && !hasEmoji,
                 JSON.stringify({ missingFr, missingEn, hasEmoji })
             );
+
+            // Vérification runtime : traduction anglaise effective du bouton Docteur via window.I18n.tk
+            if (window.I18n && typeof window.I18n.setLanguage === "function") {
+                const prevLangDoc = window.I18n.getPreference();
+                await window.I18n.setLanguage("en", false);
+                const enScanText = (window.I18n.tk("doctor.scanBtn") || "").trim();
+                await window.I18n.setLanguage(prevLangDoc || "fr", false);
+                assert(
+                    "Docteur & Backup — Traduction runtime EN effective via I18n.tk",
+                    Boolean(enScanText && enScanText !== "doctor.scanBtn" && enScanText === (enDict["doctor.scanBtn"] || "").trim()),
+                    JSON.stringify({ enScanText, expected: enDict["doctor.scanBtn"] })
+                );
+            }
         }

@@ -716,7 +716,7 @@ async def resolve_track_lyrics(
         album=album,
         video_id=video_id,
     )
-    offset_ms = db.get_track_lyrics_offset(track_key=track_key, path=clean_path) if track_key else 0
+    offset_ms = (await asyncio.to_thread(db.get_track_lyrics_offset, track_key, clean_path)) if track_key else 0
 
     def _finalize(res: Dict[str, Any], cached_flag: bool = False, network_error: bool = False) -> Dict[str, Any]:
         status = str(
@@ -742,7 +742,7 @@ async def resolve_track_lyrics(
 
     # 1. Cache local SQLite (prioritaire, 100 % hors-ligne)
     if not force_refresh:
-        cached = db.get_lyrics_cache(track_key)
+        cached = await asyncio.to_thread(db.get_lyrics_cache, track_key)
         if cached is not None:
             st = cached.get("status", "not_found")
             if st in ("found", "instrumental"):
@@ -772,7 +772,7 @@ async def resolve_track_lyrics(
                     "lines": local_res.get("lines") or [],
                     "plain_text": local_res.get("plain_text") or "",
                 }
-                db.set_lyrics_cache(track_key, entry)
+                await asyncio.to_thread(db.set_lyrics_cache, track_key, entry)
                 return _finalize(entry, cached_flag=False)
 
     # 3. Source en ligne LRCLIB (strictement conditionnée à online_enabled=True)
@@ -797,7 +797,7 @@ async def resolve_track_lyrics(
                 "lines": online_res.get("lines") or [],
                 "plain_text": online_res.get("plain_text") or "",
             }
-            db.set_lyrics_cache(track_key, entry)
+            await asyncio.to_thread(db.set_lyrics_cache, track_key, entry)
             return _finalize(entry, cached_flag=False)
         return _finalize(_empty_lyrics_response(), cached_flag=False, network_error=True)
 

@@ -14,7 +14,7 @@ from datetime import datetime
 from backend.config import config, AppConfig, YT_DLP_PATH, FFMPEG_PATH, KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, DESKTOP_EXPORT_DIR, DOWNLOADS_EXPORT_DIR, MUSIC_EXPORT_DIR, PREVIEW_CACHE_DIR, DESKTOP_VIDEO_EXPORT_DIR, DOWNLOADS_VIDEO_EXPORT_DIR, VIDEOS_SYSTEM_EXPORT_DIR, COOKIES_FILE, COOKIES_STATUS_FILE, get_effective_cookies_file, get_effective_video_dir, get_portable_storage_dir, save_cached_cookies_verification, load_cached_cookies_verification, save_config, APP_VERSION
 from backend.db import close_all_connections as close_sqlite_connections, get_db as get_sqlite_db
 from backend.deps import _is_safe_audio_path, sync_portable_storage_managers
-from backend.downloader import download_manager
+from backend.downloader import download_manager, set_download_lock_state
 from backend.library_sync import library_watcher
 from backend.loudness_analyzer import loudness_analyzer
 from backend.lyrics_service import build_lyrics_track_key, get_track_lyrics, resolve_track_lyrics
@@ -26,7 +26,7 @@ from backend.tool_updater import get_yt_dlp_status, update_yt_dlp
 from backend.radio_manager import radio_manager
 from backend.app_updater import check_app_update, start_download_update, get_download_progress, launch_installer, open_release_in_browser
 from backend.exporter import export_manager
-from backend.cover_restorer import get_restoration_status
+from backend.cover_restorer import get_restoration_status, cancel_restoration
 from backend.ws_manager import dispatch_library_updated
 from backend.schemas import BrowseFolderRequest, CookieRefreshResultRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, LoudnessScanRequest, LyricsOffsetRequest, OpenBrowserRequest, UpdateConfigRequest
 
@@ -683,7 +683,19 @@ async def graceful_shutdown_endpoint():
     request_library_sync_stop()
     request_video_sync_stop()
     request_migrator_stop()
+    try:
+        export_manager.cancel_export()
+    except Exception:
+        pass
+    try:
+        cancel_restoration()
+    except Exception:
+        pass
     download_manager.cancel_all()
+    try:
+        set_download_lock_state(False)
+    except Exception:
+        pass
     try:
         radio_manager.stream_manager.stop()
     except Exception:
@@ -864,6 +876,22 @@ async def prepare_graceful_backend_shutdown(request: Request):
         pass
     try:
         loudness_analyzer.stop(wait=False)
+    except Exception:
+        pass
+    try:
+        export_manager.cancel_export()
+    except Exception:
+        pass
+    try:
+        download_manager.cancel_all()
+    except Exception:
+        pass
+    try:
+        cancel_restoration()
+    except Exception:
+        pass
+    try:
+        set_download_lock_state(False)
     except Exception:
         pass
     # Checkpoint WAL SQLite TOUJOURS EN PREMIER pour respecter le budget d'arrêt Electron (<= 500 ms)
