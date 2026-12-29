@@ -1,9 +1,9 @@
 
-        // 29. Vérification Auto-vérification & Auto-refresh YouTube au démarrage + Version 8.1.0
+        // 29. Vérification Auto-vérification & Auto-refresh YouTube au démarrage + Version 8.1.1
         assert(
-            "Version applicative alignée sur 8.1.0 (AppUpdater + DOM #app-installed-version)",
-            window.AppUpdater?.currentVersion === "8.1.0"
-                && (document.getElementById("app-installed-version")?.textContent || "").includes("8.1.0"),
+            "Version applicative alignée sur 8.1.1 (AppUpdater + DOM #app-installed-version)",
+            window.AppUpdater?.currentVersion === "8.1.1"
+                && (document.getElementById("app-installed-version")?.textContent || "").includes("8.1.1"),
             `updater=${window.AppUpdater?.currentVersion}, dom=${document.getElementById("app-installed-version")?.textContent}`
         );
 

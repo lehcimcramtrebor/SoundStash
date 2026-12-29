@@ -1,6 +1,6 @@
 /**
- * SoundStash Extras - Manuel Utilisateur v8.0, Modale de Découverte au Démarrage & Assistant Dossiers
- * - Manuel complet à barre latérale fixe (6 sections v8.0, responsive <= 820px, verrouillage scroll strict)
+ * SoundStash Extras - Manuel Utilisateur v8.1.1, Modale de Découverte au Démarrage & Assistant Dossiers
+ * - Manuel complet à barre latérale fixe (6 sections v8.1.1, responsive <= 820px, verrouillage scroll strict)
  * - Modale de découverte au démarrage interactive (carrousel 6 cartes SVG, persistance show_startup_guide)
  * - Assistant de configuration initiale des dossiers (prioritaire si Dossier Maître non encore configuré)
  */
@@ -136,7 +136,7 @@ const _startupGuideScrollLock = createModalBackgroundScrollLock({
 });
 
 // =========================================================
-// Grand Manuel Utilisateur SoundStash v8.0
+// Grand Manuel Utilisateur SoundStash v8.1.1
 // =========================================================
 function setupUserGuideModal() {
     const backdrop = document.getElementById("user-guide-modal-backdrop");
@@ -255,7 +255,7 @@ function setupUserGuideModal() {
 }
 
 // =========================================================
-// Modale de Découverte au Démarrage v8.0 (6 Cartes SVG)
+// Modale de Découverte au Démarrage v8.1.1 (6 Cartes SVG)
 // =========================================================
 let _currentStartupSlideIndex = 0;
 let _startupBootEvaluated = false;
@@ -649,7 +649,7 @@ function onStartupConfigLoadedForGuides(cfg) {
         return;
     }
 
-    // Sinon, affichage du guide de découverte v8.0 si activé par l'utilisateur
+    // Sinon, affichage du guide de découverte v8.1.1 si activé par l'utilisateur
     setTimeout(() => {
         maybeAutoOpenStartupGuide(cfg);
     }, 350);

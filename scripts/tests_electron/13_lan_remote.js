@@ -75,7 +75,7 @@
             }
 
             // 43.4 Interface mobile remote.html autonome : 0 emoji, 0 CDN/Google Fonts externe
-            const remoteHtmlRes = await fetch("/static/remote.html?v=8.1.0");
+            const remoteHtmlRes = await fetch("/static/remote.html?v=8.1.1");
             const remoteHtmlText = remoteHtmlRes.ok ? await remoteHtmlRes.text() : "";
             const noExternalCdn = !/https?:\/\/(?:fonts\.googleapis|cdn\.|unpkg\.com|cdnjs\.)/i.test(remoteHtmlText);
             assert(
@@ -1556,7 +1556,7 @@
 
         // 4.3.17 Lot 4 v8.1.0 — remote.html : 4 onglets (.bottom-nav), #pane-online, filtrage invité vs Owner, Sas PC & 0 emoji
         {
-            const remoteHtmlRes4 = await fetch("/static/remote.html?v=8.1.0");
+            const remoteHtmlRes4 = await fetch("/static/remote.html?v=8.1.1");
             const rHtml4 = remoteHtmlRes4.ok ? await remoteHtmlRes4.text() : "";
             const emojiRe4 = /[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/u;
 

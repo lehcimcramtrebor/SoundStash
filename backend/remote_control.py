@@ -7779,21 +7779,38 @@ def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
         return base
 
     ps_script = (
-        "$ErrorActionPreference='SilentlyContinue';"
-        "$cats=@(Get-NetConnectionProfile | Select-Object -ExpandProperty NetworkCategory);"
+        "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
+        "$cats=@(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Select-Object -ExpandProperty NetworkCategory);"
         "$prof='Unknown';"
         "if($cats -contains 'Private'){$prof='Private'}"
         "elseif($cats -contains 'DomainAuthenticated'){$prof='Domain'}"
         "elseif($cats -contains 'Public'){$prof='Public'};"
-        "$rule=Get-NetFirewallRule -DisplayName 'SoundStash Remote' -Direction Inbound | Select-Object -First 1;"
-        "$exists=$false;$enabled=$false;$rport=$null;"
-        "if($rule){"
-        "$exists=$true;"
-        "$enabled=([string]$rule.Enabled -eq 'True');"
-        "$pf=$rule | Get-NetFirewallPortFilter;"
-        "if($pf){$rport=($pf.LocalPort -join ',')}"
+        f"$rules=@(Get-NetFirewallRule -DisplayName '{FIREWALL_RULE_NAME}' -ErrorAction SilentlyContinue "
+        "| Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' });"
+        "$exists=$false;$enabled=$false;$rport=$null;$rproto=$null;"
+        "if($rules.Count -gt 0){"
+        "$exists=$true;$chosen=$null;$chosenPort=$null;$chosenProto=$null;"
+        "foreach($r in $rules){"
+        "$pf=$r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue;"
+        "$proto=if($pf){[string]$pf.Protocol}else{''};"
+        "$lp=if($pf -and $pf.LocalPort){($pf.LocalPort -join ',')}else{$null};"
+        "$isEn=([string]$r.Enabled -eq 'True');"
+        "$isTcp=($proto -eq 'TCP' -or $proto -eq 'Any');"
+        "$portList=@();"
+        "if($lp){$portList=@($lp.Replace(';',',').Split(',') | ForEach-Object { $_.Trim() })};"
+        f"if($isEn -and $isTcp -and ($portList -contains '{port_int}'))"
+        "{$chosen=$r;$chosenPort=$lp;$chosenProto=$proto;break};"
+        "if(-not $chosen -and $isEn -and $isTcp){$chosen=$r;$chosenPort=$lp;$chosenProto=$proto}"
         "};"
-        "[PSCustomObject]@{profile=$prof;rule_exists=$exists;rule_enabled=$enabled;rule_port=$rport} | ConvertTo-Json -Compress"
+        "if(-not $chosen){"
+        "$chosen=$rules[0];"
+        "$pf=$chosen | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue;"
+        "if($pf){$chosenProto=[string]$pf.Protocol;if($pf.LocalPort){$chosenPort=($pf.LocalPort -join ',')}}"
+        "};"
+        "$enabled=([string]$chosen.Enabled -eq 'True');"
+        "$rport=$chosenPort;$rproto=$chosenProto"
+        "};"
+        "[PSCustomObject]@{profile=$prof;rule_exists=$exists;rule_enabled=$enabled;rule_port=$rport;rule_protocol=$rproto} | ConvertTo-Json -Compress"
     )
 
     kwargs: Dict[str, Any] = {
@@ -7802,7 +7819,7 @@ def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
         "text": True,
         "encoding": "utf-8",
         "errors": "replace",
-        "timeout": 5.0,
+        "timeout": 8.0,
     }
     if hasattr(subprocess, "CREATE_NO_WINDOW"):
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
@@ -7842,10 +7859,12 @@ def get_firewall_diagnostic(port: int) -> Dict[str, Any]:
         rule_exists = bool(parsed.get("rule_exists"))
         rule_enabled = bool(parsed.get("rule_enabled"))
         rule_port_str, port_ok = _parse_firewall_rule_port_matches(parsed.get("rule_port"), port_int)
+        raw_proto = parsed.get("rule_protocol")
+        proto_ok = True if raw_proto is None else (str(raw_proto).strip().upper() in ("TCP", "ANY"))
         base["rule_exists"] = rule_exists
         base["rule_enabled"] = rule_enabled
         base["rule_port"] = rule_port_str
-        base["rule_matches_port"] = bool(rule_exists and rule_enabled and port_ok)
+        base["rule_matches_port"] = bool(rule_exists and rule_enabled and port_ok and proto_ok)
 
     return base
 
@@ -7883,6 +7902,13 @@ def _execute_elevated_powershell(ps_command: str, timeout_sec: float = 30.0) -> 
 
     shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(_SHELLEXECUTEINFOW)]
     shell32.ShellExecuteExW.restype = ctypes.c_int
+
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+    kernel32.GetExitCodeProcess.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    kernel32.GetExitCodeProcess.restype = ctypes.c_int
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
 
     params = f'-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "{ps_command}"'
     sei = _SHELLEXECUTEINFOW()
@@ -7922,7 +7948,14 @@ def _execute_elevated_powershell(ps_command: str, timeout_sec: float = 30.0) -> 
                 "error": "Délai dépassé lors de la configuration du Pare-feu Windows.",
             }
         exit_code = ctypes.c_uint32(0)
-        kernel32.GetExitCodeProcess(ctypes.c_void_p(h_proc), ctypes.byref(exit_code))
+        got_exit = bool(kernel32.GetExitCodeProcess(ctypes.c_void_p(h_proc), ctypes.byref(exit_code)))
+        if not got_exit:
+            return {
+                "ok": False,
+                "cancelled": False,
+                "exit_code": None,
+                "error": "Impossible de lire le code de retour du processus Pare-feu.",
+            }
         code_val = int(exit_code.value)
         return {
             "ok": code_val == 0,
@@ -7959,18 +7992,44 @@ def configure_windows_firewall(action: str, port: int) -> Dict[str, Any]:
         ps_cmd = (
             f"netsh advfirewall firewall delete rule name='{FIREWALL_RULE_NAME}' >$null 2>&1; "
             f"netsh advfirewall firewall add rule name='{FIREWALL_RULE_NAME}' "
-            f"dir=in action=allow protocol=TCP localport={port_int} profile=private"
+            f"dir=in action=allow protocol=TCP localport={port_int} profile=private; "
+            f"exit $LASTEXITCODE"
         )
     else:
-        ps_cmd = f"netsh advfirewall firewall delete rule name='{FIREWALL_RULE_NAME}'"
+        ps_cmd = (
+            f"netsh advfirewall firewall delete rule name='{FIREWALL_RULE_NAME}' >$null 2>&1; "
+            f"exit 0"
+        )
 
     exec_res = _execute_elevated_powershell(ps_cmd, timeout_sec=30.0)
     diag = get_firewall_diagnostic(port_int)
 
+    cancelled = bool(exec_res.get("cancelled"))
+    exec_ok = bool(exec_res.get("ok"))
+    error_msg = exec_res.get("error")
+
+    if cancelled:
+        final_ok = False
+    elif clean_action == "allow":
+        final_ok = bool(exec_ok and not diag.get("error") and diag.get("rule_matches_port"))
+        if not final_ok and not error_msg:
+            error_msg = (
+                diag.get("error")
+                or f"La règle Pare-feu pour le port {port_int} n'a pas été confirmée après exécution."
+            )
+    else:
+        # Suppression idempotente : confirmée dès que le diagnostic est valide et que la règle est absente
+        final_ok = bool(exec_ok and not diag.get("error") and not diag.get("rule_exists"))
+        if not final_ok and not error_msg:
+            error_msg = (
+                diag.get("error")
+                or "La règle Pare-feu Windows est toujours présente après tentative de suppression."
+            )
+
     return {
-        "ok": bool(exec_res.get("ok")),
+        "ok": final_ok,
         "supported": True,
-        "cancelled": bool(exec_res.get("cancelled")),
-        "error": exec_res.get("error"),
+        "cancelled": cancelled,
+        "error": error_msg,
         "diagnostic": diag,
     }

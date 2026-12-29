@@ -204,7 +204,7 @@ def main() -> None:
     portable_dir = library_dir / ".soundstash"
     portable_dir.mkdir(parents=True, exist_ok=True)
     radios_payload = {
-        "version": "8.1.0",
+        "version": "8.1.1",
         "favorites": [
             {
                 "id": "radio-test-fm",

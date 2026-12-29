@@ -153,7 +153,7 @@ def get_app_version() -> str:
                         return str(data["version"]).strip()
         except Exception:
             pass
-    return "8.1.0"
+    return "8.1.1"
 
 APP_VERSION = get_app_version()
 

@@ -2078,6 +2078,6 @@ app.whenReady().then(async () => {
 
     const passed = results.filter((r) => r.ok).length;
     const failed = results.filter((r) => !r.ok).length;
-    console.log(`\n=== BILAN MULTI-REMOTES v8.1.0 : ${passed}/${results.length} PASS (${failed} FAIL) ===`);
+    console.log(`\n=== BILAN MULTI-REMOTES v8.1.1 : ${passed}/${results.length} PASS (${failed} FAIL) ===`);
     app.exit(failed === 0 ? 0 : 1);
 });

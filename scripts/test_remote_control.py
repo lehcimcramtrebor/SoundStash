@@ -288,6 +288,22 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertFalse(d3["rule_exists"])
                 self.assertFalse(d3["rule_matches_port"])
 
+            # Protocole UDP non-TCP sur le port 8766 -> ne doit pas être considéré comme autorisé
+            with mock.patch.object(
+                rc_mod.subprocess,
+                "run",
+                return_value=_fake_ps({
+                    "profile": "Private",
+                    "rule_exists": True,
+                    "rule_enabled": True,
+                    "rule_port": "8766",
+                    "rule_protocol": "UDP",
+                }),
+            ):
+                d_udp = rc_mod.get_firewall_diagnostic(8766)
+                self.assertTrue(d_udp["rule_exists"])
+                self.assertFalse(d_udp["rule_matches_port"])
+
             # 4D. Annulation UAC (ERROR_CANCELLED = 1223) mockée sans jamais déclencher UAC
             fake_shell32 = mock.MagicMock()
             fake_shell32.ShellExecuteExW.return_value = 0
@@ -310,7 +326,7 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertTrue(res_cancel["cancelled"])
                 self.assertIsNone(res_cancel["error"])
 
-            # 4E. Exécution élevée réussie (allow & remove) + vérification de la commande exacte
+            # 4E. Exécution élevée réussie (allow & remove) + cohérence stricte avec le diagnostic post-action
             captured_cmds = []
 
             def _fake_elevated(ps_cmd, timeout_sec=30.0):
@@ -322,7 +338,13 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 mock.patch.object(
                     rc_mod.subprocess,
                     "run",
-                    return_value=_fake_ps({"profile": "Private", "rule_exists": True, "rule_enabled": True, "rule_port": "8766"}),
+                    return_value=_fake_ps({
+                        "profile": "Private",
+                        "rule_exists": True,
+                        "rule_enabled": True,
+                        "rule_port": "8766",
+                        "rule_protocol": "TCP",
+                    }),
                 ),
             ):
                 res_allow = rc_mod.configure_windows_firewall("allow", 8766)
@@ -333,10 +355,54 @@ class TestQrSvgAndLanRemote(unittest.TestCase):
                 self.assertIn("profile=private", captured_cmds[0])
                 self.assertIn("SoundStash Remote", captured_cmds[0])
 
+                # Si la règle est toujours présente après remove -> ne doit PAS renvoyer ok=True
+                res_rem_still_present = rc_mod.configure_windows_firewall("remove", 8766)
+                self.assertFalse(res_rem_still_present["ok"])
+                self.assertTrue(bool(res_rem_still_present["error"]))
+
+            # Remove réussi (diagnostic confirme rule_exists=False)
+            with (
+                mock.patch.object(rc_mod, "_execute_elevated_powershell", side_effect=_fake_elevated),
+                mock.patch.object(
+                    rc_mod.subprocess,
+                    "run",
+                    return_value=_fake_ps({"profile": "Private", "rule_exists": False, "rule_enabled": False, "rule_port": None}),
+                ),
+            ):
                 res_rem = rc_mod.configure_windows_firewall("remove", 8766)
                 self.assertTrue(res_rem["ok"])
-                self.assertIn("delete rule", captured_cmds[1])
-                self.assertNotIn("add rule", captured_cmds[1])
+                self.assertIsNone(res_rem["error"])
+                self.assertIn("delete rule", captured_cmds[-1])
+                self.assertNotIn("add rule", captured_cmds[-1])
+
+                # Si allow sort code 0 mais le diagnostic indique rule_exists=False -> jamais de succès optimiste !
+                res_allow_unconfirmed = rc_mod.configure_windows_firewall("allow", 8766)
+                self.assertFalse(res_allow_unconfirmed["ok"])
+                self.assertTrue(bool(res_allow_unconfirmed["error"]))
+                self.assertFalse(res_allow_unconfirmed["diagnostic"]["rule_matches_port"])
+
+            # Si le diagnostic échoue (timeout) après remove -> ne doit PAS considérer la suppression confirmée
+            with (
+                mock.patch.object(rc_mod, "_execute_elevated_powershell", side_effect=_fake_elevated),
+                mock.patch.object(
+                    rc_mod.subprocess,
+                    "run",
+                    side_effect=rc_mod.subprocess.TimeoutExpired(cmd="powershell.exe", timeout=8.0),
+                ),
+            ):
+                res_rem_timeout = rc_mod.configure_windows_firewall("remove", 8766)
+                self.assertFalse(res_rem_timeout["ok"])
+                self.assertTrue(bool(res_rem_timeout["error"]))
+
+        # 4E-bis. Test d'intégration Windows réel en lecture seule (0 UAC, 0 modification)
+        # Vérifie que le script PowerShell s'exécute sans erreur de ParameterSet ni d'encodage.
+        if sys.platform == "win32":
+            real_diag = rc_mod.get_firewall_diagnostic(8766)
+            self.assertTrue(real_diag["supported"])
+            self.assertIsNone(real_diag["error"], f"Erreur PowerShell réelle : {real_diag['error']}")
+            self.assertIn(real_diag["network_profile"], ("Private", "Public", "Domain", "Unknown"))
+            self.assertIsInstance(real_diag["rule_exists"], bool)
+            self.assertIsInstance(real_diag["rule_matches_port"], bool)
 
         # 4F. Vérification directe que l'app LAN isolée n'expose AUCUNE route pare-feu ni owner-pin
         lan_app = rc_mod.create_remote_lan_app(rc_mod.RemoteControlService(port=8766))

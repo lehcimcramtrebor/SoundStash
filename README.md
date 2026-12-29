@@ -1,4 +1,4 @@
-# 🎵 SoundStash v8.1.0
+# 🎵 SoundStash v8.1.1
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -11,6 +11,17 @@
 **SoundStash** par [Helmicretro](https://github.com/Helmicretro) (développé avec l'assistance d'**Antigravity**) est une station musicale desktop complète pour Windows : lecteur audio sanctuaire haute fidélité, hub vidéo 16:9, et atelier d'acquisition, d'édition et d'organisation de métadonnées.
 
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
+
+---
+
+## 🚀 Nouveautés v8.1.1
+
+- **Télécommande LAN — Séparation stricte Admin (`owner`) vs Invité (`guest`) & Actions directes** : Suppression de l'ancien « Mode Téléchargement » au profit de boutons d'action toujours visibles. L'**Admin** pilote exclusivement le PC (zéro export vers smartphone ni sélecteur de format mobile ; *Bibliothèque* = Lire + File ; *En ligne* = Lire + File + Télécharger vers le Sas PC). L'**Invité** dispose en *Bibliothèque* de Lire (soumis à validation Admin sauf droit *Lecture directe*), File et Export mobile libre (`Original` / `MP3 320k`), et en *En ligne* de Lire, File et Export mobile soumis à validation Admin (avec progression piste par piste et fermeture auto de la bannière une fois prêt).
+- **Permissions Jukebox invité — 9 droits indépendants (`3 × 3`)** : Séparation claire entre **File** (`queue`), **Lecture directe** (`direct_play`), **Suiv./Préc.** (`skip_seek`) et **Lect./Pause** (`playback`) aux côtés de *Volume*, *Radios*, *Ambiance*, *Téléchargement* et *En ligne*.
+- **Notifications temps réel sur la Remote Admin & continuité de session** : Les demandes Invité apparaissent en direct sur le smartphone Admin (y compris par-dessus la vue paroles plein écran) avec synchronisation instantanée PC/mobile, et re-scanner le QR Code préserve la session Admin existante.
+- **Refonte du tiroir gauche Remote (`#remote-drawer`), poignée File & Bords Plein Écran** : Poignée gauche permanente à 4 états visuels (arrêtée, prête, connectés + compteur, demande en attente orange) en symétrie avec l'icône discrète de la poignée droite File d'attente ; tiroir gauche harmonisé (carte pilote avec copie PIN au clic, *Nouveau PIN*, *Code QR* dépliable, accordéons `▸`/`▾`, grille `3 × 3`, interrupteurs modernes, stepper `− / +` et pied fixe) ; ouverture éphémère des tiroirs par maintien court du curseur sur les bords gauche/droit en **plein écran uniquement** (`F11` / Mode Ambiance) avec fermeture automatique au retrait (+ marge).
+- **Fiabilité lecture En ligne & Diagnostic Pare-feu Windows** : Filtrage strict des pistes lisibles (exclusion chaînes/profils), transcodage audio compatible Electron avec remontée réelle des erreurs sur la télécommande, et correction du diagnostic Pare-feu Windows (`Get-NetFirewallRule` sans conflit de `ParameterSet` + vérification effective de la règle TCP avant de confirmer le succès UAC).
+- **Manuel Utilisateur & Guide de découverte v8.1.1 (FR & EN)** : Mise à jour complète et paritaire des 6 sections du manuel intégré et du carrousel de découverte.
 
 ---
 
