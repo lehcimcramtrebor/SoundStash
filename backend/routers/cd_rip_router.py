@@ -14,10 +14,19 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
-from backend.cd_ripper_pkg.service import cd_ripper_manager
+from backend.cd_ripper_pkg.service import cd_ripper_manager, check_library_duplicates
 from backend.cd_ripper_pkg.win32_ioctl import CdDriveError
+from backend.config import config
 from backend.deps import _is_safe_audio_path
-from backend.schemas import CdEjectRequest, CdRipStartRequest
+from backend.schemas import (
+    CdEjectRequest,
+    CdRipCheckLibraryRequest,
+    CdRipDecisionRequest,
+    CdRipSasStrategyRequest,
+    CdRipStartRequest,
+)
+from backend.tagger_pkg.album_info import invalidate_album_cache
+from backend.ws_manager import dispatch_temp_updated
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient"}
 
@@ -36,20 +45,24 @@ def _require_loopback(request: Request) -> None:
 
 
 router = APIRouter(
-    prefix="/api/cd",
     tags=["cd-rip"],
     dependencies=[Depends(_require_loopback)],
 )
 
+_cd_router = APIRouter(
+    prefix="/api/cd",
+    tags=["cd-rip"],
+)
 
-@router.get("/drives")
+
+@_cd_router.get("/drives")
 async def get_cd_drives():
     """List available Windows optical drives."""
     drives = await asyncio.to_thread(cd_ripper_manager.list_drives)
     return {"drives": drives}
 
 
-@router.get("/inspect")
+@_cd_router.get("/inspect")
 async def inspect_cd_drive(
     drive_letter: str = Query(..., description="Lettre du lecteur optique (ex: E:)"),
     lookup_mb: bool = Query(True, description="Interroger MusicBrainz par DiscID"),
@@ -66,7 +79,7 @@ async def inspect_cd_drive(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.post("/eject")
+@_cd_router.post("/eject")
 async def eject_cd_drive(req: CdEjectRequest):
     """Eject the disc tray of the specified optical drive."""
     try:
@@ -77,7 +90,59 @@ async def eject_cd_drive(req: CdEjectRequest):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.post("/rip/start")
+@_cd_router.post("/rip/check-library")
+async def check_cd_rip_library(req: CdRipCheckLibraryRequest):
+    """Check whether Artist + Album already exists in the configured music library."""
+    return await asyncio.to_thread(
+        check_library_duplicates,
+        req.artist,
+        req.album,
+        req.disc_number,
+    )
+
+
+@_cd_router.post("/rip/sas-strategy")
+async def update_cd_rip_sas_strategy(req: CdRipSasStrategyRequest):
+    """Update the persisted conflict_strategy inside a Sas album's .album_meta.json."""
+    alb_path = Path(req.album_dir)
+    temp_root = Path(config.temp_download_dir).resolve()
+    try:
+        resolved = alb_path.resolve()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Chemin de dossier Sas invalide.") from exc
+
+    if resolved == temp_root or not resolved.is_relative_to(temp_root) or not resolved.is_dir():
+        raise HTTPException(
+            status_code=403,
+            detail="Seuls les dossiers d'albums du Sas peuvent modifier leur strategie d'integration.",
+        )
+
+    meta_path = resolved / ".album_meta.json"
+    meta: dict = {}
+    if meta_path.is_file():
+        try:
+            loaded = json.loads(meta_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                meta = loaded
+        except Exception:
+            meta = {}
+
+    meta["conflict_strategy"] = req.conflict_strategy
+    if req.replace_target is not None:
+        meta["replace_target"] = req.replace_target
+
+    meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+    invalidate_album_cache(resolved)
+    dispatch_temp_updated()
+    return {
+        "success": True,
+        "album_dir": str(resolved),
+        "conflict_strategy": meta["conflict_strategy"],
+        "replace_target": meta.get("replace_target"),
+    }
+
+
+@_cd_router.post("/rip/start")
 async def start_cd_rip(req: CdRipStartRequest):
     """Start a CD ripping job on the requested drive."""
     tracks_override = (
@@ -108,6 +173,8 @@ async def start_cd_rip(req: CdRipStartRequest):
             selected_tracks=req.selected_tracks,
             eject_when_done=req.eject_when_done,
             read_speed=req.read_speed,
+            conflict_strategy=req.conflict_strategy,
+            replace_target=req.replace_target,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -115,7 +182,7 @@ async def start_cd_rip(req: CdRipStartRequest):
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
-@router.get("/rip/status")
+@_cd_router.get("/rip/status")
 async def get_cd_rip_status(
     drive_letter: Optional[str] = Query(None, description="Filtre optionnel par lecteur"),
 ):
@@ -126,7 +193,7 @@ async def get_cd_rip_status(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/rip/cancel")
+@_cd_router.post("/rip/cancel")
 async def cancel_cd_rip(
     drive_letter: Optional[str] = Query(None, description="Lecteur a annuler (tous si vide)"),
 ):
@@ -137,7 +204,7 @@ async def cancel_cd_rip(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.get("/preview")
+@_cd_router.get("/preview")
 async def preview_cd_track(
     request: Request,
     drive: Optional[str] = Query(None, description="Lettre du lecteur optique (ex: H:)"),
@@ -193,7 +260,7 @@ async def preview_cd_track(
     )
 
 
-@router.get("/rip/report")
+@_cd_router.get("/rip/report")
 async def get_cd_rip_report(
     album_dir: str = Query(..., description="Chemin du dossier album dans le Sas ou la Collection"),
 ):
@@ -215,3 +282,23 @@ async def get_cd_rip_report(
                 ) from exc
 
     raise HTTPException(status_code=404, detail="Aucun rapport .cd_rip_report.json trouve.")
+
+
+@router.post("/api/cd-rip/decision")
+@_cd_router.post("/rip/decision")
+async def submit_cd_rip_decision(req: CdRipDecisionRequest):
+    """Submit a user recovery decision while a CD rip job is paused on error or waiting for disc."""
+    try:
+        return cd_ripper_manager.submit_decision(
+            action=req.action,
+            drive_letter=req.drive_letter,
+            prompt_id=req.prompt_id,
+            use_paranoid=req.use_paranoid,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except CdDriveError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+router.include_router(_cd_router)

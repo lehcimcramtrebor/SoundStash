@@ -745,24 +745,28 @@ function setupEditorExportActions() {
             }
 
             let conflictPolicy = (currentConfig && currentConfig.smart_export_conflict_policy) || "merge";
-            const resolveRes = await fetch("/api/library/resolve-export-destination", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ album_dir: currentAlbumPath })
-            });
-            if (resolveRes.ok) {
-                const destInfo = await resolveRes.json();
-                if (destInfo && destInfo.conflict) {
-                    const chosenPolicy = await showExportConflictModal(
-                        albumName,
-                        albumArtist,
-                        destInfo.existing_tracks_count || 0,
-                        conflictPolicy
-                    );
-                    if (!chosenPolicy) {
-                        return;
+            const explicitCdStrategy = String(window.currentAlbumConflictStrategy || "merge");
+            const hasExplicitReplace = (explicitCdStrategy === "replace_album" || explicitCdStrategy === "replace_disc");
+            if (!hasExplicitReplace) {
+                const resolveRes = await fetch("/api/library/resolve-export-destination", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ album_dir: currentAlbumPath })
+                });
+                if (resolveRes.ok) {
+                    const destInfo = await resolveRes.json();
+                    if (destInfo && destInfo.conflict) {
+                        const chosenPolicy = await showExportConflictModal(
+                            albumName,
+                            albumArtist,
+                            destInfo.existing_tracks_count || 0,
+                            conflictPolicy
+                        );
+                        if (!chosenPolicy) {
+                            return;
+                        }
+                        conflictPolicy = chosenPolicy;
                     }
-                    conflictPolicy = chosenPolicy;
                 }
             }
 
@@ -786,6 +790,8 @@ function setupEditorExportActions() {
                     is_playlist: currentAlbumIsPlaylist,
                     is_concert: currentAlbumIsConcert,
                     conflict_policy: conflictPolicy,
+                    conflict_strategy: hasExplicitReplace ? explicitCdStrategy : "merge",
+                    replace_target: hasExplicitReplace ? (window.currentAlbumReplaceTarget || null) : null,
                     custom_album_type: effectiveAlbumType,
                     skip_uniformize: justRetagged
                 })
@@ -1062,8 +1068,11 @@ function setupEditorExportActions() {
             conflictPolicy = selectedRadio.value;
         }
 
-        // Si l'album existe déjà dans la collection, ouvrir la modale dédiée d'arbitrage
-        if (currentSmartDestInfo && currentSmartDestInfo.conflict) {
+        const explicitCdStrategy2 = String(window.currentAlbumConflictStrategy || "merge");
+        const hasExplicitReplace2 = (explicitCdStrategy2 === "replace_album" || explicitCdStrategy2 === "replace_disc");
+
+        // Si l'album existe déjà dans la collection, ouvrir la modale dédiée d'arbitrage (sauf remplacement CD deja choisi)
+        if (!hasExplicitReplace2 && currentSmartDestInfo && currentSmartDestInfo.conflict) {
             const albumDisplayName = exportWithCustomTags ? albumName : (currentAlbumInfo ? currentAlbumInfo.album_name : (currentAlbumPath ? currentAlbumPath.split(/[/\\]/).pop() : "Album"));
             const artistDisplayName = exportWithCustomTags ? albumArtist : (currentAlbumInfo ? currentAlbumInfo.album_artist : "Artiste");
             const chosenPolicy = await showExportConflictModal(
@@ -1103,6 +1112,8 @@ function setupEditorExportActions() {
                     is_playlist: currentAlbumIsPlaylist,
                     is_concert: currentAlbumIsConcert,
                     conflict_policy: conflictPolicy,
+                    conflict_strategy: hasExplicitReplace2 ? explicitCdStrategy2 : "merge",
+                    replace_target: hasExplicitReplace2 ? (window.currentAlbumReplaceTarget || null) : null,
                     custom_album_type: effectiveAlbumType,
                     skip_uniformize: justRetaggedForExport
                 })

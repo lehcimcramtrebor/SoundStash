@@ -154,6 +154,17 @@
                                 <p class="text-muted" id="editor-album-path" style="margin: 0; font-family: var(--font-mono); font-size: 0.78rem;">Aucun dossier chargé</p>
                             </div>
 
+                            <!-- Rappel strategie de remplacement Rip CD -> Bibliotheque -->
+                            <div id="editor-cd-conflict-banner" class="editor-cd-conflict-banner" style="display: none;" role="region" aria-live="polite">
+                                <div class="editor-cd-conflict-body">
+                                    <span id="editor-cd-conflict-pill" class="sas-replace-pill">Remplacement prévu</span>
+                                    <span id="editor-cd-conflict-text" class="editor-cd-conflict-text"></span>
+                                </div>
+                                <button type="button" id="btn-editor-toggle-conflict-strategy" class="btn btn-secondary btn-sm">
+                                    Basculer vers Conserver / Fusionner
+                                </button>
+                            </div>
+
                             <!-- Bandeau d'information Mode Fichier Unique / Vidéo -->
                             <div id="editor-video-mode-banner" class="alert-banner alert-info" style="display: none; align-items: center; margin-bottom: 14px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 8px; padding: 10px 14px;">
                                 <div style="display: flex; align-items: center; gap: 10px; font-size: 0.88rem; color: var(--text-main);">

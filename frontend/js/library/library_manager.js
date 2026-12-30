@@ -172,6 +172,15 @@ function createTempAlbumCard(album) {
         : "FLAC sans perte";
     const hdBadgeHtml = album.is_flac ? `<span class="hd-flac-badge" title="${escapeHtml(hdTitle)}">HD</span>` : "";
 
+    let replacePillHtml = "";
+    const cStrat = String(album.conflict_strategy || "merge");
+    if (cStrat === "replace_album") {
+        replacePillHtml = `<span class="sas-replace-pill" title="L'ancien album en bibliothèque sera remplacé à l'intégration">Remplace l'existant</span>`;
+    } else if (cStrat === "replace_disc") {
+        const dNum = Number((album.replace_target && album.replace_target.disc_number) || 1);
+        replacePillHtml = `<span class="sas-replace-pill" title="L'ancien Disque ${dNum} en bibliothèque sera remplacé à l'intégration">Remplace Disque ${dNum}</span>`;
+    }
+
     card.innerHTML = `
         <img class="temp-ribbon-cover" src="${escapeHtml(coverSrc)}" alt="" loading="lazy" onerror="window.handleCoverError ? window.handleCoverError(this) : (this.src='/static/placeholder-cover.svg');">
         <div class="temp-ribbon-info">
@@ -187,6 +196,7 @@ function createTempAlbumCard(album) {
                 </span>
                 ${hdBadgeHtml}
                 ${cdPillHtml}
+                ${replacePillHtml}
             </div>
         </div>
         <button type="button" class="btn-ribbon-remove" title="Supprimer du sas temporaire" aria-label="Supprimer du sas temporaire">

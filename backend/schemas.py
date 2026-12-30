@@ -104,6 +104,8 @@ class ExportRequest(BaseModel):
     is_playlist: Optional[bool] = None
     is_concert: Optional[bool] = None
     conflict_policy: Optional[str] = None
+    conflict_strategy: Optional[Literal["merge", "replace_disc", "replace_album"]] = None
+    replace_target: Optional[dict] = None
     custom_album_type: Optional[str] = None
     skip_uniformize: bool = False
 
@@ -502,6 +504,21 @@ class CdTrackMetaInput(BaseModel):
     artist: Optional[str] = None
 
 
+CdRipConflictStrategy = Literal["merge", "replace_disc", "replace_album"]
+
+
+class CdRipCheckLibraryRequest(BaseModel):
+    artist: str = ""
+    album: str = ""
+    disc_number: Optional[int] = None
+
+
+class CdRipSasStrategyRequest(BaseModel):
+    album_dir: str
+    conflict_strategy: CdRipConflictStrategy = "merge"
+    replace_target: Optional[dict] = None
+
+
 class CdRipStartRequest(BaseModel):
     drive_letter: str
     audio_format: str = "aac_256"
@@ -519,4 +536,25 @@ class CdRipStartRequest(BaseModel):
     selected_tracks: Optional[List[int]] = None
     eject_when_done: bool = False
     read_speed: Optional[int] = None
+    conflict_strategy: CdRipConflictStrategy = "merge"
+    replace_target: Optional[dict] = None
+
+
+CdRipDecisionAction = Literal[
+    "retry_paranoid",
+    "retry_track",
+    "eject_for_clean",
+    "resume_after_clean",
+    "force_mask",
+    "skip_track",
+    "abort_keep_done",
+]
+
+
+class CdRipDecisionRequest(BaseModel):
+    drive_letter: Optional[str] = None
+    prompt_id: Optional[str] = None
+    action: CdRipDecisionAction
+    use_paranoid: bool = False
+
 

@@ -522,6 +522,30 @@
                                     </div>
                                 </div>
 
+                                <!-- Bandeau detection doublon bibliotheque -->
+                                <div id="cd-library-conflict-banner" class="cd-conflict-banner" style="display: none;" role="region" aria-live="polite">
+                                    <div class="cd-conflict-header">
+                                        <span class="cd-conflict-badge">Déjà en bibliothèque</span>
+                                        <strong id="cd-conflict-summary" class="cd-conflict-summary"></strong>
+                                    </div>
+                                    <p id="cd-conflict-multidisc-note" class="cd-conflict-multidisc-note" style="display: none;"></p>
+                                    <div class="cd-conflict-options" role="radiogroup" aria-label="Stratégie à l'intégration">
+                                        <label class="cd-conflict-radio-row">
+                                            <input type="radio" name="cd-conflict-strategy" value="replace_album">
+                                            <span>Remplacer tout l'ancien album à l'intégration</span>
+                                        </label>
+                                        <label id="cd-conflict-replace-disc-row" class="cd-conflict-radio-row">
+                                            <input type="radio" name="cd-conflict-strategy" value="replace_disc">
+                                            <span id="cd-conflict-replace-disc-label">Remplacer uniquement le Disque 1 à l'intégration</span>
+                                        </label>
+                                        <label class="cd-conflict-radio-row">
+                                            <input type="radio" name="cd-conflict-strategy" value="merge" checked>
+                                            <span>Conserver l'existant et fusionner / ajouter</span>
+                                        </label>
+                                    </div>
+                                    <p class="cd-conflict-safety-note">Rien ne sera supprimé avant la validation finale dans le Sas.</p>
+                                </div>
+
                                 <div class="cd-tracks-table-wrap">
                                     <table class="cd-tracks-table">
                                         <thead>
@@ -610,11 +634,85 @@
                                         <strong data-i18n="cdRip.reportTitle">Rapport d'extraction CD</strong>
                                     </div>
                                     <p id="cd-result-summary" class="text-muted cd-result-summary"></p>
+                                    <ul id="cd-result-breakdown" class="cd-result-breakdown" style="display: none;"></ul>
                                     <button type="button" id="cd-open-in-sas-btn" class="btn btn-primary btn-sm">
                                         <span class="ui-icon" data-ui-icon="tempFolder" data-ui-icon-size="14"></span>
                                         <span data-i18n="cdRip.openInSasBtn">Ouvrir dans le Sas</span>
                                     </button>
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modale interactive a 2 etapes : Recuperation sur piste difficile / Nettoyage CD -->
+                <div id="cd-error-recovery-modal" class="cd-report-modal-backdrop cd-recovery-modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="cd-recovery-title">
+                    <div class="cd-recovery-modal-card card">
+                        <div class="cd-recovery-header">
+                            <h3 id="cd-recovery-title">Lecture difficile sur la piste</h3>
+                            <span id="cd-recovery-mode-badge" class="cd-recovery-mode-badge cd-mono"></span>
+                        </div>
+
+                        <!-- Etape 1 : Choix de l'action -->
+                        <div id="cd-recovery-step-choose" class="cd-recovery-step">
+                            <p id="cd-recovery-message" class="cd-recovery-message"></p>
+                            <div id="cd-recovery-counters" class="cd-recovery-counters">
+                                <div class="cd-recovery-stat">
+                                    <span class="cd-recovery-stat-label">Progression piste</span>
+                                    <strong id="cd-rec-stat-pct" class="cd-mono">0%</strong>
+                                </div>
+                                <div class="cd-recovery-stat">
+                                    <span class="cd-recovery-stat-label">Secteurs illisibles</span>
+                                    <strong id="cd-rec-stat-unr" class="cd-mono">0</strong>
+                                </div>
+                                <div class="cd-recovery-stat">
+                                    <span class="cd-recovery-stat-label">Secteurs corrigés</span>
+                                    <strong id="cd-rec-stat-corr" class="cd-mono">0</strong>
+                                </div>
+                            </div>
+                            <p id="cd-recovery-choose-loading" class="cd-recovery-loading" style="display: none;"></p>
+                            <div class="cd-recovery-actions">
+                                <button type="button" id="cd-rec-btn-retry-paranoid" class="btn btn-primary">
+                                    Récupérer en mode Rayé (4x)
+                                </button>
+                                <button type="button" id="cd-rec-btn-retry-track" class="btn btn-primary" style="display: none;">
+                                    Réessayer la piste
+                                </button>
+                                <button type="button" id="cd-rec-btn-eject-clean" class="btn btn-secondary">
+                                    Éjecter pour nettoyer le CD
+                                </button>
+                                <button type="button" id="cd-rec-btn-force-mask" class="btn btn-secondary">
+                                    Forcer la piste (masquer les défauts)
+                                </button>
+                                <button type="button" id="cd-rec-btn-skip-track" class="btn btn-ghost">
+                                    Ignorer cette piste
+                                </button>
+                                <button type="button" id="cd-rec-btn-abort-keep" class="btn btn-danger">
+                                    Arrêter (garder les pistes déjà extraites)
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Etape 2 : Attente de reinsertion apres nettoyage -->
+                        <div id="cd-recovery-step-reinsert" class="cd-recovery-step" style="display: none;">
+                            <p id="cd-recovery-reinsert-guide" class="cd-recovery-guide">
+                                CD éjecté. Nettoyez la face brillante du centre vers le bord extérieur, séchez-le bien, puis réinsérez-le dans le lecteur.
+                            </p>
+                            <div id="cd-recovery-reinsert-error" class="cd-recovery-alert" style="display: none;" role="alert"></div>
+                            <p id="cd-recovery-loading-note" class="cd-recovery-loading" style="display: none;"></p>
+                            <div class="cd-recovery-actions">
+                                <button type="button" id="cd-rec-btn-resume-std" class="btn btn-primary">
+                                    Disque réinséré — Reprendre
+                                </button>
+                                <button type="button" id="cd-rec-btn-resume-paranoid" class="btn btn-secondary">
+                                    Disque réinséré — Reprendre en mode Rayé (4x)
+                                </button>
+                                <button type="button" id="cd-rec-btn-reinsert-skip" class="btn btn-ghost">
+                                    Ignorer cette piste
+                                </button>
+                                <button type="button" id="cd-rec-btn-reinsert-abort" class="btn btn-danger">
+                                    Arrêter
+                                </button>
                             </div>
                         </div>
                     </div>

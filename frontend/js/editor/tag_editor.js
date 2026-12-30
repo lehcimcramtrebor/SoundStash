@@ -854,6 +854,77 @@ function setupEditorActions() {
 }
 
 // Charger les données d'un album dans l'éditeur
+function _updateEditorCdConflictBanner(targetMode) {
+    const banner = document.getElementById("editor-cd-conflict-banner");
+    const pill = document.getElementById("editor-cd-conflict-pill");
+    const textEl = document.getElementById("editor-cd-conflict-text");
+    const toggleBtn = document.getElementById("btn-editor-toggle-conflict-strategy");
+    if (!banner) return;
+
+    const strat = String(window.currentAlbumConflictStrategy || "merge");
+    const origStrat = window.currentAlbumOriginalReplaceStrategy;
+    const rTarget = window.currentAlbumReplaceTarget;
+    const shouldShow = (targetMode === "temp") && (strat === "replace_album" || strat === "replace_disc" || Boolean(origStrat));
+
+    if (!shouldShow) {
+        banner.style.display = "none";
+        return;
+    }
+
+    const discNum = Number((rTarget && rTarget.disc_number) || 1);
+    if (strat === "replace_album") {
+        banner.classList.remove("is-merge-override");
+        if (pill) pill.textContent = "Remplace l'existant";
+        if (textEl) textEl.textContent = "À l'intégration, l'ancien album en bibliothèque sera remplacé après vérification des nouvelles pistes.";
+        if (toggleBtn) toggleBtn.textContent = "Basculer vers Conserver / Fusionner";
+    } else if (strat === "replace_disc") {
+        banner.classList.remove("is-merge-override");
+        if (pill) pill.textContent = `Remplace Disque ${discNum}`;
+        if (textEl) textEl.textContent = `À l'intégration, seul l'ancien Disque ${discNum} en bibliothèque sera remplacé après vérification.`;
+        if (toggleBtn) toggleBtn.textContent = "Basculer vers Conserver / Fusionner";
+    } else {
+        banner.classList.add("is-merge-override");
+        if (pill) pill.textContent = "Conserver / Fusionner";
+        if (textEl) textEl.textContent = "Aucune piste existante en bibliothèque ne sera supprimée lors de l'intégration.";
+        if (toggleBtn) toggleBtn.textContent = origStrat === "replace_disc"
+            ? `Revenir au remplacement (Disque ${discNum})`
+            : "Revenir au remplacement de l'album";
+    }
+
+    if (toggleBtn && toggleBtn.dataset.cdConflictBound !== "1") {
+        toggleBtn.dataset.cdConflictBound = "1";
+        toggleBtn.addEventListener("click", async () => {
+            if (!currentAlbumPath) return;
+            const cur = String(window.currentAlbumConflictStrategy || "merge");
+            const nextStrat = (cur === "merge")
+                ? (window.currentAlbumOriginalReplaceStrategy || "replace_album")
+                : "merge";
+            toggleBtn.disabled = true;
+            try {
+                const resp = await fetch("/api/cd/rip/sas-strategy", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        album_dir: currentAlbumPath,
+                        conflict_strategy: nextStrat,
+                        replace_target: window.currentAlbumReplaceTarget,
+                    }),
+                });
+                if (resp.ok) {
+                    window.currentAlbumConflictStrategy = nextStrat;
+                    _updateEditorCdConflictBanner("temp");
+                    if (typeof loadLibrary === "function") loadLibrary();
+                }
+            } catch (_) {
+            } finally {
+                toggleBtn.disabled = false;
+            }
+        });
+    }
+
+    banner.style.display = "flex";
+}
+
 async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefresh = false) {
     currentAlbumPath = albumPath;
 
@@ -1008,6 +1079,19 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
         if (effectiveAlbumName && effectiveAlbumName.trim().toLowerCase() !== "singles & rips") {
             nameInputEl.dataset.originalAlbumName = effectiveAlbumName.replace(/\s*\[(playlist|mix|compilation)\]/gi, "").trim();
         }
+
+        // Rappel et bascule strategie de remplacement Rip CD dans le Sas
+        const rawStrat = String(info.conflict_strategy || "merge").toLowerCase();
+        window.currentAlbumConflictStrategy = (targetMode === "temp" && (rawStrat === "replace_album" || rawStrat === "replace_disc"))
+            ? rawStrat
+            : "merge";
+        window.currentAlbumReplaceTarget = (targetMode === "temp" && info.replace_target && typeof info.replace_target === "object")
+            ? info.replace_target
+            : null;
+        window.currentAlbumOriginalReplaceStrategy = (window.currentAlbumConflictStrategy !== "merge")
+            ? window.currentAlbumConflictStrategy
+            : null;
+        _updateEditorCdConflictBanner(targetMode);
         document.getElementById("editor-album-title").textContent = effectiveAlbumName || (currentAlbumIsPlaylist ? "Playlist sans nom" : (currentAlbumIsConcert ? "Concert sans nom" : "Album sans nom"));
         document.getElementById("editor-album-path").textContent = info.album_dir;
         const artInputEl = document.getElementById("edit-album-artist");

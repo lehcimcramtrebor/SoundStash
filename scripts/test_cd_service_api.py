@@ -46,6 +46,7 @@ from backend.cd_ripper_pkg.service import (
 )
 from backend.cd_ripper_pkg.win32_ioctl import (
     TRACK_MODE_CDDA,
+    CdDriveError,
     CdReadCancelledError,
     DriveInfo,
     FullToc,
@@ -167,6 +168,10 @@ class TestCdServiceAndApi(unittest.TestCase):
     def setUp(self) -> None:
         self._orig_transport = cd_ripper_manager.transport
         self._orig_custom_temp = cd_ripper_manager._custom_temp_dir
+        self._orig_watchdog_timeout = cd_ripper_manager.watchdog_timeout_sec
+        self._orig_watchdog_poll = cd_ripper_manager.watchdog_poll_sec
+        self._orig_reinsert_timeout = cd_ripper_manager.reinsert_timeout_sec
+        self._orig_reinsert_poll = cd_ripper_manager.reinsert_poll_sec
         self._created_dirs: list[Path] = []
         self.client = TestClient(app)
 
@@ -174,6 +179,10 @@ class TestCdServiceAndApi(unittest.TestCase):
         cd_ripper_manager.cancel(wait_timeout=3.0)
         cd_ripper_manager.set_transport(self._orig_transport)
         cd_ripper_manager._custom_temp_dir = self._orig_custom_temp
+        cd_ripper_manager.watchdog_timeout_sec = self._orig_watchdog_timeout
+        cd_ripper_manager.watchdog_poll_sec = self._orig_watchdog_poll
+        cd_ripper_manager.reinsert_timeout_sec = self._orig_reinsert_timeout
+        cd_ripper_manager.reinsert_poll_sec = self._orig_reinsert_poll
         set_download_lock_state(False, force=True)
         for d in self._created_dirs:
             if d.exists():
@@ -832,6 +841,1025 @@ class TestCdServiceAndApi(unittest.TestCase):
         if dl_root.is_dir():
             for d in dl_root.glob("cdrip_*"):
                 shutil.rmtree(d, ignore_errors=True)
+
+    def _wait_for_rip_state(
+        self,
+        expected_states: set[str],
+        drive_letter: str = "Z:",
+        timeout: float = 15.0,
+        min_prompt_id_diff: str | None = None,
+    ) -> dict[str, Any]:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            resp = self.client.get("/api/cd/rip/status", params={"drive_letter": drive_letter})
+            data = resp.json()
+            job = data.get("job")
+            if job and job.get("state") in expected_states:
+                pid = (job.get("error_prompt") or {}).get("prompt_id")
+                if min_prompt_id_diff is None or pid != min_prompt_id_diff:
+                    return job
+            time.sleep(0.05)
+        raise TimeoutError(f"CD rip did not reach {expected_states} within {timeout}s")
+
+    def test_paused_on_error_retry_paranoid_restores_mode_and_speed(self) -> None:
+        class RecoverableInParanoidTransport(FakeCdDriveTransport):
+            def __init__(self) -> None:
+                super().__init__([32, 32])
+                self.current_speed: int | None = None
+                self.bad_lbas_when_fast = {2, 3, 4, 5, 6, 7}
+
+            def set_drive_speed(self, handle: Any, speed_x: int | None = None, timeout_ms: int = 3000) -> bool:
+                self.current_speed = speed_x
+                return super().set_drive_speed(handle, speed_x, timeout_ms)
+
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                # Fails on Track 1 while running at 8x; succeeds once retry_paranoid drops speed to 4x
+                if self.current_speed != 4:
+                    for off in range(count):
+                        if (lba + off) in self.bad_lbas_when_fast:
+                            raise CdDriveError(f"CRC at LBA {lba + off}", winerror=23)
+                return super().read_raw_sectors(handle, lba, count, mode, timeout_ms, cancel_event)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cd_ripper_manager._custom_temp_dir = Path(tmp)
+            fake = RecoverableInParanoidTransport()
+            cd_ripper_manager.set_transport(fake)
+
+            r_start = self.client.post(
+                "/api/cd/rip/start",
+                json={
+                    "drive_letter": "Z:",
+                    "audio_format": "wav",
+                    "rip_mode": "standard",
+                    "read_speed": 8,
+                    "artist": "Recovery Artist",
+                    "album": "Paranoid Retry Album",
+                    "tracks": [
+                        {"number": 1, "title": "Scratched One"},
+                        {"number": 2, "title": "Clean Two"},
+                    ],
+                },
+            )
+            self.assertEqual(r_start.status_code, 200)
+
+            paused = self._wait_for_rip_state({"paused_on_error"})
+            prompt = paused["error_prompt"]
+            self.assertIsNotNone(prompt)
+            self.assertEqual(prompt["step"], "choose_action")
+            self.assertEqual(prompt["reason"], "scratched_sectors")
+            self.assertEqual(prompt["track_number"], 1)
+            self.assertIn("retry_paranoid", prompt["available_actions"])
+
+            r_dec = self.client.post(
+                "/api/cd-rip/decision",
+                json={
+                    "drive_letter": "Z:",
+                    "prompt_id": prompt["prompt_id"],
+                    "action": "retry_paranoid",
+                },
+            )
+            self.assertEqual(r_dec.status_code, 200)
+
+            done = _wait_for_rip_done(self.client, "Z:", timeout=20.0)
+            self.assertEqual(done["state"], "completed", msg=done)
+            # Speed transitions: 8x start -> 4x paranoid track 1 -> 8x restored track 2 -> None cleanup
+            self.assertEqual(fake.speed_calls, [8, 4, 8, None])
+            self.assertEqual(done["perfect_count"], 1)
+            self.assertEqual(len(done["paranoid_recovered_tracks"]), 1)
+            self.assertEqual(done["paranoid_recovered_tracks"][0]["track_number"], 1)
+            self.assertEqual(done["warning_tracks"], [])
+            self.assertEqual(done["skipped_tracks"], [])
+
+    def test_eject_for_clean_wrong_disc_then_right_disc_resumes(self) -> None:
+        class CleanableDiscTransport(FakeCdDriveTransport):
+            def __init__(self) -> None:
+                super().__init__([32, 32])
+                self.orig_toc = self._toc
+                self.wrong_toc = _make_toc_for_tracks([50, 50, 50])
+                self.disc_state = "dirty"  # dirty | empty | wrong | clean
+                self.open_handles: set[int] = set()
+                self._next_handle = 1
+
+            def open_drive(self, drive_letter: str) -> Any:
+                h = self._next_handle
+                self._next_handle += 1
+                self.open_handles.add(h)
+                return h
+
+            def close_drive(self, handle: Any) -> None:
+                self.open_handles.discard(int(handle))
+
+            def check_media(self, handle: Any) -> bool:
+                return self.disc_state != "empty"
+
+            def read_toc(self, handle: Any) -> RawToc:
+                return self.wrong_toc if self.disc_state == "wrong" else self.orig_toc
+
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                if self.disc_state == "dirty":
+                    for off in range(count):
+                        if (lba + off) in {2, 3, 4, 5, 6, 7}:
+                            raise CdDriveError(f"Dirty disc CRC at {lba + off}", winerror=23)
+                return super().read_raw_sectors(handle, lba, count, mode, timeout_ms, cancel_event)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cd_ripper_manager._custom_temp_dir = Path(tmp)
+            cd_ripper_manager.watchdog_timeout_sec = 0.25
+            cd_ripper_manager.watchdog_poll_sec = 0.05
+            cd_ripper_manager.reinsert_timeout_sec = 0.12
+            cd_ripper_manager.reinsert_poll_sec = 0.03
+
+            fake = CleanableDiscTransport()
+            cd_ripper_manager.set_transport(fake)
+
+            r_start = self.client.post(
+                "/api/cd/rip/start",
+                json={
+                    "drive_letter": "Z:",
+                    "audio_format": "wav",
+                    "rip_mode": "standard",
+                    "read_speed": 8,
+                    "artist": "Clean Test",
+                    "album": "Eject Clean Flow",
+                    "tracks": [
+                        {"number": 1, "title": "Dirty Track"},
+                        {"number": 2, "title": "Second Track"},
+                    ],
+                },
+            )
+            self.assertEqual(r_start.status_code, 200)
+
+            paused = self._wait_for_rip_state({"paused_on_error"})
+            pid1 = paused["error_prompt"]["prompt_id"]
+
+            # 1. Eject for clean -> handle must be closed, tray ejected, state waiting_for_disc
+            r_ej = self.client.post(
+                "/api/cd-rip/decision",
+                json={"drive_letter": "Z:", "prompt_id": pid1, "action": "eject_for_clean"},
+            )
+            self.assertEqual(r_ej.status_code, 200)
+
+            waiting = self._wait_for_rip_state({"waiting_for_disc"}, min_prompt_id_diff=pid1)
+            self.assertTrue(fake.ejected)
+            self.assertEqual(len(fake.open_handles), 0)
+            self.assertEqual(waiting["error_prompt"]["step"], "awaiting_reinsert")
+
+            # Verify watchdog stays paused during waiting_for_disc (> watchdog_timeout_sec)
+            time.sleep(0.35)
+            still_waiting = self.client.get("/api/cd/rip/status", params={"drive_letter": "Z:"}).json()["job"]
+            self.assertEqual(still_waiting["state"], "waiting_for_disc")
+            pid2 = still_waiting["error_prompt"]["prompt_id"]
+
+            # 2. Empty drive -> stays in waiting_for_disc with reinsert_error
+            fake.disc_state = "empty"
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={"drive_letter": "Z:", "prompt_id": pid2, "action": "resume_after_clean"},
+            )
+            waiting_empty = self._wait_for_rip_state({"waiting_for_disc"}, min_prompt_id_diff=pid2)
+            self.assertTrue(waiting_empty["error_prompt"]["reinsert_error"])
+            pid3 = waiting_empty["error_prompt"]["prompt_id"]
+
+            # 3. Wrong CD inserted -> stays in waiting_for_disc with reinsert_error
+            fake.disc_state = "wrong"
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={"drive_letter": "Z:", "prompt_id": pid3, "action": "resume_after_clean"},
+            )
+            waiting_wrong = self._wait_for_rip_state({"waiting_for_disc"}, min_prompt_id_diff=pid3)
+            self.assertIn("ne correspond pas", waiting_wrong["error_prompt"]["reinsert_error"])
+            self.assertEqual(len(fake.open_handles), 0)
+            pid4 = waiting_wrong["error_prompt"]["prompt_id"]
+
+            # 4. Right cleaned CD inserted -> resumes in paranoid 4x and completes album cleanly
+            fake.disc_state = "clean"
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={
+                    "drive_letter": "Z:",
+                    "prompt_id": pid4,
+                    "action": "resume_after_clean",
+                    "use_paranoid": True,
+                },
+            )
+            done = _wait_for_rip_done(self.client, "Z:", timeout=20.0)
+            self.assertEqual(done["state"], "completed", msg=done)
+            self.assertEqual(len(fake.open_handles), 0)
+            self.assertEqual(len(done["paranoid_recovered_tracks"]), 1)
+            self.assertEqual(done["perfect_count"], 1)
+            self.assertEqual(fake.speed_calls, [8, 4, 8, None])
+
+    def test_force_mask_skip_track_and_abort_keep_done(self) -> None:
+        class TargetedBadLbaTransport(FakeCdDriveTransport):
+            def __init__(self, tracks_len: list[int], bad_lbas: set[int]) -> None:
+                super().__init__(tracks_len)
+                self.bad_lbas = bad_lbas
+                self.open_handles: set[int] = set()
+                self._h_seq = 1
+
+            def open_drive(self, drive_letter: str) -> Any:
+                h = self._h_seq
+                self._h_seq += 1
+                self.open_handles.add(h)
+                return h
+
+            def close_drive(self, handle: Any) -> None:
+                self.open_handles.discard(int(handle))
+
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                for off in range(count):
+                    if (lba + off) in self.bad_lbas:
+                        raise CdDriveError(f"Bad sector {lba + off}", winerror=23)
+                return super().read_raw_sectors(handle, lba, count, mode, timeout_ms, cancel_event)
+
+        # A. force_mask completes track and records it in warning_tracks
+        with tempfile.TemporaryDirectory() as tmp:
+            cd_ripper_manager._custom_temp_dir = Path(tmp)
+            fake_a = TargetedBadLbaTransport([32], {2, 3, 4, 5, 6, 7})
+            cd_ripper_manager.set_transport(fake_a)
+            self.client.post(
+                "/api/cd/rip/start",
+                json={
+                    "drive_letter": "Z:",
+                    "audio_format": "wav",
+                    "rip_mode": "standard",
+                    "artist": "Mask Artist",
+                    "album": "Force Mask Album",
+                    "tracks": [{"number": 1, "title": "Masked Track"}],
+                },
+            )
+            paused = self._wait_for_rip_state({"paused_on_error"})
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={
+                    "drive_letter": "Z:",
+                    "prompt_id": paused["error_prompt"]["prompt_id"],
+                    "action": "force_mask",
+                },
+            )
+            done_a = _wait_for_rip_done(self.client, "Z:", timeout=15.0)
+            self.assertEqual(done_a["state"], "completed")
+            self.assertEqual(len(done_a["warning_tracks"]), 1)
+            self.assertEqual(done_a["warning_tracks"][0]["sectors_unreadable"], 6)
+            self.assertEqual(len(fake_a.open_handles), 0)
+
+        # B. skip_track removes partial and rips remaining track
+        with tempfile.TemporaryDirectory() as tmp:
+            cd_ripper_manager._custom_temp_dir = Path(tmp)
+            fake_b = TargetedBadLbaTransport([32, 32], {2, 3, 4, 5, 6, 7})
+            cd_ripper_manager.set_transport(fake_b)
+            self.client.post(
+                "/api/cd/rip/start",
+                json={
+                    "drive_letter": "Z:",
+                    "audio_format": "wav",
+                    "rip_mode": "standard",
+                    "artist": "Skip Artist",
+                    "album": "Skip Track Album",
+                    "tracks": [
+                        {"number": 1, "title": "Skip Me"},
+                        {"number": 2, "title": "Keep Me"},
+                    ],
+                },
+            )
+            paused = self._wait_for_rip_state({"paused_on_error"})
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={
+                    "drive_letter": "Z:",
+                    "prompt_id": paused["error_prompt"]["prompt_id"],
+                    "action": "skip_track",
+                },
+            )
+            done_b = _wait_for_rip_done(self.client, "Z:", timeout=15.0)
+            self.assertEqual(done_b["state"], "completed")
+            self.assertEqual(done_b["perfect_count"], 1)
+            self.assertEqual(len(done_b["skipped_tracks"]), 1)
+            self.assertEqual(done_b["skipped_tracks"][0]["track_number"], 1)
+            out_files = sorted(p.name for p in Path(done_b["output_album_dir"]).glob("*.wav"))
+            self.assertEqual(out_files, ["02 Keep Me.wav"])
+
+        # C. abort_keep_done keeps Track 1 in Sas, deletes Track 2 partial, frees drive handle
+        with tempfile.TemporaryDirectory() as tmp:
+            cd_ripper_manager._custom_temp_dir = Path(tmp)
+            fake_c = TargetedBadLbaTransport([32, 32], {34, 35, 36, 37, 38, 39})
+            cd_ripper_manager.set_transport(fake_c)
+            self.client.post(
+                "/api/cd/rip/start",
+                json={
+                    "drive_letter": "Z:",
+                    "audio_format": "wav",
+                    "rip_mode": "standard",
+                    "artist": "Abort Artist",
+                    "album": "Abort Keep Album",
+                    "tracks": [
+                        {"number": 1, "title": "Finished Track"},
+                        {"number": 2, "title": "Broken Track"},
+                    ],
+                },
+            )
+            paused = self._wait_for_rip_state({"paused_on_error"})
+            self.assertEqual(paused["error_prompt"]["track_number"], 2)
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={
+                    "drive_letter": "Z:",
+                    "prompt_id": paused["error_prompt"]["prompt_id"],
+                    "action": "abort_keep_done",
+                },
+            )
+            done_c = _wait_for_rip_done(self.client, "Z:", timeout=15.0)
+            self.assertEqual(done_c["state"], "cancelled")
+            self.assertEqual(done_c["perfect_count"], 1)
+            self.assertIsNotNone(done_c["output_album_dir"])
+            kept_files = sorted(p.name for p in Path(done_c["output_album_dir"]).glob("*.wav"))
+            self.assertEqual(kept_files, ["01 Finished Track.wav"])
+            self.assertEqual(len(fake_c.open_handles), 0)
+
+    def test_watchdog_anti_freeze_triggers_drive_stalled_pause(self) -> None:
+        class StallingDriveTransport(FakeCdDriveTransport):
+            def __init__(self) -> None:
+                super().__init__([32])
+                self.cancel_io_called = False
+                self.open_handles: set[int] = set()
+
+            def open_drive(self, drive_letter: str) -> Any:
+                self.open_handles.add(7)
+                return 7
+
+            def close_drive(self, handle: Any) -> None:
+                self.open_handles.discard(int(handle))
+
+            def cancel_pending_io(self, handle: Any) -> None:
+                self.cancel_io_called = True
+
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                # Simulate a stalled optical drive until watchdog cancels pending I/O
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise CdReadCancelledError("Aborted by watchdog")
+                    time.sleep(0.02)
+                raise TimeoutError("Stall was never interrupted by watchdog")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cd_ripper_manager._custom_temp_dir = Path(tmp)
+            cd_ripper_manager.watchdog_timeout_sec = 0.25
+            cd_ripper_manager.watchdog_poll_sec = 0.05
+            fake = StallingDriveTransport()
+            cd_ripper_manager.set_transport(fake)
+
+            r_start = self.client.post(
+                "/api/cd/rip/start",
+                json={
+                    "drive_letter": "Z:",
+                    "audio_format": "wav",
+                    "rip_mode": "standard",
+                    "artist": "Watchdog Artist",
+                    "album": "Stall Test Album",
+                    "tracks": [{"number": 1, "title": "Stalling Track"}],
+                },
+            )
+            self.assertEqual(r_start.status_code, 200)
+
+            paused = self._wait_for_rip_state({"paused_on_error"}, timeout=5.0)
+            self.assertTrue(fake.cancel_io_called)
+            self.assertEqual(paused["error_prompt"]["reason"], "drive_stalled")
+            self.assertEqual(paused["error_prompt"]["step"], "choose_action")
+
+            # Cleanly abort via decision endpoint and verify drive handle released
+            r_dec = self.client.post(
+                "/api/cd-rip/decision",
+                json={
+                    "drive_letter": "Z:",
+                    "prompt_id": paused["error_prompt"]["prompt_id"],
+                    "action": "abort_keep_done",
+                },
+            )
+            self.assertEqual(r_dec.status_code, 200)
+            done = _wait_for_rip_done(self.client, "Z:", timeout=10.0)
+            self.assertEqual(done["state"], "cancelled")
+            self.assertEqual(len(fake.open_handles), 0)
+
+    def test_library_duplicate_check_normalization_and_multidisc(self) -> None:
+        from unittest.mock import patch
+        from backend.cd_ripper_pkg.service import check_library_duplicates
+        from backend.library_indexer import IndexedAlbum, IndexedTrack, normalize_text
+
+        class FakeIndexer:
+            def __init__(self, albums: list[IndexedAlbum]) -> None:
+                self._albums = albums
+
+            def ensure_tracks_indexed(self) -> None:
+                return None
+
+            def get_all_albums(self) -> list[IndexedAlbum]:
+                return list(self._albums)
+
+        existing = IndexedAlbum(
+            path="C:/Music/Celine Dion/D'eux",
+            folder_name="D'eux",
+            artist="Céline Dion",
+            album="D'eux",
+            track_count=2,
+            norm_artist=normalize_text("Céline Dion"),
+            norm_album=normalize_text("D'eux"),
+            source="library",
+            is_flac=False,
+            tracks=[
+                IndexedTrack(
+                    title="Pour que tu m'aimes encore",
+                    filename="01 Pour que tu m'aimes encore.mp3",
+                    rel_path="CD 1/01 Pour que tu m'aimes encore.mp3",
+                    bitrate_kbps=320,
+                    track_number=1,
+                    disc_number=1,
+                    disc_total=2,
+                ),
+                IndexedTrack(
+                    title="Le ballet",
+                    filename="02 Le ballet.mp3",
+                    rel_path="CD 1/02 Le ballet.mp3",
+                    bitrate_kbps=320,
+                    track_number=2,
+                    disc_number=1,
+                    disc_total=2,
+                ),
+            ],
+        )
+        fake_idx = FakeIndexer([existing])
+
+        # 1. Normalization: case, accents, punctuation, extra spaces, different format (MP3 vs FLAC)
+        res_d1 = check_library_duplicates(
+            artist="  celine   dion ",
+            album="D'EUX!",
+            disc_number=1,
+            indexer=fake_idx,
+        )
+        self.assertTrue(res_d1["exists"])
+        self.assertTrue(res_d1["same_disc_exists"])
+        self.assertEqual(res_d1["recommended_action"], "replace_album")
+        self.assertEqual(res_d1["existing_disc_numbers"], [1])
+        self.assertEqual(len(res_d1["matches"]), 1)
+        self.assertEqual(res_d1["matches"][0]["track_count"], 2)
+        self.assertIn("MP3 320 kbps", res_d1["matches"][0]["formats"])
+
+        # 2. Multi-disc: Disc 1 present, user prepares Disc 2 -> same_disc_exists=False, recommended=merge
+        res_d2 = check_library_duplicates(
+            artist="Celine Dion",
+            album="D'eux",
+            disc_number=2,
+            indexer=fake_idx,
+        )
+        self.assertTrue(res_d2["exists"])
+        self.assertFalse(res_d2["same_disc_exists"])
+        self.assertEqual(res_d2["recommended_action"], "merge")
+        self.assertEqual(res_d2["matches"][0]["disc_numbers"], [1])
+
+        # 2b. Multi-disc safety: Discs 1 & 2 already present + checking Disc 1 -> recommended_action == 'replace_disc'
+        existing_multi = IndexedAlbum(
+            path="C:/Music/Pink Floyd/The Wall",
+            folder_name="The Wall",
+            artist="Pink Floyd",
+            album="The Wall",
+            track_count=2,
+            norm_artist=normalize_text("Pink Floyd"),
+            norm_album=normalize_text("The Wall"),
+            source="library",
+            is_flac=False,
+            tracks=[
+                IndexedTrack(
+                    title="In The Flesh?",
+                    filename="01 In The Flesh.mp3",
+                    rel_path="CD 1/01 In The Flesh.mp3",
+                    bitrate_kbps=320,
+                    track_number=1,
+                    disc_number=1,
+                    disc_total=2,
+                ),
+                IndexedTrack(
+                    title="Hey You",
+                    filename="01 Hey You.mp3",
+                    rel_path="CD 2/01 Hey You.mp3",
+                    bitrate_kbps=320,
+                    track_number=1,
+                    disc_number=2,
+                    disc_total=2,
+                ),
+            ],
+        )
+        fake_multi_idx = FakeIndexer([existing_multi])
+        res_multi_d1 = check_library_duplicates(
+            artist="Pink Floyd",
+            album="The Wall",
+            disc_number=1,
+            indexer=fake_multi_idx,
+        )
+        self.assertTrue(res_multi_d1["exists"])
+        self.assertTrue(res_multi_d1["same_disc_exists"])
+        self.assertEqual(res_multi_d1["existing_disc_numbers"], [1, 2])
+        self.assertEqual(res_multi_d1["recommended_action"], "replace_disc")
+
+        # 3. Endpoint POST /api/cd/rip/check-library works end-to-end
+        with patch("backend.cd_ripper_pkg.service.library_indexer", fake_idx):
+            resp = self.client.post(
+                "/api/cd/rip/check-library",
+                json={"artist": "CELINE DION", "album": "d'eux", "disc_number": 2},
+            )
+            self.assertEqual(resp.status_code, 200)
+            body = resp.json()
+            self.assertTrue(body["exists"])
+            self.assertFalse(body["same_disc_exists"])
+            self.assertEqual(body["recommended_action"], "merge")
+
+            resp_none = self.client.post(
+                "/api/cd/rip/check-library",
+                json={"artist": "Unknown Artist XYZ", "album": "No Such Album", "disc_number": 1},
+            )
+            self.assertEqual(resp_none.status_code, 200)
+            self.assertFalse(resp_none.json()["exists"])
+
+    def test_sas_integration_replace_album_replace_disc_merge_and_cancel_safety(self) -> None:
+        from unittest.mock import patch
+        from backend.cd_ripper_pkg.service import build_wav_header
+        from backend.config import config as app_config
+        from backend.tagger_pkg.export import export_album
+
+        dummy_audio = build_wav_header(44100 * 4) + (b"\x11\x22\x33\x44" * 44100)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib_dir = root / "library"
+            temp_dir = root / "temp_sas"
+            lib_dir.mkdir(parents=True)
+            temp_dir.mkdir(parents=True)
+
+            orig_lib_dir = app_config.library_dir
+            orig_exp_dir = app_config.export_dir
+            orig_tmp_dir = app_config.temp_download_dir
+            orig_smart = app_config.smart_export
+            try:
+                app_config.library_dir = str(lib_dir)
+                app_config.export_dir = str(lib_dir)
+                app_config.temp_download_dir = str(temp_dir)
+                app_config.smart_export = False
+                cd_ripper_manager._custom_temp_dir = temp_dir
+
+                # --- Case A: replace_album (same destination folder, MP3 -> FLAC) ---
+                lib_album_a = lib_dir / "Daft Punk" / "Discovery"
+                lib_album_a.mkdir(parents=True)
+                old_mp3_1 = lib_album_a / "01 One More Time.mp3"
+                old_mp3_2 = lib_album_a / "02 Aerodynamic.mp3"
+                old_mp3_1.write_bytes(b"ID3" + b"\x00" * 512)
+                old_mp3_2.write_bytes(b"ID3" + b"\x00" * 512)
+
+                sas_album_a = temp_dir / "Daft Punk - Discovery"
+                sas_album_a.mkdir(parents=True)
+                (sas_album_a / "01 One More Time.flac").write_bytes(b"fLaC" + b"\x01" * 1024)
+                (sas_album_a / "02 Aerodynamic.flac").write_bytes(b"fLaC" + b"\x02" * 1024)
+                (sas_album_a / ".album_meta.json").write_text(
+                    json.dumps(
+                        {
+                            "source": "cd_rip",
+                            "artist": "Daft Punk",
+                            "album_artist": "Daft Punk",
+                            "album": "Discovery",
+                            "disc_number": 1,
+                            "conflict_strategy": "replace_album",
+                            "replace_target": {
+                                "artist": "Daft Punk",
+                                "album": "Discovery",
+                                "disc_number": 1,
+                                "album_dirs": [str(lib_album_a)],
+                            },
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+
+                with patch("backend.tagger_pkg.export.library_indexer.add_or_update_album"), \
+                     patch("backend.tagger_pkg.export.library_indexer.remove_album_by_path"):
+                    res_a = export_album(
+                        album_dir=sas_album_a,
+                        target_base_dir=lib_dir,
+                        delete_temp=True,
+                        custom_artist="Daft Punk",
+                        custom_album="Discovery",
+                        skip_uniformize=True,
+                    )
+                self.assertTrue(res_a["success"], msg=res_a)
+                self.assertEqual(res_a["conflict_strategy"], "replace_album")
+                self.assertFalse(old_mp3_1.exists())
+                self.assertFalse(old_mp3_2.exists())
+                self.assertTrue((lib_album_a / "01 One More Time.flac").is_file())
+                self.assertTrue((lib_album_a / "02 Aerodynamic.flac").is_file())
+
+                # --- Case B: replace_disc (only CD 1 replaced, CD 2 remains 100% intact) ---
+                lib_album_b = lib_dir / "Pink Floyd" / "The Wall"
+                (lib_album_b / "CD 1").mkdir(parents=True)
+                (lib_album_b / "CD 2").mkdir(parents=True)
+                old_cd1 = lib_album_b / "CD 1" / "01 In The Flesh.mp3"
+                old_cd2 = lib_album_b / "CD 2" / "01 Hey You.mp3"
+                old_cd1.write_bytes(b"ID3" + b"\x00" * 512)
+                old_cd2.write_bytes(b"ID3" + b"\x00" * 512)
+
+                sas_album_b = temp_dir / "Pink Floyd - The Wall"
+                (sas_album_b / "CD 1").mkdir(parents=True)
+                (sas_album_b / "CD 1" / "01 In The Flesh.flac").write_bytes(b"fLaC" + b"\x03" * 1024)
+                (sas_album_b / ".album_meta.json").write_text(
+                    json.dumps(
+                        {
+                            "source": "cd_rip",
+                            "artist": "Pink Floyd",
+                            "album_artist": "Pink Floyd",
+                            "album": "The Wall",
+                            "disc_number": 1,
+                            "total_discs": 2,
+                            "conflict_strategy": "replace_disc",
+                            "replace_target": {
+                                "artist": "Pink Floyd",
+                                "album": "The Wall",
+                                "disc_number": 1,
+                                "album_dirs": [str(lib_album_b)],
+                            },
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+
+                with patch("backend.tagger_pkg.export.library_indexer.add_or_update_album"), \
+                     patch("backend.tagger_pkg.export.library_indexer.remove_album_by_path"):
+                    res_b = export_album(
+                        album_dir=sas_album_b,
+                        target_base_dir=lib_dir,
+                        delete_temp=True,
+                        custom_artist="Pink Floyd",
+                        custom_album="The Wall",
+                        skip_uniformize=True,
+                    )
+                self.assertTrue(res_b["success"], msg=res_b)
+                self.assertEqual(res_b["conflict_strategy"], "replace_disc")
+                self.assertFalse(old_cd1.exists())
+                self.assertTrue((lib_album_b / "CD 1" / "01 In The Flesh.flac").is_file())
+                self.assertTrue(old_cd2.is_file(), msg="CD 2 must remain intact during replace_disc(1)")
+
+                # --- Case C: merge (no deletion of existing tracks) + sas-strategy toggle endpoint ---
+                lib_album_c = lib_dir / "Air" / "Moon Safari"
+                lib_album_c.mkdir(parents=True)
+                old_c = lib_album_c / "01 La Femme d'Argent.mp3"
+                old_c.write_bytes(b"ID3" + b"\x00" * 512)
+
+                sas_album_c = temp_dir / "Air - Moon Safari"
+                sas_album_c.mkdir(parents=True)
+                (sas_album_c / "02 Sexy Boy.wav").write_bytes(dummy_audio)
+                (sas_album_c / ".album_meta.json").write_text(
+                    json.dumps(
+                        {
+                            "source": "cd_rip",
+                            "artist": "Air",
+                            "album": "Moon Safari",
+                            "conflict_strategy": "replace_album",
+                            "replace_target": {"album_dirs": [str(lib_album_c)]},
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+
+                # User toggles strategy back to 'merge' in the Sas before integrating
+                r_tog = self.client.post(
+                    "/api/cd/rip/sas-strategy",
+                    json={"album_dir": str(sas_album_c), "conflict_strategy": "merge"},
+                )
+                self.assertEqual(r_tog.status_code, 200)
+                self.assertEqual(r_tog.json()["conflict_strategy"], "merge")
+
+                with patch("backend.tagger_pkg.export.library_indexer.add_or_update_album"), \
+                     patch("backend.tagger_pkg.export.library_indexer.remove_album_by_path"):
+                    res_c = export_album(
+                        album_dir=sas_album_c,
+                        target_base_dir=lib_dir,
+                        delete_temp=True,
+                        custom_artist="Air",
+                        custom_album="Moon Safari",
+                        skip_uniformize=True,
+                    )
+                self.assertTrue(res_c["success"], msg=res_c)
+                self.assertEqual(res_c["conflict_strategy"], "merge")
+                self.assertTrue(old_c.is_file(), msg="Merge strategy must never delete existing tracks")
+                self.assertTrue((lib_album_c / "02 Sexy Boy.wav").is_file())
+
+                # --- Case D: Safety — cancelled rip with replace_album NEVER deletes existing library album ---
+                lib_album_d = lib_dir / "Safe Artist" / "Safe Album"
+                lib_album_d.mkdir(parents=True)
+                protected_old = lib_album_d / "01 Original.mp3"
+                protected_old.write_bytes(b"ID3" + b"\x99" * 512)
+
+                slow_fake = FakeCdDriveTransport([200], delay_per_call_sec=0.08)
+                cd_ripper_manager.set_transport(slow_fake)
+                r_start = self.client.post(
+                    "/api/cd/rip/start",
+                    json={
+                        "drive_letter": "Z:",
+                        "audio_format": "wav",
+                        "rip_mode": "standard",
+                        "artist": "Safe Artist",
+                        "album": "Safe Album",
+                        "conflict_strategy": "replace_album",
+                        "replace_target": {
+                            "artist": "Safe Artist",
+                            "album": "Safe Album",
+                            "disc_number": 1,
+                            "album_dirs": [str(lib_album_d)],
+                        },
+                    },
+                )
+                self.assertEqual(r_start.status_code, 200)
+                time.sleep(0.1)
+                self.client.post("/api/cd/rip/cancel", params={"drive_letter": "Z:"})
+                done_d = _wait_for_rip_done(self.client, "Z:", timeout=10.0)
+                self.assertEqual(done_d["state"], "cancelled")
+                self.assertTrue(
+                    protected_old.is_file(),
+                    msg="Cancelled rip must NEVER delete the existing library album",
+                )
+            finally:
+                app_config.library_dir = orig_lib_dir
+                app_config.export_dir = orig_exp_dir
+                app_config.temp_download_dir = orig_tmp_dir
+                app_config.smart_export = orig_smart
+
+    def test_sas_replace_same_format_same_folder_no_duplicate_suffix(self) -> None:
+        from unittest.mock import patch
+        from backend.config import config as app_config
+        from backend.tagger_pkg.export import export_album
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib_dir = root / "library"
+            temp_dir = root / "temp_sas"
+            lib_dir.mkdir(parents=True)
+            temp_dir.mkdir(parents=True)
+
+            orig_lib_dir = app_config.library_dir
+            orig_exp_dir = app_config.export_dir
+            orig_tmp_dir = app_config.temp_download_dir
+            orig_smart = app_config.smart_export
+            try:
+                app_config.library_dir = str(lib_dir)
+                app_config.export_dir = str(lib_dir)
+                app_config.temp_download_dir = str(temp_dir)
+                app_config.smart_export = False
+
+                # 1. replace_album FLAC -> FLAC in the exact same folder + obsolete extra track
+                dest_alb = lib_dir / "Radiohead" / "OK Computer"
+                dest_alb.mkdir(parents=True)
+                old_payload_1 = b"fLaC_OLD_V1_" + (b"\xAA" * 600)
+                old_payload_2 = b"fLaC_OLD_V2_" + (b"\xBB" * 600)
+                old_obsolete = dest_alb / "03 - Obsolete Bonus.flac"
+                (dest_alb / "01 - Airbag.flac").write_bytes(old_payload_1)
+                (dest_alb / "02 - Paranoid Android.flac").write_bytes(old_payload_2)
+                old_obsolete.write_bytes(b"fLaC_OBSOLETE_" + (b"\xCC" * 600))
+
+                sas_alb = temp_dir / "Radiohead - OK Computer"
+                sas_alb.mkdir(parents=True)
+                new_payload_1 = b"fLaC_NEW_V1_" + (b"\x11" * 900)
+                new_payload_2 = b"fLaC_NEW_V2_" + (b"\x22" * 950)
+                (sas_alb / "01 - Airbag.flac").write_bytes(new_payload_1)
+                (sas_alb / "02 - Paranoid Android.flac").write_bytes(new_payload_2)
+                (sas_alb / ".album_meta.json").write_text(
+                    json.dumps(
+                        {
+                            "source": "cd_rip",
+                            "artist": "Radiohead",
+                            "album_artist": "Radiohead",
+                            "album": "OK Computer",
+                            "disc_number": 1,
+                            "conflict_strategy": "replace_album",
+                            "replace_target": {
+                                "artist": "Radiohead",
+                                "album": "OK Computer",
+                                "disc_number": 1,
+                                "album_dirs": [str(dest_alb)],
+                            },
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+
+                with patch("backend.tagger_pkg.export.library_indexer.add_or_update_album"), \
+                     patch("backend.tagger_pkg.export.library_indexer.remove_album_by_path"):
+                    res = export_album(
+                        album_dir=sas_alb,
+                        target_base_dir=lib_dir,
+                        delete_temp=True,
+                        custom_artist="Radiohead",
+                        custom_album="OK Computer",
+                        skip_uniformize=True,
+                    )
+
+                self.assertTrue(res["success"], msg=res)
+                final_flacs = sorted(p.name for p in dest_alb.glob("*.flac"))
+                self.assertEqual(final_flacs, ["01 - Airbag.flac", "02 - Paranoid Android.flac"])
+                self.assertFalse(any("(1)" in name for name in final_flacs))
+                self.assertFalse(old_obsolete.exists())
+                self.assertEqual((dest_alb / "01 - Airbag.flac").read_bytes(), new_payload_1)
+                self.assertEqual((dest_alb / "02 - Paranoid Android.flac").read_bytes(), new_payload_2)
+
+                # 2. replace_disc FLAC -> FLAC on CD 1 only; CD 2 untouched, obsolete CD 1 track removed
+                dest_multi = lib_dir / "Smashing Pumpkins" / "Mellon Collie"
+                (dest_multi / "CD 1").mkdir(parents=True)
+                (dest_multi / "CD 2").mkdir(parents=True)
+                (dest_multi / "CD 1" / "01 - Dawn.flac").write_bytes(b"fLaC_OLD_CD1_" + (b"\xAA" * 500))
+                old_cd1_extra = dest_multi / "CD 1" / "02 - Obsolete.flac"
+                old_cd1_extra.write_bytes(b"fLaC_OLD_EXTRA_" + (b"\xBB" * 500))
+                cd2_keep_bytes = b"fLaC_KEEP_CD2_" + (b"\x77" * 700)
+                (dest_multi / "CD 2" / "01 - Dusk.flac").write_bytes(cd2_keep_bytes)
+
+                sas_multi = temp_dir / "Smashing Pumpkins - Mellon Collie"
+                (sas_multi / "CD 1").mkdir(parents=True)
+                new_cd1_bytes = b"fLaC_NEW_CD1_" + (b"\x33" * 850)
+                (sas_multi / "CD 1" / "01 - Dawn.flac").write_bytes(new_cd1_bytes)
+                (sas_multi / ".album_meta.json").write_text(
+                    json.dumps(
+                        {
+                            "source": "cd_rip",
+                            "artist": "Smashing Pumpkins",
+                            "album_artist": "Smashing Pumpkins",
+                            "album": "Mellon Collie",
+                            "disc_number": 1,
+                            "total_discs": 2,
+                            "conflict_strategy": "replace_disc",
+                            "replace_target": {
+                                "artist": "Smashing Pumpkins",
+                                "album": "Mellon Collie",
+                                "disc_number": 1,
+                                "album_dirs": [str(dest_multi)],
+                            },
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+
+                with patch("backend.tagger_pkg.export.library_indexer.add_or_update_album"), \
+                     patch("backend.tagger_pkg.export.library_indexer.remove_album_by_path"):
+                    res_m = export_album(
+                        album_dir=sas_multi,
+                        target_base_dir=lib_dir,
+                        delete_temp=True,
+                        custom_artist="Smashing Pumpkins",
+                        custom_album="Mellon Collie",
+                        skip_uniformize=True,
+                    )
+
+                self.assertTrue(res_m["success"], msg=res_m)
+                cd1_files = sorted(p.name for p in (dest_multi / "CD 1").glob("*.flac"))
+                self.assertEqual(cd1_files, ["01 - Dawn.flac"])
+                self.assertFalse(old_cd1_extra.exists())
+                self.assertEqual((dest_multi / "CD 1" / "01 - Dawn.flac").read_bytes(), new_cd1_bytes)
+                self.assertEqual((dest_multi / "CD 2" / "01 - Dusk.flac").read_bytes(), cd2_keep_bytes)
+            finally:
+                app_config.library_dir = orig_lib_dir
+                app_config.export_dir = orig_exp_dir
+                app_config.temp_download_dir = orig_tmp_dir
+                app_config.smart_export = orig_smart
+
+    def test_sas_replace_album_different_old_folder_cleans_and_updates_indexer(self) -> None:
+        from unittest.mock import patch
+        from backend.cd_ripper_pkg.service import build_wav_header
+        from backend.config import config as app_config
+        from backend.library_indexer import LibraryIndexer
+        from backend.tagger_pkg.export import export_album
+
+        wav_payload = build_wav_header(44100 * 4) + (b"\x21\x43\x65\x87" * 44100)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib_dir = root / "library"
+            temp_dir = root / "temp_sas"
+            lib_dir.mkdir(parents=True)
+            temp_dir.mkdir(parents=True)
+
+            # Old MP3 album in differently-named folder + sibling album of the same artist
+            artist_dir = lib_dir / "Muse"
+            old_mp3_dir = artist_dir / "2009 - The Resistance [MP3 320]"
+            sibling_dir = artist_dir / "Origin of Symmetry"
+            old_mp3_dir.mkdir(parents=True)
+            sibling_dir.mkdir(parents=True)
+
+            (old_mp3_dir / "01 Uprising.mp3").write_bytes(b"ID3" + b"\x00" * 1024)
+            (old_mp3_dir / "02 Resistance.mp3").write_bytes(b"ID3" + b"\x00" * 1024)
+            (old_mp3_dir / "cover.jpg").write_bytes(b"\xFF\xD8\xFF\xE0" + b"\x00" * 128)
+            sibling_track = sibling_dir / "01 New Born.wav"
+            sibling_track.write_bytes(wav_payload)
+
+            real_indexer = LibraryIndexer(cache_file=root / "cache.json", db_path=root / "lib.db")
+            orig_lib_dir = app_config.library_dir
+            orig_exp_dir = app_config.export_dir
+            orig_tmp_dir = app_config.temp_download_dir
+            orig_smart = app_config.smart_export
+            try:
+                app_config.library_dir = str(lib_dir)
+                app_config.export_dir = str(lib_dir)
+                app_config.temp_download_dir = str(temp_dir)
+                app_config.smart_export = True
+
+                real_indexer.scan(force=True, custom_dir=str(lib_dir), save_cache=True)
+                initial_paths = {Path(a.path).resolve() for a in real_indexer.get_all_albums()}
+                self.assertIn(old_mp3_dir.resolve(), initial_paths)
+                self.assertIn(sibling_dir.resolve(), initial_paths)
+
+                # New FLAC lot staged in Sas targeting Muse / The Resistance
+                sas_new = temp_dir / "Muse - The Resistance"
+                sas_new.mkdir(parents=True)
+                new_flac_1 = b"fLaC_NEW_UPRISING_" + (b"\x55" * 1024)
+                new_flac_2 = b"fLaC_NEW_RESISTANCE_" + (b"\x66" * 1024)
+                (sas_new / "01 Uprising.flac").write_bytes(new_flac_1)
+                (sas_new / "02 Resistance.flac").write_bytes(new_flac_2)
+                (sas_new / ".album_meta.json").write_text(
+                    json.dumps(
+                        {
+                            "source": "cd_rip",
+                            "artist": "Muse",
+                            "album_artist": "Muse",
+                            "album": "The Resistance",
+                            "disc_number": 1,
+                            "conflict_strategy": "replace_album",
+                            "replace_target": {
+                                "artist": "Muse",
+                                "album": "The Resistance",
+                                "disc_number": 1,
+                                "album_dirs": [str(old_mp3_dir)],
+                            },
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+
+                with patch("backend.tagger_pkg.export.library_indexer", real_indexer), \
+                     patch("backend.cd_ripper_pkg.service.library_indexer", real_indexer):
+                    res = export_album(
+                        album_dir=sas_new,
+                        target_base_dir=lib_dir,
+                        delete_temp=True,
+                        custom_artist="Muse",
+                        custom_album="The Resistance",
+                        skip_uniformize=True,
+                    )
+
+                self.assertTrue(res["success"], msg=res)
+                new_dest_dir = artist_dir / "The Resistance"
+                self.assertFalse(old_mp3_dir.exists(), msg="Emptied old MP3 folder must be removed from disk")
+                self.assertTrue(artist_dir.is_dir(), msg="Artist folder must remain intact")
+                self.assertTrue(sibling_track.is_file(), msg="Sibling album must remain 100% intact")
+                self.assertEqual((new_dest_dir / "01 Uprising.flac").read_bytes(), new_flac_1)
+                self.assertEqual((new_dest_dir / "02 Resistance.flac").read_bytes(), new_flac_2)
+
+                # Verify real LibraryIndexer no longer exposes old MP3 entry, only new FLAC + sibling
+                indexed_albums = real_indexer.get_all_albums()
+                indexed_paths = {Path(a.path).resolve() for a in indexed_albums}
+                self.assertNotIn(old_mp3_dir.resolve(), indexed_paths)
+                self.assertIn(new_dest_dir.resolve(), indexed_paths)
+                self.assertIn(sibling_dir.resolve(), indexed_paths)
+                new_entry = next(a for a in indexed_albums if Path(a.path).resolve() == new_dest_dir.resolve())
+                self.assertTrue(new_entry.is_flac)
+            finally:
+                real_indexer.close_db()
+                app_config.library_dir = orig_lib_dir
+                app_config.export_dir = orig_exp_dir
+                app_config.temp_download_dir = orig_tmp_dir
+                app_config.smart_export = orig_smart
 
 
 if __name__ == "__main__":

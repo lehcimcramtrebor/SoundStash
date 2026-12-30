@@ -638,6 +638,8 @@ async def export_album_endpoint(req: ExportRequest):
             is_playlist=req.is_playlist,
             is_concert=req.is_concert,
             conflict_policy=req.conflict_policy,
+            conflict_strategy=req.conflict_strategy,
+            replace_target=req.replace_target,
             custom_album_type=req.custom_album_type,
             skip_uniformize=bool(req.skip_uniformize),
         )

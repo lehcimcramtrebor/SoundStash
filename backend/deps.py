@@ -187,6 +187,8 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
     genre = (tags_meta.get("genre") or "").strip()
 
     meta_expected_total = 0
+    conflict_strategy = "merge"
+    replace_target = None
     meta_path = alb_dir / ".album_meta.json"
     if meta_path.is_file():
         try:
@@ -196,6 +198,11 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
                 raw_exp = meta.get("total_tracks") or (len(meta_tracks) if isinstance(meta_tracks, list) else 0)
                 if raw_exp:
                     meta_expected_total = max(0, int(raw_exp))
+                raw_cs = str(meta.get("conflict_strategy") or "merge").strip().lower()
+                if raw_cs in ("merge", "replace_disc", "replace_album"):
+                    conflict_strategy = raw_cs
+                if isinstance(meta.get("replace_target"), dict):
+                    replace_target = meta.get("replace_target")
         except Exception:
             meta_expected_total = 0
 
@@ -295,6 +302,8 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
         "missing_tags": missing_tags,
         "is_cd_rip": is_cd_rip,
         "cd_rip_report": cd_rip_report,
+        "conflict_strategy": conflict_strategy,
+        "replace_target": replace_target,
         "is_flac": is_flac,
         "mtime": mtime
     }

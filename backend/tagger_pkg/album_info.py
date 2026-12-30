@@ -311,11 +311,18 @@ def get_album_info(album_dir: Path | str) -> dict:
 
     # Alignement de repli avec .album_meta.json si présent (sans jamais écraser un tag audio déjà écrit sur disque)
     meta_expected_total = 0
+    meta_conflict_strategy = "merge"
+    meta_replace_target = None
     if album_meta_file.exists():
         try:
             with open(album_meta_file, "r", encoding="utf-8") as amf:
                 amd = json.load(amf)
             if isinstance(amd, dict):
+                raw_cs = str(amd.get("conflict_strategy") or "merge").strip().lower()
+                if raw_cs in ("merge", "replace_disc", "replace_album"):
+                    meta_conflict_strategy = raw_cs
+                if isinstance(amd.get("replace_target"), dict):
+                    meta_replace_target = amd.get("replace_target")
                 if amd.get("year") and not year:
                     year = str(amd["year"]).strip()
                 if amd.get("genre") and (not genre or is_generic_or_empty_genre(genre)):
@@ -464,7 +471,9 @@ def get_album_info(album_dir: Path | str) -> dict:
         "album_type": detected_type,
         "is_manual_type": bool(manual_type),
         "manual_type": manual_type,
-        "editor_draft": editor_draft
+        "editor_draft": editor_draft,
+        "conflict_strategy": meta_conflict_strategy,
+        "replace_target": meta_replace_target,
     }
     _ALBUM_INFO_CACHE[p_key] = (dir_mtime, len(audio_files), draft_mtime, meta_mtime, album_meta_mtime, type_mtime, latest_audio_mtime, result_info)
     return result_info

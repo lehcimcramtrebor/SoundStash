@@ -31,10 +31,14 @@ if str(REPO_ROOT) not in sys.path:
 from backend.cd_ripper_pkg.extractor import (
     AUDIO_FORMATS,
     DECLICK_RAMP_FRAMES,
+    ERROR_PAUSE_CONSECUTIVE_TIMEOUTS,
+    ERROR_PAUSE_UNREADABLE_THRESHOLD,
     FRAMES_PER_SECTOR_STEREO,
     SECTOR_C2_BYTES,
     SECTOR_PCM_BYTES,
     CdSectorExtractor,
+    CdTrackPauseDecision,
+    TrackErrorPauseInfo,
     align_sector_jitter,
     build_album_rip_report,
     build_anticlick_silence,
@@ -43,8 +47,16 @@ from backend.cd_ripper_pkg.extractor import (
 from backend.cd_ripper_pkg.win32_ioctl import (
     CDROM_MAX_SPEED_KBPS,
     CDROM_SET_SPEED,
+    CDROM_SET_STREAMING,
+    CDROM_SPEED_REQUEST_SET,
+    CDROM_SPEED_REQUEST_STREAMING,
+    ERROR_INVALID_FUNCTION,
     ERROR_NOT_READY,
     IOCTL_CDROM_SET_SPEED,
+    IOCTL_SCSI_PASS_THROUGH_DIRECT,
+    SCSI_PASS_THROUGH_DIRECT,
+    SCSI_PASS_THROUGH_DIRECT_WITH_SENSE,
+    SCSI_STATUS_GOOD,
     TRACK_MODE_CDDA,
     TRACK_MODE_RAW_WITH_C2,
     CdDriveError,
@@ -55,6 +67,13 @@ from backend.cd_ripper_pkg.win32_ioctl import (
     DriveInfo,
     FullToc,
     RawToc,
+    Win32CdDriveTransport,
+    build_cdrom_set_speed_request,
+    build_cdrom_set_streaming_request,
+    build_scsi_read_cd_cdb,
+    build_scsi_set_cd_speed_cdb,
+    build_scsi_set_streaming_payload,
+    clamp_scsi_timeout_seconds,
     speed_x_to_kbps,
 )
 from backend.library_indexer import extract_audio_tags_fast
@@ -592,14 +611,285 @@ class TestCdExtractorAndFfmpeg(unittest.TestCase):
 
     def test_cdrom_set_speed_struct_and_kbps_math(self) -> None:
         import ctypes
+        import struct
 
         self.assertEqual(ctypes.sizeof(CDROM_SET_SPEED), 12)
+        self.assertEqual(ctypes.sizeof(CDROM_SET_STREAMING), 36)
         self.assertEqual(IOCTL_CDROM_SET_SPEED, 0x00024060)
-        self.assertEqual(speed_x_to_kbps(None), CDROM_MAX_SPEED_KBPS)
-        self.assertEqual(speed_x_to_kbps(0), CDROM_MAX_SPEED_KBPS)
-        self.assertEqual(speed_x_to_kbps(8), 1411)
+        self.assertEqual(IOCTL_SCSI_PASS_THROUGH_DIRECT, 0x0004D014)
+        if ctypes.sizeof(ctypes.c_void_p) == 8:
+            self.assertEqual(ctypes.sizeof(SCSI_PASS_THROUGH_DIRECT), 56)
+            self.assertEqual(SCSI_PASS_THROUGH_DIRECT_WITH_SENSE.sense.offset, 56)
+
+        # Speed mapping: 2x, 4x, 8x, 16x, Max (0 / None)
+        self.assertEqual(speed_x_to_kbps(2), 353)
         self.assertEqual(speed_x_to_kbps(4), 706)
+        self.assertEqual(speed_x_to_kbps(8), 1411)
         self.assertEqual(speed_x_to_kbps(16), 2822)
+        self.assertEqual(speed_x_to_kbps(0), CDROM_MAX_SPEED_KBPS)
+        self.assertEqual(speed_x_to_kbps(None), CDROM_MAX_SPEED_KBPS)
+
+        # CDROM_SET_SPEED payload (0xBB) sets WriteSpeed=0xFFFF
+        req_2x = build_cdrom_set_speed_request(2)
+        self.assertEqual(req_2x.RequestType, CDROM_SPEED_REQUEST_SET)
+        self.assertEqual(req_2x.ReadSpeed, 353)
+        self.assertEqual(req_2x.WriteSpeed, CDROM_MAX_SPEED_KBPS)
+
+        req_max = build_cdrom_set_speed_request(None)
+        self.assertEqual(req_max.ReadSpeed, CDROM_MAX_SPEED_KBPS)
+        self.assertEqual(req_max.WriteSpeed, CDROM_MAX_SPEED_KBPS)
+
+        # CDROM_SET_STREAMING payload (0xB6) sets RestoreDefaults=1 only for Max
+        str_2x = build_cdrom_set_streaming_request(2, end_lba=200000)
+        self.assertEqual(str_2x.RequestType, CDROM_SPEED_REQUEST_STREAMING)
+        self.assertEqual(str_2x.ReadSize, 353)
+        self.assertEqual(str_2x.ReadTime, 1000)
+        self.assertEqual(str_2x.EndLba, 200000)
+        self.assertEqual(str_2x.RestoreDefaults, 0)
+
+        str_max = build_cdrom_set_streaming_request(0, end_lba=200000)
+        self.assertEqual(str_max.RequestType, CDROM_SPEED_REQUEST_STREAMING)
+        self.assertEqual(str_max.ReadSize, CDROM_MAX_SPEED_KBPS)
+        self.assertEqual(str_max.RestoreDefaults, 1)
+
+        # SCSI CDB builders & bounded SCSI TimeOutValue (1..15 s)
+        cdb_bb = build_scsi_set_cd_speed_cdb(4)
+        self.assertEqual(len(cdb_bb), 12)
+        self.assertEqual(cdb_bb[0], 0xBB)
+        self.assertEqual(struct.unpack_from(">HH", cdb_bb, 2), (706, 0xFFFF))
+
+        cdb_b6_max, desc_max = build_scsi_set_streaming_payload(None, end_lba=150000)
+        self.assertEqual(len(cdb_b6_max), 12)
+        self.assertEqual(cdb_b6_max[0], 0xB6)
+        self.assertEqual(len(desc_max), 28)
+        self.assertEqual(desc_max[0] & 0x04, 0x04)  # RDD bit set for Max
+
+        cdb_b6_2x, desc_2x = build_scsi_set_streaming_payload(2, end_lba=150000)
+        self.assertEqual(desc_2x[0] & 0x04, 0x00)
+        self.assertEqual(struct.unpack_from(">II", desc_2x, 12), (353, 1000))
+
+        cdb_be = build_scsi_read_cd_cdb(100, 16, TRACK_MODE_CDDA)
+        self.assertEqual(len(cdb_be), 12)
+        self.assertEqual(cdb_be[0], 0xBE)
+        self.assertEqual(cdb_be[1], 0x04)
+        self.assertEqual(cdb_be[9], 0x10)
+
+        self.assertEqual(clamp_scsi_timeout_seconds(500), 1)
+        self.assertEqual(clamp_scsi_timeout_seconds(12000), 12)
+        self.assertEqual(clamp_scsi_timeout_seconds(60000), 15)
+
+    def test_speed_command_fallback_when_first_method_fails(self) -> None:
+        transport = Win32CdDriveTransport()
+        seen_requests: list[tuple[int, int, int]] = []
+
+        def _fake_ioctl(
+            handle: Any,
+            ioctl_code: int,
+            in_buf: Any,
+            in_size: int,
+            out_buf: Any,
+            out_size: int,
+            timeout_ms: int = 10000,
+            cancel_event: threading.Event | None = None,
+        ) -> int:
+            self.assertEqual(ioctl_code, IOCTL_CDROM_SET_SPEED)
+            req_type = int(in_buf.RequestType)
+            if req_type == CDROM_SPEED_REQUEST_SET:
+                seen_requests.append((req_type, int(in_buf.ReadSpeed), 0))
+                raise CdDriveError("Simulated 0xBB rejected", winerror=ERROR_INVALID_FUNCTION)
+            seen_requests.append((req_type, int(in_buf.ReadSize), int(in_buf.RestoreDefaults)))
+            return 0
+
+        transport._ioctl_overlapped = _fake_ioctl  # type: ignore[method-assign]
+
+        # 1. Request 2x: 0xBB fails -> falls back to 0xB6 SET STREAMING (353 KB/s, RestoreDefaults=0)
+        res_2x = transport.apply_drive_speed(handle=42, speed_x=2, end_lba=180000)
+        self.assertTrue(res_2x.success)
+        self.assertEqual(res_2x.method, "ioctl_set_streaming")
+        self.assertEqual(res_2x.target_kbps, 353)
+        self.assertFalse(res_2x.restore_defaults)
+        self.assertEqual(res_2x.winerror, 0)
+        self.assertEqual(
+            seen_requests[:2],
+            [
+                (CDROM_SPEED_REQUEST_SET, 353, 0),
+                (CDROM_SPEED_REQUEST_STREAMING, 353, 0),
+            ],
+        )
+
+        # 2. Request Max: 0xBB fails -> falls back to 0xB6 with RestoreDefaults=1
+        seen_requests.clear()
+        res_max = transport.apply_drive_speed(handle=42, speed_x=0, end_lba=180000)
+        self.assertTrue(res_max.success)
+        self.assertEqual(res_max.method, "ioctl_set_streaming")
+        self.assertEqual(res_max.target_kbps, CDROM_MAX_SPEED_KBPS)
+        self.assertTrue(res_max.restore_defaults)
+        self.assertEqual(
+            seen_requests,
+            [
+                (CDROM_SPEED_REQUEST_SET, CDROM_MAX_SPEED_KBPS, 0),
+                (CDROM_SPEED_REQUEST_STREAMING, CDROM_MAX_SPEED_KBPS, 1),
+            ],
+        )
+
+        # 3. Both IOCTLs fail on RW handle -> falls back to SPTD 0xBB / 0xB6
+        transport._handle_has_write[42] = True
+        sptd_opcodes: list[int] = []
+
+        def _always_fail_ioctl(*args: Any, **kwargs: Any) -> int:
+            raise CdDriveError("Simulated IOCTL rejected", winerror=ERROR_INVALID_FUNCTION)
+
+        def _fake_sptd(
+            handle: Any,
+            cdb: bytes,
+            data_buf: Any = None,
+            data_len: int = 0,
+            data_direction: int = 2,
+            timeout_ms: int = 3000,
+            cancel_event: threading.Event | None = None,
+        ) -> tuple[int, bytes]:
+            sptd_opcodes.append(cdb[0])
+            if cdb[0] == 0xBB:
+                return 0x02, bytes(32)  # CHECK CONDITION on 0xBB
+            return SCSI_STATUS_GOOD, bytes(32)  # 0xB6 succeeds
+
+        transport._ioctl_overlapped = _always_fail_ioctl  # type: ignore[method-assign]
+        transport._scsi_pass_through_direct = _fake_sptd  # type: ignore[method-assign]
+
+        res_sptd = transport.apply_drive_speed(handle=42, speed_x=4, end_lba=180000)
+        self.assertTrue(res_sptd.success)
+        self.assertEqual(res_sptd.method, "scsi_set_streaming")
+        self.assertEqual(res_sptd.scsi_status, SCSI_STATUS_GOOD)
+        self.assertEqual(sptd_opcodes, [0xBB, 0xB6])
+
+    def test_paranoid_timeout_sector_exits_cleanly_without_infinite_loop(self) -> None:
+        class AlwaysTimeoutSectorTransport(FakeCdDriveTransport):
+            def __init__(self, sectors: list[bytes]) -> None:
+                super().__init__(sectors)
+                self.bad_sector_attempts = 0
+
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                if lba <= 5 and (lba + count) > 5:
+                    self.bad_sector_attempts += 1
+                    raise CdReadTimeoutError(f"Simulated persistent timeout at LBA {lba}")
+                return super().read_raw_sectors(handle, lba, count, mode, timeout_ms, cancel_event)
+
+        transport = AlwaysTimeoutSectorTransport(self.sine_sectors[:16])
+        extractor = CdSectorExtractor(transport, ffmpeg_path=FFMPEG_BIN, read_timeout_ms=1000)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_wav = Path(tmp) / "paranoid_timeout.wav"
+            report = extractor.extract_track(
+                handle=1,
+                track_number=7,
+                start_lba=0,
+                end_lba=16,
+                output_path=out_wav,
+                audio_format="wav",
+                rip_mode="paranoid",
+            )
+            self.assertEqual(report.status, "degraded")
+            self.assertEqual(report.sectors_total, 16)
+            self.assertEqual(report.sectors_unreadable, 1)
+            # Early exit: 2 block passes + at most 3 unit recovery attempts (stops when 3/5 impossible)
+            self.assertLessEqual(transport.bad_sector_attempts, 5)
+
+    def test_error_threshold_triggers_pause_handler_and_force_mask_continues(self) -> None:
+        bad_lbas = {2, 3, 4, 5, 6, 7}
+
+        class ScratchedCrcTransport(FakeCdDriveTransport):
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                for off in range(count):
+                    if (lba + off) in bad_lbas:
+                        raise CdDriveError(f"Simulated CRC at LBA {lba + off}", winerror=23)
+                return super().read_raw_sectors(handle, lba, count, mode, timeout_ms, cancel_event)
+
+        transport = ScratchedCrcTransport(self.sine_sectors[:16])
+        extractor = CdSectorExtractor(transport, ffmpeg_path=FFMPEG_BIN, read_timeout_ms=1000)
+        pauses: list[TrackErrorPauseInfo] = []
+
+        def _on_pause(info: TrackErrorPauseInfo) -> str:
+            pauses.append(info)
+            return "force_mask"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_wav = Path(tmp) / "force_mask.wav"
+            report = extractor.extract_track(
+                handle=1,
+                track_number=3,
+                start_lba=0,
+                end_lba=16,
+                output_path=out_wav,
+                audio_format="wav",
+                rip_mode="standard",
+                unreadable_pause_threshold=ERROR_PAUSE_UNREADABLE_THRESHOLD,
+                consecutive_timeout_threshold=ERROR_PAUSE_CONSECUTIVE_TIMEOUTS,
+                pause_handler=_on_pause,
+            )
+            self.assertEqual(len(pauses), 1)
+            self.assertEqual(pauses[0].reason, "scratched_sectors")
+            self.assertEqual(pauses[0].sectors_unreadable, ERROR_PAUSE_UNREADABLE_THRESHOLD)
+            self.assertEqual(report.status, "degraded")
+            self.assertEqual(report.sectors_unreadable, len(bad_lbas))
+            self.assertEqual(report.sectors_total, 16)
+            self.assertTrue(out_wav.is_file())
+
+    def test_consecutive_timeouts_threshold_triggers_pause_decision_and_deletes_partial(self) -> None:
+        timeout_lbas = {4, 5, 6, 7}
+
+        class ConsecutiveTimeoutTransport(FakeCdDriveTransport):
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                for off in range(count):
+                    if (lba + off) in timeout_lbas:
+                        raise CdReadTimeoutError(f"Simulated timeout at LBA {lba + off}")
+                return super().read_raw_sectors(handle, lba, count, mode, timeout_ms, cancel_event)
+
+        transport = ConsecutiveTimeoutTransport(self.sine_sectors[:16])
+        extractor = CdSectorExtractor(transport, ffmpeg_path=FFMPEG_BIN, read_timeout_ms=1000)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_wav = Path(tmp) / "aborted_partial.wav"
+            with self.assertRaises(CdTrackPauseDecision) as ctx:
+                extractor.extract_track(
+                    handle=1,
+                    track_number=2,
+                    start_lba=0,
+                    end_lba=16,
+                    output_path=out_wav,
+                    audio_format="wav",
+                    rip_mode="standard",
+                    unreadable_pause_threshold=ERROR_PAUSE_UNREADABLE_THRESHOLD,
+                    consecutive_timeout_threshold=ERROR_PAUSE_CONSECUTIVE_TIMEOUTS,
+                    pause_handler=lambda info: "retry_paranoid",
+                )
+            self.assertEqual(ctx.exception.action, "retry_paranoid")
+            self.assertEqual(ctx.exception.info.reason, "read_timeouts")
+            self.assertEqual(ctx.exception.info.consecutive_timeouts, ERROR_PAUSE_CONSECUTIVE_TIMEOUTS)
+            self.assertFalse(out_wav.exists())
 
     def test_read_timeouts_continue_with_live_progress_and_unreadable_masking(self) -> None:
         class FlakyTimeoutTransport(FakeCdDriveTransport):

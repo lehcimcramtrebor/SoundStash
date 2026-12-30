@@ -22,6 +22,7 @@ import numpy as np
 logger = logging.getLogger("soundstash.cd_ripper_pkg.extractor")
 
 from .win32_ioctl import (
+    DEFAULT_READ_TIMEOUT_MS,
     ERROR_INVALID_HANDLE,
     ERROR_MEDIA_CHANGED,
     ERROR_NO_MEDIA_IN_DRIVE,
@@ -37,6 +38,7 @@ from .win32_ioctl import (
     CdDriveTransport,
     CdMediaNotReadyError,
     CdReadCancelledError,
+    CdReadTimeoutError,
 )
 
 # ---------------------------------------------------------------------------
@@ -62,6 +64,7 @@ FRAMES_PER_SECTOR_STEREO = SECTOR_PCM_BYTES // 4  # 588 stereo frames
 
 STANDARD_BLOCK_SECTORS = 16
 STANDARD_UNIT_RETRIES = 2
+STANDARD_TIMEOUT_RETRIES = 1
 PARANOID_BLOCK_CDDA = 16
 PARANOID_BLOCK_C2 = MAX_SECTORS_RAW_WITH_C2  # 16
 ADAPTIVE_BLOCK_LADDER = (16, 8, 4, 1)
@@ -75,10 +78,46 @@ JITTER_MAX_SHIFT_FRAMES = 32
 DECLICK_RAMP_FRAMES = 16
 FFMPEG_KILL_TIMEOUT_SEC = 0.5
 
+# Interactive error recovery thresholds (per track) & anti-freeze watchdog
+ERROR_PAUSE_UNREADABLE_THRESHOLD = 5
+ERROR_PAUSE_CONSECUTIVE_TIMEOUTS = 3
+WATCHDOG_STALL_TIMEOUT_SEC = 25.0
+
 RipMode = Literal["standard", "paranoid"]
 RipStatus = Literal["perfect", "corrected", "degraded"]
+PauseErrorReason = Literal["scratched_sectors", "read_timeouts", "drive_stalled"]
 
 DEFAULT_AUDIO_FORMAT = "aac_256"
+
+
+@dataclass(frozen=True)
+class TrackErrorPauseInfo:
+    """Snapshot emitted when a track crosses error/timeout/stall thresholds."""
+
+    reason: PauseErrorReason
+    track_number: int
+    sectors_done: int
+    sectors_total: int
+    sectors_clean: int
+    sectors_corrected: int
+    sectors_unreadable: int
+    consecutive_timeouts: int
+    current_lba: int
+
+
+class CdTrackPauseDecision(Exception):
+    """Control-flow exception raised when the user chooses a track-exiting recovery action."""
+
+    def __init__(
+        self,
+        action: str,
+        info: TrackErrorPauseInfo,
+        use_paranoid: bool = False,
+    ) -> None:
+        super().__init__(f"Track {info.track_number} recovery action: {action} ({info.reason})")
+        self.action = action
+        self.info = info
+        self.use_paranoid = bool(use_paranoid)
 
 
 @dataclass(frozen=True)
@@ -405,11 +444,28 @@ class CdSectorExtractor:
         self,
         transport: CdDriveTransport,
         ffmpeg_path: Path | str | None = None,
-        read_timeout_ms: int = 10000,
+        read_timeout_ms: int = DEFAULT_READ_TIMEOUT_MS,
     ) -> None:
         self._transport = transport
         self._ffmpeg_path = Path(ffmpeg_path) if ffmpeg_path is not None else resolve_default_ffmpeg()
         self._read_timeout_ms = int(read_timeout_ms)
+
+    @staticmethod
+    def _write_pcm(
+        proc: subprocess.Popen[bytes],
+        data: bytes,
+        cancel_event: threading.Event | None,
+    ) -> None:
+        """Write raw PCM bytes to ffmpeg stdin outside drive-read error handling."""
+        if cancel_event is not None and cancel_event.is_set():
+            raise CdReadCancelledError("Extraction cancelled by user")
+        assert proc.stdin is not None
+        try:
+            proc.stdin.write(data)
+        except (BrokenPipeError, OSError, ValueError) as exc:
+            if cancel_event is not None and cancel_event.is_set():
+                raise CdReadCancelledError("Extraction cancelled by user") from exc
+            raise
 
     @property
     def ffmpeg_path(self) -> Path:
@@ -479,6 +535,7 @@ class CdSectorExtractor:
         current_lba: int,
         disc_end_lba: int,
         cancel_event: threading.Event | None = None,
+        timeout_ms: int | None = None,
     ) -> None:
         """Read 1 distant sector (+-1500 sectors) to evict the drive's read-ahead cache."""
         if current_lba + CACHE_FLUSH_OFFSET < disc_end_lba:
@@ -488,13 +545,14 @@ class CdSectorExtractor:
         else:
             flush_lba = current_lba + CACHE_FLUSH_OFFSET
 
+        eff_timeout = self._read_timeout_ms if timeout_ms is None else int(timeout_ms)
         try:
             self._transport.read_raw_sectors(
                 handle,
                 lba=flush_lba,
                 count=1,
                 mode=TRACK_MODE_CDDA,
-                timeout_ms=self._read_timeout_ms,
+                timeout_ms=eff_timeout,
                 cancel_event=cancel_event,
             )
         except Exception as exc:
@@ -507,15 +565,17 @@ class CdSectorExtractor:
         lba: int,
         use_c2: bool,
         cancel_event: threading.Event | None = None,
+        timeout_ms: int | None = None,
     ) -> tuple[bytes, bool]:
         """Read 1 sector and return (pcm_2352, has_c2_error)."""
         mode = TRACK_MODE_RAW_WITH_C2 if use_c2 else TRACK_MODE_CDDA
+        eff_timeout = self._read_timeout_ms if timeout_ms is None else int(timeout_ms)
         raw = self._transport.read_raw_sectors(
             handle,
             lba=lba,
             count=1,
             mode=mode,
-            timeout_ms=self._read_timeout_ms,
+            timeout_ms=eff_timeout,
             cancel_event=cancel_event,
         )
         if use_c2:
@@ -533,26 +593,48 @@ class CdSectorExtractor:
         initial_candidates: list[tuple[bytes, bool]],
         prev_sector_pcm: bytes | None,
         cancel_event: threading.Event | None = None,
-    ) -> tuple[bytes, Literal["corrected", "unreadable"]]:
-        """Recover a single suspect sector via cache-flushed reads, jitter alignment, and >= 3/5 vote."""
+        track_number: int = 0,
+    ) -> tuple[bytes, Literal["corrected", "unreadable"], bool]:
+        """Recover a single suspect sector via cache-flushed reads, jitter alignment, and >= 3/5 vote.
+
+        Returns ``(pcm_2352, outcome, had_timeout)``.
+        """
         candidates: list[tuple[bytes, bool]] = list(initial_candidates)
+        recovery_timeout = min(self._read_timeout_ms, UNIT_RETRY_TIMEOUT_MS)
+        had_timeout = False
 
         while len(candidates) < PARANOID_VOTE_READS:
             if cancel_event is not None and cancel_event.is_set():
                 raise CdReadCancelledError("Extraction cancelled during sector recovery")
-            self._flush_drive_cache(handle, lba, disc_end_lba, cancel_event)
+            valid_so_far = sum(1 for pcm, _ in candidates if len(pcm) == SECTOR_PCM_BYTES)
+            remaining_attempts = PARANOID_VOTE_READS - len(candidates)
+            if valid_so_far + remaining_attempts < PARANOID_VOTE_MIN_AGREEMENT:
+                break
+            self._flush_drive_cache(
+                handle, lba, disc_end_lba, cancel_event, timeout_ms=recovery_timeout
+            )
             try:
-                pcm, c2_err = self._read_single_sector_mode(handle, lba, use_c2, cancel_event)
+                pcm, c2_err = self._read_single_sector_mode(
+                    handle, lba, use_c2, cancel_event, timeout_ms=recovery_timeout
+                )
                 candidates.append((pcm, c2_err))
             except Exception as exc:
                 if _is_critical_media_error(exc):
                     raise
-                # Non-critical CRC/read error: count as failed read attempt
+                if isinstance(exc, CdReadTimeoutError):
+                    had_timeout = True
+                logger.warning(
+                    f"CD Track {track_number:02d} LBA {lba}: paranoid recovery read failed ({exc})"
+                )
+                # Non-critical CRC/read/timeout error: count as failed read attempt
                 candidates.append((b"", True))
 
         valid_reads = [(pcm, c2_err) for pcm, c2_err in candidates if len(pcm) == SECTOR_PCM_BYTES]
         if len(valid_reads) < PARANOID_VOTE_MIN_AGREEMENT:
-            return build_anticlick_silence(prev_sector_pcm), "unreadable"
+            logger.warning(
+                f"CD Track {track_number:02d} LBA {lba}: sector unreadable in paranoid mode, masking with anti-click silence"
+            )
+            return build_anticlick_silence(prev_sector_pcm), "unreadable", had_timeout
 
         # Prefer C2-clean reads as alignment reference pool; pick the medoid read
         # (minimum mean L1 distance to peers) so a single jittered read is never
@@ -591,9 +673,9 @@ class CdSectorExtractor:
             aligned_pcms, min_agreement=PARANOID_VOTE_MIN_AGREEMENT
         )
         if ok and voted_pcm is not None:
-            return voted_pcm, "corrected"
+            return voted_pcm, "corrected", had_timeout
 
-        return build_anticlick_silence(prev_sector_pcm), "unreadable"
+        return build_anticlick_silence(prev_sector_pcm), "unreadable", had_timeout
 
     @staticmethod
     def _start_stderr_drain(proc: subprocess.Popen[bytes]) -> tuple[list[bytes], threading.Thread | None]:
@@ -675,6 +757,12 @@ class CdSectorExtractor:
         progress_cb: Callable[..., None] | None = None,
         disc_end_lba: int | None = None,
         proc_hook: Callable[[subprocess.Popen[bytes] | None], None] | None = None,
+        unreadable_pause_threshold: int | None = None,
+        consecutive_timeout_threshold: int | None = None,
+        pause_handler: Callable[[TrackErrorPauseInfo], str] | None = None,
+        stall_event: threading.Event | None = None,
+        io_abort_event: threading.Event | None = None,
+        force_mask: bool = False,
     ) -> TrackRipReport:
         """Extract a single audio track [start_lba, end_lba) and encode it via FFmpeg."""
         if end_lba <= start_lba:
@@ -688,11 +776,39 @@ class CdSectorExtractor:
         dest.parent.mkdir(parents=True, exist_ok=True)
         total_sectors = end_lba - start_lba
         effective_disc_end = disc_end_lba if disc_end_lba is not None else end_lba
+        read_cancel_ev = io_abort_event if io_abort_event is not None else cancel_event
 
         t0 = time.monotonic()
         c2_supported = False
         if rip_mode == "paranoid":
-            c2_supported = self.probe_c2_support(handle, start_lba, cancel_event)
+            try:
+                c2_supported = self.probe_c2_support(handle, start_lba, read_cancel_ev)
+            except CdReadCancelledError:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise
+                if stall_event is not None and stall_event.is_set() and pause_handler is not None and not force_mask:
+                    stall_event.clear()
+                    if io_abort_event is not None:
+                        io_abort_event.clear()
+                    info = TrackErrorPauseInfo(
+                        reason="drive_stalled",
+                        track_number=track_number,
+                        sectors_done=0,
+                        sectors_total=total_sectors,
+                        sectors_clean=0,
+                        sectors_corrected=0,
+                        sectors_unreadable=0,
+                        consecutive_timeouts=0,
+                        current_lba=start_lba,
+                    )
+                    decision = pause_handler(info)
+                    if decision == "force_mask":
+                        force_mask = True
+                        c2_supported = False
+                    else:
+                        raise CdTrackPauseDecision(decision, info)
+                else:
+                    raise
 
         cmd = self.build_ffmpeg_command(dest, audio_format=audio_format, metadata=metadata)
         creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -710,6 +826,7 @@ class CdSectorExtractor:
         sectors_clean = 0
         sectors_corrected = 0
         sectors_unreadable = 0
+        consecutive_track_timeouts = 0
         prev_sector_pcm: bytes | None = None
         completed = False
 
@@ -726,6 +843,53 @@ class CdSectorExtractor:
                 )
             except TypeError:
                 progress_cb(done_sectors, total_sectors)
+
+        def _maybe_pause_on_threshold(
+            reason: PauseErrorReason,
+            lba: int,
+            done_sectors: int,
+        ) -> bool:
+            """Invoke pause_handler when threshold/stall is met. Returns True if user chose force_mask."""
+            nonlocal force_mask
+            if force_mask or pause_handler is None:
+                return False
+            info = TrackErrorPauseInfo(
+                reason=reason,
+                track_number=track_number,
+                sectors_done=done_sectors,
+                sectors_total=total_sectors,
+                sectors_clean=sectors_clean,
+                sectors_corrected=sectors_corrected,
+                sectors_unreadable=sectors_unreadable,
+                consecutive_timeouts=consecutive_track_timeouts,
+                current_lba=lba,
+            )
+            decision = pause_handler(info)
+            if decision == "force_mask":
+                force_mask = True
+                if stall_event is not None:
+                    stall_event.clear()
+                if io_abort_event is not None:
+                    io_abort_event.clear()
+                return True
+            raise CdTrackPauseDecision(decision, info)
+
+        def _check_error_thresholds(lba: int, done_sectors: int) -> None:
+            if force_mask or pause_handler is None:
+                return
+            if (
+                consecutive_timeout_threshold is not None
+                and consecutive_timeout_threshold > 0
+                and consecutive_track_timeouts >= consecutive_timeout_threshold
+            ):
+                _maybe_pause_on_threshold("read_timeouts", lba, done_sectors)
+                return
+            if (
+                unreadable_pause_threshold is not None
+                and unreadable_pause_threshold > 0
+                and sectors_unreadable >= unreadable_pause_threshold
+            ):
+                _maybe_pause_on_threshold("scratched_sectors", lba, done_sectors)
 
         try:
             assert proc.stdin is not None
@@ -747,171 +911,239 @@ class CdSectorExtractor:
                 if cancel_event is not None and cancel_event.is_set():
                     raise CdReadCancelledError("Extraction cancelled by user")
 
+                if stall_event is not None and stall_event.is_set():
+                    stall_event.clear()
+                    if io_abort_event is not None:
+                        io_abort_event.clear()
+                    if not force_mask and pause_handler is not None:
+                        _maybe_pause_on_threshold("drive_stalled", cur_lba, cur_lba - start_lba)
+                        continue
+
                 count = min(block_size, end_lba - cur_lba)
 
-                if rip_mode == "standard":
-                    try:
-                        raw = self._transport.read_raw_sectors(
-                            handle,
-                            lba=cur_lba,
-                            count=count,
-                            mode=TRACK_MODE_CDDA,
-                            timeout_ms=self._read_timeout_ms,
-                            cancel_event=cancel_event,
-                        )
-                        pcms = split_cdda_buffer(raw, count)
-                        proc.stdin.write(raw)
-                        prev_sector_pcm = pcms[-1]
-                        sectors_clean += count
-                        consecutive_block_failures = 0
-                    except Exception as exc:
-                        if _is_critical_media_error(exc):
-                            raise
-                        consecutive_block_failures += 1
-                        logger.warning(
-                            f"CD Track {track_number:02d} LBA {cur_lba} (+{count}): block read failed ({exc}), switching to unit retry"
-                        )
-                        if consecutive_block_failures >= 2 and block_size > 1:
-                            new_bs = _downshift_block_size(block_size)
-                            logger.warning(
-                                f"CD Track {track_number:02d}: downshifting block_size {block_size} -> {new_bs}"
+                try:
+                    if rip_mode == "standard":
+                        try:
+                            raw = self._transport.read_raw_sectors(
+                                handle,
+                                lba=cur_lba,
+                                count=count,
+                                mode=TRACK_MODE_CDDA,
+                                timeout_ms=self._read_timeout_ms,
+                                cancel_event=read_cancel_ev,
                             )
-                            block_size = new_bs
-                            consecutive_block_failures = 0
-                        # Unit sector fallback with bounded x2 retry and live progress updates
-                        unit_timeout = min(self._read_timeout_ms, UNIT_RETRY_TIMEOUT_MS)
-                        for offset in range(count):
-                            s_lba = cur_lba + offset
-                            recovered_pcm: bytes | None = None
-                            for attempt_idx in range(STANDARD_UNIT_RETRIES):
-                                if cancel_event is not None and cancel_event.is_set():
-                                    raise CdReadCancelledError("Extraction cancelled by user")
-                                try:
-                                    s_raw = self._transport.read_raw_sectors(
-                                        handle,
-                                        lba=s_lba,
-                                        count=1,
-                                        mode=TRACK_MODE_CDDA,
-                                        timeout_ms=unit_timeout,
-                                        cancel_event=cancel_event,
-                                    )
-                                    if len(s_raw) == SECTOR_PCM_BYTES:
-                                        recovered_pcm = s_raw
-                                        break
-                                except Exception as unit_exc:
-                                    if _is_critical_media_error(unit_exc):
-                                        raise
-                                    logger.warning(
-                                        f"CD Track {track_number:02d} LBA {s_lba}: unit retry {attempt_idx + 1}/{STANDARD_UNIT_RETRIES} failed ({unit_exc})"
-                                    )
-                            if recovered_pcm is not None:
-                                proc.stdin.write(recovered_pcm)
-                                prev_sector_pcm = recovered_pcm
-                                sectors_corrected += 1
-                            else:
-                                logger.warning(
-                                    f"CD Track {track_number:02d} LBA {s_lba}: sector unreadable, masking with anti-click silence"
+                            expected_len = count * SECTOR_PCM_BYTES
+                            if len(raw) != expected_len:
+                                raise CdDriveError(
+                                    f"Short CDDA read at LBA {cur_lba}: got {len(raw)}, expected {expected_len}"
                                 )
-                                silence = build_anticlick_silence(prev_sector_pcm)
-                                proc.stdin.write(silence)
-                                prev_sector_pcm = silence
-                                sectors_unreadable += 1
-                            _notify_progress((s_lba - start_lba) + 1)
-                else:
-                    # Paranoid mode: double read with distant cache flush
-                    mode = TRACK_MODE_RAW_WITH_C2 if c2_supported else TRACK_MODE_CDDA
-                    pass1_pcms: list[bytes] | None = None
-                    pass1_c2: list[bool] | None = None
-                    pass2_pcms: list[bytes] | None = None
-                    pass2_c2: list[bool] | None = None
-
-                    try:
-                        raw1 = self._transport.read_raw_sectors(
-                            handle,
-                            lba=cur_lba,
-                            count=count,
-                            mode=mode,
-                            timeout_ms=self._read_timeout_ms,
-                            cancel_event=cancel_event,
-                        )
-                        if c2_supported:
-                            pass1_pcms, pass1_c2 = split_raw_c2_buffer(raw1, count)
-                        else:
-                            pass1_pcms = split_cdda_buffer(raw1, count)
-                            pass1_c2 = [False] * count
-                    except Exception as exc:
-                        if _is_critical_media_error(exc):
-                            raise
-
-                    self._flush_drive_cache(handle, cur_lba, effective_disc_end, cancel_event)
-
-                    try:
-                        raw2 = self._transport.read_raw_sectors(
-                            handle,
-                            lba=cur_lba,
-                            count=count,
-                            mode=mode,
-                            timeout_ms=self._read_timeout_ms,
-                            cancel_event=cancel_event,
-                        )
-                        if c2_supported:
-                            pass2_pcms, pass2_c2 = split_raw_c2_buffer(raw2, count)
-                        else:
-                            pass2_pcms = split_cdda_buffer(raw2, count)
-                            pass2_c2 = [False] * count
-                    except Exception as exc:
-                        if _is_critical_media_error(exc):
-                            raise
-
-                    # Fast path: both passes succeeded, identical PCM, zero C2 flags
-                    if (
-                        pass1_pcms is not None
-                        and pass2_pcms is not None
-                        and pass1_c2 is not None
-                        and pass2_c2 is not None
-                        and not any(pass1_c2)
-                        and not any(pass2_c2)
-                        and pass1_pcms == pass2_pcms
-                    ):
-                        proc.stdin.write(b"".join(pass1_pcms))
-                        prev_sector_pcm = pass1_pcms[-1]
-                        sectors_clean += count
-                    else:
-                        # Sector-by-sector inspection & recovery
-                        for offset in range(count):
-                            s_lba = cur_lba + offset
-                            p1 = pass1_pcms[offset] if pass1_pcms is not None else None
-                            c1 = pass1_c2[offset] if pass1_c2 is not None else True
-                            p2 = pass2_pcms[offset] if pass2_pcms is not None else None
-                            c2 = pass2_c2[offset] if pass2_c2 is not None else True
-
-                            if p1 is not None and p2 is not None and not c1 and not c2 and p1 == p2:
-                                proc.stdin.write(p1)
-                                prev_sector_pcm = p1
-                                sectors_clean += 1
-                                continue
-
-                            initial: list[tuple[bytes, bool]] = []
-                            if p1 is not None:
-                                initial.append((p1, c1))
-                            if p2 is not None:
-                                initial.append((p2, c2))
-
-                            sec_pcm, outcome = self._recover_sector_paranoid(
-                                handle=handle,
-                                lba=s_lba,
-                                disc_end_lba=effective_disc_end,
-                                use_c2=c2_supported,
-                                initial_candidates=initial,
-                                prev_sector_pcm=prev_sector_pcm,
-                                cancel_event=cancel_event,
+                        except Exception as exc:
+                            if _is_critical_media_error(exc):
+                                raise
+                            consecutive_block_failures += 1
+                            logger.warning(
+                                f"CD Track {track_number:02d} LBA {cur_lba} (+{count}): block read failed ({exc}), switching to unit retry"
                             )
-                            proc.stdin.write(sec_pcm)
-                            prev_sector_pcm = sec_pcm
-                            if outcome == "corrected":
-                                sectors_corrected += 1
+                            if consecutive_block_failures >= 2 and block_size > 1:
+                                new_bs = _downshift_block_size(block_size)
+                                logger.warning(
+                                    f"CD Track {track_number:02d}: downshifting block_size {block_size} -> {new_bs}"
+                                )
+                                block_size = new_bs
+                                consecutive_block_failures = 0
+                            # Unit sector fallback with bounded retry cap (fast-fail on repeated timeouts)
+                            unit_timeout = min(self._read_timeout_ms, UNIT_RETRY_TIMEOUT_MS)
+                            consecutive_unit_timeouts = 0
+                            for offset in range(count):
+                                s_lba = cur_lba + offset
+                                recovered_pcm: bytes | None = None
+                                sector_timed_out = False
+                                max_attempts = (
+                                    STANDARD_TIMEOUT_RETRIES
+                                    if consecutive_unit_timeouts >= 1
+                                    else STANDARD_UNIT_RETRIES
+                                )
+                                for attempt_idx in range(max_attempts):
+                                    if cancel_event is not None and cancel_event.is_set():
+                                        raise CdReadCancelledError("Extraction cancelled by user")
+                                    try:
+                                        s_raw = self._transport.read_raw_sectors(
+                                            handle,
+                                            lba=s_lba,
+                                            count=1,
+                                            mode=TRACK_MODE_CDDA,
+                                            timeout_ms=unit_timeout,
+                                            cancel_event=read_cancel_ev,
+                                        )
+                                        if len(s_raw) == SECTOR_PCM_BYTES:
+                                            recovered_pcm = s_raw
+                                            consecutive_unit_timeouts = 0
+                                            consecutive_track_timeouts = 0
+                                            break
+                                    except Exception as unit_exc:
+                                        if _is_critical_media_error(unit_exc):
+                                            raise
+                                        is_timeout = isinstance(unit_exc, CdReadTimeoutError)
+                                        logger.warning(
+                                            f"CD Track {track_number:02d} LBA {s_lba}: unit retry {attempt_idx + 1}/{max_attempts} failed ({unit_exc})"
+                                        )
+                                        if is_timeout:
+                                            sector_timed_out = True
+                                            consecutive_unit_timeouts += 1
+                                            if attempt_idx + 1 >= STANDARD_TIMEOUT_RETRIES:
+                                                break
+                                if recovered_pcm is not None:
+                                    self._write_pcm(proc, recovered_pcm, cancel_event)
+                                    prev_sector_pcm = recovered_pcm
+                                    sectors_corrected += 1
+                                    consecutive_track_timeouts = 0
+                                else:
+                                    logger.warning(
+                                        f"CD Track {track_number:02d} LBA {s_lba}: sector unreadable, masking with anti-click silence"
+                                    )
+                                    silence = build_anticlick_silence(prev_sector_pcm)
+                                    self._write_pcm(proc, silence, cancel_event)
+                                    prev_sector_pcm = silence
+                                    sectors_unreadable += 1
+                                    if sector_timed_out:
+                                        consecutive_track_timeouts += 1
+                                    else:
+                                        consecutive_track_timeouts = 0
+                                done_now = (s_lba - start_lba) + 1
+                                _notify_progress(done_now)
+                                _check_error_thresholds(s_lba, done_now)
+                        else:
+                            self._write_pcm(proc, raw, cancel_event)
+                            prev_sector_pcm = raw[-SECTOR_PCM_BYTES:]
+                            sectors_clean += count
+                            consecutive_block_failures = 0
+                            consecutive_track_timeouts = 0
+                    else:
+                        # Paranoid mode: double read with distant cache flush
+                        mode = TRACK_MODE_RAW_WITH_C2 if c2_supported else TRACK_MODE_CDDA
+                        pass1_pcms: list[bytes] | None = None
+                        pass1_c2: list[bool] | None = None
+                        pass2_pcms: list[bytes] | None = None
+                        pass2_c2: list[bool] | None = None
+
+                        try:
+                            raw1 = self._transport.read_raw_sectors(
+                                handle,
+                                lba=cur_lba,
+                                count=count,
+                                mode=mode,
+                                timeout_ms=self._read_timeout_ms,
+                                cancel_event=read_cancel_ev,
+                            )
+                            if c2_supported:
+                                pass1_pcms, pass1_c2 = split_raw_c2_buffer(raw1, count)
                             else:
-                                sectors_unreadable += 1
+                                pass1_pcms = split_cdda_buffer(raw1, count)
+                                pass1_c2 = [False] * count
+                        except Exception as exc:
+                            if _is_critical_media_error(exc):
+                                raise
+
+                        self._flush_drive_cache(handle, cur_lba, effective_disc_end, read_cancel_ev)
+
+                        try:
+                            raw2 = self._transport.read_raw_sectors(
+                                handle,
+                                lba=cur_lba,
+                                count=count,
+                                mode=mode,
+                                timeout_ms=self._read_timeout_ms,
+                                cancel_event=read_cancel_ev,
+                            )
+                            if c2_supported:
+                                pass2_pcms, pass2_c2 = split_raw_c2_buffer(raw2, count)
+                            else:
+                                pass2_pcms = split_cdda_buffer(raw2, count)
+                                pass2_c2 = [False] * count
+                        except Exception as exc:
+                            if _is_critical_media_error(exc):
+                                raise
+
+                        # Fast path: both passes succeeded, identical PCM, zero C2 flags
+                        if (
+                            pass1_pcms is not None
+                            and pass2_pcms is not None
+                            and pass1_c2 is not None
+                            and pass2_c2 is not None
+                            and not any(pass1_c2)
+                            and not any(pass2_c2)
+                            and pass1_pcms == pass2_pcms
+                        ):
+                            self._write_pcm(proc, b"".join(pass1_pcms), cancel_event)
+                            prev_sector_pcm = pass1_pcms[-1]
+                            sectors_clean += count
+                            consecutive_track_timeouts = 0
+                        else:
+                            # Sector-by-sector inspection & recovery
+                            for offset in range(count):
+                                s_lba = cur_lba + offset
+                                p1 = pass1_pcms[offset] if pass1_pcms is not None else None
+                                c1 = pass1_c2[offset] if pass1_c2 is not None else True
+                                p2 = pass2_pcms[offset] if pass2_pcms is not None else None
+                                c2 = pass2_c2[offset] if pass2_c2 is not None else True
+
+                                if p1 is not None and p2 is not None and not c1 and not c2 and p1 == p2:
+                                    self._write_pcm(proc, p1, cancel_event)
+                                    prev_sector_pcm = p1
+                                    sectors_clean += 1
+                                    consecutive_track_timeouts = 0
+                                    continue
+
+                                initial: list[tuple[bytes, bool]] = []
+                                if p1 is not None:
+                                    initial.append((p1, c1))
+                                if p2 is not None:
+                                    initial.append((p2, c2))
+
+                                sec_pcm, outcome, had_timeout = self._recover_sector_paranoid(
+                                    handle=handle,
+                                    lba=s_lba,
+                                    disc_end_lba=effective_disc_end,
+                                    use_c2=c2_supported,
+                                    initial_candidates=initial,
+                                    prev_sector_pcm=prev_sector_pcm,
+                                    cancel_event=read_cancel_ev,
+                                    track_number=track_number,
+                                )
+                                self._write_pcm(proc, sec_pcm, cancel_event)
+                                prev_sector_pcm = sec_pcm
+                                if outcome == "corrected":
+                                    sectors_corrected += 1
+                                    consecutive_track_timeouts = 0
+                                else:
+                                    sectors_unreadable += 1
+                                    if had_timeout:
+                                        consecutive_track_timeouts += 1
+                                    else:
+                                        consecutive_track_timeouts = 0
+                                done_now = (s_lba - start_lba) + 1
+                                _notify_progress(done_now)
+                                _check_error_thresholds(s_lba, done_now)
+                except CdReadCancelledError:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise
+                    if stall_event is not None and stall_event.is_set():
+                        stall_event.clear()
+                        if io_abort_event is not None:
+                            io_abort_event.clear()
+                        if not force_mask and pause_handler is not None:
+                            _maybe_pause_on_threshold("drive_stalled", cur_lba, cur_lba - start_lba)
+                            continue
+                        # Already force_mask: mask stalled block cleanly to avoid infinite stall
+                        for offset in range(count):
+                            silence = build_anticlick_silence(prev_sector_pcm)
+                            self._write_pcm(proc, silence, cancel_event)
+                            prev_sector_pcm = silence
+                            sectors_unreadable += 1
+                        cur_lba += count
+                        _notify_progress(cur_lba - start_lba)
+                        continue
+                    raise
 
                 cur_lba += count
                 _notify_progress(cur_lba - start_lba)

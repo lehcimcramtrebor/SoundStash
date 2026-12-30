@@ -19,6 +19,7 @@ import struct
 import subprocess
 import threading
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,7 +27,13 @@ from typing import Any
 
 from backend.config import KID3_CLI_PATH, TEMP_DOWNLOAD_DIR, config
 from backend.downloader import set_download_lock_state
-from backend.library_indexer import clean_genre_str
+from backend.library_indexer import (
+    DISC_SUBFOLDER_RE,
+    clean_genre_str,
+    is_artist_compatible,
+    library_indexer,
+    normalize_text,
+)
 from backend.logger import get_logger
 from backend.tagger_pkg.album_info import invalidate_album_cache
 from backend.tagger_pkg.audio_metadata import _kid3_escape
@@ -38,9 +45,14 @@ from .discid_toc import DiscTocAnalysis, analyze_toc, decode_cdtext_packs
 from .extractor import (
     AUDIO_FORMATS,
     DEFAULT_AUDIO_FORMAT,
+    ERROR_PAUSE_CONSECUTIVE_TIMEOUTS,
+    ERROR_PAUSE_UNREADABLE_THRESHOLD,
+    WATCHDOG_STALL_TIMEOUT_SEC,
     AlbumRipReport,
     CdSectorExtractor,
+    CdTrackPauseDecision,
     RipMode,
+    TrackErrorPauseInfo,
     TrackRipReport,
     build_album_rip_report,
     write_rip_report,
@@ -71,7 +83,25 @@ DOS_RESERVED_NAMES = frozenset(
 )
 WINDOWS_ILLEGAL_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 MAX_WINDOWS_PATH_LEN = 240
-PROGRESS_THROTTLE_SECONDS = 0.25
+PROGRESS_THROTTLE_SECONDS = 0.20
+WATCHDOG_POLL_INTERVAL_SEC = 0.5
+REINSERT_WAIT_TIMEOUT_SEC = 8.0
+REINSERT_POLL_INTERVAL_SEC = 0.4
+ACTIVE_RIP_STATES = frozenset(
+    {"starting", "ripping", "paused_on_error", "waiting_for_disc", "tagging", "promoting"}
+)
+PAUSE_REASON_MESSAGES: dict[str, str] = {
+    "scratched_sectors": (
+        "Plusieurs secteurs illisibles ont été détectés sur cette piste "
+        "(disque rayé ou sale)."
+    ),
+    "read_timeouts": (
+        "Le lecteur optique enchaîne les délais d'attente dépassés sur cette piste."
+    ),
+    "drive_stalled": (
+        "Le lecteur optique ne progresse plus depuis 25 secondes sur cette piste."
+    ),
+}
 PREVIEW_BLOCK_SECTORS = 16
 PREVIEW_MIN_DURATION_SEC = 5
 PREVIEW_MAX_DURATION_SEC = 90
@@ -266,6 +296,203 @@ class CdTrackPreviewSession:
 # ---------------------------------------------------------------------------
 
 
+def _normalize_basic_label(text: str | None) -> str:
+    """Unicode NFD, lowercase, punctuation/whitespace normalization without stripping words."""
+    if not text:
+        return ""
+    s = unicodedata.normalize("NFD", str(text).strip().lower())
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    s = s.replace("&", " and ").replace("+", " and ")
+    s = re.sub(r"[^a-z0-9\s]", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _format_label_from_track(filename: str, bitrate_kbps: int | None) -> str:
+    ext = Path(filename or "").suffix.lower()
+    if ext == ".flac":
+        return "FLAC"
+    if ext == ".wav":
+        return "WAV"
+    if ext == ".mp3":
+        return f"MP3 {int(bitrate_kbps)} kbps" if bitrate_kbps and bitrate_kbps > 0 else "MP3"
+    if ext == ".opus":
+        return f"Opus {int(bitrate_kbps)} kbps" if bitrate_kbps and bitrate_kbps > 0 else "Opus"
+    if ext == ".ogg":
+        return f"OGG {int(bitrate_kbps)} kbps" if bitrate_kbps and bitrate_kbps > 0 else "OGG"
+    if ext == ".m4a":
+        if bitrate_kbps and bitrate_kbps >= 450:
+            return "ALAC"
+        return f"AAC/M4A {int(bitrate_kbps)} kbps" if bitrate_kbps and bitrate_kbps > 0 else "M4A"
+    if ext:
+        return ext.lstrip(".").upper()
+    return "Audio"
+
+
+def _infer_disc_number_from_relpath(rel_path: str | None) -> int | None:
+    if not rel_path:
+        return None
+    parts = Path(rel_path).parts
+    if len(parts) >= 2:
+        m = DISC_SUBFOLDER_RE.match(parts[0])
+        if m and m.group(1):
+            try:
+                return max(1, int(m.group(1)))
+            except ValueError:
+                pass
+    return None
+
+
+def check_library_duplicates(
+    artist: str,
+    album: str,
+    disc_number: int | None = None,
+    indexer: Any = None,
+) -> dict[str, Any]:
+    """Detect whether Artist + Album already exists in the configured music library.
+
+    Uses accent-insensitive (NFD), case-insensitive, punctuation-tolerant matching
+    reusing ``normalize_text`` and ``is_artist_compatible`` from ``library_indexer``.
+    """
+    raw_artist = (artist or "").strip()
+    raw_album = (album or "").strip()
+    norm_artist = normalize_text(raw_artist)
+    norm_album = normalize_text(raw_album)
+    basic_artist = _normalize_basic_label(raw_artist)
+    basic_album = _normalize_basic_label(raw_album)
+
+    if not norm_album and not basic_album:
+        return {
+            "exists": False,
+            "matches": [],
+            "recommended_action": "merge",
+            "same_disc_exists": False,
+            "existing_disc_numbers": [],
+        }
+    if not norm_artist and not basic_artist:
+        return {
+            "exists": False,
+            "matches": [],
+            "recommended_action": "merge",
+            "same_disc_exists": False,
+            "existing_disc_numbers": [],
+        }
+
+    idx = indexer if indexer is not None else library_indexer
+    try:
+        if hasattr(idx, "ensure_tracks_indexed"):
+            idx.ensure_tracks_indexed()
+    except Exception:
+        pass
+
+    req_disc: int | None = None
+    if disc_number is not None:
+        try:
+            d_val = int(disc_number)
+            if d_val >= 1:
+                req_disc = d_val
+        except (TypeError, ValueError):
+            req_disc = None
+
+    matches: list[dict[str, Any]] = []
+    all_existing_discs: set[int] = set()
+
+    for alb in idx.get_all_albums():
+        if getattr(alb, "source", "library") == "temp":
+            continue
+        alb_norm_title = alb.norm_album or normalize_text(alb.album)
+        alb_basic_title = _normalize_basic_label(alb.album)
+        title_match = (
+            (bool(norm_album) and alb_norm_title == norm_album)
+            or (bool(basic_album) and alb_basic_title == basic_album)
+        )
+        if not title_match:
+            continue
+
+        alb_norm_artist = alb.norm_artist or normalize_text(alb.artist)
+        alb_basic_artist = _normalize_basic_label(alb.artist)
+        art_compat, _ = is_artist_compatible(norm_artist, alb_norm_artist)
+        artist_match = (
+            art_compat
+            or (bool(basic_artist) and alb_basic_artist == basic_artist)
+        )
+        if not artist_match:
+            continue
+
+        tracks = list(getattr(alb, "tracks", None) or [])
+        track_count = len(tracks) if tracks else int(getattr(alb, "track_count", 0) or 0)
+        disc_set: set[int] = set()
+        fmt_set: set[str] = set()
+
+        for trk in tracks:
+            d_num = getattr(trk, "disc_number", None)
+            inferred = _infer_disc_number_from_relpath(getattr(trk, "rel_path", ""))
+            if inferred is not None:
+                disc_set.add(inferred)
+            elif d_num is not None and int(d_num) >= 1:
+                disc_set.add(int(d_num))
+            else:
+                disc_set.add(1)
+            fmt_set.add(
+                _format_label_from_track(
+                    getattr(trk, "filename", "") or getattr(trk, "rel_path", ""),
+                    getattr(trk, "bitrate_kbps", None),
+                )
+            )
+
+        alb_path_obj = Path(alb.path)
+        if not disc_set and alb_path_obj.is_dir():
+            try:
+                for sub in alb_path_obj.iterdir():
+                    if sub.is_dir():
+                        m = DISC_SUBFOLDER_RE.match(sub.name)
+                        if m and m.group(1):
+                            disc_set.add(max(1, int(m.group(1))))
+            except Exception:
+                pass
+        if not disc_set and track_count > 0:
+            disc_set.add(1)
+        if not fmt_set:
+            fmt_set.add("FLAC" if getattr(alb, "is_flac", False) else "Audio")
+
+        sorted_discs = sorted(disc_set)
+        all_existing_discs.update(sorted_discs)
+        same_disc = True if req_disc is None else (req_disc in disc_set)
+        resolved_dir = str(alb_path_obj.resolve()) if alb_path_obj.exists() else str(alb.path)
+
+        matches.append(
+            {
+                "artist": alb.artist,
+                "album": alb.album,
+                "track_count": track_count,
+                "formats": sorted(fmt_set),
+                "disc_numbers": sorted_discs,
+                "same_disc_exists": same_disc,
+                "album_dir": resolved_dir,
+                "album_dirs": [resolved_dir],
+            }
+        )
+
+    exists = len(matches) > 0
+    any_same_disc = any(m["same_disc_exists"] for m in matches) if exists else False
+    sorted_all_discs = sorted(all_existing_discs)
+    if not exists:
+        recommended_action = "merge"
+    elif req_disc is not None and not any_same_disc:
+        recommended_action = "merge"
+    elif len(sorted_all_discs) > 1:
+        recommended_action = "replace_disc"
+    else:
+        recommended_action = "replace_album"
+
+    return {
+        "exists": exists,
+        "matches": matches,
+        "recommended_action": recommended_action,
+        "same_disc_exists": any_same_disc,
+        "existing_disc_numbers": sorted_all_discs,
+    }
+
+
 def sanitize_windows_component(name: str, fallback: str = "Untitled") -> str:
     """Clean a single folder/file name component for Windows filesystems."""
     cleaned = WINDOWS_ILLEGAL_CHARS_RE.sub("_", (name or "").strip())
@@ -320,9 +547,14 @@ class ActiveRipJob:
     total_discs: int
     total_tracks: int
     cancel_event: threading.Event = field(default_factory=threading.Event)
+    decision_event: threading.Event = field(default_factory=threading.Event)
+    watchdog_stall_event: threading.Event = field(default_factory=threading.Event)
+    attempt_abort_event: threading.Event = field(default_factory=threading.Event)
+    pending_decision: dict[str, Any] | None = None
     thread: threading.Thread | None = None
     active_proc: subprocess.Popen[bytes] | None = None
-    state: str = "starting"  # starting | ripping | tagging | promoting | completed | cancelled | error
+    active_handle: Any = None
+    state: str = "starting"  # starting | ripping | paused_on_error | waiting_for_disc | tagging | promoting | completed | cancelled | error
     current_track: int = 0
     current_track_title: str = ""
     track_percent: float = 0.0
@@ -332,8 +564,15 @@ class ActiveRipJob:
     sectors_unreadable: int = 0
     read_speed: int | None = None
     error: str | None = None
+    error_prompt: dict[str, Any] | None = None
     output_album_dir: str | None = None
     report_summary: dict[str, Any] | None = None
+    perfect_count: int = 0
+    warning_tracks: list[dict[str, Any]] = field(default_factory=list)
+    skipped_tracks: list[dict[str, Any]] = field(default_factory=list)
+    paranoid_recovered_tracks: list[dict[str, Any]] = field(default_factory=list)
+    last_sector_progress_at: float = field(default_factory=time.monotonic)
+    current_track_force_mask: bool = False
     started_at: float = field(default_factory=time.time)
 
     def to_status_dict(self) -> dict[str, Any]:
@@ -357,8 +596,13 @@ class ActiveRipJob:
             "sectors_corrected": self.sectors_corrected,
             "sectors_unreadable": self.sectors_unreadable,
             "error": self.error,
+            "error_prompt": dict(self.error_prompt) if self.error_prompt is not None else None,
             "output_album_dir": self.output_album_dir,
             "report_summary": self.report_summary,
+            "perfect_count": self.perfect_count,
+            "warning_tracks": list(self.warning_tracks),
+            "skipped_tracks": list(self.skipped_tracks),
+            "paranoid_recovered_tracks": list(self.paranoid_recovered_tracks),
         }
 
 
@@ -387,6 +631,10 @@ class CdRipperManager:
         self._last_progress_emit: dict[str, float] = {}
         self._preview_mutex = threading.Lock()
         self._active_previews: dict[str, CdTrackPreviewSession] = {}
+        self.watchdog_timeout_sec: float = WATCHDOG_STALL_TIMEOUT_SEC
+        self.watchdog_poll_sec: float = WATCHDOG_POLL_INTERVAL_SEC
+        self.reinsert_timeout_sec: float = REINSERT_WAIT_TIMEOUT_SEC
+        self.reinsert_poll_sec: float = REINSERT_POLL_INTERVAL_SEC
 
     @property
     def transport(self) -> CdDriveTransport:
@@ -414,10 +662,7 @@ class CdRipperManager:
     @property
     def is_ripping(self) -> bool:
         with self._mutex:
-            return any(
-                job.state in ("starting", "ripping", "tagging", "promoting")
-                for job in self._active_jobs.values()
-            )
+            return any(job.state in ACTIVE_RIP_STATES for job in self._active_jobs.values())
 
     def list_drives(self) -> list[dict[str, Any]]:
         """Enumerate detected optical drives and report basic status."""
@@ -428,7 +673,7 @@ class CdRipperManager:
             busy = False
             with self._mutex:
                 job = self._active_jobs.get(drv.letter)
-                busy = bool(job and job.state in ("starting", "ripping", "tagging", "promoting"))
+                busy = bool(job and job.state in ACTIVE_RIP_STATES)
             if not busy:
                 handle = None
                 try:
@@ -482,7 +727,7 @@ class CdRipperManager:
         """Open a raw CDDA streaming preview session for a single track."""
         letter, _, _ = normalize_drive_letter(drive_letter)
         if self.is_ripping:
-            raise CdDriveError("Impossible de pre-ecouter pendant une extraction CD active.")
+            raise CdDriveError("Impossible de pré-écouter pendant une extraction CD active.")
 
         clamped_dur = max(PREVIEW_MIN_DURATION_SEC, min(PREVIEW_MAX_DURATION_SEC, int(duration_sec)))
         self.cancel_preview(letter, wait_timeout=2.0)
@@ -495,7 +740,7 @@ class CdRipperManager:
         try:
             handle = self._transport.open_drive(letter)
             if not self._transport.check_media(handle):
-                raise CdDriveError(f"Aucun CD insere dans le lecteur {letter}")
+                raise CdDriveError(f"Aucun CD inséré dans le lecteur {letter}")
 
             raw_toc = self._transport.read_toc(handle)
             full_toc = None
@@ -836,12 +1081,21 @@ class CdRipperManager:
         eject_when_done: bool = False,
         fetch_cover: bool = True,
         read_speed: int | None = None,
+        conflict_strategy: str = "merge",
+        replace_target: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Start an asynchronous CD rip job in a dedicated worker thread."""
         if audio_format not in AUDIO_FORMATS:
             raise ValueError(f"Unsupported audio_format: {audio_format!r}")
         if rip_mode not in ("standard", "paranoid"):
             raise ValueError(f"Unsupported rip_mode: {rip_mode!r}")
+
+        eff_conflict_strategy = str(conflict_strategy or "merge").strip().lower()
+        if eff_conflict_strategy not in ("merge", "replace_disc", "replace_album"):
+            raise ValueError(f"Unsupported conflict_strategy: {conflict_strategy!r}")
+        eff_replace_target: dict[str, Any] | None = (
+            dict(replace_target) if isinstance(replace_target, dict) else None
+        )
 
         norm_speed: int | None = None
         if read_speed is not None and int(read_speed) > 0:
@@ -891,24 +1145,186 @@ class CdRipperManager:
         with self._mutex:
             self._active_jobs[letter] = job
 
+        def _build_error_prompt(
+            step: str,
+            track_number: int,
+            track_title: str,
+            track_percent: float,
+            reason: str,
+            current_mode: str,
+            current_speed: int | None,
+            unreadable_sectors: int,
+            repaired_sectors: int,
+            reinsert_error: str | None = None,
+        ) -> dict[str, Any]:
+            if step == "awaiting_reinsert":
+                actions = ["resume_after_clean", "skip_track", "abort_keep_done"]
+            elif current_mode == "standard":
+                actions = [
+                    "retry_paranoid",
+                    "eject_for_clean",
+                    "force_mask",
+                    "skip_track",
+                    "abort_keep_done",
+                ]
+            else:
+                actions = [
+                    "retry_track",
+                    "eject_for_clean",
+                    "force_mask",
+                    "skip_track",
+                    "abort_keep_done",
+                ]
+            return {
+                "prompt_id": uuid.uuid4().hex[:10],
+                "step": step,
+                "track_number": int(track_number),
+                "track_title": str(track_title),
+                "track_percent": round(float(track_percent), 1),
+                "reason": str(reason),
+                "message": PAUSE_REASON_MESSAGES.get(
+                    reason,
+                    "Difficulté de lecture détectée sur cette piste.",
+                ),
+                "reinsert_error": reinsert_error,
+                "current_mode": current_mode,
+                "current_speed": current_speed,
+                "track_unreadable_sectors": int(unreadable_sectors),
+                "track_repaired_sectors": int(repaired_sectors),
+                "available_actions": actions,
+            }
+
+        def _apply_speed_on_handle(
+            h: Any,
+            speed_val: int | None,
+            end_lba: int,
+            log_result: bool = True,
+            timeout_ms: int = 3000,
+        ) -> bool:
+            apply_speed_fn = getattr(self._transport, "apply_drive_speed", None)
+            set_speed_fn = getattr(self._transport, "set_drive_speed", None)
+            if callable(apply_speed_fn):
+                apply_speed_fn(
+                    h,
+                    speed_val,
+                    timeout_ms=timeout_ms,
+                    end_lba=end_lba,
+                    log_result=log_result,
+                )
+                return speed_val is not None and speed_val > 0
+            if callable(set_speed_fn):
+                set_speed_fn(h, speed_val)
+                return speed_val is not None and speed_val > 0
+            return False
+
+        def _verify_reinserted_disc(
+            orig_discid: str | None,
+            orig_leadout_lba: int,
+            orig_audio_count: int,
+        ) -> tuple[Any | None, str | None]:
+            deadline = time.monotonic() + max(0.05, float(self.reinsert_timeout_sec))
+            poll_sec = max(0.02, float(self.reinsert_poll_sec))
+            while True:
+                if job.cancel_event.is_set():
+                    raise CdReadCancelledError("CD rip cancelled while waiting for disc")
+                cand_h = None
+                try:
+                    cand_h = self._transport.open_drive(letter)
+                    if self._transport.check_media(cand_h):
+                        new_toc = self._transport.read_toc(cand_h)
+                        new_full = None
+                        try:
+                            new_full = self._transport.read_full_toc(cand_h)
+                        except Exception:
+                            new_full = None
+                        new_analysis = analyze_toc(new_toc, full_toc=new_full)
+                        same_disc = (
+                            bool(orig_discid)
+                            and new_analysis.discid is not None
+                            and new_analysis.discid == orig_discid
+                        ) or (
+                            new_analysis.leadout_lba == orig_leadout_lba
+                            and len(new_analysis.audio_tracks) == orig_audio_count
+                        )
+                        if same_disc:
+                            return cand_h, None
+                        try:
+                            self._transport.close_drive(cand_h)
+                        except Exception:
+                            pass
+                        cand_h = None
+                        return (
+                            None,
+                            "Ce disque ne correspond pas au CD en cours d'extraction. Réinsérez le CD d'origine.",
+                        )
+                except CdReadCancelledError:
+                    if cand_h is not None:
+                        try:
+                            self._transport.close_drive(cand_h)
+                        except Exception:
+                            pass
+                    raise
+                except Exception:
+                    pass
+                finally:
+                    if cand_h is not None:
+                        try:
+                            self._transport.close_drive(cand_h)
+                        except Exception:
+                            pass
+
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return (
+                        None,
+                        "Aucun CD détecté dans le lecteur. Fermez le tiroir puis réessayez.",
+                    )
+                if job.cancel_event.wait(timeout=min(poll_sec, remaining)):
+                    raise CdReadCancelledError("CD rip cancelled while waiting for disc")
+
         def _worker() -> None:
             staging_root = self._get_temp_dir() / ".downloading" / f"cdrip_{task_id}"
             handle = None
             speed_capped = False
+            disc_end_lba_for_speed = 0xFFFFFFFF
             should_eject_after_close = False
+            watchdog_stop = threading.Event()
+            watchdog_thread: threading.Thread | None = None
             self._purge_orphan_staging_dirs()
             set_download_lock_state(True, f"Rip CD : {raw_artist} - {raw_album}", source="cd_rip")
+
+            def _watchdog_loop() -> None:
+                stall_timeout = max(0.05, float(self.watchdog_timeout_sec))
+                poll_interval = max(0.02, float(self.watchdog_poll_sec))
+                while not watchdog_stop.wait(timeout=poll_interval):
+                    if job.cancel_event.is_set():
+                        break
+                    if job.state != "ripping" or job.current_track_force_mask:
+                        continue
+                    if job.watchdog_stall_event.is_set():
+                        continue
+                    stalled_for = time.monotonic() - job.last_sector_progress_at
+                    if stalled_for >= stall_timeout:
+                        logger.warning(
+                            f"CD rip watchdog on {letter}: no sector progress for {stalled_for:.1f}s "
+                            f"(track {job.current_track}), aborting pending I/O and pausing."
+                        )
+                        job.watchdog_stall_event.set()
+                        job.attempt_abort_event.set()
+                        cur_h = job.active_handle
+                        cancel_io_fn = getattr(self._transport, "cancel_pending_io", None)
+                        if cur_h is not None and callable(cancel_io_fn):
+                            try:
+                                cancel_io_fn(cur_h)
+                            except Exception:
+                                pass
+
             try:
                 self._emit_status(job)
                 handle = self._transport.open_drive(letter)
+                job.active_handle = handle
                 if not self._transport.check_media(handle):
-                    raise CdDriveError(f"No audio disc present in drive {letter}")
-
-                # Apply requested drive speed (best-effort; 0xFFFF max by default)
-                set_speed_fn = getattr(self._transport, "set_drive_speed", None)
-                if callable(set_speed_fn):
-                    set_speed_fn(handle, norm_speed)
-                    speed_capped = norm_speed is not None and norm_speed > 0
+                    raise CdDriveError(f"Aucun CD audio présent dans le lecteur {letter}")
 
                 raw_toc = self._transport.read_toc(handle)
                 full_toc = None
@@ -919,7 +1335,17 @@ class CdRipperManager:
 
                 analysis = analyze_toc(raw_toc, full_toc=full_toc)
                 if not analysis.audio_tracks:
-                    raise CdDriveError("Disc contains no audio tracks")
+                    raise CdDriveError("Le disque ne contient aucune piste audio")
+
+                disc_end_lba_for_speed = max(1, int(analysis.leadout_lba))
+
+                # Apply requested drive speed once at extraction start (0xBB + 0xB6 / RestoreDefaults)
+                speed_capped = _apply_speed_on_handle(
+                    handle,
+                    norm_speed,
+                    disc_end_lba_for_speed,
+                    log_result=True,
+                )
 
                 selected_set = set(selected_tracks) if selected_tracks else None
                 audio_tracks = [
@@ -928,7 +1354,7 @@ class CdRipperManager:
                     if selected_set is None or t.number in selected_set
                 ]
                 if not audio_tracks:
-                    raise CdDriveError("No audio tracks selected for extraction")
+                    raise CdDriveError("Aucune piste audio sélectionnée pour l'extraction")
 
                 overrides_by_num: dict[int, dict[str, Any]] = {}
                 if tracks_override:
@@ -940,7 +1366,15 @@ class CdRipperManager:
 
                 job.total_tracks = len(audio_tracks)
                 job.state = "ripping"
+                job.last_sector_progress_at = time.monotonic()
                 self._emit_status(job)
+
+                watchdog_thread = threading.Thread(
+                    target=_watchdog_loop,
+                    name=f"cd-rip-wd-{letter.rstrip(':')}-{task_id}",
+                    daemon=True,
+                )
+                watchdog_thread.start()
 
                 folder_label = sanitize_windows_component(
                     f"{raw_artist} - {raw_album}",
@@ -968,6 +1402,7 @@ class CdRipperManager:
                 unreadable_before = 0
                 track_reports: list[TrackRipReport] = []
                 tagged_entries: list[dict[str, Any]] = []
+                aborted_keep_done = False
 
                 for idx, trk in enumerate(audio_tracks, start=1):
                     if job.cancel_event.is_set():
@@ -1005,74 +1440,517 @@ class CdRipperManager:
                     if norm_genre:
                         meta_for_ffmpeg["genre"] = norm_genre
 
-                    def _on_progress(
-                        done_sec: int,
-                        track_sec: int,
-                        t_clean: int = 0,
-                        t_corr: int = 0,
-                        t_unr: int = 0,
-                    ) -> None:
-                        job.track_percent = (
-                            (done_sec / float(track_sec)) * 100.0 if track_sec > 0 else 100.0
+                    track_mode: RipMode = rip_mode
+                    track_speed: int | None = norm_speed
+                    track_force_mask = False
+                    used_paranoid_recovery = False
+                    need_restore_speed = False
+                    track_done = False
+
+                    while not track_done:
+                        if job.cancel_event.is_set():
+                            raise CdReadCancelledError("CD rip cancelled by user")
+
+                        # If previous track skipped while disc was ejected, verify disc before starting
+                        if handle is None:
+                            new_h, err_msg = _verify_reinserted_disc(
+                                analysis.discid,
+                                analysis.leadout_lba,
+                                len(analysis.audio_tracks),
+                            )
+                            if new_h is not None and err_msg is None:
+                                handle = new_h
+                                job.active_handle = handle
+                                speed_capped = _apply_speed_on_handle(
+                                    handle,
+                                    track_speed,
+                                    disc_end_lba_for_speed,
+                                    log_result=True,
+                                )
+                            else:
+                                # Wait for user to reinsert or abort
+                                wait_reason = "scratched_sectors"
+                                job.state = "waiting_for_disc"
+                                job.error_prompt = _build_error_prompt(
+                                    step="awaiting_reinsert",
+                                    track_number=trk.number,
+                                    track_title=t_title,
+                                    track_percent=0.0,
+                                    reason=wait_reason,
+                                    current_mode=track_mode,
+                                    current_speed=track_speed,
+                                    unreadable_sectors=0,
+                                    repaired_sectors=0,
+                                    reinsert_error=err_msg,
+                                )
+                                self._emit_status(job)
+                                while handle is None:
+                                    job.decision_event.wait()
+                                    if job.cancel_event.is_set():
+                                        raise CdReadCancelledError("CD rip cancelled by user")
+                                    with self._mutex:
+                                        dec = job.pending_decision
+                                        job.pending_decision = None
+                                        job.decision_event.clear()
+                                    if not dec:
+                                        continue
+                                    d_act = dec["action"]
+                                    if d_act == "abort_keep_done":
+                                        aborted_keep_done = True
+                                        track_done = True
+                                        break
+                                    if d_act == "skip_track":
+                                        job.skipped_tracks.append(
+                                            {
+                                                "track_number": trk.number,
+                                                "title": t_title,
+                                                "reason": wait_reason,
+                                            }
+                                        )
+                                        completed_sectors_before += trk.length_sectors
+                                        track_done = True
+                                        break
+                                    if d_act == "resume_after_clean":
+                                        cand_h, cand_err = _verify_reinserted_disc(
+                                            analysis.discid,
+                                            analysis.leadout_lba,
+                                            len(analysis.audio_tracks),
+                                        )
+                                        if cand_h is not None and cand_err is None:
+                                            handle = cand_h
+                                            job.active_handle = handle
+                                            if dec.get("use_paranoid"):
+                                                track_mode = "paranoid"
+                                                track_speed = (
+                                                    norm_speed
+                                                    if (norm_speed is not None and norm_speed <= 2)
+                                                    else 4
+                                                )
+                                                used_paranoid_recovery = True
+                                                need_restore_speed = True
+                                            speed_capped = _apply_speed_on_handle(
+                                                handle,
+                                                track_speed,
+                                                disc_end_lba_for_speed,
+                                                log_result=True,
+                                            )
+                                            break
+                                        job.error_prompt = _build_error_prompt(
+                                            step="awaiting_reinsert",
+                                            track_number=trk.number,
+                                            track_title=t_title,
+                                            track_percent=0.0,
+                                            reason=wait_reason,
+                                            current_mode=track_mode,
+                                            current_speed=track_speed,
+                                            unreadable_sectors=0,
+                                            repaired_sectors=0,
+                                            reinsert_error=cand_err,
+                                        )
+                                        self._emit_status(job)
+                                if track_done:
+                                    break
+
+                        job.watchdog_stall_event.clear()
+                        job.attempt_abort_event.clear()
+                        job.current_track_force_mask = track_force_mask
+                        job.rip_mode = track_mode
+                        job.read_speed = track_speed
+                        job.error_prompt = None
+                        job.state = "ripping"
+                        job.last_sector_progress_at = time.monotonic()
+                        self._emit_status(job)
+
+                        def _on_progress(
+                            done_sec: int,
+                            track_sec: int,
+                            t_clean: int = 0,
+                            t_corr: int = 0,
+                            t_unr: int = 0,
+                        ) -> None:
+                            job.last_sector_progress_at = time.monotonic()
+                            job.track_percent = (
+                                (done_sec / float(track_sec)) * 100.0 if track_sec > 0 else 100.0
+                            )
+                            overall_done = completed_sectors_before + done_sec
+                            job.overall_percent = (
+                                (overall_done / float(total_disc_sectors)) * 100.0
+                                if total_disc_sectors > 0
+                                else 100.0
+                            )
+                            job.sectors_clean = clean_before + t_clean
+                            job.sectors_corrected = corrected_before + t_corr
+                            job.sectors_unreadable = unreadable_before + t_unr
+                            self._emit_progress(job, force=False)
+
+                        def _set_active_proc(p: subprocess.Popen[bytes] | None) -> None:
+                            job.active_proc = p
+
+                        def _pause_handler(info: TrackErrorPauseInfo) -> str:
+                            nonlocal track_force_mask
+                            t_pct = (
+                                (info.sectors_done / float(info.sectors_total)) * 100.0
+                                if info.sectors_total > 0
+                                else 0.0
+                            )
+                            job.track_percent = t_pct
+                            with self._mutex:
+                                job.pending_decision = None
+                                job.decision_event.clear()
+                                job.state = "paused_on_error"
+                                job.error_prompt = _build_error_prompt(
+                                    step="choose_action",
+                                    track_number=trk.number,
+                                    track_title=t_title,
+                                    track_percent=t_pct,
+                                    reason=info.reason,
+                                    current_mode=track_mode,
+                                    current_speed=track_speed,
+                                    unreadable_sectors=info.sectors_unreadable,
+                                    repaired_sectors=info.sectors_corrected,
+                                    reinsert_error=None,
+                                )
+                            self._emit_status(job)
+
+                            while True:
+                                job.decision_event.wait()
+                                if job.cancel_event.is_set():
+                                    raise CdReadCancelledError("CD rip cancelled while paused")
+                                with self._mutex:
+                                    dec = job.pending_decision
+                                    job.pending_decision = None
+                                    job.decision_event.clear()
+                                if not dec:
+                                    continue
+                                chosen = str(dec["action"])
+                                if chosen == "force_mask":
+                                    track_force_mask = True
+                                    job.current_track_force_mask = True
+                                    job.watchdog_stall_event.clear()
+                                    job.attempt_abort_event.clear()
+                                    job.error_prompt = None
+                                    job.state = "ripping"
+                                    job.last_sector_progress_at = time.monotonic()
+                                    self._emit_status(job)
+                                    return "force_mask"
+                                return chosen
+
+                        try:
+                            report = extractor.extract_track(
+                                handle=handle,
+                                track_number=trk.number,
+                                start_lba=trk.start_lba,
+                                end_lba=trk.end_lba,
+                                output_path=out_path,
+                                audio_format=audio_format,
+                                rip_mode=track_mode,
+                                metadata=meta_for_ffmpeg,
+                                cancel_event=job.cancel_event,
+                                progress_cb=_on_progress,
+                                disc_end_lba=analysis.leadout_lba,
+                                proc_hook=_set_active_proc,
+                                unreadable_pause_threshold=ERROR_PAUSE_UNREADABLE_THRESHOLD,
+                                consecutive_timeout_threshold=ERROR_PAUSE_CONSECUTIVE_TIMEOUTS,
+                                pause_handler=_pause_handler,
+                                stall_event=job.watchdog_stall_event,
+                                io_abort_event=job.attempt_abort_event,
+                                force_mask=track_force_mask,
+                            )
+                        except CdTrackPauseDecision as pause_dec:
+                            out_path.unlink(missing_ok=True)
+                            act = pause_dec.action
+                            p_info = pause_dec.info
+                            p_pct = (
+                                (p_info.sectors_done / float(p_info.sectors_total)) * 100.0
+                                if p_info.sectors_total > 0
+                                else 0.0
+                            )
+                            if act == "retry_paranoid":
+                                track_mode = "paranoid"
+                                track_speed = (
+                                    2 if (track_speed is not None and track_speed <= 4) else 4
+                                )
+                                used_paranoid_recovery = True
+                                need_restore_speed = True
+                                if handle is not None:
+                                    speed_capped = _apply_speed_on_handle(
+                                        handle,
+                                        track_speed,
+                                        disc_end_lba_for_speed,
+                                        log_result=True,
+                                    )
+                                continue
+                            if act == "retry_track":
+                                continue
+                            if act == "skip_track":
+                                if need_restore_speed and handle is not None:
+                                    speed_capped = _apply_speed_on_handle(
+                                        handle,
+                                        norm_speed,
+                                        disc_end_lba_for_speed,
+                                        log_result=False,
+                                    )
+                                    need_restore_speed = False
+                                job.rip_mode = rip_mode
+                                job.read_speed = norm_speed
+                                job.skipped_tracks.append(
+                                    {
+                                        "track_number": trk.number,
+                                        "title": t_title,
+                                        "reason": p_info.reason,
+                                    }
+                                )
+                                completed_sectors_before += trk.length_sectors
+                                job.track_percent = 100.0
+                                job.overall_percent = (
+                                    (completed_sectors_before / float(total_disc_sectors)) * 100.0
+                                    if total_disc_sectors > 0
+                                    else 100.0
+                                )
+                                job.error_prompt = None
+                                self._emit_progress(job, force=True)
+                                track_done = True
+                                continue
+                            if act == "abort_keep_done":
+                                aborted_keep_done = True
+                                job.error_prompt = None
+                                track_done = True
+                                continue
+                            if act == "eject_for_clean":
+                                # Close active drive handle cleanly BEFORE ejecting
+                                if handle is not None:
+                                    job.active_handle = None
+                                    try:
+                                        self._transport.close_drive(handle)
+                                    except Exception:
+                                        pass
+                                    handle = None
+                                    speed_capped = False
+
+                                eject_note: str | None = None
+                                try:
+                                    ej_h = self._transport.open_drive(letter)
+                                    try:
+                                        self._transport.eject(ej_h)
+                                    finally:
+                                        self._transport.close_drive(ej_h)
+                                except Exception as ej_exc:
+                                    logger.warning(
+                                        f"Software eject unavailable on {letter}: {ej_exc}"
+                                    )
+                                    eject_note = (
+                                        "Éjection logicielle indisponible sur ce lecteur : "
+                                        "ouvrez le tiroir manuellement pour nettoyer le CD."
+                                    )
+
+                                with self._mutex:
+                                    job.pending_decision = None
+                                    job.decision_event.clear()
+                                    job.state = "waiting_for_disc"
+                                    job.error_prompt = _build_error_prompt(
+                                        step="awaiting_reinsert",
+                                        track_number=trk.number,
+                                        track_title=t_title,
+                                        track_percent=p_pct,
+                                        reason=p_info.reason,
+                                        current_mode=track_mode,
+                                        current_speed=track_speed,
+                                        unreadable_sectors=p_info.sectors_unreadable,
+                                        repaired_sectors=p_info.sectors_corrected,
+                                        reinsert_error=eject_note,
+                                    )
+                                self._emit_status(job)
+
+                                # Wait in waiting_for_disc until valid CD confirmed, skip, abort, or cancel
+                                while True:
+                                    job.decision_event.wait()
+                                    if job.cancel_event.is_set():
+                                        raise CdReadCancelledError("CD rip cancelled while waiting for disc")
+                                    with self._mutex:
+                                        dec2 = job.pending_decision
+                                        job.pending_decision = None
+                                        job.decision_event.clear()
+                                    if not dec2:
+                                        continue
+                                    act2 = str(dec2["action"])
+                                    if act2 == "abort_keep_done":
+                                        aborted_keep_done = True
+                                        job.error_prompt = None
+                                        track_done = True
+                                        break
+                                    if act2 == "skip_track":
+                                        job.skipped_tracks.append(
+                                            {
+                                                "track_number": trk.number,
+                                                "title": t_title,
+                                                "reason": p_info.reason,
+                                            }
+                                        )
+                                        completed_sectors_before += trk.length_sectors
+                                        job.error_prompt = None
+                                        track_done = True
+                                        break
+                                    if act2 == "resume_after_clean":
+                                        use_par = bool(dec2.get("use_paranoid"))
+                                        cand_h, cand_err = _verify_reinserted_disc(
+                                            analysis.discid,
+                                            analysis.leadout_lba,
+                                            len(analysis.audio_tracks),
+                                        )
+                                        if cand_h is not None and cand_err is None:
+                                            handle = cand_h
+                                            job.active_handle = handle
+                                            if use_par:
+                                                track_mode = "paranoid"
+                                                track_speed = (
+                                                    norm_speed
+                                                    if (norm_speed is not None and norm_speed <= 2)
+                                                    else 4
+                                                )
+                                                used_paranoid_recovery = True
+                                                need_restore_speed = True
+                                            else:
+                                                track_mode = rip_mode
+                                                track_speed = norm_speed
+                                                need_restore_speed = False
+                                            speed_capped = _apply_speed_on_handle(
+                                                handle,
+                                                track_speed,
+                                                disc_end_lba_for_speed,
+                                                log_result=True,
+                                            )
+                                            job.error_prompt = None
+                                            break
+                                        with self._mutex:
+                                            job.state = "waiting_for_disc"
+                                            job.error_prompt = _build_error_prompt(
+                                                step="awaiting_reinsert",
+                                                track_number=trk.number,
+                                                track_title=t_title,
+                                                track_percent=p_pct,
+                                                reason=p_info.reason,
+                                                current_mode=track_mode,
+                                                current_speed=track_speed,
+                                                unreadable_sectors=p_info.sectors_unreadable,
+                                                repaired_sectors=p_info.sectors_corrected,
+                                                reinsert_error=cand_err,
+                                            )
+                                        self._emit_status(job)
+                                continue
+                            raise
+
+                        # Track completed cleanly: restore original mode/speed for next track if needed
+                        if need_restore_speed and handle is not None:
+                            speed_capped = _apply_speed_on_handle(
+                                handle,
+                                norm_speed,
+                                disc_end_lba_for_speed,
+                                log_result=False,
+                            )
+                            need_restore_speed = False
+                        job.rip_mode = rip_mode
+                        job.read_speed = norm_speed
+                        job.current_track_force_mask = False
+
+                        track_reports.append(report)
+                        tagged_entries.append(
+                            {
+                                "index": trk.number,
+                                "number": trk.number,
+                                "filename": out_path.name,
+                                "title": t_title,
+                                "artist": t_artist,
+                                "duration_seconds": round(trk.duration_seconds, 2),
+                            }
                         )
-                        overall_done = completed_sectors_before + done_sec
+                        if report.sectors_unreadable > 0 or track_force_mask:
+                            job.warning_tracks.append(
+                                {
+                                    "track_number": trk.number,
+                                    "title": t_title,
+                                    "sectors_unreadable": report.sectors_unreadable,
+                                    "sectors_corrected": report.sectors_corrected,
+                                }
+                            )
+                        elif used_paranoid_recovery:
+                            job.paranoid_recovered_tracks.append(
+                                {
+                                    "track_number": trk.number,
+                                    "title": t_title,
+                                    "sectors_corrected": report.sectors_corrected,
+                                    "sectors_unreadable": report.sectors_unreadable,
+                                }
+                            )
+                        else:
+                            job.perfect_count += 1
+
+                        completed_sectors_before += trk.length_sectors
+                        clean_before += report.sectors_clean
+                        corrected_before += report.sectors_corrected
+                        unreadable_before += report.sectors_unreadable
+                        job.sectors_clean = clean_before
+                        job.sectors_corrected = corrected_before
+                        job.sectors_unreadable = unreadable_before
+                        job.track_percent = 100.0
                         job.overall_percent = (
-                            (overall_done / float(total_disc_sectors)) * 100.0
+                            (completed_sectors_before / float(total_disc_sectors)) * 100.0
                             if total_disc_sectors > 0
                             else 100.0
                         )
-                        job.sectors_clean = clean_before + t_clean
-                        job.sectors_corrected = corrected_before + t_corr
-                        job.sectors_unreadable = unreadable_before + t_unr
-                        self._emit_progress(job, force=False)
+                        self._emit_progress(job, force=True)
+                        track_done = True
 
-                    def _set_active_proc(p: subprocess.Popen[bytes] | None) -> None:
-                        job.active_proc = p
+                    if aborted_keep_done:
+                        break
 
-                    report = extractor.extract_track(
-                        handle=handle,
-                        track_number=trk.number,
-                        start_lba=trk.start_lba,
-                        end_lba=trk.end_lba,
-                        output_path=out_path,
-                        audio_format=audio_format,
-                        rip_mode=rip_mode,
-                        metadata=meta_for_ffmpeg,
-                        cancel_event=job.cancel_event,
-                        progress_cb=_on_progress,
-                        disc_end_lba=analysis.leadout_lba,
-                        proc_hook=_set_active_proc,
-                    )
-                    track_reports.append(report)
-                    tagged_entries.append(
-                        {
-                            "index": trk.number,
-                            "number": trk.number,
-                            "filename": out_path.name,
-                            "title": t_title,
-                            "artist": t_artist,
-                            "duration_seconds": round(trk.duration_seconds, 2),
-                        }
-                    )
-                    completed_sectors_before += trk.length_sectors
-                    clean_before += report.sectors_clean
-                    corrected_before += report.sectors_corrected
-                    unreadable_before += report.sectors_unreadable
-                    job.sectors_clean = clean_before
-                    job.sectors_corrected = corrected_before
-                    job.sectors_unreadable = unreadable_before
-                    job.track_percent = 100.0
-                    job.overall_percent = (
-                        (completed_sectors_before / float(total_disc_sectors)) * 100.0
-                        if total_disc_sectors > 0
-                        else 100.0
-                    )
-                    self._emit_progress(job, force=True)
-
+                watchdog_stop.set()
                 if job.cancel_event.is_set():
                     raise CdReadCancelledError("CD rip cancelled before tagging")
 
+                # Handle case where 0 tracks were extracted (all skipped or aborted on track 1)
+                if not track_reports:
+                    if handle is not None:
+                        if speed_capped:
+                            try:
+                                _apply_speed_on_handle(
+                                    handle,
+                                    None,
+                                    disc_end_lba_for_speed,
+                                    log_result=False,
+                                    timeout_ms=1000,
+                                )
+                            except Exception:
+                                pass
+                            speed_capped = False
+                        job.active_handle = None
+                        try:
+                            self._transport.close_drive(handle)
+                        except Exception:
+                            pass
+                        handle = None
+                    _best_effort_rmtree(staging_root, f"empty staging {task_id}")
+                    job.error_prompt = None
+                    job.report_summary = {
+                        "status": "degraded" if job.skipped_tracks else "perfect",
+                        "sectors_clean": 0,
+                        "sectors_corrected": 0,
+                        "sectors_unreadable": 0,
+                        "audio_format": audio_format,
+                        "rip_mode": rip_mode,
+                        "tracks_count": 0,
+                        "perfect_count": job.perfect_count,
+                        "warning_tracks": list(job.warning_tracks),
+                        "skipped_tracks": list(job.skipped_tracks),
+                        "paranoid_recovered_tracks": list(job.paranoid_recovered_tracks),
+                    }
+                    job.state = "cancelled" if aborted_keep_done else "completed"
+                    if aborted_keep_done:
+                        job.error = "Extraction arrêtée (aucune piste complétée)."
+                    self._emit_status(job)
+                    return
+
                 job.state = "tagging"
+                job.error_prompt = None
                 self._emit_status(job)
 
                 # Cover artwork fetch & 1:1 normalization
@@ -1127,6 +2005,8 @@ class CdRipperManager:
                     "total_discs": job.total_discs,
                     "total_tracks": len(tagged_entries),
                     "tracks": tagged_entries,
+                    "conflict_strategy": eff_conflict_strategy,
+                    "replace_target": eff_replace_target,
                 }
                 with open(staging_album_dir / ".album_meta.json", "w", encoding="utf-8") as mf:
                     json.dump(album_meta, mf, indent=2, ensure_ascii=False)
@@ -1188,13 +2068,18 @@ class CdRipperManager:
                 # Release optical drive handle cleanly BEFORE emitting completion & ejecting
                 if handle is not None:
                     if speed_capped:
-                        set_speed_fn = getattr(self._transport, "set_drive_speed", None)
-                        if callable(set_speed_fn):
-                            try:
-                                set_speed_fn(handle, None)
-                            except Exception:
-                                pass
+                        try:
+                            _apply_speed_on_handle(
+                                handle,
+                                None,
+                                disc_end_lba_for_speed,
+                                log_result=False,
+                                timeout_ms=1500,
+                            )
+                        except Exception:
+                            pass
                         speed_capped = False
+                    job.active_handle = None
                     try:
                         self._transport.close_drive(handle)
                     except Exception:
@@ -1210,11 +2095,20 @@ class CdRipperManager:
                     "audio_format": album_report.audio_format,
                     "rip_mode": album_report.rip_mode,
                     "tracks_count": len(album_report.tracks),
+                    "perfect_count": job.perfect_count,
+                    "warning_tracks": list(job.warning_tracks),
+                    "skipped_tracks": list(job.skipped_tracks),
+                    "paranoid_recovered_tracks": list(job.paranoid_recovered_tracks),
+                    "kept_partial_album": aborted_keep_done,
                 }
-                job.state = "completed"
-                job.track_percent = 100.0
-                job.overall_percent = 100.0
-                should_eject_after_close = bool(eject_when_done)
+                if aborted_keep_done:
+                    job.state = "cancelled"
+                    job.error = None
+                else:
+                    job.state = "completed"
+                    job.track_percent = 100.0
+                    job.overall_percent = 100.0
+                    should_eject_after_close = bool(eject_when_done)
 
                 try:
                     invalidate_album_cache()
@@ -1226,24 +2120,34 @@ class CdRipperManager:
 
             except CdReadCancelledError:
                 job.state = "cancelled"
-                job.error = "Rip annule par l'utilisateur"
+                job.error_prompt = None
+                job.error = "Extraction annulée par l'utilisateur."
                 _best_effort_rmtree(staging_root, f"cancel staging {task_id}")
                 self._emit_status(job)
             except Exception as exc:
                 job.state = "error"
-                job.error = str(exc)
+                job.error_prompt = None
+                job.error = f"Erreur pendant l'extraction CD : {exc}"
                 logger.error(f"CD rip failed on {letter}: {exc}")
                 _best_effort_rmtree(staging_root, f"error staging {task_id}")
                 self._emit_status(job)
             finally:
+                watchdog_stop.set()
+                if watchdog_thread is not None and watchdog_thread.is_alive():
+                    watchdog_thread.join(timeout=1.0)
                 if handle is not None:
                     if speed_capped:
-                        set_speed_fn = getattr(self._transport, "set_drive_speed", None)
-                        if callable(set_speed_fn):
-                            try:
-                                set_speed_fn(handle, None)
-                            except Exception:
-                                pass
+                        try:
+                            _apply_speed_on_handle(
+                                handle,
+                                None,
+                                disc_end_lba_for_speed,
+                                log_result=False,
+                                timeout_ms=1000,
+                            )
+                        except Exception:
+                            pass
+                    job.active_handle = None
                     try:
                         self._transport.close_drive(handle)
                     except Exception:
@@ -1292,10 +2196,63 @@ class CdRipperManager:
                 "last_jobs": dict(self._last_jobs),
             }
 
+    def submit_decision(
+        self,
+        action: str,
+        drive_letter: str | None = None,
+        prompt_id: str | None = None,
+        use_paranoid: bool = False,
+    ) -> dict[str, Any]:
+        """Deliver a user recovery decision to a paused CD rip job."""
+        with self._mutex:
+            job: ActiveRipJob | None = None
+            if drive_letter:
+                letter, _, _ = normalize_drive_letter(drive_letter)
+                job = self._active_jobs.get(letter)
+            else:
+                paused = [
+                    j
+                    for j in self._active_jobs.values()
+                    if j.state in ("paused_on_error", "waiting_for_disc")
+                ]
+                if len(paused) == 1:
+                    job = paused[0]
+                elif len(paused) > 1:
+                    raise ValueError(
+                        "Plusieurs extractions en pause : précisez drive_letter."
+                    )
+
+            if job is None or job.state not in ("paused_on_error", "waiting_for_disc") or job.error_prompt is None:
+                raise CdDriveError("Aucune extraction CD en attente de décision.")
+
+            expected_pid = job.error_prompt.get("prompt_id")
+            if prompt_id and expected_pid and str(prompt_id) != str(expected_pid):
+                raise ValueError("Décision obsolète : prompt_id ne correspond plus.")
+
+            allowed = job.error_prompt.get("available_actions") or []
+            if action not in allowed:
+                raise ValueError(
+                    f"Action '{action}' non autorisée dans l'état '{job.state}' (autorisées : {allowed})."
+                )
+
+            job.pending_decision = {
+                "action": action,
+                "use_paranoid": bool(use_paranoid),
+            }
+            job.decision_event.set()
+            return {
+                "success": True,
+                "drive_letter": job.drive_letter,
+                "action": action,
+                "use_paranoid": bool(use_paranoid),
+                "job": job.to_status_dict(),
+            }
+
     def cancel(self, drive_letter: str | None = None, wait_timeout: float = 0.0) -> dict[str, Any]:
         """Request immediate non-blocking cancellation of active rip job(s)."""
         threads_to_wait: list[threading.Thread] = []
         procs_to_stop: list[subprocess.Popen[bytes]] = []
+        handles_to_cancel: list[Any] = []
         cancelled_drives: list[str] = []
         with self._mutex:
             if drive_letter:
@@ -1303,7 +2260,11 @@ class CdRipperManager:
                 job = self._active_jobs.get(letter)
                 if job is not None:
                     job.cancel_event.set()
+                    job.attempt_abort_event.set()
+                    job.decision_event.set()
                     cancelled_drives.append(letter)
+                    if job.active_handle is not None:
+                        handles_to_cancel.append(job.active_handle)
                     if job.active_proc is not None:
                         procs_to_stop.append(job.active_proc)
                     if job.thread is not None:
@@ -1311,11 +2272,24 @@ class CdRipperManager:
             else:
                 for letter, job in self._active_jobs.items():
                     job.cancel_event.set()
+                    job.attempt_abort_event.set()
+                    job.decision_event.set()
                     cancelled_drives.append(letter)
+                    if job.active_handle is not None:
+                        handles_to_cancel.append(job.active_handle)
                     if job.active_proc is not None:
                         procs_to_stop.append(job.active_proc)
                     if job.thread is not None:
                         threads_to_wait.append(job.thread)
+
+        # Abort any pending drive IOCTLs immediately outside the mutex
+        cancel_io_fn = getattr(self._transport, "cancel_pending_io", None)
+        if callable(cancel_io_fn):
+            for h in handles_to_cancel:
+                try:
+                    cancel_io_fn(h)
+                except Exception:
+                    pass
 
         # Terminate active ffmpeg processes immediately outside any lock
         for proc in procs_to_stop:

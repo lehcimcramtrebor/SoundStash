@@ -1,6 +1,7 @@
 """Export transactionnel d'albums temporaires vers la collection / baladeur et suppression sécurisée."""
 import contextlib
 import gc
+import json
 import os
 import re
 import shutil
@@ -12,7 +13,12 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 from backend.config import config
-from backend.library_indexer import DISC_SUBFOLDER_RE, extract_audio_tags_fast, library_indexer
+from backend.library_indexer import (
+    DISC_SUBFOLDER_RE,
+    _infer_disc_from_dir_name,
+    extract_audio_tags_fast,
+    library_indexer,
+)
 from backend.tagger_pkg.album_info import get_album_info, invalidate_album_cache
 from backend.tagger_pkg.common import AUDIO_EXTENSIONS, logger
 from backend.tagger_pkg.covers import consolidate_album_cover
@@ -301,6 +307,244 @@ def _cleanup_empty_temp_parents(removed_album_dir: Path, temp_root: Optional[Pat
         logger.debug(f"Nettoyage parents temp vides ({removed_album_dir}): {e}")
 
 
+def _collect_allowed_library_roots(target_base_dir: Optional[Path] = None) -> list[Path]:
+    """Return resolved music library root directories, strictly excluding temp_download_dir."""
+    temp_root: Optional[Path] = None
+    try:
+        if config.temp_download_dir:
+            temp_root = Path(config.temp_download_dir).resolve()
+    except Exception:
+        temp_root = None
+
+    roots: list[Path] = []
+    candidates = [config.library_dir, config.export_dir, target_base_dir]
+    for cand in candidates:
+        if not cand:
+            continue
+        try:
+            rp = Path(cand).resolve()
+        except Exception:
+            continue
+        if not rp.exists() or not rp.is_dir():
+            continue
+        if temp_root is not None and (rp == temp_root or rp.is_relative_to(temp_root)):
+            continue
+        if rp not in roots:
+            roots.append(rp)
+    return roots
+
+
+def _is_strictly_inside_roots(path: Path, roots: list[Path]) -> bool:
+    try:
+        rp = path.resolve()
+    except Exception:
+        return False
+    return any(rp != root and rp.is_relative_to(root) for root in roots)
+
+
+def _infer_audio_file_disc_number(audio_file: Path, album_dir: Path) -> int:
+    """Infer 1-based disc number for an audio file inside an album folder."""
+    try:
+        if audio_file.parent.resolve() != album_dir.resolve():
+            inferred = _infer_disc_from_dir_name(audio_file.parent.name)
+            if inferred is not None and inferred >= 1:
+                return inferred
+    except Exception:
+        pass
+    try:
+        tags = extract_audio_tags_fast(audio_file)
+        d_val = tags.get("disc_number")
+        if d_val is not None and int(d_val) >= 1:
+            return int(d_val)
+    except Exception:
+        pass
+    return 1
+
+
+def _execute_safe_library_replacement(
+    strategy: str,
+    replace_target: Optional[dict],
+    dest_dir: Path,
+    dest_existed_before: bool,
+    written_dest_paths: set[Path],
+    target_base_dir: Optional[Path],
+    artist_hint: str,
+    album_hint: str,
+    fallback_disc_number: int,
+    defer_cache_save: bool = False,
+) -> tuple[int, list[str]]:
+    """Safely remove replaced library tracks/folders AFTER verified Phase 1 copy.
+
+    Guarantees:
+    - Never touches files outside configured library roots.
+    - Never deletes any file in ``written_dest_paths`` (case-normalized resolved path).
+    - In ``replace_disc`` mode, only deletes old tracks belonging to the target disc number.
+    - Updates ``library_indexer`` and invalidates album caches for affected folders.
+    """
+    if strategy not in ("replace_disc", "replace_album"):
+        return 0, []
+    if not written_dest_paths:
+        return 0, []
+
+    allowed_roots = _collect_allowed_library_roots(target_base_dir=target_base_dir)
+    if not allowed_roots:
+        return 0, []
+
+    protected_keys = {os.path.normcase(str(p.resolve())) for p in written_dest_paths}
+    dest_resolved = dest_dir.resolve()
+    dest_key = os.path.normcase(str(dest_resolved))
+
+    explicit_dirs: list[Path] = []
+    if isinstance(replace_target, dict):
+        for d in (replace_target.get("album_dirs") or []):
+            if d:
+                explicit_dirs.append(Path(str(d)))
+        if replace_target.get("album_dir"):
+            explicit_dirs.append(Path(str(replace_target["album_dir"])))
+
+    raw_dirs: list[Path] = list(explicit_dirs)
+    if dest_existed_before:
+        raw_dirs.append(dest_resolved)
+
+    if not explicit_dirs:
+        try:
+            from backend.cd_ripper_pkg.service import check_library_duplicates
+
+            t_art = (replace_target or {}).get("artist") if isinstance(replace_target, dict) else None
+            t_alb = (replace_target or {}).get("album") if isinstance(replace_target, dict) else None
+            dup = check_library_duplicates(
+                str(t_art or artist_hint),
+                str(t_alb or album_hint),
+            )
+            for m in dup.get("matches") or []:
+                if m.get("album_dir"):
+                    raw_dirs.append(Path(str(m["album_dir"])))
+        except Exception as exc:
+            logger.debug(f"Lookup replacement targets skipped: {exc}")
+
+    # Deduplicate and strictly confine every target directory inside allowed_roots
+    target_dirs: list[Path] = []
+    seen_dir_keys: set[str] = set()
+    for cand in raw_dirs:
+        try:
+            rp = cand.resolve()
+        except Exception:
+            continue
+        if not rp.exists() or not rp.is_dir():
+            continue
+        if not _is_strictly_inside_roots(rp, allowed_roots):
+            logger.warning(f"Safe replacement refused path outside library roots: {rp}")
+            continue
+        k = os.path.normcase(str(rp))
+        if k not in seen_dir_keys:
+            seen_dir_keys.add(k)
+            target_dirs.append(rp)
+
+    target_disc_num = max(1, int(fallback_disc_number or 1))
+    if isinstance(replace_target, dict) and replace_target.get("disc_number") is not None:
+        try:
+            d_val = int(replace_target["disc_number"])
+            if d_val >= 1:
+                target_disc_num = d_val
+        except (TypeError, ValueError):
+            pass
+
+    removed_tracks = 0
+    removed_dirs: list[str] = []
+
+    for old_dir in target_dirs:
+        old_key = os.path.normcase(str(old_dir))
+        existing_audio = [
+            f
+            for f in _collect_exportable_media_files(old_dir)
+            if f.suffix.lower() in AUDIO_EXTENSIONS
+        ]
+
+        for old_file in existing_audio:
+            try:
+                old_file_res = old_file.resolve()
+            except Exception:
+                continue
+            if not _is_strictly_inside_roots(old_file_res, allowed_roots):
+                continue
+            if os.path.normcase(str(old_file_res)) in protected_keys:
+                continue
+
+            if strategy == "replace_disc":
+                f_disc = _infer_audio_file_disc_number(old_file_res, old_dir)
+                if f_disc != target_disc_num:
+                    continue
+
+            try:
+                os.chmod(str(old_file_res), stat.S_IWRITE)
+                old_file_res.unlink(missing_ok=True)
+                removed_tracks += 1
+                # Remove companion .lrc lyrics file if not protected
+                lrc_cand = old_file_res.with_suffix(".lrc")
+                if lrc_cand.is_file() and os.path.normcase(str(lrc_cand.resolve())) not in protected_keys:
+                    try:
+                        os.chmod(str(lrc_cand), stat.S_IWRITE)
+                        lrc_cand.unlink(missing_ok=True)
+                    except Exception:
+                        pass
+            except Exception as exc:
+                logger.warning(f"Impossible de supprimer l'ancienne piste '{old_file_res.name}': {exc}")
+
+        # Clean up emptied CD subfolders
+        try:
+            for sub in list(old_dir.iterdir()):
+                if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
+                    meaningful = [
+                        it
+                        for it in sub.iterdir()
+                        if it.name.lower() not in {"desktop.ini", "thumbs.db", "ehthumbs.db"}
+                    ]
+                    if not meaningful and _is_strictly_inside_roots(sub, allowed_roots):
+                        safe_rmtree(sub)
+        except Exception:
+            pass
+
+        # If old_dir is a distinct folder and no audio/media files remain, remove it and clean empty parent
+        if old_key != dest_key:
+            remaining_media = _collect_exportable_media_files(old_dir)
+            if not remaining_media:
+                if safe_rmtree(old_dir):
+                    removed_dirs.append(str(old_dir))
+                    parent_dir = old_dir.parent
+                    if _is_strictly_inside_roots(parent_dir, allowed_roots) and parent_dir.is_dir():
+                        try:
+                            parent_meaningful = [
+                                it
+                                for it in parent_dir.iterdir()
+                                if it.name.lower() not in {"desktop.ini", "thumbs.db", "ehthumbs.db"}
+                            ]
+                            if not parent_meaningful:
+                                safe_rmtree(parent_dir)
+                        except Exception:
+                            pass
+                try:
+                    library_indexer.remove_album_by_path(old_dir)
+                except Exception as exc:
+                    logger.warning(f"Erreur retrait indexotheque pour '{old_dir}': {exc}")
+                invalidate_album_cache(old_dir)
+            else:
+                try:
+                    library_indexer.add_or_update_album(old_dir, defer_cache_save=defer_cache_save)
+                except Exception as exc:
+                    logger.warning(f"Erreur mise a jour indexotheque pour '{old_dir}': {exc}")
+                invalidate_album_cache(old_dir)
+
+    if removed_tracks > 0 or removed_dirs:
+        try:
+            from backend.playback_stats import playback_stats
+
+            playback_stats.prune_missing_files()
+        except Exception:
+            pass
+
+    return removed_tracks, removed_dirs
+
+
 def export_album(
     album_dir: Path | str,
     target_base_dir: Optional[Path] = None,
@@ -316,6 +560,8 @@ def export_album(
     custom_album_type: Optional[str] = None,
     skip_uniformize: bool = False,
     defer_cache_save: bool = False,
+    conflict_strategy: Optional[str] = None,
+    replace_target: Optional[dict] = None,
 ) -> dict:
     """
     Exporte de manière transactionnelle (2 phases) un album finalisé :
@@ -397,6 +643,41 @@ def export_album(
         if eff_policy not in {"merge", "overwrite", "distinct"}:
             eff_policy = "merge"
 
+        # Lecture de la strategie de remplacement persistee dans .album_meta.json (Rip CD -> Sas)
+        meta_disc_number = 1
+        meta_conflict_strategy = "merge"
+        meta_replace_target: Optional[dict] = None
+        meta_json_path = album_dir / ".album_meta.json"
+        if meta_json_path.is_file():
+            try:
+                meta_raw = json.loads(meta_json_path.read_text(encoding="utf-8"))
+                if isinstance(meta_raw, dict):
+                    raw_cs = str(meta_raw.get("conflict_strategy") or "merge").strip().lower()
+                    if raw_cs in ("merge", "replace_disc", "replace_album"):
+                        meta_conflict_strategy = raw_cs
+                    if isinstance(meta_raw.get("replace_target"), dict):
+                        meta_replace_target = meta_raw.get("replace_target")
+                    if meta_raw.get("disc_number") is not None:
+                        try:
+                            meta_disc_number = max(1, int(meta_raw["disc_number"]))
+                        except (TypeError, ValueError):
+                            meta_disc_number = 1
+            except Exception:
+                pass
+
+        eff_strategy = str(conflict_strategy or meta_conflict_strategy or "merge").strip().lower()
+        if eff_strategy not in ("merge", "replace_disc", "replace_album"):
+            eff_strategy = "merge"
+        eff_replace_target = replace_target if isinstance(replace_target, dict) else meta_replace_target
+
+        # En mode remplacement explicite (replace_disc / replace_album), Phase 1 ne doit pas sauter les pistes
+        # comme des doublons merge : on copie integralement puis Phase 2 supprime chirurgicalement l'ancien.
+        phase1_policy = (
+            "overwrite"
+            if (eff_strategy in ("replace_disc", "replace_album") and not is_video_folder and album_name != "Singles & Rips")
+            else eff_policy
+        )
+
         smart_res = None
         is_smart_active = getattr(config, "smart_export", True) and bool(config.library_dir)
         target_str = str(target_base_dir).strip() if target_base_dir else ""
@@ -420,7 +701,7 @@ def export_album(
                 album_name=album_name,
                 is_single=is_single,
                 is_playlist=is_pl,
-                conflict_policy=eff_policy
+                conflict_policy=phase1_policy
             )
             dest_dir = Path(smart_res["dest_dir"])
             artist_name = smart_res["artist_folder"]
@@ -545,7 +826,7 @@ def export_album(
             is_media = suffix_low in ALL_EXPORT_MEDIA_EXTENSIONS
 
             # Déduplication intelligente en mode merge (numéro de piste OU titre normalisé, multi-extensions)
-            if eff_policy == "merge" and not same_dir:
+            if phase1_policy == "merge" and not same_dir:
                 if is_media:
                     disc_key = _canonical_disc_key(rel_dir)
                     src_num, src_norm_titles = _extract_media_identity(item, effective_filename=target_filename)
@@ -577,7 +858,7 @@ def export_album(
                 _copy_file_verified_with_retry(item, dest_file)
                 written_dest_paths.add(dest_file.resolve())
                 exported_files.append(f"{rel_prefix}{item.name}")
-                if is_media and eff_policy == "merge":
+                if is_media and phase1_policy == "merge":
                     disc_key = _canonical_disc_key(rel_dir)
                     src_num, src_norm_titles = _extract_media_identity(item, effective_filename=target_filename)
                     if use_track_num_dedup and src_num is not None:
@@ -617,10 +898,29 @@ def export_album(
                 "is_video": is_video_folder,
             }
 
-        # Mode overwrite : retirer les anciennes pistes audio/médias orphelines (nom ou format différent)
-        # uniquement APRÈS validation complète de la copie des nouveaux fichiers !
+        # Remplacement securise (replace_disc / replace_album) ou purge overwrite
+        # Execute UNIQUEMENT apres validation complete de Phase 1 (copy_errors == 0).
         removed_stale_count = 0
+        removed_old_dirs: list[str] = []
         if (
+            eff_strategy in ("replace_disc", "replace_album")
+            and not same_dir
+            and not is_video_folder
+            and album_name != "Singles & Rips"
+        ):
+            removed_stale_count, removed_old_dirs = _execute_safe_library_replacement(
+                strategy=eff_strategy,
+                replace_target=eff_replace_target,
+                dest_dir=dest_dir,
+                dest_existed_before=dest_existed_before,
+                written_dest_paths=written_dest_paths,
+                target_base_dir=target_base_dir,
+                artist_hint=clean_art,
+                album_hint=raw_alb,
+                fallback_disc_number=meta_disc_number,
+                defer_cache_save=defer_cache_save,
+            )
+        elif (
             eff_policy == "overwrite"
             and dest_existed_before
             and not same_dir
@@ -693,10 +993,12 @@ def export_album(
             "files_count": len(exported_files),
             "skipped_duplicates_count": len(skipped_existing_files),
             "removed_stale_count": removed_stale_count,
+            "removed_old_dirs": removed_old_dirs,
             "is_video": is_video_folder,
             "is_smart": bool(smart_res and smart_res.get("is_smart")),
             "conflict": bool(smart_res and smart_res.get("conflict")) or dest_existed_before,
             "conflict_policy": eff_policy,
+            "conflict_strategy": eff_strategy,
         }
 
 
