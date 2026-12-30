@@ -143,7 +143,7 @@
 
         window.PROMO_META = {
             appName: meta.appName || 'SoundStash',
-            version: meta.version || 'v8.2.2',
+            version: meta.version || 'v8.2.3',
             tagline: meta.tagline || '',
             theme: meta.theme || 'outrun',
             bpm,
@@ -321,7 +321,7 @@
             ? `<div class="kicker-pill anim-kicker"><span class="kicker-dot"></span><span>${escapeHtml(sc.kicker)}</span></div>`
             : '';
         const badgesHtml = buildBadgesMarkup(sc.badges);
-        const versionTag = (storyboard && storyboard.meta && storyboard.meta.version) || 'v8.2.2';
+        const versionTag = (storyboard && storyboard.meta && storyboard.meta.version) || 'v8.2.3';
 
         let html = '';
 
@@ -1106,7 +1106,7 @@
 
         document.getElementById('ctrl-theme').value = meta.theme || 'outrun';
         document.getElementById('ctrl-default-transition').value = meta.defaultTransition || 'glitch';
-        document.getElementById('ctrl-version').value = meta.version || 'v8.2.2';
+        document.getElementById('ctrl-version').value = meta.version || 'v8.2.3';
         document.getElementById('ctrl-bpm').value = String(meta.bpm || 118);
         document.getElementById('studio-meta-badge').textContent = `${meta.version || ''} • ${totalDuration.toFixed(1)}s • ${meta.bpm || 118} BPM`;
 

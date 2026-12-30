@@ -1,4 +1,4 @@
-# 🎵 SoundStash v8.2.2
+# 🎵 SoundStash v8.2.3
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -13,6 +13,13 @@
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
 
 ---
+
+## Nouveautés v8.2.3
+
+- **Rip CD — Verrouillage des tags pendant l'extraction** : gel centralisé (`setDiscMetadataLocked`) des métadonnées album, du sélecteur MusicBrainz, de la stratégie de conflit et de la sélection/édition des pistes tant qu'un rip est actif, avec retour visuel dédié et déverrouillage automatique au repos.
+- **Sas & Éditeur — Garde-fou avant `Intégrer`** : suivi par snapshot normalisé (`hasUnsavedEditorChanges`) couvrant les éditions unitaires et outils groupés, et modale 3 choix (`Sauvegarder et intégrer`, `Intégrer sans sauvegarder`, `Annuler`) bloquant l'intégration en cas d'échec de sauvegarde.
+- **Sas & Éditeur — Finitions UI** : déplacement du bouton `Colonnes Genre & Fichier` juste au-dessus du tableau des pistes à côté de `Renuméroter 01..N`, et correction du retour à la ligne des pastilles (`100 % propre`, `Prêt`, `HD`, `Remplace l'existant`) dans la file du Sas.
+- **Rip CD & Tests** : suppression de la répétition `~13 ms` sur le palier `Modéré` de `evaluateRipQuality` et alignement du commentaire `Export USB` dans `scripts/tests_electron/07_usb_export_and_ambient.js`.
 
 ## Nouveautés v8.2.2
 
