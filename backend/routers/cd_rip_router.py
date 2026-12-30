@@ -19,6 +19,7 @@ from backend.cd_ripper_pkg.win32_ioctl import CdDriveError
 from backend.config import config
 from backend.deps import _is_safe_audio_path
 from backend.schemas import (
+    CdDrivePresenceResponse,
     CdEjectRequest,
     CdRipCheckLibraryRequest,
     CdRipDecisionRequest,
@@ -60,6 +61,24 @@ async def get_cd_drives():
     """List available Windows optical drives."""
     drives = await asyncio.to_thread(cd_ripper_manager.list_drives)
     return {"drives": drives}
+
+
+@_cd_router.get("/rip/drive-presence", response_model=CdDrivePresenceResponse)
+async def get_cd_drive_presence(
+    drive: Optional[str] = Query(None, description="Lettre du lecteur optique (ex: E:)"),
+    drive_letter: Optional[str] = Query(None, description="Alias lettre du lecteur optique"),
+):
+    """Fast, non-destructive media presence check without TOC read or MusicBrainz."""
+    target_drive = (drive or drive_letter or "").strip()
+    if not target_drive:
+        raise HTTPException(status_code=400, detail="Paramètre drive requis.")
+    try:
+        return await asyncio.to_thread(
+            cd_ripper_manager.check_drive_presence,
+            target_drive,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @_cd_router.get("/inspect")

@@ -3408,8 +3408,9 @@ body.light-mode .btn-preview-play-all:hover {
     max-width: 360px;
 }
 
-/* --- ONGLET 2 : TÉLÉCHARGER (#tab-download) --- */
-#workshop-drawer #tab-download {
+/* --- ONGLET 2 : TÉLÉCHARGER (#tab-download) et ONGLET 3 : IMPORTER (#tab-import), pleine largeur --- */
+#workshop-drawer #tab-download,
+#workshop-drawer #tab-import {
     width: 100%;
     max-width: var(--atelier-max-download, 1320px);
     margin-inline: auto;
@@ -3417,7 +3418,8 @@ body.light-mode .btn-preview-play-all:hover {
     box-sizing: border-box;
 }
 
-.download-workshop-layout {
+.download-workshop-layout,
+.import-workshop-layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
@@ -3433,12 +3435,8 @@ body.light-mode .btn-preview-play-all:hover {
     min-width: 0;
 }
 
-@media (min-width: 1200px) {
-    .download-workshop-layout {
-        grid-template-columns: minmax(0, 1.32fr) minmax(360px, 1fr);
-        gap: 20px;
-        align-items: start;
-    }
+.download-col-secondary:empty {
+    display: none;
 }
 
 #workshop-drawer #tab-download .form-row {
@@ -3462,7 +3460,7 @@ body.light-mode .btn-preview-play-all:hover {
     max-width: 440px;
 }
 
-#workshop-drawer #tab-download #local-import-card .card-header-flex {
+#workshop-drawer #tab-import #local-import-card .card-header-flex {
     flex-wrap: wrap;
     gap: 10px;
 }
@@ -3573,8 +3571,8 @@ body.light-mode .btn-preview-play-all:hover {
 }
 #main-nav-tabs .nav-tab {
     white-space: nowrap;
-    padding: 8px 12px;
-    font-size: 0.86rem;
+    padding: 8px 11px;
+    font-size: 0.85rem;
 }
 
 #workshop-drawer #tab-cd-rip {
@@ -3877,16 +3875,109 @@ body.light-mode .btn-preview-play-all:hover {
     text-overflow: ellipsis;
 }
 
+@media (max-width: 1180px) {
+    #main-nav-tabs .nav-tab {
+        padding: 7px 8px;
+        font-size: 0.8rem;
+        gap: 5px;
+    }
+}
+
 .cd-progress-metrics {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 6px;
     margin-top: 8px;
 }
 
+.cd-counters-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+.cd-counter-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    white-space: nowrap;
+    background: var(--surface-pill, rgba(128, 128, 128, 0.14));
+    border: 1px solid var(--border-color);
+    color: var(--text-main);
+    cursor: help;
+}
+
+.cd-counter-chip strong {
+    font-family: var(--font-mono);
+    font-weight: 700;
+}
+
+.cd-quality-banner {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background: rgba(128, 128, 128, 0.1);
+    font-size: 0.82rem;
+    line-height: 1.42;
+    color: var(--text-main);
+}
+
+.cd-quality-banner-pill {
+    flex-shrink: 0;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    border: 1px solid transparent;
+}
+
+.cd-quality-banner-msg {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.cd-quality-banner.cd-ql-pending .cd-quality-banner-pill { background: rgba(128, 128, 128, 0.2); color: var(--text-muted); border-color: rgba(128, 128, 128, 0.4); }
+.cd-quality-banner.cd-ql-perfect { background: rgba(34, 197, 94, 0.1); border-color: rgba(34, 197, 94, 0.32); }
+.cd-quality-banner.cd-ql-perfect .cd-quality-banner-pill { background: rgba(34, 197, 94, 0.2); color: #15803d; border-color: rgba(34, 197, 94, 0.45); }
+.cd-quality-banner.cd-ql-low { background: rgba(59, 130, 246, 0.09); border-color: rgba(59, 130, 246, 0.28); }
+.cd-quality-banner.cd-ql-low .cd-quality-banner-pill { background: rgba(59, 130, 246, 0.16); color: #1d4ed8; border-color: rgba(59, 130, 246, 0.4); }
+.cd-quality-banner.cd-ql-moderate { background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.38); }
+.cd-quality-banner.cd-ql-moderate .cd-quality-banner-pill { background: rgba(245, 158, 11, 0.2); color: #b45309; border-color: rgba(245, 158, 11, 0.5); }
+.cd-quality-banner.cd-ql-high { background: rgba(249, 115, 22, 0.11); border-color: rgba(249, 115, 22, 0.42); }
+.cd-quality-banner.cd-ql-high .cd-quality-banner-pill { background: rgba(249, 115, 22, 0.2); color: #c2410c; border-color: rgba(249, 115, 22, 0.55); }
+.cd-quality-banner.cd-ql-critical { background: rgba(239, 68, 68, 0.11); border-color: rgba(239, 68, 68, 0.45); }
+.cd-quality-banner.cd-ql-critical .cd-quality-banner-pill { background: rgba(239, 68, 68, 0.2); color: #b91c1c; border-color: rgba(239, 68, 68, 0.55); }
+
+[data-theme="dark"] .cd-quality-banner.cd-ql-perfect .cd-quality-banner-pill,
+:root:not([data-theme="light"]) .cd-quality-banner.cd-ql-perfect .cd-quality-banner-pill { color: #4ade80; }
+[data-theme="dark"] .cd-quality-banner.cd-ql-low .cd-quality-banner-pill,
+:root:not([data-theme="light"]) .cd-quality-banner.cd-ql-low .cd-quality-banner-pill { color: #93c5fd; }
+[data-theme="dark"] .cd-quality-banner.cd-ql-moderate .cd-quality-banner-pill,
+:root:not([data-theme="light"]) .cd-quality-banner.cd-ql-moderate .cd-quality-banner-pill { color: #fbbf24; }
+[data-theme="dark"] .cd-quality-banner.cd-ql-high .cd-quality-banner-pill,
+:root:not([data-theme="light"]) .cd-quality-banner.cd-ql-high .cd-quality-banner-pill { color: #fb923c; }
+[data-theme="dark"] .cd-quality-banner.cd-ql-critical .cd-quality-banner-pill,
+:root:not([data-theme="light"]) .cd-quality-banner.cd-ql-critical .cd-quality-banner-pill { color: #f87171; }
+
 .cd-result-summary {
     font-size: 0.83rem;
     margin: 6px 0 12px 0;
+}
+
+.cd-result-card #cd-result-quality-banner {
+    margin-bottom: 12px;
 }
 
 /* Switch 3 etats dans la barre du Sas */
@@ -3996,6 +4087,21 @@ body.light-mode .btn-preview-play-all:hover {
     max-height: 88vh;
     overflow-y: auto;
     padding: 18px 20px;
+}
+
+.cd-recovery-modal-card.is-unrecoverable {
+    border-color: rgba(239, 68, 68, 0.55);
+}
+
+.cd-recovery-attempts-note {
+    margin: -4px 0 12px 0;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 0.78rem;
+    line-height: 1.4;
+    background: var(--bg-surface-elevated, rgba(255, 255, 255, 0.04));
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
 }
 
 .cd-recovery-header {

@@ -101,7 +101,12 @@ PAUSE_REASON_MESSAGES: dict[str, str] = {
     "drive_stalled": (
         "Le lecteur optique ne progresse plus depuis 25 secondes sur cette piste."
     ),
+    "unrecoverable_track": (
+        "Cette piste paraît irrécupérable avec ce lecteur : "
+        "les options de récupération déjà tentées ont échoué."
+    ),
 }
+UNRECOVERABLE_CONSECUTIVE_STALLS = 2
 PREVIEW_BLOCK_SECTORS = 16
 PREVIEW_MIN_DURATION_SEC = 5
 PREVIEW_MAX_DURATION_SEC = 90
@@ -570,6 +575,7 @@ class ActiveRipJob:
     perfect_count: int = 0
     warning_tracks: list[dict[str, Any]] = field(default_factory=list)
     skipped_tracks: list[dict[str, Any]] = field(default_factory=list)
+    unrecoverable_tracks: list[dict[str, Any]] = field(default_factory=list)
     paranoid_recovered_tracks: list[dict[str, Any]] = field(default_factory=list)
     last_sector_progress_at: float = field(default_factory=time.monotonic)
     current_track_force_mask: bool = False
@@ -602,6 +608,7 @@ class ActiveRipJob:
             "perfect_count": self.perfect_count,
             "warning_tracks": list(self.warning_tracks),
             "skipped_tracks": list(self.skipped_tracks),
+            "unrecoverable_tracks": list(self.unrecoverable_tracks),
             "paranoid_recovered_tracks": list(self.paranoid_recovered_tracks),
         }
 
@@ -629,6 +636,7 @@ class CdRipperManager:
         self._active_jobs: dict[str, ActiveRipJob] = {}
         self._last_jobs: dict[str, dict[str, Any]] = {}
         self._last_progress_emit: dict[str, float] = {}
+        self._inspecting_drives: set[str] = set()
         self._preview_mutex = threading.Lock()
         self._active_previews: dict[str, CdTrackPreviewSession] = {}
         self.watchdog_timeout_sec: float = WATCHDOG_STALL_TIMEOUT_SEC
@@ -697,6 +705,42 @@ class CdRipperManager:
                 }
             )
         return result
+
+    def check_drive_presence(self, drive_letter: str) -> dict[str, Any]:
+        """Fast, non-destructive media-presence check without TOC read or MusicBrainz.
+
+        Returns ``busy: True`` without touching the drive handle whenever a rip,
+        pause, inspection, preview, or exclusive drive lock is active.
+        """
+        letter, _, _ = normalize_drive_letter(drive_letter)
+        with self._mutex:
+            job = self._active_jobs.get(letter)
+            if (job is not None and job.state in ACTIVE_RIP_STATES) or (
+                letter in self._inspecting_drives
+            ):
+                return {"drive": letter, "has_disc": False, "busy": True}
+        with self._preview_mutex:
+            if letter in self._active_previews:
+                return {"drive": letter, "has_disc": False, "busy": True}
+
+        lock = self._get_drive_lock(letter)
+        if not lock.acquire(blocking=False):
+            return {"drive": letter, "has_disc": False, "busy": True}
+
+        handle = None
+        try:
+            handle = self._transport.open_drive(letter)
+            has_disc = bool(self._transport.check_media(handle))
+            return {"drive": letter, "has_disc": has_disc, "busy": False}
+        except Exception:
+            return {"drive": letter, "has_disc": False, "busy": False}
+        finally:
+            if handle is not None:
+                try:
+                    self._transport.close_drive(handle)
+                except Exception:
+                    pass
+            lock.release()
 
     def cancel_preview(self, drive_letter: str | None = None, wait_timeout: float = 2.0) -> None:
         """Stop any active CD track preview session and wait briefly for its handle to close."""
@@ -832,8 +876,11 @@ class CdRipperManager:
     def _inspect_drive_sync(self, drive_letter: str) -> dict[str, Any]:
         letter, device_path, _ = normalize_drive_letter(drive_letter)
         self.cancel_preview(letter, wait_timeout=2.0)
-        handle = self._transport.open_drive(letter)
+        with self._mutex:
+            self._inspecting_drives.add(letter)
+        handle = None
         try:
+            handle = self._transport.open_drive(letter)
             if not self._transport.check_media(handle):
                 return {
                     "drive_letter": letter,
@@ -920,10 +967,13 @@ class CdRipperManager:
                 "cd_text": cdtext_dict,
             }
         finally:
-            try:
-                self._transport.close_drive(handle)
-            except Exception:
-                pass
+            if handle is not None:
+                try:
+                    self._transport.close_drive(handle)
+                except Exception:
+                    pass
+            with self._mutex:
+                self._inspecting_drives.discard(letter)
 
     async def inspect_disc(
         self,
@@ -1156,34 +1206,45 @@ class CdRipperManager:
             unreadable_sectors: int,
             repaired_sectors: int,
             reinsert_error: str | None = None,
+            attempted_actions: list[str] | None = None,
+            unrecoverable: bool = False,
         ) -> dict[str, Any]:
+            attempted = list(dict.fromkeys(str(a) for a in (attempted_actions or []) if a))
+            is_unrec = bool(unrecoverable)
+            eff_reason = (
+                "unrecoverable_track"
+                if (is_unrec and step == "choose_action")
+                else str(reason)
+            )
             if step == "awaiting_reinsert":
                 actions = ["resume_after_clean", "skip_track", "abort_keep_done"]
-            elif current_mode == "standard":
-                actions = [
-                    "retry_paranoid",
-                    "eject_for_clean",
-                    "force_mask",
-                    "skip_track",
-                    "abort_keep_done",
-                ]
+            elif is_unrec:
+                actions = ["skip_track"]
+                if "eject_for_clean" not in attempted:
+                    actions.append("eject_for_clean")
+                actions.append("abort_keep_done")
             else:
-                actions = [
-                    "retry_track",
-                    "eject_for_clean",
-                    "force_mask",
-                    "skip_track",
-                    "abort_keep_done",
-                ]
+                actions = []
+                if current_mode == "standard":
+                    if "retry_paranoid" not in attempted:
+                        actions.append("retry_paranoid")
+                else:
+                    if "retry_track" not in attempted and "retry_paranoid" not in attempted:
+                        actions.append("retry_track")
+                if "eject_for_clean" not in attempted:
+                    actions.append("eject_for_clean")
+                if "force_mask" not in attempted:
+                    actions.append("force_mask")
+                actions.extend(["skip_track", "abort_keep_done"])
             return {
                 "prompt_id": uuid.uuid4().hex[:10],
                 "step": step,
                 "track_number": int(track_number),
                 "track_title": str(track_title),
                 "track_percent": round(float(track_percent), 1),
-                "reason": str(reason),
+                "reason": eff_reason,
                 "message": PAUSE_REASON_MESSAGES.get(
-                    reason,
+                    eff_reason,
                     "Difficulté de lecture détectée sur cette piste.",
                 ),
                 "reinsert_error": reinsert_error,
@@ -1192,6 +1253,8 @@ class CdRipperManager:
                 "track_unreadable_sectors": int(unreadable_sectors),
                 "track_repaired_sectors": int(repaired_sectors),
                 "available_actions": actions,
+                "attempted_actions": attempted,
+                "unrecoverable": is_unrec,
             }
 
         def _apply_speed_on_handle(
@@ -1299,7 +1362,7 @@ class CdRipperManager:
                 while not watchdog_stop.wait(timeout=poll_interval):
                     if job.cancel_event.is_set():
                         break
-                    if job.state != "ripping" or job.current_track_force_mask:
+                    if job.state != "ripping":
                         continue
                     if job.watchdog_stall_event.is_set():
                         continue
@@ -1446,6 +1509,14 @@ class CdRipperManager:
                     used_paranoid_recovery = False
                     need_restore_speed = False
                     track_done = False
+                    attempted_actions: list[str] = []
+                    consecutive_stalls_without_progress = 0
+                    last_stall_sectors_done: int | None = None
+                    track_is_unrecoverable = False
+
+                    def _record_attempt(act_name: str) -> None:
+                        if act_name and act_name not in attempted_actions:
+                            attempted_actions.append(act_name)
 
                     while not track_done:
                         if job.cancel_event.is_set():
@@ -1588,11 +1659,37 @@ class CdRipperManager:
 
                         def _pause_handler(info: TrackErrorPauseInfo) -> str:
                             nonlocal track_force_mask
+                            nonlocal consecutive_stalls_without_progress
+                            nonlocal last_stall_sectors_done
+                            nonlocal track_is_unrecoverable
                             t_pct = (
                                 (info.sectors_done / float(info.sectors_total)) * 100.0
                                 if info.sectors_total > 0
                                 else 0.0
                             )
+                            if info.reason == "drive_stalled":
+                                if (
+                                    last_stall_sectors_done is not None
+                                    and info.sectors_done <= last_stall_sectors_done
+                                ):
+                                    consecutive_stalls_without_progress += 1
+                                else:
+                                    consecutive_stalls_without_progress = 1
+                                last_stall_sectors_done = info.sectors_done
+                            else:
+                                consecutive_stalls_without_progress = 0
+
+                            is_unrec = (
+                                ("force_mask" in attempted_actions)
+                                or (
+                                    consecutive_stalls_without_progress
+                                    >= UNRECOVERABLE_CONSECUTIVE_STALLS
+                                )
+                            )
+                            if is_unrec:
+                                track_is_unrecoverable = True
+                            eff_reason = "unrecoverable_track" if is_unrec else info.reason
+
                             job.track_percent = t_pct
                             with self._mutex:
                                 job.pending_decision = None
@@ -1603,12 +1700,14 @@ class CdRipperManager:
                                     track_number=trk.number,
                                     track_title=t_title,
                                     track_percent=t_pct,
-                                    reason=info.reason,
+                                    reason=eff_reason,
                                     current_mode=track_mode,
                                     current_speed=track_speed,
                                     unreadable_sectors=info.sectors_unreadable,
                                     repaired_sectors=info.sectors_corrected,
                                     reinsert_error=None,
+                                    attempted_actions=attempted_actions,
+                                    unrecoverable=is_unrec,
                                 )
                             self._emit_status(job)
 
@@ -1624,6 +1723,7 @@ class CdRipperManager:
                                     continue
                                 chosen = str(dec["action"])
                                 if chosen == "force_mask":
+                                    _record_attempt("force_mask")
                                     track_force_mask = True
                                     job.current_track_force_mask = True
                                     job.watchdog_stall_event.clear()
@@ -1666,10 +1766,12 @@ class CdRipperManager:
                                 else 0.0
                             )
                             if act == "retry_paranoid":
+                                _record_attempt("retry_paranoid")
                                 track_mode = "paranoid"
                                 track_speed = (
                                     2 if (track_speed is not None and track_speed <= 4) else 4
                                 )
+                                track_force_mask = False
                                 used_paranoid_recovery = True
                                 need_restore_speed = True
                                 if handle is not None:
@@ -1681,6 +1783,8 @@ class CdRipperManager:
                                     )
                                 continue
                             if act == "retry_track":
+                                _record_attempt("retry_track")
+                                track_force_mask = False
                                 continue
                             if act == "skip_track":
                                 if need_restore_speed and handle is not None:
@@ -1693,13 +1797,20 @@ class CdRipperManager:
                                     need_restore_speed = False
                                 job.rip_mode = rip_mode
                                 job.read_speed = norm_speed
-                                job.skipped_tracks.append(
-                                    {
-                                        "track_number": trk.number,
-                                        "title": t_title,
-                                        "reason": p_info.reason,
-                                    }
-                                )
+                                job.current_track_force_mask = False
+                                skip_entry = {
+                                    "track_number": trk.number,
+                                    "title": t_title,
+                                    "reason": (
+                                        "unrecoverable_track"
+                                        if track_is_unrecoverable
+                                        else p_info.reason
+                                    ),
+                                    "unrecoverable": bool(track_is_unrecoverable),
+                                }
+                                job.skipped_tracks.append(skip_entry)
+                                if track_is_unrecoverable:
+                                    job.unrecoverable_tracks.append(dict(skip_entry))
                                 completed_sectors_before += trk.length_sectors
                                 job.track_percent = 100.0
                                 job.overall_percent = (
@@ -1717,6 +1828,9 @@ class CdRipperManager:
                                 track_done = True
                                 continue
                             if act == "eject_for_clean":
+                                _record_attempt("eject_for_clean")
+                                track_force_mask = False
+                                job.current_track_force_mask = False
                                 # Close active drive handle cleanly BEFORE ejecting
                                 if handle is not None:
                                     job.active_handle = None
@@ -1752,12 +1866,18 @@ class CdRipperManager:
                                         track_number=trk.number,
                                         track_title=t_title,
                                         track_percent=p_pct,
-                                        reason=p_info.reason,
+                                        reason=(
+                                            "unrecoverable_track"
+                                            if track_is_unrecoverable
+                                            else p_info.reason
+                                        ),
                                         current_mode=track_mode,
                                         current_speed=track_speed,
                                         unreadable_sectors=p_info.sectors_unreadable,
                                         repaired_sectors=p_info.sectors_corrected,
                                         reinsert_error=eject_note,
+                                        attempted_actions=attempted_actions,
+                                        unrecoverable=track_is_unrecoverable,
                                     )
                                 self._emit_status(job)
 
@@ -1779,13 +1899,19 @@ class CdRipperManager:
                                         track_done = True
                                         break
                                     if act2 == "skip_track":
-                                        job.skipped_tracks.append(
-                                            {
-                                                "track_number": trk.number,
-                                                "title": t_title,
-                                                "reason": p_info.reason,
-                                            }
-                                        )
+                                        skip_entry = {
+                                            "track_number": trk.number,
+                                            "title": t_title,
+                                            "reason": (
+                                                "unrecoverable_track"
+                                                if track_is_unrecoverable
+                                                else p_info.reason
+                                            ),
+                                            "unrecoverable": bool(track_is_unrecoverable),
+                                        }
+                                        job.skipped_tracks.append(skip_entry)
+                                        if track_is_unrecoverable:
+                                            job.unrecoverable_tracks.append(dict(skip_entry))
                                         completed_sectors_before += trk.length_sectors
                                         job.error_prompt = None
                                         track_done = True
@@ -1800,7 +1926,11 @@ class CdRipperManager:
                                         if cand_h is not None and cand_err is None:
                                             handle = cand_h
                                             job.active_handle = handle
+                                            track_force_mask = False
+                                            consecutive_stalls_without_progress = 0
+                                            last_stall_sectors_done = None
                                             if use_par:
+                                                _record_attempt("retry_paranoid")
                                                 track_mode = "paranoid"
                                                 track_speed = (
                                                     norm_speed
@@ -1828,12 +1958,18 @@ class CdRipperManager:
                                                 track_number=trk.number,
                                                 track_title=t_title,
                                                 track_percent=p_pct,
-                                                reason=p_info.reason,
+                                                reason=(
+                                                    "unrecoverable_track"
+                                                    if track_is_unrecoverable
+                                                    else p_info.reason
+                                                ),
                                                 current_mode=track_mode,
                                                 current_speed=track_speed,
                                                 unreadable_sectors=p_info.sectors_unreadable,
                                                 repaired_sectors=p_info.sectors_corrected,
                                                 reinsert_error=cand_err,
+                                                attempted_actions=attempted_actions,
+                                                unrecoverable=track_is_unrecoverable,
                                             )
                                         self._emit_status(job)
                                 continue
@@ -1941,6 +2077,7 @@ class CdRipperManager:
                         "perfect_count": job.perfect_count,
                         "warning_tracks": list(job.warning_tracks),
                         "skipped_tracks": list(job.skipped_tracks),
+                        "unrecoverable_tracks": list(job.unrecoverable_tracks),
                         "paranoid_recovered_tracks": list(job.paranoid_recovered_tracks),
                     }
                     job.state = "cancelled" if aborted_keep_done else "completed"
@@ -2098,6 +2235,7 @@ class CdRipperManager:
                     "perfect_count": job.perfect_count,
                     "warning_tracks": list(job.warning_tracks),
                     "skipped_tracks": list(job.skipped_tracks),
+                    "unrecoverable_tracks": list(job.unrecoverable_tracks),
                     "paranoid_recovered_tracks": list(job.paranoid_recovered_tracks),
                     "kept_partial_album": aborted_keep_done,
                 }

@@ -933,6 +933,54 @@ class TestCdExtractorAndFfmpeg(unittest.TestCase):
             self.assertTrue(any(ev[2] > 0 for ev in progress_events))
             self.assertEqual(progress_events[-1][4], 2)
 
+    def test_stall_event_still_invokes_pause_handler_during_force_mask(self) -> None:
+        stall_ev = threading.Event()
+        abort_ev = threading.Event()
+
+        class StallDuringForceMaskTransport(FakeCdDriveTransport):
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                # Simulate watchdog interrupting a stuck read even when force_mask=True
+                stall_ev.set()
+                abort_ev.set()
+                raise CdReadCancelledError("Watchdog aborted stalled read in force_mask")
+
+        transport = StallDuringForceMaskTransport(self.sine_sectors[:16])
+        extractor = CdSectorExtractor(transport, ffmpeg_path=FFMPEG_BIN, read_timeout_ms=1000)
+        seen_reasons: list[str] = []
+
+        def _on_pause(info: TrackErrorPauseInfo) -> str:
+            seen_reasons.append(info.reason)
+            return "skip_track"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_wav = Path(tmp) / "force_mask_stall.wav"
+            with self.assertRaises(CdTrackPauseDecision) as ctx:
+                extractor.extract_track(
+                    handle=1,
+                    track_number=4,
+                    start_lba=0,
+                    end_lba=16,
+                    output_path=out_wav,
+                    audio_format="wav",
+                    rip_mode="standard",
+                    pause_handler=_on_pause,
+                    stall_event=stall_ev,
+                    io_abort_event=abort_ev,
+                    force_mask=True,
+                )
+            self.assertEqual(seen_reasons, ["drive_stalled"])
+            self.assertEqual(ctx.exception.action, "skip_track")
+            self.assertEqual(ctx.exception.info.reason, "drive_stalled")
+            self.assertFalse(out_wav.exists())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

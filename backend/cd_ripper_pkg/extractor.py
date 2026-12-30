@@ -85,7 +85,12 @@ WATCHDOG_STALL_TIMEOUT_SEC = 25.0
 
 RipMode = Literal["standard", "paranoid"]
 RipStatus = Literal["perfect", "corrected", "degraded"]
-PauseErrorReason = Literal["scratched_sectors", "read_timeouts", "drive_stalled"]
+PauseErrorReason = Literal[
+    "scratched_sectors",
+    "read_timeouts",
+    "drive_stalled",
+    "unrecoverable_track",
+]
 
 DEFAULT_AUDIO_FORMAT = "aac_256"
 
@@ -786,7 +791,7 @@ class CdSectorExtractor:
             except CdReadCancelledError:
                 if cancel_event is not None and cancel_event.is_set():
                     raise
-                if stall_event is not None and stall_event.is_set() and pause_handler is not None and not force_mask:
+                if stall_event is not None and stall_event.is_set() and pause_handler is not None:
                     stall_event.clear()
                     if io_abort_event is not None:
                         io_abort_event.clear()
@@ -848,10 +853,14 @@ class CdSectorExtractor:
             reason: PauseErrorReason,
             lba: int,
             done_sectors: int,
+            *,
+            allow_during_force_mask: bool = False,
         ) -> bool:
             """Invoke pause_handler when threshold/stall is met. Returns True if user chose force_mask."""
             nonlocal force_mask
-            if force_mask or pause_handler is None:
+            if pause_handler is None:
+                return False
+            if force_mask and not allow_during_force_mask:
                 return False
             info = TrackErrorPauseInfo(
                 reason=reason,
@@ -915,8 +924,13 @@ class CdSectorExtractor:
                     stall_event.clear()
                     if io_abort_event is not None:
                         io_abort_event.clear()
-                    if not force_mask and pause_handler is not None:
-                        _maybe_pause_on_threshold("drive_stalled", cur_lba, cur_lba - start_lba)
+                    if pause_handler is not None:
+                        _maybe_pause_on_threshold(
+                            "drive_stalled",
+                            cur_lba,
+                            cur_lba - start_lba,
+                            allow_during_force_mask=True,
+                        )
                         continue
 
                 count = min(block_size, end_lba - cur_lba)
@@ -1131,10 +1145,15 @@ class CdSectorExtractor:
                         stall_event.clear()
                         if io_abort_event is not None:
                             io_abort_event.clear()
-                        if not force_mask and pause_handler is not None:
-                            _maybe_pause_on_threshold("drive_stalled", cur_lba, cur_lba - start_lba)
+                        if pause_handler is not None:
+                            _maybe_pause_on_threshold(
+                                "drive_stalled",
+                                cur_lba,
+                                cur_lba - start_lba,
+                                allow_during_force_mask=True,
+                            )
                             continue
-                        # Already force_mask: mask stalled block cleanly to avoid infinite stall
+                        # Standalone extractor without pause_handler: mask stalled block cleanly
                         for offset in range(count):
                             silence = build_anticlick_silence(prev_sector_pcm)
                             self._write_pcm(proc, silence, cancel_event)

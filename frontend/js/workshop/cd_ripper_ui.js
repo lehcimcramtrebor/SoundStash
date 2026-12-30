@@ -7,6 +7,16 @@
     "use strict";
 
     const CD_PREFS_STORAGE_KEY = "soundstash_cd_rip_prefs_v1";
+    const PRESENCE_POLL_INTERVAL_MS = 2800;
+    const AUTO_SCAN_STABILIZE_MS = 1350;
+    const AUTO_SCAN_RETRY_DELAY_MS = 1200;
+
+    const ATTEMPT_ACTION_LABELS = {
+        retry_paranoid: "Mode Rayé",
+        retry_track: "Nouvel essai",
+        eject_for_clean: "Éjection / nettoyage",
+        force_mask: "Forcer la piste",
+    };
 
     const state = {
         initialized: false,
@@ -16,8 +26,16 @@
         lastInspect: null,
         mbReleases: [],
         activeRip: false,
+        scanning: false,
         cancelling: false,
         cancelPollTimer: null,
+        presencePollTimer: null,
+        presenceRequestInFlight: false,
+        lastPresence: null,
+        analyzedWhilePresent: false,
+        autoScanTimer: null,
+        lastRipAutoEject: false,
+        lifecycleObserversBound: false,
         ripStartedAtMs: 0,
         lastTotalAudioSec: 0,
         speedSamples: [],
@@ -149,6 +167,9 @@
     }
 
     function stopPreview(shouldResumeMain = true) {
+        if (!_isRipTabVisible()) {
+            _stopPresencePolling();
+        }
         const hadPreview = state.previewTrackNum !== null;
         state.previewTrackNum = null;
         if (state.previewAudio) {
@@ -293,6 +314,219 @@
         const ws = _byId("cd-disc-workspace");
         if (empty) empty.style.display = "none";
         if (ws) ws.style.display = "block";
+    }
+
+    function _updateDriveOptionMediaTag(driveLetter, hasDisc) {
+        const sel = _byId("cd-drive-select");
+        if (!sel || !driveLetter) return;
+        Array.from(sel.options || []).forEach((opt) => {
+            if (opt.value === driveLetter) {
+                opt.textContent = hasDisc ? `${driveLetter} (CD)` : driveLetter;
+            }
+        });
+    }
+
+    function clearDisplayedDisc(options = {}) {
+        const preserveResultCard = Boolean(options && options.preserveResultCard);
+        stopPreview(true);
+        if (state.conflictCheckTimer) {
+            clearTimeout(state.conflictCheckTimer);
+            state.conflictCheckTimer = null;
+        }
+        state.conflictCheckSeq += 1;
+
+        const setVal = (id, val) => {
+            const el = _byId(id);
+            if (el) el.value = val;
+        };
+        setVal("cd-field-album", "");
+        setVal("cd-field-artist", "");
+        setVal("cd-field-year", "");
+        setVal("cd-field-genre", "");
+        setVal("cd-field-disc-num", "1");
+        setVal("cd-field-total-discs", "1");
+
+        const relSel = _byId("cd-mb-release-select");
+        if (relSel) relSel.innerHTML = "";
+        const relWrap = _byId("cd-mb-release-wrap");
+        if (relWrap) relWrap.style.display = "none";
+        const mbPill = _byId("cd-mb-status-pill");
+        if (mbPill) {
+            mbPill.textContent = "";
+            mbPill.className = "cd-mb-pill";
+        }
+
+        const coverEl = _byId("cd-cover-preview");
+        if (coverEl) coverEl.src = "/static/placeholder-cover.svg";
+
+        const enhancedNotice = _byId("cd-enhanced-notice");
+        if (enhancedNotice) enhancedNotice.style.display = "none";
+
+        const tbody = _byId("cd-tracks-tbody");
+        if (tbody) tbody.innerHTML = "";
+        const master = _byId("cd-select-all-tracks");
+        if (master) master.checked = true;
+
+        state.lastInspect = null;
+        state.mbReleases = [];
+        state.lastTotalAudioSec = 0;
+
+        _hideLibraryConflictBanner();
+
+        if (!preserveResultCard) {
+            const resultCard = _byId("cd-result-card");
+            if (resultCard) resultCard.style.display = "none";
+        }
+
+        const title = state.selectedDrive || _t("cdRip.noDriveTitle", "Aucun lecteur optique détecté");
+        const desc = state.selectedDrive
+            ? _t("cdRip.emptyDriveDesc", "Insérez un CD Audio dans le lecteur sélectionné puis cliquez sur Analyser le CD.")
+            : _t("cdRip.noDriveDesc", "Branchez un lecteur CD/DVD USB ou interne puis cliquez sur Actualiser.");
+        _showEmptyState(title, desc, false);
+    }
+
+    function _isRipTabVisible() {
+        if (typeof document === "undefined" || document.hidden) return false;
+        const drawerOpen = Boolean(
+            window.isWorkshopDrawerOpen
+            || (document.body && document.body.classList.contains("workshop-drawer-open"))
+        );
+        const tabEl = _byId("tab-cd-rip");
+        const tabActive = Boolean(tabEl && tabEl.classList.contains("active"));
+        return drawerOpen && tabActive;
+    }
+
+    function _isRipTabIdleActive() {
+        return (
+            _isRipTabVisible()
+            && !state.activeRip
+            && !state.scanning
+            && !state.activePrompt
+            && !state.autoScanTimer
+            && Boolean(state.selectedDrive)
+        );
+    }
+
+    function _cancelPendingAutoScan() {
+        if (state.autoScanTimer) {
+            clearTimeout(state.autoScanTimer);
+            state.autoScanTimer = null;
+        }
+    }
+
+    function _stopPresencePolling() {
+        if (state.presencePollTimer) {
+            clearInterval(state.presencePollTimer);
+            state.presencePollTimer = null;
+        }
+        _cancelPendingAutoScan();
+    }
+
+    function _startPresencePolling() {
+        if (!_isRipTabVisible() || state.activeRip || state.activePrompt || !state.selectedDrive) {
+            _stopPresencePolling();
+            return;
+        }
+        if (state.presencePollTimer !== null) return;
+        state.presencePollTimer = setInterval(() => {
+            _pollDrivePresenceOnce().catch(() => {});
+        }, PRESENCE_POLL_INTERVAL_MS);
+    }
+
+    function _syncPresencePollingState() {
+        if (_isRipTabVisible() && !state.activeRip && !state.activePrompt && Boolean(state.selectedDrive)) {
+            _startPresencePolling();
+        } else {
+            _stopPresencePolling();
+        }
+    }
+
+    async function _pollDrivePresenceOnce() {
+        if (!_isRipTabIdleActive() || state.presenceRequestInFlight) return;
+        const drive = state.selectedDrive;
+        if (!drive) return;
+
+        state.presenceRequestInFlight = true;
+        try {
+            const resp = await fetch(`/api/cd/rip/drive-presence?drive=${encodeURIComponent(drive)}`);
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (!data || data.busy) return;
+            if (!_isRipTabIdleActive() || state.selectedDrive !== drive) return;
+
+            const prev = state.lastPresence;
+            const now = Boolean(data.has_disc);
+            state.lastPresence = now;
+            _updateDriveOptionMediaTag(drive, now);
+
+            if (!now) {
+                state.analyzedWhilePresent = false;
+                _cancelPendingAutoScan();
+                if (prev === true || state.lastInspect !== null) {
+                    clearDisplayedDisc({ preserveResultCard: true });
+                }
+                return;
+            }
+
+            // Disque present
+            if (prev === false) {
+                // Transition absent -> present : delai de stabilisation puis analyse unique
+                if (!state.analyzedWhilePresent) {
+                    state.analyzedWhilePresent = true;
+                    _setBanner("Nouveau CD détecté, préparation de l'analyse...", "info");
+                    _cancelPendingAutoScan();
+                    state.autoScanTimer = setTimeout(() => {
+                        state.autoScanTimer = null;
+                        if (!_isRipTabVisible() || state.activeRip || state.activePrompt || state.scanning) {
+                            return;
+                        }
+                        if (state.selectedDrive !== drive) return;
+                        scanDisc({ autoTriggered: true, maxRetries: 2 }).catch(() => {});
+                    }, AUTO_SCAN_STABILIZE_MS);
+                }
+                return;
+            }
+
+            if (prev === null) {
+                // Ouverture initiale de l'onglet : ne jamais ecraser une fiche deja affichee
+                if (state.lastInspect !== null) {
+                    state.analyzedWhilePresent = true;
+                } else if (!state.analyzedWhilePresent) {
+                    state.analyzedWhilePresent = true;
+                    scanDisc({ autoTriggered: true, maxRetries: 1 }).catch(() => {});
+                }
+            }
+        } catch (_) {
+            // Silencieux en polling de fond
+        } finally {
+            state.presenceRequestInFlight = false;
+        }
+    }
+
+    function _bindPresenceLifecycleObservers() {
+        if (state.lifecycleObserversBound || typeof document === "undefined") return;
+        state.lifecycleObserversBound = true;
+
+        document.addEventListener("visibilitychange", () => {
+            if (document.hidden) {
+                _stopPresencePolling();
+            } else {
+                _syncPresencePollingState();
+            }
+        });
+
+        if (typeof MutationObserver === "function") {
+            const obs = new MutationObserver(() => {
+                _syncPresencePollingState();
+            });
+            const tabEl = _byId("tab-cd-rip");
+            if (tabEl) {
+                obs.observe(tabEl, { attributes: true, attributeFilter: ["class"] });
+            }
+            if (document.body) {
+                obs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+            }
+        }
     }
 
     function _checkPartyLockGuard() {
@@ -545,15 +779,23 @@
             const activeDrv = drives.find((d) => d.letter === state.selectedDrive);
             if (!state.lastInspect && !state.activeRip) {
                 if (activeDrv && activeDrv.has_media) {
-                    await scanDisc();
+                    state.lastPresence = true;
+                    state.analyzedWhilePresent = true;
+                    await scanDisc({ autoTriggered: true, maxRetries: 1 });
                 } else {
+                    state.lastPresence = false;
+                    state.analyzedWhilePresent = false;
                     _showEmptyState(
                         state.selectedDrive,
                         _t("cdRip.emptyDriveDesc", "Insérez un CD Audio dans le lecteur sélectionné puis cliquez sur Analyser le CD."),
                         false
                     );
                 }
+            } else if (activeDrv) {
+                state.lastPresence = Boolean(activeDrv.has_media);
+                if (activeDrv.has_media) state.analyzedWhilePresent = true;
             }
+            _syncPresencePollingState();
         } catch (err) {
             _setBanner(err && err.message ? err.message : "Erreur détection lecteurs", "error");
         }
@@ -805,8 +1047,14 @@
         if (master) master.checked = true;
     }
 
-    async function scanDisc() {
+    async function scanDisc(options = {}) {
+        const autoTriggered = Boolean(options && options.autoTriggered);
+        const maxRetries = Number.isFinite(Number(options && options.maxRetries))
+            ? Math.max(0, Number(options.maxRetries))
+            : 0;
+
         stopPreview(true);
+        _stopPresencePolling();
         const sel = _byId("cd-drive-select");
         const drive = (sel && sel.value) || state.selectedDrive;
         if (!drive) {
@@ -814,33 +1062,65 @@
             return;
         }
         state.selectedDrive = drive;
+        state.scanning = true;
         _setBanner(_t("cdRip.statusScanning", "Analyse de la table des matières du CD..."), "info");
 
         const resultCard = _byId("cd-result-card");
-        if (resultCard) resultCard.style.display = "none";
+        if (!autoTriggered && resultCard) resultCard.style.display = "none";
 
         try {
+            let data = null;
+            let lastErr = null;
             const url = `/api/cd/inspect?drive_letter=${encodeURIComponent(drive)}&lookup_mb=true`;
-            const resp = await fetch(url);
-            if (!resp.ok) {
-                const errData = await resp.json().catch(() => ({}));
-                throw new Error(errData.detail || `HTTP ${resp.status}`);
+
+            for (let attempt = 0; attempt <= maxRetries; attempt++) {
+                try {
+                    const resp = await fetch(url);
+                    if (!resp.ok) {
+                        const errData = await resp.json().catch(() => ({}));
+                        throw new Error(errData.detail || `HTTP ${resp.status}`);
+                    }
+                    data = await resp.json();
+                    lastErr = null;
+                    if (data && data.has_media) {
+                        break;
+                    }
+                } catch (err) {
+                    lastErr = err;
+                }
+                if (attempt < maxRetries) {
+                    await new Promise((resolve) => setTimeout(resolve, AUTO_SCAN_RETRY_DELAY_MS));
+                    if (state.activeRip || (autoTriggered && !_isRipTabVisible())) {
+                        return;
+                    }
+                }
             }
-            const data = await resp.json();
+
+            if (lastErr) {
+                throw lastErr;
+            }
+            if (!data) {
+                return;
+            }
+
             state.lastInspect = data;
             state.lastTotalAudioSec = Number(data.total_audio_seconds || 0);
             loadAutocompleteSuggestions(true).catch(() => {});
             _setBanner("", "info");
 
             if (!data.has_media) {
-                _hideLibraryConflictBanner();
-                _showEmptyState(
-                    drive,
-                    _t("cdRip.emptyDriveDesc", "Insérez un CD Audio dans le lecteur sélectionné puis cliquez sur Analyser le CD."),
-                    false
-                );
+                state.lastPresence = false;
+                state.analyzedWhilePresent = false;
+                _updateDriveOptionMediaTag(drive, false);
+                clearDisplayedDisc({ preserveResultCard: autoTriggered });
                 return;
             }
+
+            // Nouveau disque confirme : masquer l'ancien bilan de rip et verrouiller contre re-analyse
+            state.lastPresence = true;
+            state.analyzedWhilePresent = true;
+            _updateDriveOptionMediaTag(drive, true);
+            if (resultCard) resultCard.style.display = "none";
 
             if (data.disc_type === "data_disc_only") {
                 _hideLibraryConflictBanner();
@@ -913,13 +1193,21 @@
                 checkLibraryConflict().catch(() => {});
             }
         } catch (err) {
+            if (autoTriggered) {
+                // Verrou anti-boucle : ne pas re-analyser tant que ce meme disque reste insere
+                state.analyzedWhilePresent = true;
+            }
             _setBanner(err && err.message ? err.message : "Erreur analyse CD", "error");
+        } finally {
+            state.scanning = false;
+            _syncPresencePollingState();
         }
     }
 
     async function ejectDrive() {
         if (!_checkPartyLockGuard()) return;
         stopPreview(true);
+        _stopPresencePolling();
         const sel = _byId("cd-drive-select");
         const drive = (sel && sel.value) || state.selectedDrive;
         if (!drive) return;
@@ -934,15 +1222,14 @@
                 const errData = await resp.json().catch(() => ({}));
                 throw new Error(errData.detail || `HTTP ${resp.status}`);
             }
-            state.lastInspect = null;
-            _hideLibraryConflictBanner();
-            _showEmptyState(
-                drive,
-                _t("cdRip.emptyDriveDesc", "Insérez un CD Audio dans le lecteur sélectionné puis cliquez sur Analyser le CD."),
-                false
-            );
+            state.lastPresence = false;
+            state.analyzedWhilePresent = false;
+            _updateDriveOptionMediaTag(drive, false);
+            clearDisplayedDisc({ preserveResultCard: true });
         } catch (err) {
             _setBanner(err && err.message ? err.message : "Éjection impossible", "error");
+        } finally {
+            _syncPresencePollingState();
         }
     }
 
@@ -1009,6 +1296,7 @@
         };
 
         _setBanner("", "info");
+        _stopPresencePolling();
         const resultCard = _byId("cd-result-card");
         if (resultCard) resultCard.style.display = "none";
         const progressCard = _byId("cd-progress-card");
@@ -1024,13 +1312,16 @@
                 const errData = await resp.json().catch(() => ({}));
                 throw new Error(errData.detail || `HTTP ${resp.status}`);
             }
+            state.lastRipAutoEject = Boolean(payload.eject_when_done);
             state.ripStartedAtMs = Date.now();
             state.speedSamples = [];
             state.emaInstSpeed = null;
             _setRippingControls(true);
         } catch (err) {
+            state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
             _setRippingControls(false);
+            _syncPresencePollingState();
             _setBanner(err && err.message ? err.message : "Démarrage de l'extraction impossible", "error");
         }
     }
@@ -1150,9 +1441,11 @@
 
         const titleEl = _byId("cd-recovery-title");
         const badgeEl = _byId("cd-recovery-mode-badge");
+        const modalCard = modal.querySelector(".cd-recovery-modal-card");
         const stepChoose = _byId("cd-recovery-step-choose");
         const stepReinsert = _byId("cd-recovery-step-reinsert");
         const msgEl = _byId("cd-recovery-message");
+        const attemptsEl = _byId("cd-recovery-attempts-note");
         const pctEl = _byId("cd-rec-stat-pct");
         const unrEl = _byId("cd-rec-stat-unr");
         const corrEl = _byId("cd-rec-stat-corr");
@@ -1162,21 +1455,45 @@
         const tTitle = String(prompt.track_title || `Piste ${tNum}`);
         const modeLabel = prompt.current_mode === "paranoid" ? "Rayé" : "Standard";
         const speedLabel = _formatSpeedLabel(prompt.current_speed);
+        const isUnrecoverable = Boolean(
+            prompt.unrecoverable || prompt.reason === "unrecoverable_track"
+        );
+        const attempted = Array.isArray(prompt.attempted_actions) ? prompt.attempted_actions : [];
 
         if (badgeEl) badgeEl.textContent = `${modeLabel} / ${speedLabel}`;
+        if (modalCard) modalCard.classList.toggle("is-unrecoverable", isUnrecoverable);
 
         const isReinsert = prompt.step === "awaiting_reinsert";
         if (titleEl) {
-            titleEl.textContent = isReinsert
-                ? `Nettoyage du CD — Piste ${tNum} : ${tTitle}`
-                : `Lecture difficile sur la piste ${tNum} — ${tTitle}`;
+            if (isReinsert) {
+                titleEl.textContent = `Nettoyage du CD — Piste ${tNum} : ${tTitle}`;
+            } else if (isUnrecoverable) {
+                titleEl.textContent = `Piste ${tNum} irrécupérable — ${tTitle}`;
+            } else {
+                titleEl.textContent = `Lecture difficile sur la piste ${tNum} — ${tTitle}`;
+            }
         }
 
         if (stepChoose) stepChoose.style.display = isReinsert ? "none" : "block";
         if (stepReinsert) stepReinsert.style.display = isReinsert ? "block" : "none";
 
         if (!isReinsert) {
-            if (msgEl) msgEl.textContent = String(prompt.message || "Difficulté de lecture détectée.");
+            const fallbackMsg = isUnrecoverable
+                ? "Cette piste paraît irrécupérable avec ce lecteur : les options de récupération déjà tentées ont échoué."
+                : "Difficulté de lecture détectée.";
+            if (msgEl) msgEl.textContent = String(prompt.message || fallbackMsg);
+            if (attemptsEl) {
+                const labels = attempted
+                    .map((a) => ATTEMPT_ACTION_LABELS[a] || a)
+                    .filter(Boolean);
+                if (labels.length > 0) {
+                    attemptsEl.textContent = `Options déjà tentées sur cette piste : ${labels.join(", ")}.`;
+                    attemptsEl.style.display = "block";
+                } else {
+                    attemptsEl.textContent = "";
+                    attemptsEl.style.display = "none";
+                }
+            }
             if (pctEl) pctEl.textContent = `${Math.round(Number(prompt.track_percent || 0))}%`;
             if (unrEl) unrEl.textContent = String(Number(prompt.track_unreadable_sectors || 0));
             if (corrEl) corrEl.textContent = String(Number(prompt.track_repaired_sectors || 0));
@@ -1199,9 +1516,20 @@
             if (btnRetryTrk) {
                 btnRetryTrk.style.display = actions.includes("retry_track") ? "inline-flex" : "none";
             }
-            if (btnEject) btnEject.style.display = actions.includes("eject_for_clean") ? "inline-flex" : "none";
+            if (btnEject) {
+                btnEject.style.display = actions.includes("eject_for_clean") ? "inline-flex" : "none";
+                btnEject.textContent = isUnrecoverable
+                    ? "Éjecter (nettoyer / tester un autre lecteur)"
+                    : "Éjecter pour nettoyer le CD";
+            }
             if (btnForce) btnForce.style.display = actions.includes("force_mask") ? "inline-flex" : "none";
-            if (btnSkip) btnSkip.style.display = actions.includes("skip_track") ? "inline-flex" : "none";
+            if (btnSkip) {
+                btnSkip.style.display = actions.includes("skip_track") ? "inline-flex" : "none";
+                btnSkip.className = isUnrecoverable ? "btn btn-primary" : "btn btn-ghost";
+                btnSkip.textContent = isUnrecoverable
+                    ? "Ignorer cette piste et continuer l'album"
+                    : "Ignorer cette piste";
+            }
             if (btnAbort) btnAbort.style.display = actions.includes("abort_keep_done") ? "inline-flex" : "none";
         } else if (errBox) {
             const errTxt = String(prompt.reinsert_error || "").trim();
@@ -1294,6 +1622,113 @@
         }
     }
 
+    const MS_PER_SECTOR = 1000 / 75;
+
+    function _fmtInt(n) {
+        return Number(n || 0).toLocaleString("fr-FR");
+    }
+
+    function _formatMaskedDuration(sectors) {
+        const ms = Number(sectors || 0) * MS_PER_SECTOR;
+        if (ms < 1000) return `~${Math.round(ms)} ms`;
+        return `~${(ms / 1000).toFixed(1).replace(".", ",")} s`;
+    }
+
+    /**
+     * Fonction pure (sans DOM) : évalue la gravité d'une extraction CD
+     * à partir des compteurs de secteurs propres / corrigés / illisibles.
+     */
+    function evaluateRipQuality(ok, repaired, unreadable, options) {
+        const nOk = Math.max(0, Number(ok) || 0);
+        const nRep = Math.max(0, Number(repaired) || 0);
+        const nUnr = Math.max(0, Number(unreadable) || 0);
+        const masked = _formatMaskedDuration(nUnr);
+        const unrTxt = `${_fmtInt(nUnr)} secteur${nUnr > 1 ? "s" : ""} illisible${nUnr > 1 ? "s" : ""}`;
+        let res;
+
+        if (nOk + nRep + nUnr === 0) {
+            res = { level: "pending", label: "Démarrage", message: "En attente des premiers secteurs lus." };
+        } else if (nUnr >= 10) {
+            res = {
+                level: "critical",
+                label: "Critique",
+                message: `${unrTxt}, soit ${masked} d'audio masqué par du silence. Risque de coupure audible : nettoyez le CD ou réessayez en mode Rayé.`,
+            };
+        } else if (nUnr >= 3 || nRep >= 200) {
+            if (nUnr >= 3) {
+                res = {
+                    level: "high",
+                    label: "Élevé",
+                    message: `${unrTxt}, soit ${masked} d'audio masqué. Un clic ou une micro-coupure est possible : une écoute de contrôle est conseillée.`,
+                };
+            } else {
+                res = {
+                    level: "high",
+                    label: "Élevé",
+                    message: `Nombreuses relectures (${_fmtInt(nRep)} secteurs corrigés) : surface sale ou usée, audio généralement récupéré.${nUnr > 0 ? ` ${masked} d'audio masqué.` : ""} Un nettoyage du CD est conseillé.`,
+                };
+            }
+        } else if (nUnr >= 1 || nRep >= 50) {
+            if (nUnr >= 1) {
+                res = {
+                    level: "moderate",
+                    label: "Modéré",
+                    message: `${masked} d'audio masqué (~13 ms par secteur illisible), souvent imperceptible à l'oreille.${nRep >= 50 ? ` ${_fmtInt(nRep)} secteurs ont aussi été relus.` : ""}`,
+                };
+            } else {
+                res = {
+                    level: "moderate",
+                    label: "Modéré",
+                    message: "Relectures fréquentes : disque probablement sale ou micro-rayé, audio normalement intact.",
+                };
+            }
+        } else if (nRep >= 1) {
+            res = { level: "low", label: "Faible", message: "Légères relectures effectuées, audio généralement intact." };
+        } else {
+            res = { level: "perfect", label: "Parfait", message: "Lecture sans aucune erreur ni correction." };
+        }
+
+        if (options && options.isPaused === true) {
+            res.message += " Une action est attendue dans la fenêtre de récupération.";
+        }
+        res.maskedSectors = nUnr;
+        res.maskedDuration = masked;
+        return res;
+    }
+
+    function _applyQualityToBanner(bannerId, pillId, msgId, quality) {
+        const banner = _byId(bannerId);
+        if (!banner) return;
+        banner.className = `cd-quality-banner cd-ql-${quality.level}`;
+        const pill = _byId(pillId);
+        const msg = _byId(msgId);
+        if (pill) pill.textContent = quality.label;
+        if (msg) msg.textContent = quality.message;
+        banner.style.display = "flex";
+    }
+
+    function _updateCounters(cClean, cCorr, cUnr, isPaused) {
+        const setChip = (id, label, val) => {
+            const el = _byId(id);
+            if (el) el.innerHTML = `${label} : <strong>${_esc(_fmtInt(val))}</strong>`;
+        };
+        setChip("cd-counter-ok", "Propres", cClean);
+        setChip("cd-counter-repaired", "Corrigés", cCorr);
+        setChip("cd-counter-unreadable", "Illisibles", cUnr);
+        _applyQualityToBanner(
+            "cd-quality-banner",
+            "cd-quality-banner-pill",
+            "cd-quality-banner-msg",
+            evaluateRipQuality(cClean, cCorr, cUnr, { isPaused: Boolean(isPaused) })
+        );
+    }
+
+    function _resetQualityBanner() {
+        _updateCounters(0, 0, 0, false);
+        const banner = _byId("cd-quality-banner");
+        if (banner) banner.style.display = "none";
+    }
+
     function _renderResultBreakdown(data, rep) {
         const listEl = _byId("cd-result-breakdown");
         if (!listEl) return;
@@ -1327,10 +1762,25 @@
             items.push(`<li class="cd-bd-warn">À vérifier à l'écoute — secteurs masqués (${warnings.length}) : ${labels}</li>`);
         }
         if (skipped.length > 0) {
-            const labels = skipped
+            const unrecSkipped = skipped.filter(
+                (t) => Boolean(t && (t.unrecoverable || t.reason === "unrecoverable_track"))
+            );
+            const otherSkipped = skipped.filter(
+                (t) => !(t && (t.unrecoverable || t.reason === "unrecoverable_track"))
+            );
+            const _fmtSkipped = (arr) => arr
                 .map((t) => `#${String(t.track_number || 0).padStart(2, "0")}${t.title ? ` (${_esc(t.title)})` : ""}`)
                 .join(", ");
-            items.push(`<li class="cd-bd-skip">Pistes ignorées (${skipped.length}) : ${labels}</li>`);
+            if (unrecSkipped.length > 0) {
+                items.push(
+                    `<li class="cd-bd-skip">Pistes ignorées car irrécupérables (${unrecSkipped.length}) : ${_fmtSkipped(unrecSkipped)}</li>`
+                );
+            }
+            if (otherSkipped.length > 0) {
+                items.push(
+                    `<li class="cd-bd-skip">Pistes ignorées (${otherSkipped.length}) : ${_fmtSkipped(otherSkipped)}</li>`
+                );
+            }
         }
 
         if (items.length === 0) {
@@ -1455,7 +1905,7 @@
             }
         }
         if (secEl) {
-            secEl.textContent = `${cClean} / ${cCorr} / ${cUnr}`;
+            _updateCounters(cClean, cCorr, cUnr, data.state === "paused_on_error" || data.state === "waiting_for_disc");
         }
     }
 
@@ -1466,6 +1916,7 @@
         const resultCard = _byId("cd-result-card");
 
         if (st === "paused_on_error" || st === "waiting_for_disc") {
+            _stopPresencePolling();
             if (!state.ripStartedAtMs) state.ripStartedAtMs = Date.now();
             _setRippingControls(true);
             handleWsProgress(data);
@@ -1474,6 +1925,7 @@
         }
 
         if (st === "starting" || st === "ripping" || st === "tagging" || st === "promoting") {
+            _stopPresencePolling();
             _hideRecoveryModal();
             if (!state.ripStartedAtMs) state.ripStartedAtMs = Date.now();
             _setRippingControls(true);
@@ -1483,6 +1935,7 @@
 
         _hideRecoveryModal();
         _setRippingControls(false);
+        _resetQualityBanner();
         state.ripStartedAtMs = 0;
         state.speedSamples = [];
         state.emaInstSpeed = null;
@@ -1522,19 +1975,40 @@
                     sumEl.textContent = `${desc} (${rep.sectors_clean || 0} propres, ${rep.sectors_corrected || 0} corrigés, ${rep.sectors_unreadable || 0} illisibles)`;
                 }
                 _renderResultBreakdown(data, rep);
+                const resQuality = evaluateRipQuality(
+                    Number(rep.sectors_clean || 0),
+                    Number(rep.sectors_corrected || 0),
+                    Number(rep.sectors_unreadable || 0),
+                    { isPaused: false }
+                );
+                _applyQualityToBanner("cd-result-quality-banner", "cd-result-quality-pill", "cd-result-quality-msg", resQuality);
                 const openSasBtn = _byId("cd-open-in-sas-btn");
                 if (openSasBtn) openSasBtn.style.display = state.lastOutputAlbumDir ? "inline-flex" : "none";
                 resultCard.style.display = "block";
             }
+            if (st === "completed" && state.lastRipAutoEject) {
+                state.lastRipAutoEject = false;
+                state.lastPresence = false;
+                state.analyzedWhilePresent = false;
+                _updateDriveOptionMediaTag(data.drive_letter || state.selectedDrive, false);
+                clearDisplayedDisc({ preserveResultCard: true });
+            } else {
+                state.lastRipAutoEject = false;
+            }
             if (typeof window.loadLibrary === "function") {
                 window.loadLibrary();
             }
+            _syncPresencePollingState();
         } else if (st === "cancelled") {
+            state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
             _setBanner(data.error || _t("cdRip.statusCancelled", "Extraction annulée et fichiers temporaires purgés."), "info");
+            _syncPresencePollingState();
         } else if (st === "error") {
+            state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
             _setBanner(data.error || "Erreur extraction CD", "error");
+            _syncPresencePollingState();
         }
     }
 
@@ -1644,6 +2118,11 @@
         if (driveSel) {
             driveSel.addEventListener("change", () => {
                 state.selectedDrive = driveSel.value || "";
+                state.lastPresence = null;
+                state.analyzedWhilePresent = false;
+                _cancelPendingAutoScan();
+                clearDisplayedDisc({ preserveResultCard: true });
+                _syncPresencePollingState();
             });
         }
 
@@ -1672,7 +2151,7 @@
         if (goLocalBtn) {
             goLocalBtn.addEventListener("click", () => {
                 if (typeof window.switchWorkflowTab === "function") {
-                    window.switchWorkflowTab("tab-download");
+                    window.switchWorkflowTab("tab-import");
                 }
             });
         }
@@ -1730,6 +2209,9 @@
         _bindRecBtn("cd-rec-btn-reinsert-skip", "skip_track", false);
         _bindRecBtn("cd-rec-btn-reinsert-abort", "abort_keep_done", false);
 
+        // Observateurs cycle de vie onglet Rip CD / visibilite page pour le polling de presence
+        _bindPresenceLifecycleObservers();
+
         // Restaure automatiquement la modale si la page a ete rechargee pendant une pause
         syncActiveStatus().catch(() => {});
 
@@ -1762,6 +2244,9 @@
         loadAutocompleteSuggestions(true).catch(() => {});
         if (!state.drivesLoadedOnce) {
             refreshDrives().catch(() => {});
+        } else {
+            _syncPresencePollingState();
+            _pollDrivePresenceOnce().catch(() => {});
         }
         syncActiveStatus().catch(() => {});
     }
@@ -1782,12 +2267,14 @@
         refreshDrives,
         scanDisc,
         ejectDrive,
+        clearDisplayedDisc,
         startRip,
         cancelRip,
         toggleTrackPreview,
         stopPreview,
         handleWsProgress,
         handleWsStatus,
+        evaluateRipQuality,
         submitRecoveryDecision,
         checkLibraryConflict,
         openReportModal,

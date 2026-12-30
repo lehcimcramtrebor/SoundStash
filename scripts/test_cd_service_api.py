@@ -1861,6 +1861,230 @@ class TestCdServiceAndApi(unittest.TestCase):
                 app_config.temp_download_dir = orig_tmp_dir
                 app_config.smart_export = orig_smart
 
+    def test_watchdog_remains_active_in_force_mask_and_escalates_to_unrecoverable(self) -> None:
+        class UnrecoverableTrackTransport(FakeCdDriveTransport):
+            def __init__(self) -> None:
+                super().__init__([32, 32])
+                self.stall_on_track1 = False
+                self.cancel_io_called = False
+                self.bad_lbas = {2, 3, 4, 5, 6, 7}
+
+            def cancel_pending_io(self, handle: Any) -> None:
+                self.cancel_io_called = True
+
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                # Track 1 spans LBAs 0..31; once in force_mask, simulate optical drive freeze
+                if self.stall_on_track1 and lba < 32:
+                    deadline = time.monotonic() + 5.0
+                    while time.monotonic() < deadline:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise CdReadCancelledError("Aborted by watchdog during force_mask")
+                        time.sleep(0.02)
+                    raise TimeoutError("Watchdog did not interrupt stall during force_mask")
+                for off in range(count):
+                    if (lba + off) in self.bad_lbas:
+                        raise CdDriveError(f"Unrecoverable scratch at LBA {lba + off}", winerror=23)
+                return super().read_raw_sectors(handle, lba, count, mode, timeout_ms, cancel_event)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cd_ripper_manager._custom_temp_dir = Path(tmp)
+            cd_ripper_manager.watchdog_timeout_sec = 0.25
+            cd_ripper_manager.watchdog_poll_sec = 0.05
+            fake = UnrecoverableTrackTransport()
+            cd_ripper_manager.set_transport(fake)
+
+            r_start = self.client.post(
+                "/api/cd/rip/start",
+                json={
+                    "drive_letter": "Z:",
+                    "audio_format": "wav",
+                    "rip_mode": "standard",
+                    "read_speed": 8,
+                    "artist": "Unrecoverable Artist",
+                    "album": "Scratch Escalation Album",
+                    "tracks": [
+                        {"number": 1, "title": "Ruined Track"},
+                        {"number": 2, "title": "Clean Track"},
+                    ],
+                },
+            )
+            self.assertEqual(r_start.status_code, 200)
+
+            # Step 1: initial pause in Standard -> retry_paranoid is available, not unrecoverable
+            p1 = self._wait_for_rip_state({"paused_on_error"}, timeout=8.0)
+            pr1 = p1["error_prompt"]
+            self.assertFalse(pr1["unrecoverable"])
+            self.assertEqual(pr1["attempted_actions"], [])
+            self.assertIn("retry_paranoid", pr1["available_actions"])
+
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={"drive_letter": "Z:", "prompt_id": pr1["prompt_id"], "action": "retry_paranoid"},
+            )
+
+            # Step 2: Paranoid fails too -> retry_paranoid/retry_track are NOT offered in a loop
+            p2 = self._wait_for_rip_state({"paused_on_error"}, timeout=8.0, min_prompt_id_diff=pr1["prompt_id"])
+            pr2 = p2["error_prompt"]
+            self.assertFalse(pr2["unrecoverable"])
+            self.assertEqual(pr2["attempted_actions"], ["retry_paranoid"])
+            self.assertNotIn("retry_paranoid", pr2["available_actions"])
+            self.assertNotIn("retry_track", pr2["available_actions"])
+            self.assertIn("force_mask", pr2["available_actions"])
+
+            # Step 3: User chooses force_mask, then drive freezes -> watchdog must stay active & pause!
+            fake.stall_on_track1 = True
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={"drive_letter": "Z:", "prompt_id": pr2["prompt_id"], "action": "force_mask"},
+            )
+
+            p3 = self._wait_for_rip_state({"paused_on_error"}, timeout=8.0, min_prompt_id_diff=pr2["prompt_id"])
+            pr3 = p3["error_prompt"]
+            self.assertTrue(fake.cancel_io_called, msg="Watchdog must cancel pending I/O during force_mask")
+            self.assertTrue(pr3["unrecoverable"])
+            self.assertEqual(pr3["reason"], "unrecoverable_track")
+            self.assertEqual(pr3["attempted_actions"], ["retry_paranoid", "force_mask"])
+            self.assertIn("irrécupérable", pr3["message"])
+            self.assertNotIn("retry_paranoid", pr3["available_actions"])
+            self.assertNotIn("retry_track", pr3["available_actions"])
+            self.assertNotIn("force_mask", pr3["available_actions"])
+            self.assertIn("skip_track", pr3["available_actions"])
+            self.assertIn("abort_keep_done", pr3["available_actions"])
+
+            # Attempting an exhausted action must be rejected cleanly with HTTP 400
+            r_bad = self.client.post(
+                "/api/cd-rip/decision",
+                json={"drive_letter": "Z:", "prompt_id": pr3["prompt_id"], "action": "force_mask"},
+            )
+            self.assertEqual(r_bad.status_code, 400)
+
+            # Step 4: Skip unrecoverable track -> Track 2 completes cleanly
+            r_skip = self.client.post(
+                "/api/cd-rip/decision",
+                json={"drive_letter": "Z:", "prompt_id": pr3["prompt_id"], "action": "skip_track"},
+            )
+            self.assertEqual(r_skip.status_code, 200)
+
+            done = _wait_for_rip_done(self.client, "Z:", timeout=15.0)
+            self.assertEqual(done["state"], "completed", msg=done)
+            self.assertEqual(done["perfect_count"], 1)
+            self.assertEqual(len(done["skipped_tracks"]), 1)
+            self.assertTrue(done["skipped_tracks"][0]["unrecoverable"])
+            self.assertEqual(done["skipped_tracks"][0]["reason"], "unrecoverable_track")
+            self.assertEqual(len(done["unrecoverable_tracks"]), 1)
+            self.assertEqual(done["unrecoverable_tracks"][0]["track_number"], 1)
+
+    def test_drive_presence_endpoint_busy_guard_and_has_disc_transitions(self) -> None:
+        class PresenceTrackingTransport(FakeCdDriveTransport):
+            def __init__(self) -> None:
+                super().__init__([32], delay_per_call_sec=0.05)
+                self.media_loaded = True
+                self.open_count = 0
+                self.check_media_count = 0
+                self.fail_lbas: set[int] = set()
+
+            def open_drive(self, drive_letter: str) -> Any:
+                self.open_count += 1
+                return 100 + self.open_count
+
+            def check_media(self, handle: Any) -> bool:
+                self.check_media_count += 1
+                return self.media_loaded
+
+            def read_raw_sectors(
+                self,
+                handle: Any,
+                lba: int,
+                count: int,
+                mode: int = TRACK_MODE_CDDA,
+                timeout_ms: int = 10000,
+                cancel_event: threading.Event | None = None,
+            ) -> bytes:
+                for off in range(count):
+                    if (lba + off) in self.fail_lbas:
+                        raise CdDriveError(f"Bad sector {lba + off}", winerror=23)
+                return super().read_raw_sectors(handle, lba, count, mode, timeout_ms, cancel_event)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cd_ripper_manager._custom_temp_dir = Path(tmp)
+            fake = PresenceTrackingTransport()
+            cd_ripper_manager.set_transport(fake)
+
+            # 1. Idle: disc present -> absent -> present
+            r1 = self.client.get("/api/cd/rip/drive-presence", params={"drive": "Z:"})
+            self.assertEqual(r1.status_code, 200)
+            self.assertEqual(r1.json(), {"drive": "Z:", "has_disc": True, "busy": False})
+
+            fake.media_loaded = False
+            r2 = self.client.get("/api/cd/rip/drive-presence", params={"drive": "Z:"})
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(r2.json(), {"drive": "Z:", "has_disc": False, "busy": False})
+
+            fake.media_loaded = True
+            r3 = self.client.get("/api/cd/rip/drive-presence", params={"drive": "Z:"})
+            self.assertEqual(r3.status_code, 200)
+            self.assertEqual(r3.json(), {"drive": "Z:", "has_disc": True, "busy": False})
+
+            # 2. During active ripping: busy=True without calling open_drive or check_media
+            fake.fail_lbas = {2, 3, 4, 5, 6, 7}
+            r_start = self.client.post(
+                "/api/cd/rip/start",
+                json={
+                    "drive_letter": "Z:",
+                    "audio_format": "wav",
+                    "rip_mode": "standard",
+                    "artist": "Presence Artist",
+                    "album": "Busy Guard Album",
+                    "tracks": [{"number": 1, "title": "Busy Track"}],
+                },
+            )
+            self.assertEqual(r_start.status_code, 200)
+            self._wait_for_rip_state({"ripping", "paused_on_error"}, timeout=5.0)
+            opens_before = fake.open_count
+            checks_before = fake.check_media_count
+
+            r_busy_rip = self.client.get("/api/cd/rip/drive-presence", params={"drive": "Z:"})
+            self.assertEqual(r_busy_rip.status_code, 200)
+            self.assertEqual(r_busy_rip.json(), {"drive": "Z:", "has_disc": False, "busy": True})
+            self.assertEqual(fake.open_count, opens_before)
+            self.assertEqual(fake.check_media_count, checks_before)
+
+            # 3. During waiting_for_disc: busy=True without touching the drive handle
+            paused = self._wait_for_rip_state({"paused_on_error"}, timeout=8.0)
+            pid = paused["error_prompt"]["prompt_id"]
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={"drive_letter": "Z:", "prompt_id": pid, "action": "eject_for_clean"},
+            )
+            waiting = self._wait_for_rip_state({"waiting_for_disc"}, timeout=8.0, min_prompt_id_diff=pid)
+            opens_wait = fake.open_count
+            checks_wait = fake.check_media_count
+
+            r_busy_wait = self.client.get("/api/cd/rip/drive-presence", params={"drive": "Z:"})
+            self.assertEqual(r_busy_wait.status_code, 200)
+            self.assertEqual(r_busy_wait.json(), {"drive": "Z:", "has_disc": False, "busy": True})
+            self.assertEqual(fake.open_count, opens_wait)
+            self.assertEqual(fake.check_media_count, checks_wait)
+
+            # Cleanly abort
+            self.client.post(
+                "/api/cd-rip/decision",
+                json={
+                    "drive_letter": "Z:",
+                    "prompt_id": waiting["error_prompt"]["prompt_id"],
+                    "action": "abort_keep_done",
+                },
+            )
+            _wait_for_rip_done(self.client, "Z:", timeout=10.0)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

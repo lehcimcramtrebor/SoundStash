@@ -392,7 +392,13 @@
                     </div>
                     <div class="queue-list" id="queue-items-list" style="margin-top: 12px;"></div>
                 </div>
+                </div><!-- /.download-col-secondary -->
+                </div><!-- /.download-workshop-layout -->
+            </section>
 
+            <!-- ONGLET IMPORTER : MÉDIAS LOCAUX VERS _imports -->
+            <section id="tab-import" class="tab-pane">
+                <div class="import-workshop-layout" id="import-workshop-layout">
                 <!-- Module d'Import Local & Dépôt -->
                 <div class="card" id="local-import-card">
                     <div class="card-header-flex">
@@ -420,8 +426,7 @@
                         <div class="drop-zone-sub">Glissez vos fichiers ou dossiers musicaux • Copie immédiate dans <code>_imports</code> &amp; réorganisation automatique</div>
                     </div>
                 </div>
-                </div><!-- /.download-col-secondary -->
-                </div><!-- /.download-workshop-layout -->
+                </div><!-- /.import-workshop-layout -->
             </section>
 
             <!-- ONGLET DEDIE : RIP CD AUDIO (Separe de Telecharger) -->
@@ -455,6 +460,24 @@
                         </div>
 
                         <div id="cd-state-banner" class="cd-state-banner" style="display: none;"></div>
+                    </div>
+
+                    <!-- Bilan fin de rip (conserve visible meme apres ejection du CD) -->
+                    <div id="cd-result-card" class="card cd-result-card" style="display: none;">
+                        <div class="cd-result-header">
+                            <span id="cd-result-badge" class="cd-quality-badge"></span>
+                            <strong data-i18n="cdRip.reportTitle">Rapport d'extraction CD</strong>
+                        </div>
+                        <p id="cd-result-summary" class="text-muted cd-result-summary"></p>
+                        <div id="cd-result-quality-banner" class="cd-quality-banner cd-ql-perfect" style="display: none;" role="status">
+                            <span id="cd-result-quality-pill" class="cd-quality-banner-pill"></span>
+                            <span id="cd-result-quality-msg" class="cd-quality-banner-msg"></span>
+                        </div>
+                        <ul id="cd-result-breakdown" class="cd-result-breakdown" style="display: none;"></ul>
+                        <button type="button" id="cd-open-in-sas-btn" class="btn btn-primary btn-sm">
+                            <span class="ui-icon" data-ui-icon="tempFolder" data-ui-icon-size="14"></span>
+                            <span data-i18n="cdRip.openInSasBtn">Ouvrir dans le Sas</span>
+                        </button>
                     </div>
 
                     <!-- Etat vide / sans lecteur / disque donnees -->
@@ -623,22 +646,16 @@
                                     <div class="cd-progress-metrics">
                                         <span id="cd-metric-speed" class="metric-badge">--x</span>
                                         <span id="cd-metric-eta" class="metric-badge">ETA: --:--</span>
-                                        <span id="cd-metric-sectors" class="metric-badge">0 / 0 / 0</span>
+                                        <span id="cd-metric-sectors" class="cd-counters-group">
+                                            <span class="cd-counter-chip" id="cd-counter-ok" title="Secteurs lus du premier coup sans erreur">Propres : <strong>0</strong></span>
+                                            <span class="cd-counter-chip" id="cd-counter-repaired" title="Secteurs relus ou réparés, audio récupéré">Corrigés : <strong>0</strong></span>
+                                            <span class="cd-counter-chip" id="cd-counter-unreadable" title="Secteurs impossibles à relire, masqués par silence anti-clic (~13 ms par secteur)">Illisibles : <strong>0</strong></span>
+                                        </span>
                                     </div>
-                                </div>
-
-                                <!-- Bilan fin de rip -->
-                                <div id="cd-result-card" class="card cd-result-card" style="display: none;">
-                                    <div class="cd-result-header">
-                                        <span id="cd-result-badge" class="cd-quality-badge"></span>
-                                        <strong data-i18n="cdRip.reportTitle">Rapport d'extraction CD</strong>
+                                    <div id="cd-quality-banner" class="cd-quality-banner cd-ql-pending" style="display: none;" role="status" aria-live="polite">
+                                        <span id="cd-quality-banner-pill" class="cd-quality-banner-pill">Démarrage</span>
+                                        <span id="cd-quality-banner-msg" class="cd-quality-banner-msg">En attente des premiers secteurs lus.</span>
                                     </div>
-                                    <p id="cd-result-summary" class="text-muted cd-result-summary"></p>
-                                    <ul id="cd-result-breakdown" class="cd-result-breakdown" style="display: none;"></ul>
-                                    <button type="button" id="cd-open-in-sas-btn" class="btn btn-primary btn-sm">
-                                        <span class="ui-icon" data-ui-icon="tempFolder" data-ui-icon-size="14"></span>
-                                        <span data-i18n="cdRip.openInSasBtn">Ouvrir dans le Sas</span>
-                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -656,6 +673,7 @@
                         <!-- Etape 1 : Choix de l'action -->
                         <div id="cd-recovery-step-choose" class="cd-recovery-step">
                             <p id="cd-recovery-message" class="cd-recovery-message"></p>
+                            <p id="cd-recovery-attempts-note" class="cd-recovery-attempts-note" style="display: none;"></p>
                             <div id="cd-recovery-counters" class="cd-recovery-counters">
                                 <div class="cd-recovery-stat">
                                     <span class="cd-recovery-stat-label">Progression piste</span>

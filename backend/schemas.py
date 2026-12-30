@@ -558,3 +558,28 @@ class CdRipDecisionRequest(BaseModel):
     use_paranoid: bool = False
 
 
+class CdRipErrorPrompt(BaseModel):
+    prompt_id: str
+    step: Literal["choose_action", "awaiting_reinsert"]
+    track_number: int
+    track_title: str
+    track_percent: float = 0.0
+    reason: Literal["scratched_sectors", "read_timeouts", "drive_stalled", "unrecoverable_track"]
+    message: str
+    reinsert_error: Optional[str] = None
+    current_mode: Literal["standard", "paranoid"] = "standard"
+    current_speed: Optional[int] = None
+    track_unreadable_sectors: int = 0
+    track_repaired_sectors: int = 0
+    available_actions: List[CdRipDecisionAction] = Field(default_factory=list)
+    attempted_actions: List[str] = Field(default_factory=list)
+    unrecoverable: bool = False
+
+
+class CdDrivePresenceResponse(BaseModel):
+    drive: str
+    has_disc: bool
+    busy: bool
+
+
+
