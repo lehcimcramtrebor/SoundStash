@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SoundStash Promo Studio</title>
+    <link rel="stylesheet" href="promo.css">
+</head>
+<body data-promo-theme="outrun">
+    <div id="studio-shell" class="studio-shell">
+        <!-- Barre superieure du mode Studio Interactif (?preview=1 uniquement) -->
+        <header id="studio-topbar" class="studio-topbar">
+            <div class="studio-brand">
+                <span class="studio-brand-dot"></span>
+                <span class="studio-brand-title">SoundStash Promo Studio</span>
+                <span id="studio-meta-badge" class="studio-meta-badge">1920x1080</span>
+            </div>
+            <div class="studio-topbar-actions">
+                <span id="studio-status-text" class="studio-status-text">Pret</span>
+                <button type="button" id="btn-download-storyboard" class="studio-btn studio-btn-primary">
+                    Telecharger storyboard.json
+                </button>
+            </div>
+        </header>
+
+        <!-- Zone centrale : Scene 16:9 + Panneau lateral en mode Preview -->
+        <div id="studio-workspace" class="studio-workspace">
+            <main id="studio-stage-column" class="studio-stage-column">
+                <div id="stage-viewport" class="stage-viewport">
+                    <div id="promo-stage" class="promo-stage">
+                        <canvas id="bg-canvas" width="1920" height="1080"></canvas>
+                        <div id="scene-layer" class="scene-layer"></div>
+                        <div id="transition-overlay" class="transition-overlay"></div>
+                        <div id="stage-vignette" class="stage-vignette"></div>
+                    </div>
+                </div>
+
+                <!-- Barre de lecture temps reel (?preview=1 uniquement) -->
+                <section id="studio-transport" class="studio-transport">
+                    <div class="transport-row">
+                        <button type="button" id="btn-play-pause" class="studio-btn studio-btn-primary transport-play-btn">
+                            Lecture
+                        </button>
+                        <button type="button" id="btn-reset-time" class="studio-btn">
+                            Debut
+                        </button>
+                        <input type="range" id="timeline-scrubber" class="timeline-scrubber" min="0" max="32" step="0.01" value="0">
+                        <div class="transport-readout">
+                            <span id="timecode-display">00:00.00 / 00:32.00</span>
+                            <span id="frame-display">Frame 0</span>
+                        </div>
+                    </div>
+                    <div id="scene-jump-bar" class="scene-jump-bar"></div>
+                </section>
+            </main>
+
+            <!-- Panneau lateral d'edition live (?preview=1 uniquement) -->
+            <aside id="studio-sidebar" class="studio-sidebar">
+                <div class="sidebar-section">
+                    <h2 class="sidebar-heading">Parametres globaux</h2>
+                    <div class="form-grid-2">
+                        <label class="field-group">
+                            <span>Theme visuel</span>
+                            <select id="ctrl-theme">
+                                <option value="outrun">Outrun (Neon)</option>
+                                <option value="minimal-dark">Minimal Dark</option>
+                                <option value="retro-crt">Retro CRT</option>
+                                <option value="clean-light">Clean Light</option>
+                            </select>
+                        </label>
+                        <label class="field-group">
+                            <span>Transition defaut</span>
+                            <select id="ctrl-default-transition">
+                                <option value="glitch">Glitch</option>
+                                <option value="slide">Slide</option>
+                                <option value="zoom">Zoom</option>
+                                <option value="cut">Cut</option>
+                            </select>
+                        </label>
+                        <label class="field-group">
+                            <span>Version</span>
+                            <input type="text" id="ctrl-version" value="v8.2.0">
+                        </label>
+                        <label class="field-group">
+                            <span>Tempo (BPM)</span>
+                            <input type="number" id="ctrl-bpm" min="60" max="200" step="1" value="118">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="sidebar-section">
+                    <h2 class="sidebar-heading">Scenes du montage</h2>
+                    <div id="sidebar-scene-list" class="sidebar-scene-list"></div>
+                </div>
+
+                <div class="sidebar-section" id="scene-editor-section">
+                    <h2 class="sidebar-heading">Edition de la scene</h2>
+                    <div class="form-grid-2">
+                        <label class="field-group">
+                            <span>Gabarit</span>
+                            <select id="ctrl-scene-template">
+                                <option value="intro-hero">intro-hero</option>
+                                <option value="laptop-3d">laptop-3d</option>
+                                <option value="zoom-feature">zoom-feature</option>
+                                <option value="split-cards">split-cards</option>
+                                <option value="fullscreen-split">fullscreen-split</option>
+                                <option value="dual-showcase">dual-showcase</option>
+                                <option value="outro-thumbnail">outro-thumbnail</option>
+                            </select>
+                        </label>
+                        <label class="field-group">
+                            <span>Transition</span>
+                            <select id="ctrl-scene-transition">
+                                <option value="">Par defaut</option>
+                                <option value="glitch">Glitch</option>
+                                <option value="slide">Slide</option>
+                                <option value="zoom">Zoom</option>
+                                <option value="cut">Cut</option>
+                            </select>
+                        </label>
+                        <label class="field-group">
+                            <span>Duree (sec)</span>
+                            <input type="number" id="ctrl-scene-duration" min="1" max="30" step="0.25" value="4.5">
+                        </label>
+                        <label class="field-group">
+                            <span>Accent (hex)</span>
+                            <input type="text" id="ctrl-scene-accent" placeholder="#05d9e8">
+                        </label>
+                    </div>
+                    <label class="field-group">
+                        <span>Sur-titre (kicker)</span>
+                        <input type="text" id="ctrl-scene-kicker">
+                    </label>
+                    <label class="field-group">
+                        <span>Titre principal</span>
+                        <input type="text" id="ctrl-scene-title">
+                    </label>
+                    <label class="field-group">
+                        <span>Sous-titre</span>
+                        <textarea id="ctrl-scene-subtitle" rows="2"></textarea>
+                    </label>
+                    <label class="field-group">
+                        <span>Badges (separes par virgule)</span>
+                        <input type="text" id="ctrl-scene-badges">
+                    </label>
+                    <label class="field-group">
+                        <span>Medias (IDs ou chemins, separes par virgule)</span>
+                        <input type="text" id="ctrl-scene-media">
+                    </label>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <script src="promo_engine.js"></script>
+</body>
+</html>

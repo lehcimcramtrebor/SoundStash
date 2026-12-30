@@ -58,6 +58,9 @@ stations_cache/
 # Scripts de test, captures d'audit et scratch
 scratch/
 audit_screenshots/
+promo_studio/out/
+promo_studio/assets/captured/
+promo_studio/node_modules/
 
 # Fichiers système
 Thumbs.db

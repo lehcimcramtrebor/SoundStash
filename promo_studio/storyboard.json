@@ -1,0 +1,242 @@
+{
+  "meta": {
+    "appName": "SoundStash",
+    "version": "v8.2.0",
+    "tagline": "Votre univers musical 100 % autonome",
+    "theme": "outrun",
+    "bpm": 118,
+    "audio": "music.mp3",
+    "defaultTransition": "glitch"
+  },
+  "captures": [
+    {
+      "id": "collection",
+      "type": "screenshot",
+      "description": "Vue principale Ma Collection (grille des albums en thème sombre)",
+      "steps": [
+        { "action": "openModal", "target": "close" },
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "click", "selector": "#player-source-col-btn", "optional": true },
+        { "action": "click", "selector": "#player-subtab-albums", "optional": true },
+        { "action": "scroll", "selector": "#app-scroll-root", "top": 0 },
+        { "action": "wait", "ms": 700 }
+      ]
+    },
+    {
+      "id": "clip_collection",
+      "type": "clip",
+      "durationSec": 3.5,
+      "description": "Défilement fluide dans la grille Ma Collection",
+      "steps": [
+        { "action": "openModal", "target": "close" },
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "click", "selector": "#player-subtab-albums", "optional": true },
+        { "action": "scroll", "selector": "#app-scroll-root", "top": 0 },
+        { "action": "wait", "ms": 400 }
+      ],
+      "recordAnimation": {
+        "type": "scroll",
+        "selector": "#app-scroll-root",
+        "from": 0,
+        "to": 520
+      }
+    },
+    {
+      "id": "album_lyrics",
+      "type": "screenshot",
+      "description": "Détail d'un album et panneau paroles",
+      "steps": [
+        { "action": "openModal", "target": "close" },
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "click", "selector": "#player-subtab-albums", "optional": true },
+        { "action": "wait", "ms": 400 },
+        { "action": "click", "selector": ".player-album-card", "optional": true },
+        { "action": "wait", "ms": 900 },
+        {
+          "action": "evaluate",
+          "script": "(() => { const btn = document.querySelector('[id*=\"lyrics\"][type=\"button\"], .btn-lyrics, #player-lyrics-btn, #np-lyrics-btn'); if (btn && btn.offsetParent !== null) btn.click(); })()"
+        },
+        { "action": "wait", "ms": 700 }
+      ]
+    },
+    {
+      "id": "rip_cd",
+      "type": "screenshot",
+      "description": "Atelier SoundStash ouvert sur l'onglet Rip CD Audio & FLAC HD",
+      "steps": [
+        { "action": "openModal", "target": "close" },
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "openModal", "target": "workshop" },
+        { "action": "selectTab", "tab": "tab-cd-rip" },
+        { "action": "wait", "ms": 800 }
+      ]
+    },
+    {
+      "id": "editor_multidisc",
+      "type": "screenshot",
+      "description": "Atelier Sas & Éditeur (vue multi-disques CD 1 / CD 2 en lecture seule)",
+      "steps": [
+        { "action": "openModal", "target": "close" },
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "openModal", "target": "workshop" },
+        { "action": "selectTab", "tab": "tab-editor" },
+        { "action": "wait", "ms": 800 }
+      ]
+    },
+    {
+      "id": "workshop_search",
+      "type": "screenshot",
+      "description": "Atelier SoundStash ouvert sur l'onglet Rechercher avec résultats actifs",
+      "steps": [
+        { "action": "openModal", "target": "close" },
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "openModal", "target": "workshop" },
+        { "action": "selectTab", "tab": "tab-search" },
+        { "action": "wait", "ms": 400 },
+        {
+          "action": "evaluate",
+          "script": "(async () => { const inp = document.getElementById('search-query-input'); const btn = document.getElementById('search-submit-btn'); if (!inp || !btn) return; inp.value = 'Daft Punk'; inp.dispatchEvent(new Event('input', { bubbles: true })); btn.click(); for (let i = 0; i < 25; i++) { await new Promise((r) => setTimeout(r, 250)); const loading = document.getElementById('search-loading'); const cards = document.querySelectorAll('#tab-search .result-card, #tab-search .search-result-card, #search-results-grid > *, #search-results-list > *'); if (cards.length > 0 && (!loading || loading.style.display === 'none')) break; } })()"
+        },
+        { "action": "wait", "ms": 900 }
+      ]
+    },
+    {
+      "id": "ambient_dark",
+      "type": "screenshot",
+      "description": "Mode Ambiance plein écran en thème sombre",
+      "steps": [
+        { "action": "openModal", "target": "close" },
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "openModal", "target": "ambient" },
+        { "action": "wait", "ms": 1200 }
+      ]
+    },
+    {
+      "id": "ambient_light",
+      "type": "screenshot",
+      "description": "Mode Ambiance plein écran en thème clair",
+      "steps": [
+        { "action": "setTheme", "theme": "light" },
+        { "action": "openModal", "target": "ambient" },
+        { "action": "wait", "ms": 1000 }
+      ]
+    },
+    {
+      "id": "clip_ambient",
+      "type": "clip",
+      "durationSec": 3.5,
+      "description": "Capture animée du Mode Ambiance plein écran",
+      "steps": [
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "openModal", "target": "ambient" },
+        { "action": "wait", "ms": 800 }
+      ]
+    },
+    {
+      "id": "lan_remote",
+      "type": "screenshot",
+      "description": "Télécommande LAN (rubrique Paramètres Télécommande LAN)",
+      "steps": [
+        { "action": "openModal", "target": "close" },
+        { "action": "setTheme", "theme": "dark" },
+        { "action": "openModal", "target": "remote" },
+        { "action": "wait", "ms": 900 }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene_intro",
+      "enabled": true,
+      "template": "intro-hero",
+      "durationSec": 4.0,
+      "transition": "glitch",
+      "kicker": "NOUVELLE VERSION",
+      "title": "SOUNDSTASH v8.2.0",
+      "subtitle": "Votre univers musical 100 % autonome",
+      "badges": ["100 % LOCAL", "WINDOWS DESKTOP", "SANS COMPTE"],
+      "media": ["collection"],
+      "accentColor": "#ff2a6d"
+    },
+    {
+      "id": "scene_collection",
+      "enabled": true,
+      "template": "laptop-3d",
+      "durationSec": 4.5,
+      "transition": "slide",
+      "kicker": "MA COLLECTION",
+      "title": "Votre bibliothèque, sublimée",
+      "subtitle": "Albums, artistes, genres, clips et concerts réunis dans une interface rapide",
+      "badges": ["INDEXATION INSTANTANÉE", "JAQUETTES HD", "TRI INTELLIGENT"],
+      "media": ["clip_collection", "collection"],
+      "accentColor": "#05d9e8"
+    },
+    {
+      "id": "scene_rip_cd",
+      "enabled": true,
+      "template": "zoom-feature",
+      "durationSec": 4.5,
+      "transition": "zoom",
+      "kicker": "NOUVEAUTÉ AUDIO",
+      "title": "RIP CD AUDIO & FLAC HD",
+      "subtitle": "Extrayez vos disques en qualité studio avec tags et pochettes automatiques",
+      "badges": ["FLAC SANS PERTE", "BADGE HD", "PRÉ-ÉCOUTE RAPIDE"],
+      "media": ["rip_cd"],
+      "accentColor": "#ff2a6d"
+    },
+    {
+      "id": "scene_multidisc",
+      "enabled": true,
+      "template": "split-cards",
+      "durationSec": 4.5,
+      "transition": "slide",
+      "kicker": "GESTION AVANCÉE",
+      "title": "MULTI-DISQUES CD 1 / CD 2",
+      "subtitle": "Tri auto & Export USB fidèle",
+      "badges": ["COFFRETS MULTI-CD", "PAROLES SYNCHRONISÉES", "EXPORT USB"],
+      "media": ["editor_multidisc", "album_lyrics"],
+      "mediaLabels": ["Mode Édition", "Ma Collection"],
+      "accentColor": "#f9c80e"
+    },
+    {
+      "id": "scene_ambient",
+      "enabled": true,
+      "template": "fullscreen-split",
+      "durationSec": 5.0,
+      "transition": "glitch",
+      "kicker": "IMMERSION VISUELLE",
+      "title": "MODE AMBIANCE & PAROLES",
+      "subtitle": "Visualiseurs réactifs plein écran en mode sombre comme en mode clair",
+      "badges": ["THÈME SOMBRE & CLAIR", "CANVAS 60 FPS", "PAROLES LIVE"],
+      "media": ["clip_ambient", "ambient_dark", "ambient_light"],
+      "accentColor": "#05d9e8"
+    },
+    {
+      "id": "scene_workshop_remote",
+      "enabled": true,
+      "template": "dual-showcase",
+      "durationSec": 5.0,
+      "transition": "slide",
+      "kicker": "ÉCOSYSTÈME COMPLET",
+      "title": "ATELIER TOUT-EN-UN & TÉLÉCOMMANDE LAN",
+      "subtitle": "Recherche, édition de tags, export et pilotage mobile sur réseau local",
+      "badges": ["ATELIER INTÉGRAL", "QR CODE & PIN LAN", "ZÉRO CLOUD"],
+      "media": ["workshop_search", "lan_remote"],
+      "mediaLabels": ["Atelier SoundStash", "Télécommande LAN"],
+      "accentColor": "#ff2a6d"
+    },
+    {
+      "id": "scene_outro",
+      "enabled": true,
+      "template": "outro-thumbnail",
+      "durationSec": 4.5,
+      "transition": "zoom",
+      "kicker": "BY HELMICRETRO",
+      "title": "SOUNDSTASH v8.2.0",
+      "subtitle": "Gratuit • Local • Sans abonnement",
+      "badges": ["OPEN SOURCE", "FLAC HD", "MODE AMBIANCE", "REMOTE LAN"],
+      "media": ["collection", "ambient_dark", "rip_cd"],
+      "accentColor": "#05d9e8"
+    }
+  ]
+}
