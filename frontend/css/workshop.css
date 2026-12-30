@@ -3980,6 +3980,24 @@ body.light-mode .btn-preview-play-all:hover {
     margin-bottom: 12px;
 }
 
+/* Verrouillage des champs de tags pendant une extraction CD active */
+.cd-meta-tracks-card.cd-meta-locked input:disabled,
+.cd-meta-tracks-card.cd-meta-locked select:disabled {
+    opacity: 0.62;
+    cursor: not-allowed;
+}
+
+.cd-meta-lock-hint {
+    margin: 0 0 10px 0;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 0.78rem;
+    line-height: 1.38;
+    background: var(--surface-pill, rgba(128, 128, 128, 0.12));
+    border: 1px solid var(--border-color);
+    color: var(--text-muted);
+}
+
 /* Switch 3 etats dans la barre du Sas */
 .temp-sas-source-filter {
     display: inline-flex;
@@ -4015,16 +4033,18 @@ body.light-mode .btn-preview-play-all:hover {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 2px 7px;
+    padding: 1px 7px;
     border-radius: 999px;
     font-size: 0.7rem;
     font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+    flex-shrink: 0;
     border: 1px solid transparent;
 }
 
 .sas-cd-quality-pill {
     cursor: pointer;
-    margin-left: 6px;
 }
 
 .cd-q-perfect {
@@ -4300,10 +4320,12 @@ body.light-mode .btn-preview-play-all:hover {
 .sas-replace-pill {
     display: inline-flex;
     align-items: center;
-    padding: 2px 7px;
+    padding: 1px 7px;
     border-radius: 999px;
     font-size: 0.68rem;
     font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
     background: rgba(245, 158, 11, 0.18);
     color: #b45309;
     border: 1px solid rgba(245, 158, 11, 0.45);
@@ -4466,6 +4488,13 @@ body.light-mode .btn-preview-play-all:hover {
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.editor-tracks-toolbar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
     flex-wrap: wrap;
 }
 

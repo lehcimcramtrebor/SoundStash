@@ -1854,8 +1854,9 @@ textarea:disabled,
 
 .temp-ribbon-status-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 5px 6px;
     margin-top: 2px;
 }
 
@@ -1868,6 +1869,8 @@ textarea:disabled,
     padding: 1px 7px;
     border-radius: 999px;
     line-height: 1.4;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .sas-status-dot {

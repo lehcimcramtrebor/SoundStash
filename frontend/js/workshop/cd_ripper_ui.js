@@ -26,6 +26,7 @@
         lastInspect: null,
         mbReleases: [],
         activeRip: false,
+        metadataLocked: false,
         scanning: false,
         cancelling: false,
         cancelPollTimer: null,
@@ -326,8 +327,87 @@
         });
     }
 
+    const CD_METADATA_LOCK_TOOLTIP = "Tags verrouillés pendant l'extraction (modifiables ensuite dans le Sas).";
+
+    function setDiscMetadataLocked(locked) {
+        const isLocked = Boolean(locked);
+        state.metadataLocked = isLocked;
+        if (isLocked) {
+            _closeAcDropdown();
+        }
+
+        const fieldIds = [
+            "cd-field-album",
+            "cd-field-artist",
+            "cd-field-year",
+            "cd-field-genre",
+            "cd-field-disc-num",
+            "cd-field-total-discs",
+            "cd-mb-release-select",
+            "cd-select-all-tracks",
+        ];
+        fieldIds.forEach((id) => {
+            const el = _byId(id);
+            if (!el) return;
+            el.disabled = isLocked;
+            if (isLocked) {
+                if (el.dataset.origTitle === undefined) {
+                    el.dataset.origTitle = el.getAttribute("title") || "";
+                }
+                el.title = CD_METADATA_LOCK_TOOLTIP;
+            } else if (el.dataset.origTitle !== undefined) {
+                if (el.dataset.origTitle) el.title = el.dataset.origTitle;
+                else el.removeAttribute("title");
+            }
+        });
+
+        const tbody = _byId("cd-tracks-tbody");
+        if (tbody) {
+            tbody
+                .querySelectorAll(".cd-track-check, .cd-track-title-input, .cd-track-artist-input")
+                .forEach((el) => {
+                    el.disabled = isLocked;
+                    if (isLocked) el.title = CD_METADATA_LOCK_TOOLTIP;
+                    else el.removeAttribute("title");
+                });
+        }
+
+        const conflictBanner = _byId("cd-library-conflict-banner");
+        if (conflictBanner) {
+            conflictBanner
+                .querySelectorAll('input[name="cd-conflict-strategy"]')
+                .forEach((el) => {
+                    el.disabled = isLocked;
+                });
+        }
+
+        const metaCard = typeof document !== "undefined"
+            ? document.querySelector("#cd-disc-workspace .cd-meta-tracks-card")
+            : null;
+        if (metaCard) {
+            metaCard.classList.toggle("cd-meta-locked", isLocked);
+            let hintEl = _byId("cd-meta-lock-hint");
+            if (isLocked && !hintEl && typeof document !== "undefined") {
+                hintEl = document.createElement("div");
+                hintEl.id = "cd-meta-lock-hint";
+                hintEl.className = "cd-meta-lock-hint";
+                hintEl.textContent = CD_METADATA_LOCK_TOOLTIP;
+                const mbBar = metaCard.querySelector(".cd-mb-bar");
+                if (mbBar && mbBar.parentNode === metaCard) {
+                    metaCard.insertBefore(hintEl, mbBar.nextSibling);
+                } else {
+                    metaCard.insertBefore(hintEl, metaCard.firstChild);
+                }
+            }
+            if (hintEl) {
+                hintEl.style.display = isLocked ? "block" : "none";
+            }
+        }
+    }
+
     function clearDisplayedDisc(options = {}) {
         const preserveResultCard = Boolean(options && options.preserveResultCard);
+        setDiscMetadataLocked(false);
         stopPreview(true);
         if (state.conflictCheckTimer) {
             clearTimeout(state.conflictCheckTimer);
@@ -579,6 +659,7 @@
         if (fmtSel) fmtSel.disabled = state.activeRip;
         if (modeSel) modeSel.disabled = state.activeRip;
         if (speedSel) speedSel.disabled = state.activeRip;
+        setDiscMetadataLocked(state.activeRip);
         _updatePreviewButtonsUI();
     }
 
@@ -1045,6 +1126,9 @@
 
         const master = _byId("cd-select-all-tracks");
         if (master) master.checked = true;
+        if (state.metadataLocked) {
+            setDiscMetadataLocked(true);
+        }
     }
 
     async function scanDisc(options = {}) {
@@ -1673,7 +1757,7 @@
                 res = {
                     level: "moderate",
                     label: "Modéré",
-                    message: `${masked} d'audio masqué (~13 ms par secteur illisible), souvent imperceptible à l'oreille.${nRep >= 50 ? ` ${_fmtInt(nRep)} secteurs ont aussi été relus.` : ""}`,
+                    message: `${masked} d'audio masqué, souvent imperceptible à l'oreille.${nRep >= 50 ? ` ${_fmtInt(nRep)} secteurs ont aussi été relus.` : ""}`,
                 };
             } else {
                 res = {
@@ -2268,6 +2352,7 @@
         scanDisc,
         ejectDrive,
         clearDisplayedDisc,
+        setDiscMetadataLocked,
         startRip,
         cancelRip,
         toggleTrackPreview,

@@ -653,10 +653,16 @@ function setupEditorExportActions() {
         const customTracks = [];
         const globalGenre = (document.getElementById("edit-album-genre")?.value || "").trim();
         const expertColsHidden = Boolean(document.getElementById("editor-tracks-table")?.classList.contains("hide-expert-cols"));
+        const isMultiDisc = Boolean(document.getElementById("editor-multidisc-toggle")?.checked);
         const rows = document.querySelectorAll("#tracks-table-body tr:not(.missing-track-row)");
         rows.forEach((row, idx) => {
             const filename = row.getAttribute("data-filename");
-            const trackNum = row.getAttribute("data-track-num") || (idx + 1);
+            const numInput = row.querySelector(".editor-trk-num-input");
+            const discInput = row.querySelector(".editor-trk-disc-input");
+            const trackNum = (numInput && numInput.value.trim()) || row.getAttribute("data-track-num") || (idx + 1);
+            const discNum = isMultiDisc
+                ? Math.max(1, parseInt((discInput && discInput.value) || row.getAttribute("data-disc-num") || "1", 10) || 1)
+                : 1;
             const titleInput = row.querySelector(".track-title-input");
             const artistInput = row.querySelector(".track-artist-input");
             const genreInput = row.querySelector(".track-genre-input");
@@ -668,14 +674,18 @@ function setupEditorExportActions() {
                     artist: artistInput ? artistInput.value.trim() : "",
                     genre: isCustomGenre ? genreInput.value.trim() : globalGenre,
                     track_genre_custom: isCustomGenre,
-                    track_number: trackNum
+                    track_number: trackNum,
+                    disc_number: discNum
                 });
             }
         });
         return customTracks;
     }
 
+    let _isIntegratingTempAlbum = false;
+
     async function integrateCurrentTempAlbumOneClick() {
+        if (_isIntegratingTempAlbum) return;
         if (!currentAlbumPath) {
             showToast("Veuillez d'abord sélectionner un album dans le sas temporaire.", "warning");
             return;
@@ -685,6 +695,7 @@ function setupEditorExportActions() {
         const albumArtist = (document.getElementById("edit-album-artist")?.value || "").trim();
         const year = (document.getElementById("edit-album-year")?.value || "").trim();
         const genre = (document.getElementById("edit-album-genre")?.value || "").trim();
+        const isMultiDiscActive = Boolean(document.getElementById("editor-multidisc-toggle")?.checked);
 
         const invalidArt = !albumArtist || ["artiste inconnu", "unknown artist", "unknown"].includes(albumArtist.toLowerCase());
         const invalidAlb = !albumName || ["album inconnu", "unknown album", "unknown"].includes(albumName.toLowerCase());
@@ -696,20 +707,50 @@ function setupEditorExportActions() {
         }
 
         const customTracks = _collectEditorCustomTracksForExport();
+        const hasUnsaved = typeof window.hasUnsavedEditorChanges === "function"
+            ? window.hasUnsavedEditorChanges(currentAlbumPath)
+            : Boolean(editorDirtyState[currentAlbumPath]);
+
+        let exportWithCustomTags = true;
+        let saveBeforeIntegrate = false;
+
+        if (hasUnsaved) {
+            const choice = await showModalChoice3(
+                "Tags modifiés non sauvegardés",
+                "Des tags de cet album ont été modifiés sans être enregistrés.\n\nSouhaitez-vous sauvegarder vos modifications avant d'intégrer cet album dans Ma Collection ?",
+                "Sauvegarder et intégrer",
+                "Annuler",
+                "Intégrer sans sauvegarder",
+                false
+            );
+            if (choice === "cancel") {
+                return;
+            }
+            if (choice === "confirm") {
+                saveBeforeIntegrate = true;
+                exportWithCustomTags = true;
+            } else if (choice === "extra") {
+                saveBeforeIntegrate = false;
+                exportWithCustomTags = false;
+            }
+        }
+
+        _isIntegratingTempAlbum = true;
         const originalBtnHtml = openExportModalBtn.innerHTML;
         openExportModalBtn.disabled = true;
-        openExportModalBtn.textContent = "Intégration...";
+        openExportModalBtn.textContent = saveBeforeIntegrate ? "Sauvegarde des tags..." : "Intégration...";
 
         try {
             releaseMediaHandlesForPath(currentAlbumPath);
 
             let justRetagged = Boolean(
-                window._lastRetaggedAlbumPath &&
+                !exportWithCustomTags ||
+                (window._lastRetaggedAlbumPath &&
                 window._lastRetaggedAlbumPath === currentAlbumPath &&
-                !editorDirtyState[currentAlbumPath]
+                !hasUnsaved)
             );
 
-            if (editorDirtyState[currentAlbumPath]) {
+            if (saveBeforeIntegrate) {
                 const saveRes = await fetch("/api/album/retag", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
@@ -723,25 +764,44 @@ function setupEditorExportActions() {
                         clean_titles: true,
                         custom_tracks: customTracks.length > 0 ? customTracks : undefined,
                         is_playlist: currentAlbumIsPlaylist,
-                        custom_album_type: currentAlbumManualType || (currentAlbumDetectedType === "video" ? "video" : "auto")
+                        custom_album_type: currentAlbumManualType || (currentAlbumDetectedType === "video" ? "video" : "auto"),
+                        multi_disc: isMultiDiscActive
                     })
                 });
-                const saveResult = await saveRes.json();
-                if (saveRes.ok && saveResult && saveResult.success) {
-                    const oldP = currentAlbumPath;
-                    clearCurrentEditorDraft(oldP);
-                    if (saveResult.album_dir) {
-                        currentAlbumPath = saveResult.album_dir;
-                        clearCurrentEditorDraft(currentAlbumPath);
-                    }
-                    delete editorDraftsByAlbum[oldP];
-                    delete editorDraftsByAlbum[currentAlbumPath];
-                    delete editorDirtyState[oldP];
-                    delete editorDirtyState[currentAlbumPath];
-                    clearEditorDirty();
-                    window._lastRetaggedAlbumPath = currentAlbumPath;
-                    justRetagged = true;
+                let saveResult = null;
+                try {
+                    saveResult = await saveRes.json();
+                } catch (_) {
+                    saveResult = null;
                 }
+                if (!saveRes.ok || !saveResult || !saveResult.success) {
+                    const errMsg = (saveResult && (saveResult.message || saveResult.detail))
+                        || `Échec de la sauvegarde des tags (HTTP ${saveRes.status}).`;
+                    await showModalAlert(
+                        "Sauvegarde impossible",
+                        `${errMsg}\n\nL'intégration a été annulée pour préserver vos modifications.`,
+                        "danger"
+                    );
+                    return;
+                }
+
+                const oldP = currentAlbumPath;
+                clearCurrentEditorDraft(oldP);
+                if (saveResult.album_dir) {
+                    currentAlbumPath = saveResult.album_dir;
+                    clearCurrentEditorDraft(currentAlbumPath);
+                }
+                delete editorDraftsByAlbum[oldP];
+                delete editorDraftsByAlbum[currentAlbumPath];
+                delete editorDirtyState[oldP];
+                delete editorDirtyState[currentAlbumPath];
+                clearEditorDirty();
+                if (typeof setEditorBaselineSnapshot === "function") {
+                    setEditorBaselineSnapshot(currentAlbumPath);
+                }
+                window._lastRetaggedAlbumPath = currentAlbumPath;
+                justRetagged = true;
+                openExportModalBtn.textContent = "Intégration...";
             }
 
             let conflictPolicy = (currentConfig && currentConfig.smart_export_conflict_policy) || "merge";
@@ -756,9 +816,11 @@ function setupEditorExportActions() {
                 if (resolveRes.ok) {
                     const destInfo = await resolveRes.json();
                     if (destInfo && destInfo.conflict) {
+                        const conflictAlb = exportWithCustomTags ? albumName : (currentAlbumInfo ? currentAlbumInfo.album_name : albumName);
+                        const conflictArt = exportWithCustomTags ? albumArtist : (currentAlbumInfo ? currentAlbumInfo.album_artist : albumArtist);
                         const chosenPolicy = await showExportConflictModal(
-                            albumName,
-                            albumArtist,
+                            conflictAlb,
+                            conflictArt,
                             destInfo.existing_tracks_count || 0,
                             conflictPolicy
                         );
@@ -782,11 +844,11 @@ function setupEditorExportActions() {
                     album_dir: exportedSourcePath,
                     target_base_dir: currentConfig.library_dir,
                     delete_temp: deleteTemp,
-                    custom_album: albumName,
-                    custom_artist: albumArtist,
-                    custom_year: year,
-                    custom_genre: genre,
-                    custom_tracks: customTracks.length > 0 ? customTracks : undefined,
+                    custom_album: exportWithCustomTags ? albumName : undefined,
+                    custom_artist: exportWithCustomTags ? albumArtist : undefined,
+                    custom_year: exportWithCustomTags ? year : undefined,
+                    custom_genre: exportWithCustomTags ? genre : undefined,
+                    custom_tracks: (exportWithCustomTags && customTracks.length > 0) ? customTracks : undefined,
                     is_playlist: currentAlbumIsPlaylist,
                     is_concert: currentAlbumIsConcert,
                     conflict_policy: conflictPolicy,
@@ -864,6 +926,7 @@ function setupEditorExportActions() {
         } catch (err) {
             await showModalAlert("Erreur", err.message, "danger");
         } finally {
+            _isIntegratingTempAlbum = false;
             openExportModalBtn.disabled = !Boolean(currentAlbumPath);
             openExportModalBtn.innerHTML = originalBtnHtml;
         }
@@ -994,20 +1057,24 @@ function setupEditorExportActions() {
             }
         });
 
+        const hasUnsavedForManualExport = typeof window.hasUnsavedEditorChanges === "function"
+            ? window.hasUnsavedEditorChanges(currentAlbumPath)
+            : Boolean(editorDirtyState[currentAlbumPath]);
+
         let exportWithCustomTags = true;
         let justRetaggedForExport = Boolean(
             window._lastRetaggedAlbumPath &&
             window._lastRetaggedAlbumPath === currentAlbumPath &&
-            !editorDirtyState[currentAlbumPath]
+            !hasUnsavedForManualExport
         );
         // Vérifier si des modifications de tags n'ont pas été sauvegardées
-        if (editorDirtyState[currentAlbumPath]) {
+        if (hasUnsavedForManualExport) {
             const choice = await showModalChoice3(
-                "Tags non sauvegardés",
-                "Vous avez modifié les métadonnées de cet album sans les sauvegarder.\n\nQue souhaitez-vous faire avant l'exportation ?\n\n• Sauvegarder & Exporter : enregistre vos modifications sur les fichiers puis lance l'export.\n• Exporter les tags d'origine : ignore vos modifications en cours et exporte les anciens tags.\n• Annuler : interrompt l'exportation pour continuer vos modifications.",
-                "Sauvegarder & Exporter",
+                "Tags modifiés non sauvegardés",
+                "Des tags de cet album ont été modifiés sans être enregistrés.\n\nSouhaitez-vous sauvegarder vos modifications avant d'intégrer cet album ?",
+                "Sauvegarder et intégrer",
                 "Annuler",
-                "Exporter l'original",
+                "Intégrer sans sauvegarder",
                 false
             );
             if (choice === "cancel") return;
@@ -1015,6 +1082,7 @@ function setupEditorExportActions() {
                 confirmExportBtn.disabled = true;
                 confirmExportBtn.textContent = "Sauvegarde des tags...";
                 try {
+                    const isMultiDiscManual = Boolean(document.getElementById("editor-multidisc-toggle")?.checked);
                     const saveRes = await fetch("/api/album/retag", {
                         method: "POST",
                         headers: { "Content-Type": "application/json" },
@@ -1028,29 +1096,53 @@ function setupEditorExportActions() {
                             clean_titles: true,
                             custom_tracks: customTracks.length > 0 ? customTracks : undefined,
                             is_playlist: currentAlbumIsPlaylist,
-                            custom_album_type: currentAlbumManualType || (currentAlbumDetectedType === "video" ? "video" : "auto")
+                            custom_album_type: currentAlbumManualType || (currentAlbumDetectedType === "video" ? "video" : "auto"),
+                            multi_disc: isMultiDiscManual
                         })
                     });
-                    const saveResult = await saveRes.json();
-                    if (saveResult.success) {
-                        const oldP = currentAlbumPath;
-                        clearCurrentEditorDraft(oldP);
-                        if (saveResult.album_dir) {
-                            currentAlbumPath = saveResult.album_dir;
-                            clearCurrentEditorDraft(currentAlbumPath);
-                        }
-                        delete editorDraftsByAlbum[oldP];
-                        delete editorDraftsByAlbum[currentAlbumPath];
-                        delete editorDirtyState[oldP];
-                        delete editorDirtyState[currentAlbumPath];
-                        clearEditorDirty();
-                        window._lastRetaggedAlbumPath = currentAlbumPath;
-                        justRetaggedForExport = true;
-                    } else {
-                        showToast("Avertissement : la sauvegarde préalable des tags a échoué (" + saveResult.message + ").", "warning");
+                    let saveResult = null;
+                    try {
+                        saveResult = await saveRes.json();
+                    } catch (_) {
+                        saveResult = null;
                     }
+                    if (!saveRes.ok || !saveResult || !saveResult.success) {
+                        const errMsg = (saveResult && (saveResult.message || saveResult.detail))
+                            || `Échec de la sauvegarde des tags (HTTP ${saveRes.status}).`;
+                        confirmExportBtn.disabled = false;
+                        confirmExportBtn.textContent = "Confirmer l'Exportation";
+                        await showModalAlert(
+                            "Sauvegarde impossible",
+                            `${errMsg}\n\nL'intégration a été annulée pour préserver vos modifications.`,
+                            "danger"
+                        );
+                        return;
+                    }
+                    const oldP = currentAlbumPath;
+                    clearCurrentEditorDraft(oldP);
+                    if (saveResult.album_dir) {
+                        currentAlbumPath = saveResult.album_dir;
+                        clearCurrentEditorDraft(currentAlbumPath);
+                    }
+                    delete editorDraftsByAlbum[oldP];
+                    delete editorDraftsByAlbum[currentAlbumPath];
+                    delete editorDirtyState[oldP];
+                    delete editorDirtyState[currentAlbumPath];
+                    clearEditorDirty();
+                    if (typeof setEditorBaselineSnapshot === "function") {
+                        setEditorBaselineSnapshot(currentAlbumPath);
+                    }
+                    window._lastRetaggedAlbumPath = currentAlbumPath;
+                    justRetaggedForExport = true;
                 } catch (e) {
-                    showToast("Erreur lors de la sauvegarde préalable : " + e.message, "danger");
+                    confirmExportBtn.disabled = false;
+                    confirmExportBtn.textContent = "Confirmer l'Exportation";
+                    await showModalAlert(
+                        "Sauvegarde impossible",
+                        `${e.message}\n\nL'intégration a été annulée pour préserver vos modifications.`,
+                        "danger"
+                    );
+                    return;
                 }
                 exportWithCustomTags = true;
             } else if (choice === "extra") {

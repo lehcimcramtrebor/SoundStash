@@ -304,10 +304,6 @@
                                         <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="14"></span>
                                         <span>Ouvrir le dossier</span>
                                     </button>
-                                    <button type="button" id="toggle-expert-track-cols-btn" class="btn btn-secondary btn-sm" aria-pressed="false" title="Afficher ou masquer les colonnes expertes Genre par piste et Fichier actuel">
-                                        <span class="ui-icon" data-ui-icon="columns" data-ui-icon-size="14"></span>
-                                        <span>Colonnes Genre &amp; Fichier</span>
-                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -411,10 +407,16 @@
                             <input type="checkbox" id="editor-multidisc-toggle">
                             <span data-i18n="editor.multiDiscLabel">Gestion multi-disques</span>
                         </label>
-                        <button type="button" id="editor-renumber-tracks-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 5px;">
-                            <span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="13"></span>
-                            <span data-i18n="editor.renumberTracksBtn">Renuméroter 01..N</span>
-                        </button>
+                        <div class="editor-tracks-toolbar-actions">
+                            <button type="button" id="toggle-expert-track-cols-btn" class="btn btn-secondary btn-sm" aria-pressed="false" title="Afficher ou masquer les colonnes expertes Genre par piste et Fichier actuel">
+                                <span class="ui-icon" data-ui-icon="columns" data-ui-icon-size="14"></span>
+                                <span>Colonnes Genre &amp; Fichier</span>
+                            </button>
+                            <button type="button" id="editor-renumber-tracks-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 5px;">
+                                <span class="ui-icon" data-ui-icon="sliders" data-ui-icon-size="13"></span>
+                                <span data-i18n="editor.renumberTracksBtn">Renuméroter 01..N</span>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- Tableau des pistes (colonnes expertes Genre par piste & Fichier actuel masquées par défaut) -->

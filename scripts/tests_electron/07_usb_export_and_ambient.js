@@ -1,5 +1,5 @@
 
-        // 36. Export USB / Externe v7.4+ : 3 profils, accordéon Réglages avancés, Ouvrir le dossier, 0 #00f0ff & 0 emoji
+        // 36. Export USB v7.4+ : 3 profils, accordéon Réglages avancés, Ouvrir le dossier, 0 #00f0ff & 0 emoji
         {
             const origFetchUsb = window.fetch;
             const origProfileUsb = window.Exporter && typeof window.Exporter.getProfile === "function"

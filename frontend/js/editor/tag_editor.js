@@ -644,6 +644,9 @@ function setupEditorActions() {
                 }
                 clearCurrentEditorDraft(currentAlbumPath);
                 clearEditorDirty();
+                if (typeof setEditorBaselineSnapshot === "function") {
+                    setEditorBaselineSnapshot(currentAlbumPath);
+                }
                 window._lastRetaggedAlbumPath = currentAlbumPath;
 
                 const resolvedAlbumTitle = result.album || albumName || "Album";
@@ -1016,6 +1019,9 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
         if (activeDraft) {
             editorDraftsByAlbum[albumPath] = activeDraft;
             editorDirtyState[albumPath] = true;
+            if (typeof clearEditorBaselineSnapshot === "function") {
+                clearEditorBaselineSnapshot(albumPath);
+            }
             updateEditorDirtyUI(true);
         } else {
             clearEditorDirty();
@@ -1426,6 +1432,9 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
 
         if (typeof updateEditorVideoModeUI === "function") {
             updateEditorVideoModeUI();
+        }
+        if (!activeDraft && typeof setEditorBaselineSnapshot === "function") {
+            setEditorBaselineSnapshot(albumPath);
         }
     } catch (err) {
         console.error("Erreur chargement album:", err);

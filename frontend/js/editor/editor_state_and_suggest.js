@@ -656,6 +656,77 @@ function clearCurrentEditorDraft(albumPath) {
     }).catch(err => console.warn("Erreur suppression draft backend:", err));
 }
 
+function captureNormalizedEditorSnapshot() {
+    if (!currentAlbumPath) return null;
+    const nameInput = document.getElementById("edit-album-name");
+    const artistInput = document.getElementById("edit-album-artist");
+    const yearInput = document.getElementById("edit-album-year");
+    const genreInput = document.getElementById("edit-album-genre");
+    const mdToggle = document.getElementById("editor-multidisc-toggle");
+
+    const tracks = [];
+    const rows = document.querySelectorAll("#tracks-table-body tr:not(.missing-track-row)");
+    rows.forEach((row, idx) => {
+        const filename = row.getAttribute("data-filename") || "";
+        const numInput = row.querySelector(".editor-trk-num-input");
+        const discInput = row.querySelector(".editor-trk-disc-input");
+        const titleInput = row.querySelector(".track-title-input");
+        const trackArtistInput = row.querySelector(".track-artist-input");
+        const trackGenreInput = row.querySelector(".track-genre-input");
+        if (filename) {
+            const rawNum = numInput ? numInput.value : (row.getAttribute("data-track-num") || String(idx + 1));
+            const rawDisc = discInput ? discInput.value : (row.getAttribute("data-disc-num") || "1");
+            tracks.push({
+                filename: String(filename),
+                track_number: String(rawNum).trim(),
+                disc_number: String(rawDisc).trim() || "1",
+                title: titleInput ? titleInput.value.trim() : "",
+                artist: trackArtistInput ? trackArtistInput.value.trim() : "",
+                genre: trackGenreInput ? trackGenreInput.value.trim() : ""
+            });
+        }
+    });
+
+    return {
+        album_name: nameInput ? nameInput.value.trim() : "",
+        album_artist: artistInput ? artistInput.value.trim() : "",
+        year: yearInput ? yearInput.value.trim() : "",
+        genre: genreInput ? genreInput.value.trim() : "",
+        is_playlist: !!currentAlbumIsPlaylist,
+        is_concert: !!currentAlbumIsConcert,
+        manual_type: currentAlbumManualType || null,
+        multi_disc: Boolean(mdToggle && mdToggle.checked),
+        tracks: tracks
+    };
+}
+
+window.editorBaselineSnapshots = window.editorBaselineSnapshots || {};
+
+function setEditorBaselineSnapshot(albumPath = currentAlbumPath) {
+    if (!albumPath) return;
+    const snap = captureNormalizedEditorSnapshot();
+    if (snap) {
+        window.editorBaselineSnapshots[albumPath] = JSON.stringify(snap);
+    }
+}
+
+function clearEditorBaselineSnapshot(albumPath = currentAlbumPath) {
+    if (!albumPath || !window.editorBaselineSnapshots) return;
+    delete window.editorBaselineSnapshots[albumPath];
+}
+
+function hasUnsavedEditorChanges(albumPath = currentAlbumPath) {
+    if (!albumPath) return false;
+    const baseline = window.editorBaselineSnapshots && window.editorBaselineSnapshots[albumPath];
+    if (baseline) {
+        const cur = captureNormalizedEditorSnapshot();
+        if (cur) {
+            return JSON.stringify(cur) !== baseline;
+        }
+    }
+    return Boolean(editorDirtyState && editorDirtyState[albumPath]);
+}
+
 function updateEditorDirtyUI(isDirty) {
     const indicator = document.getElementById("editor-dirty-indicator");
     const resetBtn = document.getElementById("editor-reset-draft-btn");
@@ -665,6 +736,15 @@ function updateEditorDirtyUI(isDirty) {
 
 function markEditorDirty() {
     if (!currentAlbumPath) return;
+    const baseline = window.editorBaselineSnapshots && window.editorBaselineSnapshots[currentAlbumPath];
+    if (baseline) {
+        const cur = captureNormalizedEditorSnapshot();
+        if (cur && JSON.stringify(cur) === baseline) {
+            clearCurrentEditorDraft(currentAlbumPath);
+            clearEditorDirty();
+            return;
+        }
+    }
     window._lastRetaggedAlbumPath = null;
     editorDirtyState[currentAlbumPath] = true;
     updateEditorDirtyUI(true);
@@ -708,6 +788,7 @@ function isPathEqualOrDescendant(activePath, targetPath) {
 
 function resetEditorState(customTitle = "Sélectionnez un album", customPath = "Aucun dossier chargé") {
     if (currentAlbumPath) {
+        clearEditorBaselineSnapshot(currentAlbumPath);
         delete editorDirtyState[currentAlbumPath];
         clearCurrentEditorDraft(currentAlbumPath);
     }
@@ -1252,6 +1333,10 @@ window.clearCurrentEditorDraft = clearCurrentEditorDraft;
 window.updateEditorDirtyUI = updateEditorDirtyUI;
 window.markEditorDirty = markEditorDirty;
 window.clearEditorDirty = clearEditorDirty;
+window.captureNormalizedEditorSnapshot = captureNormalizedEditorSnapshot;
+window.setEditorBaselineSnapshot = setEditorBaselineSnapshot;
+window.clearEditorBaselineSnapshot = clearEditorBaselineSnapshot;
+window.hasUnsavedEditorChanges = hasUnsavedEditorChanges;
 window.navPrevAlbum = navPrevAlbum;
 window.navNextAlbum = navNextAlbum;
 window.isPathEqualOrDescendant = isPathEqualOrDescendant;
