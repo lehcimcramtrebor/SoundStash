@@ -18,7 +18,7 @@ from backend.video_indexer import video_indexer
 from backend.playlist_manager import playlist_manager
 from backend.playback_stats import playback_stats
 from backend.ws_manager import dispatch_sync_notification, dispatch_library_updated, dispatch_temp_updated
-from backend.schemas import ActionPathRequest, ClearEditorDraftRequest, ExportAllRequest, ExportCustomRequest, ExportRequest, LocalImportRequest, MusicBrainzLookupRequest, MusicBrainzReleaseDetailRequest, ReconstituteRequest, RetagRequest, SaveEditorDraftRequest, SavePendingSubstitutesRequest, SetAlbumTypeRequest
+from backend.schemas import ActionPathRequest, ClearEditorDraftRequest, ConfirmActionRequest, ExportAllRequest, ExportRequest, LocalImportRequest, MusicBrainzLookupRequest, MusicBrainzReleaseDetailRequest, ReconstituteRequest, RetagRequest, SaveEditorDraftRequest, SavePendingSubstitutesRequest, SetAlbumTypeRequest
 from backend.deps import _get_allowed_media_roots, _is_safe_audio_path, _build_cover_url, _collect_album_media_files, _scan_albums_in_dir, ALL_SUPPORTED_MEDIA, _is_tag_valid
 
 logger = get_logger(__name__)
@@ -43,101 +43,6 @@ async def list_albums():
         "external_count": len(ext_albums),
         "hors_analyse_count": hors_count,
         "hors_analyse_dir": str(hors_dir.resolve()) if hors_dir.exists() else str(hors_dir)
-    }
-
-
-@router.get("/api/albums/external")
-async def list_external_albums():
-    """
-    Scanne le dossier temp_downloads/_external pour les téléchargements tiers
-    et les imports locaux. Vérifie la complétude des tags (Artiste & Titre requis pour la bibliothèque).
-    """
-    temp_dir = Path(config.temp_download_dir)
-    ext_dir = temp_dir / "_external"
-    hors_dir = temp_dir / "_Hors_Analyse"
-
-    hors_count = 0
-    if hors_dir.exists():
-        hors_count = sum(1 for f in hors_dir.rglob("*") if f.is_file())
-
-    ext_dir.mkdir(parents=True, exist_ok=True)
-    hors_dir.mkdir(parents=True, exist_ok=True)
-
-    albums = []
-    for item in ext_dir.iterdir():
-        if item.is_dir():
-            if item.name.startswith("."):
-                continue
-            media_files = _collect_album_media_files(item, ALL_SUPPORTED_MEDIA)
-            if not media_files:
-                for sub in item.iterdir():
-                    if sub.is_dir() and not sub.name.startswith("."):
-                        sub_media = _collect_album_media_files(sub, ALL_SUPPORTED_MEDIA)
-                        if sub_media:
-                            info = get_album_info(sub)
-                            art = (info.get("album_artist") or "").strip()
-                            alb = (info.get("album_name") or "").strip()
-                            is_valid, missing = _is_tag_valid(art, alb)
-                            albums.append({
-                                "name": f"{item.name} / {sub.name}",
-                                "title": alb or sub.name,
-                                "artist": art or "Artiste inconnu",
-                                "path": str(sub.resolve()),
-                                "track_count": len(sub_media),
-                                "has_cover": bool(info.get("cover_art")),
-                                "cover_url": _build_cover_url(sub, mtime=sub.stat().st_mtime),
-                                "is_ready_for_library": is_valid,
-                                "missing_tags": missing,
-                                "mtime": sub.stat().st_mtime
-                            })
-            else:
-                info = get_album_info(item)
-                art = (info.get("album_artist") or "").strip()
-                alb = (info.get("album_name") or "").strip()
-                is_valid, missing = _is_tag_valid(art, alb)
-                albums.append({
-                    "name": item.name,
-                    "title": alb or item.name,
-                    "artist": art or "Artiste inconnu",
-                    "path": str(item.resolve()),
-                    "track_count": len(media_files),
-                    "has_cover": bool(info.get("cover_art")),
-                    "cover_url": _build_cover_url(item, mtime=item.stat().st_mtime),
-                    "is_ready_for_library": is_valid,
-                    "missing_tags": missing,
-                    "mtime": item.stat().st_mtime
-                })
-        elif item.is_file() and item.suffix.lower() in ALL_SUPPORTED_MEDIA:
-            folder = ext_dir / sanitize_folder_name(item.stem)
-            folder.mkdir(parents=True, exist_ok=True)
-            try:
-                dest = folder / item.name
-                shutil.move(str(item), str(dest))
-                info = get_album_info(folder)
-                art = (info.get("album_artist") or "").strip()
-                alb = (info.get("album_name") or "").strip()
-                is_valid, missing = _is_tag_valid(art, alb)
-                albums.append({
-                    "name": folder.name,
-                    "title": alb or folder.name,
-                    "artist": art or "Artiste inconnu",
-                    "path": str(folder.resolve()),
-                    "track_count": 1,
-                    "has_cover": bool(info.get("cover_art")),
-                    "cover_url": _build_cover_url(folder, mtime=folder.stat().st_mtime),
-                    "is_ready_for_library": is_valid,
-                    "missing_tags": missing,
-                    "mtime": folder.stat().st_mtime
-                })
-            except Exception as e:
-                logger.warning(f"Auto-wrap external file {item}: {e}")
-
-    albums.sort(key=lambda a: a["mtime"], reverse=True)
-    return {
-        "external_albums": albums,
-        "hors_analyse_count": hors_count,
-        "external_dir": str(ext_dir.resolve()),
-        "hors_analyse_dir": str(hors_dir.resolve())
     }
 
 
@@ -209,44 +114,6 @@ async def import_local_endpoint(req: LocalImportRequest):
     }
 
 
-@router.post("/api/album/export-custom")
-async def export_custom_endpoint(req: ExportCustomRequest):
-    """
-    Exporte un album ou dossier temporaire vers n'importe quel emplacement spécifié par l'utilisateur
-    (clé USB, bureau, dossier personnalisé, etc.).
-    """
-    if not req.source_path or not req.target_dir:
-        raise HTTPException(status_code=400, detail="Chemin source et dossier cible requis.")
-    src = Path(req.source_path).resolve()
-    tgt = Path(req.target_dir).resolve()
-    if not src.exists():
-        raise HTTPException(status_code=404, detail="Dossier source introuvable.")
-    if not _is_safe_audio_path(src, include_video=True) or src in _get_allowed_media_roots(include_video=True):
-        raise HTTPException(status_code=403, detail="Source non autorisée pour l'exportation personnalisée.")
-    if not tgt.exists() or not tgt.is_dir():
-        raise HTTPException(status_code=400, detail="Dossier cible introuvable ou inaccessible.")
-    if src == tgt or src in tgt.parents:
-        raise HTTPException(status_code=400, detail="Le dossier cible ne peut pas être identique à la source ni situé à l'intérieur de celle-ci.")
-
-    dest_folder = tgt / src.name
-    if dest_folder.exists():
-        dest_folder = tgt / f"{src.name}_{int(time.time())}"
-
-    try:
-        shutil.copytree(str(src), str(dest_folder))
-        if req.delete_source and dest_folder.exists():
-            safe_rmtree(src)
-            dispatch_library_updated()
-        return {
-            "success": True,
-            "target_path": str(dest_folder),
-            "message": f"Exporté avec succès vers {dest_folder.name}"
-        }
-    except Exception as e:
-        logger.error(f"Erreur export custom : {e}")
-        raise HTTPException(status_code=500, detail=f"Erreur lors de l'exportation personnalisée : {str(e)}")
-
-
 @router.get("/api/genre/detect")
 async def detect_genre_endpoint(
     artist: str = Query(..., min_length=1),
@@ -257,7 +124,6 @@ async def detect_genre_endpoint(
     return {"success": True, "genre": genre}
 
 
-@router.get("/api/audio/album-info")
 @router.get("/api/album/info")
 async def get_album_details(path: str = Query(...), force: bool = Query(False)):
     if not path.strip():
@@ -273,17 +139,29 @@ async def get_album_details(path: str = Query(...), force: bool = Query(False)):
         elif config.temp_download_dir and (Path(config.temp_download_dir) / path).exists():
             album_p = Path(config.temp_download_dir) / path
 
+    try:
+        resolved_p = album_p.resolve()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Chemin d'album invalide")
+
+    if not _is_safe_audio_path(resolved_p, include_video=True):
+        raise HTTPException(status_code=403, detail="Accès non autorisé hors des répertoires configurés.")
+
+    album_p = resolved_p
     if not album_p.exists():
         # Repli intelligent : chercher si le dossier a été renommé ou existe sous une variante dans le même dossier parent
         parent_p = album_p.parent
-        if parent_p.exists() and parent_p.is_dir():
+        if parent_p.exists() and parent_p.is_dir() and _is_safe_audio_path(parent_p, include_video=True):
             target_norm = normalize_text(album_p.name)
             for sub in parent_p.iterdir():
                 if sub.is_dir() and (normalize_text(sub.name) == target_norm or target_norm in normalize_text(sub.name)):
-                    album_p = sub
+                    album_p = sub.resolve()
                     break
         if not album_p.exists():
             raise HTTPException(status_code=404, detail="Dossier ou fichier introuvable")
+
+    if not _is_safe_audio_path(album_p, include_video=True):
+        raise HTTPException(status_code=403, detail="Accès non autorisé hors des répertoires configurés.")
 
     if force:
         from backend.tagger import invalidate_album_cache
@@ -417,12 +295,18 @@ async def set_album_type_endpoint(req: SetAlbumTypeRequest):
     """
     Définit ou réinitialise manuellement le type d'un album (.album_type).
     """
-    if not req.album_dir.strip():
-        raise HTTPException(status_code=400, detail="Chemin requis")
-    p = Path(req.album_dir)
-    if not p.exists():
-        raise HTTPException(status_code=404, detail="Dossier ou fichier introuvable")
+    raw_dir = (req.album_dir or "").strip()
+    if not raw_dir:
+        raise HTTPException(status_code=400, detail="Chemin requis.")
+    try:
+        p = Path(raw_dir).resolve()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Chemin invalide.")
     target_dir = p.parent if p.is_file() else p
+    if not _is_safe_audio_path(target_dir, include_video=False):
+        raise HTTPException(status_code=403, detail="Accès non autorisé hors des répertoires configurés.")
+    if not target_dir.exists() or not target_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Dossier introuvable.")
     type_file = target_dir / ".album_type"
     cat = (req.album_type or "").strip().lower()
     if cat in ("album", "single", "rip", "playlist", "concert", "video", "clip"):
@@ -430,7 +314,8 @@ async def set_album_type_endpoint(req: SetAlbumTypeRequest):
             type_file.write_text("video" if cat == "clip" else cat, encoding="utf-8")
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Erreur écriture : {e}")
-    elif cat == "auto":
+    elif cat in ("", "auto"):
+        cat = "auto"
         if type_file.exists():
             try:
                 type_file.unlink()
@@ -502,7 +387,12 @@ async def save_pending_substitutes_endpoint(req: SavePendingSubstitutesRequest):
 async def reconstitute_album(req: ReconstituteRequest):
     if not req.album_dir.strip():
         raise HTTPException(status_code=400, detail="Chemin d'album requis")
-    album_p = Path(req.album_dir)
+    try:
+        album_p = Path(req.album_dir).resolve()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Chemin d'album invalide")
+    if not _is_safe_audio_path(album_p, include_video=False):
+        raise HTTPException(status_code=403, detail="Accès non autorisé hors des répertoires configurés.")
     if not album_p.exists() or not album_p.is_dir():
         raise HTTPException(status_code=404, detail="Dossier d'album introuvable")
 
@@ -676,83 +566,10 @@ async def delete_temp_endpoint(req: ActionPathRequest):
     return res
 
 
-@router.delete("/api/album/exported")
-async def delete_exported_album_endpoint(req: ActionPathRequest):
-    album_p = Path(req.path).resolve()
-    export_dir = Path(config.export_dir).resolve()
-    video_export_dir = Path(config.video_export_dir).resolve()
-    is_in_music = album_p.is_relative_to(export_dir)
-    is_in_video = album_p.is_relative_to(video_export_dir)
-    if not (is_in_music or is_in_video):
-        raise HTTPException(status_code=400, detail="Le dossier n'est pas dans le dossier d'exportation.")
-
-    if album_p.exists() and album_p.is_dir():
-        try:
-            safe_rmtree(album_p)
-            # Si le dossier parent (Artiste) est maintenant vide, on le supprime aussi
-            parent = album_p.parent
-            base_dir = video_export_dir if is_in_video else export_dir
-            if parent != base_dir and parent.exists() and not any(parent.iterdir()):
-                safe_rmtree(parent)
-
-            # Mise à jour immédiate de l'indexothèque et purge des statistiques pour fichiers supprimés
-            try:
-                if is_in_video and hasattr(video_indexer, "scan"):
-                    video_indexer.scan()
-                elif hasattr(library_indexer, "scan"):
-                    library_indexer.scan(force=True)
-            except Exception as e:
-                logger.warning(f"Erreur re-scan post suppression album : {e}")
-
-            try:
-                playback_stats.prune_missing_files()
-            except Exception:
-                pass
-
-            dispatch_library_updated()
-            return {"success": True, "message": "Album exporté supprimé avec succès."}
-        except Exception as e:
-            return {"success": False, "message": str(e)}
-    return {"success": False, "message": "Dossier introuvable."}
-
-
-@router.post("/api/exported/clear")
-async def clear_all_exported_endpoint():
-    export_dir = Path(config.export_dir).resolve()
-    if not export_dir.exists():
-        return {"success": True, "message": "Le dossier d'exportation n'existe pas."}
-    
-    deleted_count = 0
-    try:
-        for item in export_dir.iterdir():
-            if item.is_dir():
-                safe_rmtree(item)
-                deleted_count += 1
-            elif item.is_file():
-                item.unlink()
-                deleted_count += 1
-
-        try:
-            if hasattr(library_indexer, "scan"):
-                library_indexer.scan(force=True)
-            if hasattr(video_indexer, "scan"):
-                video_indexer.scan()
-        except Exception:
-            pass
-
-        try:
-            playback_stats.prune_missing_files()
-        except Exception:
-            pass
-
-        dispatch_library_updated()
-        return {"success": True, "deleted_count": deleted_count, "message": f"{deleted_count} élément(s) supprimé(s) du dossier d'exportation."}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Erreur lors du nettoyage : {str(e)}")
-
-
 @router.post("/api/temp/clear")
-async def clear_all_temp_endpoint():
+async def clear_all_temp_endpoint(req: ConfirmActionRequest):
+    if req.confirm is not True:
+        raise HTTPException(status_code=400, detail="Confirmation explicite requise.")
     target_dirs = []
     if config.temp_download_dir:
         p = Path(config.temp_download_dir).resolve()
@@ -803,12 +620,31 @@ async def export_all_temp_endpoint(req: ExportAllRequest):
 
 @router.post("/api/album/open-folder")
 async def open_folder_endpoint(req: ActionPathRequest):
-    if not req.path.strip():
+    raw_path = (req.path or "").strip()
+    if not raw_path:
         raise HTTPException(status_code=400, detail="Chemin requis.")
-    success = open_in_explorer(req.path)
+    try:
+        p = Path(raw_path)
+        if not p.is_absolute():
+            # Support des chemins relatifs vidéo (rel_path) depuis la vidéothèque
+            v_root = video_indexer.get_video_dir()
+            cand = (v_root / raw_path.lstrip("/\\")).resolve()
+            p = cand
+        else:
+            p = p.resolve()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Chemin invalide.")
+
+    target_dir = p.parent if p.is_file() else p
+    if not _is_safe_audio_path(target_dir, include_video=True):
+        raise HTTPException(status_code=403, detail="Accès non autorisé hors des répertoires configurés.")
+    if not target_dir.exists() or not target_dir.is_dir():
+        raise HTTPException(status_code=404, detail="Dossier introuvable.")
+
+    success = open_in_explorer(str(target_dir))
     if not success:
         raise HTTPException(status_code=500, detail="Impossible d'ouvrir l'explorateur.")
-    return {"success": True}
+    return {"success": True, "opened_dir": str(target_dir)}
 
 
 @router.post("/api/musicbrainz/search")

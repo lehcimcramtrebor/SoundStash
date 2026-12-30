@@ -450,6 +450,36 @@ const CollectionEditMode = {
         });
     },
 
+    _syncMiniPlayerState() {
+        if (window.MiniPlayerBridge && typeof window.MiniPlayerBridge.pushState === "function") {
+            try {
+                window.MiniPlayerBridge.pushState(true);
+            } catch (_) {}
+        }
+    },
+
+    async openFolderInExplorer(targetPath) {
+        const cleanPath = String(targetPath || "").trim();
+        if (!cleanPath) return false;
+        try {
+            const res = await fetch("/api/album/open-folder", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ path: cleanPath })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.success) {
+                throw new Error(data.detail || data.message || `Erreur HTTP ${res.status}`);
+            }
+            return true;
+        } catch (err) {
+            if (typeof showToast === "function") {
+                showToast(`Impossible d'ouvrir le dossier : ${err.message}`, "danger");
+            }
+            return false;
+        }
+    },
+
     // =========================================================
     // Modale Générique d'Édition (Artiste / Genre / Album / Titre)
     // =========================================================
@@ -460,6 +490,10 @@ const CollectionEditMode = {
             this._modalEscUnbind();
             this._modalEscUnbind = null;
         }
+        if (this._modalBackdropClickUnbind) {
+            this._modalBackdropClickUnbind();
+            this._modalBackdropClickUnbind = null;
+        }
         backdrop.classList.remove("active");
         setTimeout(() => {
             if (!backdrop.classList.contains("active")) {
@@ -468,7 +502,7 @@ const CollectionEditMode = {
         }, 180);
     },
 
-    _showEditModal({ title, compact = true, formHtml, tracksSectionVisible = false, onOpen, onSave }) {
+    _showEditModal({ title, compact = true, formHtml, tracksSectionVisible = false, onOpen, onSave, hasUnsavedChanges = null }) {
         const backdrop = document.getElementById("collection-edit-modal-backdrop");
         const card = document.getElementById("col-edit-modal-card");
         const titleEl = document.getElementById("col-edit-modal-title");
@@ -501,16 +535,45 @@ const CollectionEditMode = {
         const freshClose = btnClose.cloneNode(true);
         btnClose.replaceWith(freshClose);
 
-        const close = () => this.closeEditModal();
-        freshCancel.addEventListener("click", close);
-        freshClose.addEventListener("click", close);
+        let isPromptingUnsaved = false;
+        const closeImmediately = () => this.closeEditModal();
+        const attemptClose = async () => {
+            if (isPromptingUnsaved) return;
+            if (typeof hasUnsavedChanges === "function") {
+                let dirty = false;
+                try {
+                    dirty = Boolean(hasUnsavedChanges());
+                } catch (_) {
+                    dirty = false;
+                }
+                if (dirty && typeof window.showModalConfirm === "function") {
+                    isPromptingUnsaved = true;
+                    try {
+                        const leave = await window.showModalConfirm(
+                            "Modifications non sauvegardées",
+                            "Vous avez des modifications non enregistrées. Voulez-vous vraiment quitter sans sauvegarder ?",
+                            "Quitter sans sauvegarder",
+                            true,
+                            "Continuer l'édition"
+                        );
+                        if (!leave) return;
+                    } finally {
+                        isPromptingUnsaved = false;
+                    }
+                }
+            }
+            closeImmediately();
+        };
+
+        freshCancel.addEventListener("click", () => { attemptClose(); });
+        freshClose.addEventListener("click", () => { attemptClose(); });
         freshSave.addEventListener("click", async () => {
             freshSave.disabled = true;
             const prevLabel = freshSave.textContent;
             freshSave.textContent = "Synchronisation...";
             try {
                 const ok = await onSave(freshSave);
-                if (ok) close();
+                if (ok) closeImmediately();
             } catch (err) {
                 if (typeof showToast === "function") {
                     showToast("Erreur : " + err.message, "danger");
@@ -524,13 +587,25 @@ const CollectionEditMode = {
         if (this._modalEscUnbind) this._modalEscUnbind();
         const onKey = (e) => {
             if (e.key === "Escape") {
+                if (isPromptingUnsaved) return;
+                const customModal = document.getElementById("custom-modal-backdrop");
+                if (customModal && customModal.classList.contains("active")) return;
                 e.preventDefault();
                 e.stopPropagation();
-                close();
+                attemptClose();
             }
         };
         window.addEventListener("keydown", onKey, true);
         this._modalEscUnbind = () => window.removeEventListener("keydown", onKey, true);
+
+        if (this._modalBackdropClickUnbind) this._modalBackdropClickUnbind();
+        const onBackdropClick = (e) => {
+            if (e.target === backdrop) {
+                attemptClose();
+            }
+        };
+        backdrop.addEventListener("click", onBackdropClick);
+        this._modalBackdropClickUnbind = () => backdrop.removeEventListener("click", onBackdropClick);
 
         if (typeof onOpen === "function") onOpen(pathPreview);
 
@@ -609,6 +684,7 @@ const CollectionEditMode = {
                         await ap.refreshAfterCollectionMutation({ forceAllRebuild: true });
                     }
                 }
+                this._syncMiniPlayerState();
                 if (typeof loadCollectionAlbumsForEditor === "function") loadCollectionAlbumsForEditor();
                 if (typeof ensureLibraryTagSuggestions === "function") ensureLibraryTagSuggestions(true);
                 if (typeof showToast === "function") {
@@ -660,6 +736,7 @@ const CollectionEditMode = {
                         await ap.refreshAfterCollectionMutation({ forceAllRebuild: true });
                     }
                 }
+                this._syncMiniPlayerState();
                 if (typeof ensureLibraryTagSuggestions === "function") ensureLibraryTagSuggestions(true);
                 if (typeof showToast === "function") {
                     showToast(data.message || `Genre mis à jour : « ${data.new_genre} ».`, "success");
@@ -850,10 +927,37 @@ const CollectionEditMode = {
             });
         };
 
+        const initialAlbumType = info.manual_type ? curType : "auto";
+        let initialSnapshot = "";
+        const buildAlbumSnapshot = () => {
+            const titleVal = (document.getElementById("col-edit-alb-title")?.value || "").trim();
+            const artistVal = (document.getElementById("col-edit-alb-artist")?.value || "").trim();
+            const yearVal = (document.getElementById("col-edit-alb-year")?.value || "").trim();
+            const genreVal = (document.getElementById("col-edit-alb-genre")?.value || "").trim();
+            const typeVal = (document.getElementById("col-edit-alb-type")?.value || "auto").trim();
+            const tracksSnap = workingTracks.map((t) => ({
+                fp: t.filepath || t.filename || "",
+                t: (t.title || "").trim(),
+                a: (t.artist || "").trim(),
+                n: String(t.track_number || "").trim(),
+                d: Math.max(1, parseInt(t.disc_number, 10) || 1)
+            }));
+            return JSON.stringify({
+                title: titleVal,
+                artist: artistVal,
+                year: yearVal,
+                genre: genreVal,
+                type: typeVal,
+                multiDisc: Boolean(isMultiDiscEnabled),
+                tracks: tracksSnap
+            });
+        };
+
         this._showEditModal({
             title: `Éditer & Réorganiser « ${info.album_name || "Album"} »`,
             compact: false,
             tracksSectionVisible: true,
+            hasUnsavedChanges: () => Boolean(initialSnapshot) && buildAlbumSnapshot() !== initialSnapshot,
             formHtml: `
                 <div class="col-edit-field">
                     <label for="col-edit-alb-title">Titre de l'album</label>
@@ -865,29 +969,103 @@ const CollectionEditMode = {
                 </div>
                 <div class="col-edit-field">
                     <label for="col-edit-alb-year">Année</label>
-                    <input type="text" id="col-edit-alb-year" value="${escapeHtml(info.year || "")}" placeholder="Ex: 2013">
+                    <div class="col-edit-input-with-btn">
+                        <input type="text" id="col-edit-alb-year" value="${escapeHtml(info.year || "")}" placeholder="Ex: 2013">
+                        <button type="button" id="col-edit-detect-year-btn" class="btn-col-edit-detect" title="Rechercher l'année officielle de sortie">Année officielle</button>
+                    </div>
                 </div>
                 <div class="col-edit-field">
                     <label for="col-edit-alb-genre">Genre</label>
-                    <input type="text" id="col-edit-alb-genre" list="col-edit-genres-datalist" value="${escapeHtml(info.genre || "")}" placeholder="Ex: Rock, Pop...">
+                    <div class="col-edit-input-with-btn">
+                        <input type="text" id="col-edit-alb-genre" list="col-edit-genres-datalist" value="${escapeHtml(info.genre || "")}" placeholder="Ex: Rock, Pop...">
+                        <button type="button" id="col-edit-detect-genre-btn" class="btn-col-edit-detect" title="Détecter automatiquement le genre">Détecter genre</button>
+                    </div>
                 </div>
                 <div class="col-edit-field full-width">
                     <label for="col-edit-alb-type">Type de dossier</label>
                     <select id="col-edit-alb-type">
-                        <option value="album" ${curType === "album" ? "selected" : ""}>Album Studio</option>
-                        <option value="single" ${curType === "single" ? "selected" : ""}>Single / EP</option>
-                        <option value="rip" ${curType === "rip" ? "selected" : ""}>Rip / Divers</option>
-                        <option value="playlist" ${curType === "playlist" ? "selected" : ""}>Playlist (suffixe [Playlist] conservé)</option>
-                        <option value="auto" ${!info.manual_type ? "selected" : ""}>Automatique</option>
+                        <option value="auto" ${initialAlbumType === "auto" ? "selected" : ""}>Auto</option>
+                        <option value="album" ${initialAlbumType === "album" ? "selected" : ""}>Album</option>
+                        <option value="single" ${initialAlbumType === "single" ? "selected" : ""}>Single</option>
+                        <option value="rip" ${initialAlbumType === "rip" ? "selected" : ""}>Rip</option>
+                        <option value="concert" ${initialAlbumType === "concert" ? "selected" : ""}>Concert</option>
+                        <option value="playlist" ${initialAlbumType === "playlist" ? "selected" : ""}>Playlist (suffixe [Playlist] conservé)</option>
                     </select>
                 </div>
             `,
             onOpen: (previewEl) => {
                 const tInp = document.getElementById("col-edit-alb-title");
                 const aInp = document.getElementById("col-edit-alb-artist");
+                const yInp = document.getElementById("col-edit-alb-year");
+                const gInp = document.getElementById("col-edit-alb-genre");
                 const typeSel = document.getElementById("col-edit-alb-type");
                 const renumBtn = document.getElementById("col-edit-renumber-btn");
                 const mdToggle = document.getElementById("col-edit-multidisc-toggle");
+                const btnDetectYear = document.getElementById("col-edit-detect-year-btn");
+                const btnDetectGenre = document.getElementById("col-edit-detect-genre-btn");
+
+                if (btnDetectYear) {
+                    btnDetectYear.addEventListener("click", async () => {
+                        const albQ = (tInp?.value || "").trim();
+                        const artQ = (aInp?.value || "").trim();
+                        if (!albQ) {
+                            if (typeof showToast === "function") showToast("Veuillez renseigner le titre de l'album.", "warning");
+                            return;
+                        }
+                        btnDetectYear.disabled = true;
+                        const prevTxt = btnDetectYear.textContent;
+                        btnDetectYear.textContent = "Recherche...";
+                        try {
+                            const res = await fetch("/api/album/detect-year", {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ album: albQ, artist: artQ })
+                            });
+                            const data = await res.json().catch(() => ({}));
+                            if (res.ok && data.success && data.year) {
+                                if (yInp) yInp.value = String(data.year);
+                                if (typeof showToast === "function") showToast(`Année officielle détectée : ${data.year}.`, "success");
+                            } else if (typeof showToast === "function") {
+                                showToast(data.message || "Aucune année officielle trouvée.", "info");
+                            }
+                        } catch (err) {
+                            if (typeof showToast === "function") showToast(`Erreur détection année : ${err.message}`, "danger");
+                        } finally {
+                            btnDetectYear.disabled = false;
+                            btnDetectYear.textContent = prevTxt;
+                        }
+                    });
+                }
+
+                if (btnDetectGenre) {
+                    btnDetectGenre.addEventListener("click", async () => {
+                        const albQ = (tInp?.value || "").trim();
+                        const artQ = (aInp?.value || "").trim();
+                        if (!artQ || !albQ) {
+                            if (typeof showToast === "function") showToast("Veuillez renseigner l'artiste et le titre de l'album.", "warning");
+                            return;
+                        }
+                        btnDetectGenre.disabled = true;
+                        const prevTxt = btnDetectGenre.textContent;
+                        btnDetectGenre.textContent = "Détection...";
+                        try {
+                            const qs = new URLSearchParams({ artist: artQ, title: albQ, is_album: "true" });
+                            const res = await fetch(`/api/genre/detect?${qs.toString()}`);
+                            const data = await res.json().catch(() => ({}));
+                            if (res.ok && data.success && data.genre) {
+                                if (gInp) gInp.value = String(data.genre);
+                                if (typeof showToast === "function") showToast(`Genre détecté : ${data.genre}.`, "success");
+                            } else if (typeof showToast === "function") {
+                                showToast("Aucun genre trouvé pour cet album.", "info");
+                            }
+                        } catch (err) {
+                            if (typeof showToast === "function") showToast(`Erreur détection genre : ${err.message}`, "danger");
+                        } finally {
+                            btnDetectGenre.disabled = false;
+                            btnDetectGenre.textContent = prevTxt;
+                        }
+                    });
+                }
 
                 const updatePrev = () => {
                     if (!previewEl || !tInp || !aInp) return;
@@ -939,6 +1117,7 @@ const CollectionEditMode = {
                 }
                 updatePrev();
                 renderTracksList();
+                initialSnapshot = buildAlbumSnapshot();
             },
             onSave: async () => {
                 const title = document.getElementById("col-edit-alb-title")?.value.trim() || "";
@@ -1014,6 +1193,23 @@ const CollectionEditMode = {
                     throw new Error(data.detail || data.message || "Échec de la mise à jour de l'album.");
                 }
 
+                // Appliquer le type d'album (.album_type) uniquement s'il a réellement changé
+                if (albumType !== initialAlbumType) {
+                    const finalAlbumDir = data.new_album_dir || data.album_dir || (data.album_mappings && data.album_mappings[albumPath]) || albumPath;
+                    const typeRes = await fetch("/api/album/set-type", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            album_dir: finalAlbumDir,
+                            album_type: albumType
+                        })
+                    });
+                    const typeData = await typeRes.json().catch(() => ({}));
+                    if (!typeRes.ok || !typeData.success) {
+                        throw new Error(typeData.detail || typeData.message || "Échec de la mise à jour du type d'album.");
+                    }
+                }
+
                 if (ap) {
                     if (typeof ap.resumeAfterPathRemap === "function") {
                         ap.resumeAfterPathRemap(
@@ -1027,6 +1223,7 @@ const CollectionEditMode = {
                         await ap.refreshAfterCollectionMutation({ forceAllRebuild: true });
                     }
                 }
+                this._syncMiniPlayerState();
                 if (typeof loadCollectionAlbumsForEditor === "function") loadCollectionAlbumsForEditor();
                 if (typeof ensureLibraryTagSuggestions === "function") ensureLibraryTagSuggestions(true);
                 if (typeof showToast === "function") {
@@ -1171,6 +1368,7 @@ const CollectionEditMode = {
                         await ap.refreshAfterCollectionMutation({ forceAllRebuild: true });
                     }
                 }
+                this._syncMiniPlayerState();
                 if (typeof loadCollectionAlbumsForEditor === "function") loadCollectionAlbumsForEditor();
                 if (typeof ensureLibraryTagSuggestions === "function") ensureLibraryTagSuggestions(true);
                 if (typeof showToast === "function") {
@@ -1233,7 +1431,56 @@ const CollectionEditMode = {
                 showToast("Erreur réordonnancement : " + err.message, "danger");
             }
         }
+    },
+
+    /**
+     * Ouvre le sélecteur de jaquette du Sas pour un album de la bibliothèque
+     * sans toucher au brouillon ni à la sélection ouverte dans le Sas & Éditeur.
+     */
+    openChangeAlbumCoverModal(albumPath, albumMeta = null) {
+        const cleanPath = String(albumPath || "").trim();
+        if (!cleanPath) return;
+        if (typeof window.openCoverSearchModal !== "function") {
+            if (typeof showToast === "function") {
+                showToast("Le sélecteur de jaquette n'est pas encore prêt.", "warning");
+            }
+            return;
+        }
+
+        const normPath = (p) => String(p || "").replace(/[\\/]+/g, "/").toLowerCase().replace(/\/+$/, "").trim();
+        const targetNorm = normPath(cleanPath);
+        const ap = window.AudioPlayer;
+
+        let resolved = albumMeta && typeof albumMeta === "object" ? { ...albumMeta } : null;
+        if (!resolved && ap && Array.isArray(ap.libraryAlbums)) {
+            resolved = ap.libraryAlbums.find(a => normPath(a.path) === targetNorm) || null;
+        }
+        if (!resolved && ap && ap.allCatalog && Array.isArray(ap.allCatalog.albums)) {
+            resolved = ap.allCatalog.albums.find(a => normPath(a.path) === targetNorm) || null;
+        }
+
+        const fallbackTitle = cleanPath.split(/[\\/]/).filter(Boolean).pop() || "Album";
+        const overrideAlbum = {
+            path: cleanPath,
+            title: (resolved && (resolved.title || resolved.album_name)) || fallbackTitle,
+            artist: (resolved && (resolved.artist || resolved.album_artist)) || "",
+            cover_url: (resolved && resolved.cover_url) || `/api/audio/cover?path=${encodeURIComponent(cleanPath)}`,
+            fromCollectionEditMode: true
+        };
+
+        window.openCoverSearchModal(null, overrideAlbum, "Fichier local", {
+            onCoverUpdated: ({ albumPath: updatedPath, coverUrl }) => {
+                // Rafraîchir la vue détaillée si cet album est actuellement ouvert
+                if (ap && ap.openedDetailAlbumPath && normPath(ap.openedDetailAlbumPath) === normPath(updatedPath)) {
+                    const detailImg = document.querySelector("#player-album-detail-block .all-album-cover-img");
+                    if (detailImg && coverUrl) {
+                        detailImg.src = coverUrl;
+                    }
+                }
+            }
+        });
     }
 };
 
 window.CollectionEditMode = CollectionEditMode;
+window.openFolderInExplorer = (targetPath) => CollectionEditMode.openFolderInExplorer(targetPath);

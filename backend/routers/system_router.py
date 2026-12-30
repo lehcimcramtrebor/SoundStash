@@ -28,7 +28,7 @@ from backend.app_updater import check_app_update, start_download_update, get_dow
 from backend.exporter import export_manager
 from backend.cover_restorer import get_restoration_status, cancel_restoration
 from backend.ws_manager import dispatch_library_updated
-from backend.schemas import BrowseFolderRequest, CookieRefreshResultRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, LoudnessScanRequest, LyricsOffsetRequest, OpenBrowserRequest, UpdateConfigRequest
+from backend.schemas import BrowseFolderRequest, ConfirmActionRequest, CookieRefreshResultRequest, CookiesUploadRequest, DownloadAppUpdateRequest, InstallAppUpdateRequest, LoudnessScanRequest, LyricsOffsetRequest, OpenBrowserRequest, UpdateConfigRequest
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -490,8 +490,10 @@ async def open_browser_release_endpoint(req: OpenBrowserRequest):
 
 
 @router.post("/api/app/reset")
-async def reset_application():
+async def reset_application(req: ConfirmActionRequest):
     """Réinitialise la configuration aux valeurs d'usine, supprime les brouillons et vide le cache."""
+    if req.confirm is not True:
+        raise HTTPException(status_code=400, detail="Confirmation explicite requise.")
     try:
         default_cfg = AppConfig()
         for k, v in default_cfg.dict().items():
@@ -607,8 +609,10 @@ async def get_logs_information():
 
 
 @router.post("/api/logs/clear")
-async def clear_logs_endpoint():
+async def clear_logs_endpoint(req: ConfirmActionRequest):
     """Vide le fichier de log principal et supprime les archives rotatives."""
+    if req.confirm is not True:
+        raise HTTPException(status_code=400, detail="Confirmation explicite requise.")
     freed = clear_log_file()
     logger.info(f"Journal des logs vidé par l'utilisateur ({freed} octets libérés)")
     return {"success": True, "freed_bytes": freed}

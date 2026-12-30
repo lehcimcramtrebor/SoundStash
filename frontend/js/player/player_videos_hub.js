@@ -329,6 +329,7 @@ Object.assign(window.AudioPlayer, {
                                 <button type="button" class="player-video-action-btn btn-extract-audio" title="Extraire l'audio en M4A dans ma collection" data-video-idx="${idx}">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                                 </button>
+                                <button type="button" class="player-video-action-btn btn-col-folder-inline btn-video-open-folder col-edit-only" title="Ouvrir le dossier" data-video-idx="${idx}"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></button>
                                 <button type="button" class="player-video-action-btn btn-col-edit-inline btn-video-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-video-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || ""}</button>
                                 <button type="button" class="player-video-action-btn btn-col-delete-inline btn-video-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-video-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 14)) || "✕"}</button>
                             </div>
@@ -406,6 +407,18 @@ Object.assign(window.AudioPlayer, {
                     height: item.height || 1080,
                     cover_url: `/api/videos/thumbnail?path=${encodeURIComponent(item.rel_path || item.path || item.filepath)}`
                 });
+            });
+        });
+
+        // Écouteur pour ouvrir le dossier du clip
+        grid.querySelectorAll(".btn-video-open-folder").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-video-idx"), 10);
+                const item = list[idx];
+                if (item && typeof window.openFolderInExplorer === "function") {
+                    window.openFolderInExplorer(item.filepath || item.path || item.rel_path);
+                }
             });
         });
 
@@ -644,6 +657,7 @@ Object.assign(window.AudioPlayer, {
                                 <button type="button" class="player-video-action-btn btn-extract-concert-audio" title="Extraire l'audio du concert en M4A dans ma collection" data-concert-idx="${idx}">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
                                 </button>
+                                <button type="button" class="player-video-action-btn btn-col-folder-inline btn-concert-open-folder col-edit-only" title="Ouvrir le dossier" data-concert-idx="${idx}"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></button>
                                 <button type="button" class="player-video-action-btn btn-col-edit-inline btn-concert-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-concert-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || ""}</button>
                                 <button type="button" class="player-video-action-btn btn-col-delete-inline btn-concert-delete col-edit-only" title="Supprimer cette vidéo / ce concert" data-concert-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 14)) || "✕"}</button>
                             </div>
@@ -724,6 +738,18 @@ Object.assign(window.AudioPlayer, {
         });
 
         // Écouteurs pour l'extraction audio du concert
+        // Écouteur pour ouvrir le dossier du concert
+        grid.querySelectorAll(".btn-concert-open-folder").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-concert-idx"), 10);
+                const item = list[idx];
+                if (item && typeof window.openFolderInExplorer === "function") {
+                    window.openFolderInExplorer(item.filepath || item.path || item.rel_path);
+                }
+            });
+        });
+
         grid.querySelectorAll(".btn-concert-edit-tags").forEach(btn => {
             btn.addEventListener("click", (e) => {
                 e.stopPropagation();

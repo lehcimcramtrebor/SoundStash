@@ -447,6 +447,10 @@ class ExportStartRequest(BaseModel):
     export_all_library: bool = False
     playlist_export_modes: Dict[str, Literal["artist_album", "playlist_folder"]] = Field(default_factory=dict)
 
+class ConfirmActionRequest(BaseModel):
+    confirm: bool
+
+
 class ExportOpenFolderRequest(BaseModel):
     folder_path: str
 

@@ -130,6 +130,18 @@ body.collection-edit-mode-active .player-all-album-block:hover {
     transform: translateY(-1px) scale(1.06);
 }
 
+.btn-card-edit-action.is-folder:hover {
+    border-color: #34d399;
+    background: rgba(52, 211, 153, 0.9);
+    color: #0f172a;
+}
+
+.btn-card-edit-action.is-cover:hover {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.9);
+    color: #0f172a;
+}
+
 .btn-card-edit-action.is-edit:hover {
     border-color: #f59e0b;
     background: rgba(245, 158, 11, 0.88);
@@ -140,6 +152,41 @@ body.collection-edit-mode-active .player-all-album-block:hover {
     border-color: #ef4444;
     background: rgba(239, 68, 68, 0.92);
     color: #ffffff;
+}
+
+.col-edit-input-with-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.col-edit-input-with-btn input {
+    flex: 1;
+    min-width: 0;
+}
+
+.btn-col-edit-detect {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--border-color, rgba(255, 255, 255, 0.16));
+    background: var(--bg-surface-elevated, rgba(255, 255, 255, 0.06));
+    color: var(--text-main);
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.btn-col-edit-detect:hover:not(:disabled) {
+    border-color: var(--accent, #89b4fa);
+    color: var(--accent, #89b4fa);
+}
+
+.btn-col-edit-detect:disabled {
+    opacity: 0.55;
+    cursor: wait;
 }
 
 /* ── Boutons d'Édition dans Tracklists & Artistes/Genres/Vidéos ───────── */
@@ -177,6 +224,45 @@ body.collection-edit-mode-active .player-all-album-block:hover {
     background: rgba(239, 68, 68, 0.12);
 }
 
+.btn-col-folder-inline {
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    background: rgba(52, 211, 153, 0.12);
+    color: #34d399;
+}
+
+.btn-col-folder-inline:hover {
+    background: rgba(52, 211, 153, 0.28);
+    border-color: #34d399;
+    color: #d1fae5;
+}
+
+[data-theme="light"] .btn-col-folder-inline {
+    color: #047857;
+    background: rgba(52, 211, 153, 0.14);
+}
+
+.btn-all-action.is-col-folder {
+    border-color: rgba(52, 211, 153, 0.45);
+    color: #34d399;
+    background: rgba(52, 211, 153, 0.11);
+}
+
+.btn-all-action.is-col-folder:hover {
+    border-color: #34d399;
+    background: rgba(52, 211, 153, 0.24);
+}
+
+.btn-all-action.is-col-cover {
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.11);
+}
+
+.btn-all-action.is-col-cover:hover {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.24);
+}
+
 .btn-all-action.is-col-edit {
     border-color: rgba(245, 158, 11, 0.45);
     color: #fbbf24;
@@ -197,6 +283,14 @@ body.collection-edit-mode-active .player-all-album-block:hover {
 .btn-all-action.is-col-delete:hover {
     border-color: #ef4444;
     background: rgba(239, 68, 68, 0.24);
+}
+
+[data-theme="light"] .btn-all-action.is-col-folder {
+    color: #047857;
+}
+
+[data-theme="light"] .btn-all-action.is-col-cover {
+    color: #0369a1;
 }
 
 [data-theme="light"] .btn-all-action.is-col-edit {

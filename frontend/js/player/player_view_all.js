@@ -403,6 +403,14 @@ Object.assign(window.AudioPlayer, {
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             <span>+ Playlist</span>
                         </button>
+                        <button type="button" class="btn-all-action is-col-folder btn-cat-alb-folder col-edit-only" title="Ouvrir le dossier">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                            <span>Dossier</span>
+                        </button>
+                        <button type="button" class="btn-all-action is-col-cover btn-cat-alb-cover col-edit-only" title="Changer la jaquette de cet album">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+                            <span>Jaquette</span>
+                        </button>
                         <button type="button" class="btn-all-action is-col-edit btn-cat-alb-edit col-edit-only" title="Éditer / Réorganiser cet album">
                             <span>${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""} Éditer</span>
                         </button>
@@ -712,6 +720,20 @@ Object.assign(window.AudioPlayer, {
                             tracks_count: alb.tracks_count || (alb.tracks ? alb.tracks.length : 0),
                             cover_url: alb.cover_url || `/api/audio/cover?path=${encodeURIComponent(alb.path)}`
                         });
+                    }
+                    return;
+                }
+                if (e.target.closest(".btn-cat-alb-folder")) {
+                    e.stopPropagation();
+                    if (alb && typeof window.openFolderInExplorer === "function") {
+                        window.openFolderInExplorer(alb.path);
+                    }
+                    return;
+                }
+                if (e.target.closest(".btn-cat-alb-cover")) {
+                    e.stopPropagation();
+                    if (alb && window.CollectionEditMode && typeof window.CollectionEditMode.openChangeAlbumCoverModal === "function") {
+                        window.CollectionEditMode.openChangeAlbumCoverModal(alb.path, alb);
                     }
                     return;
                 }

@@ -100,9 +100,13 @@ def open_export_folder(req: ExportOpenFolderRequest):
     else:
         norm_str = os.path.normpath(raw_path)
     p = Path(norm_str)
+    if not p.is_absolute():
+        raise HTTPException(status_code=400, detail="Chemin de dossier absolu requis.")
     if not p.exists():
         raise HTTPException(status_code=404, detail="Dossier d'exportation introuvable sur le disque.")
-    target_dir = p if p.is_dir() else p.parent
+    if not p.is_dir():
+        raise HTTPException(status_code=400, detail="Le chemin fourni doit pointer vers un dossier.")
+    target_dir = p.resolve()
     try:
         if sys.platform == "win32":
             os.startfile(str(target_dir))

@@ -866,6 +866,12 @@ Object.assign(window.AudioPlayer, {
                 <div class="player-card-thumb-wrap">
                     <span class="player-card-type-badge ${badgeInfo.class}">${badgeInfo.label}</span>
                     <div class="player-card-edit-overlay col-edit-only">
+                        <button type="button" class="btn-card-edit-action is-folder" data-action="open-album-folder" data-path="${escapeHtml(alb.path)}" title="Ouvrir le dossier">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                        </button>
+                        <button type="button" class="btn-card-edit-action is-cover" data-action="change-album-cover" data-path="${escapeHtml(alb.path)}" title="Changer la jaquette">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+                        </button>
                         <button type="button" class="btn-card-edit-action is-edit" data-action="edit-album" data-path="${escapeHtml(alb.path)}" title="Éditer / Réorganiser cet album">
                             <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
                         </button>
@@ -874,6 +880,20 @@ Object.assign(window.AudioPlayer, {
                         </button>
                     </div>
                     <img class="player-card-thumb" src="${coverUrl}" alt="Cover" onerror="window.handleCoverError(this);">
+                    <div class="player-card-quick-actions">
+                        <button type="button" class="btn-card-quick-action" data-action="shuffle-album" data-path="${escapeHtml(alb.path)}" title="Lire cet album en mode aléatoire">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+                        </button>
+                        <button type="button" class="btn-card-quick-action" data-action="queue-album-next" data-path="${escapeHtml(alb.path)}" title="Lire cet album ensuite (priorité immédiate)">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                        </button>
+                        <button type="button" class="btn-card-quick-action" data-action="queue-album-end" data-path="${escapeHtml(alb.path)}" title="Ajouter cet album à la file d'attente">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
+                        </button>
+                        <button type="button" class="btn-card-quick-action" data-action="add-album-playlist" data-path="${escapeHtml(alb.path)}" title="Ajouter tout cet album à une playlist">
+                            <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
+                        </button>
+                    </div>
                     <button type="button" class="player-card-play-btn" data-action="play-album" data-path="${escapeHtml(alb.path)}" title="Lire l'album immédiatement">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                     </button>
@@ -925,6 +945,7 @@ Object.assign(window.AudioPlayer, {
                             <button type="button" class="player-video-action-btn" data-action="add-video-playlist" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Ajouter ce clip à une playlist">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                             </button>
+                            <button type="button" class="player-video-action-btn btn-col-folder-inline col-edit-only" data-action="open-video-folder" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Ouvrir le dossier"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></button>
                             <button type="button" class="player-video-action-btn btn-col-edit-inline col-edit-only" data-action="edit-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Éditer les tags dans l'Atelier">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""}</button>
                             <button type="button" class="player-video-action-btn btn-col-delete-inline col-edit-only" data-action="delete-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" title="Supprimer cette vidéo / ce concert">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("trash", 13) : ""}</button>
                         </div>
@@ -1072,6 +1093,51 @@ Object.assign(window.AudioPlayer, {
                 }
                 return;
             }
+            if (action === "shuffle-album") {
+                const p = actionEl.getAttribute("data-path");
+                if (p) this.loadAlbum(p, { autoPlay: true, shuffle: true, isCollection: this.librarySource === "library", switchView: false });
+                return;
+            }
+            if (action === "queue-album-next") {
+                const p = actionEl.getAttribute("data-path");
+                if (p) this.enqueueAlbum(p, true);
+                return;
+            }
+            if (action === "queue-album-end") {
+                const p = actionEl.getAttribute("data-path");
+                if (p) this.enqueueAlbum(p, false);
+                return;
+            }
+            if (action === "add-album-playlist") {
+                const p = actionEl.getAttribute("data-path");
+                if (p && typeof openAddToPlaylistModal === "function") {
+                    const albData = (this.libraryAlbums || []).find(a => a.path === p);
+                    openAddToPlaylistModal({
+                        type: "album",
+                        title: albData?.title || "Album",
+                        artist: albData?.artist || "Artiste",
+                        path: p,
+                        tracks_count: albData?.tracks_count || 0,
+                        cover_url: `/api/audio/cover?path=${encodeURIComponent(p)}`
+                    });
+                }
+                return;
+            }
+            if (action === "open-album-folder") {
+                const p = actionEl.getAttribute("data-path");
+                if (p && typeof window.openFolderInExplorer === "function") {
+                    window.openFolderInExplorer(p);
+                }
+                return;
+            }
+            if (action === "change-album-cover") {
+                const p = actionEl.getAttribute("data-path");
+                const alb = (this.libraryAlbums || []).find(a => a.path === p) || null;
+                if (p && window.CollectionEditMode && typeof window.CollectionEditMode.openChangeAlbumCoverModal === "function") {
+                    window.CollectionEditMode.openChangeAlbumCoverModal(p, alb);
+                }
+                return;
+            }
             if (action === "edit-album") {
                 const p = actionEl.getAttribute("data-path");
                 if (p && window.CollectionEditMode) window.CollectionEditMode.openEditAlbumModal(p);
@@ -1082,6 +1148,15 @@ Object.assign(window.AudioPlayer, {
                 const alb = (this.libraryAlbums || []).find(a => a.path === p);
                 if (p && window.CollectionEditMode) {
                     window.CollectionEditMode.confirmAndDelete({ path: p, type: "album", name: alb?.title || p.split(/[\\/]/).pop() });
+                }
+                return;
+            }
+            if (action === "open-video-folder") {
+                const vPath = actionEl.getAttribute("data-video-path");
+                const vMatch = (this.videosCatalog || []).find(v => (v.rel_path || v.path) === vPath);
+                const targetPath = (vMatch && (vMatch.filepath || vMatch.path || vMatch.rel_path)) || vPath;
+                if (targetPath && typeof window.openFolderInExplorer === "function") {
+                    window.openFolderInExplorer(targetPath);
                 }
                 return;
             }

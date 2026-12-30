@@ -19,10 +19,9 @@ from backend.library_sync import synchronize_collection
 from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS
 from backend.library_migrator import check_migration_needed, execute_migration
 from backend.playback_stats import playback_stats
-from backend.cover_restorer import repair_album_cover, start_restoration_task, get_restoration_status, cancel_restoration
-from backend.ws_manager import dispatch_library_updated, dispatch_cover_restoration
-from backend.schemas import BatchGenreRequest, BatchTagsRequest, CheckMigrationRequest, CollectionDeleteRequest, CollectionRenameArtistRequest, CollectionRenameGenreRequest, CollectionReorderTracksRequest, CollectionUpdateAlbumRequest, CollectionUpdateTrackRequest, DetectYearRequest, ExecuteMigrationRequest, HarmonizeRequest, LibraryScanRequest, MatchSearchRequest, ResolveExportDestinationRequest, RestoreCoversRequest, TrashItemRequest
-from backend.deps import _build_cover_url, RESERVED_TEMP_SCAN_EXCLUDES, _collect_album_media_files
+from backend.ws_manager import dispatch_library_updated
+from backend.schemas import BatchTagsRequest, CheckMigrationRequest, CollectionDeleteRequest, CollectionRenameArtistRequest, CollectionRenameGenreRequest, CollectionReorderTracksRequest, CollectionUpdateAlbumRequest, CollectionUpdateTrackRequest, DetectYearRequest, ExecuteMigrationRequest, HarmonizeRequest, LibraryScanRequest, MatchSearchRequest, ResolveExportDestinationRequest, TrashItemRequest
+from backend.deps import _build_cover_url, _is_safe_audio_path, RESERVED_TEMP_SCAN_EXCLUDES, _collect_album_media_files
 
 logger = get_logger(__name__)
 router = APIRouter()
@@ -326,50 +325,6 @@ async def get_library_albums(source: str = Query("library")):
     }
 
 
-@router.post("/api/albums/batch-genre")
-async def batch_genre_endpoint(req: BatchGenreRequest):
-    """
-    Applique un tag de genre à une liste d'albums (ou playlists) par lot ou à l'unité.
-    """
-    clean_genre = (req.genre or "").strip()
-    if not clean_genre:
-        raise HTTPException(status_code=400, detail="Le genre ne peut pas être vide.")
-    if not req.albums:
-        raise HTTPException(status_code=400, detail="Aucun album fourni.")
-
-    from backend.tagger import apply_genre_to_album
-
-    updated_count = 0
-    total_tracks_updated = 0
-    errors = []
-
-    for alb_path in req.albums:
-        res = apply_genre_to_album(alb_path, clean_genre)
-        if res.get("success"):
-            updated_count += 1
-            total_tracks_updated += res.get("tracks_updated", 0)
-            try:
-                library_indexer.add_or_update_album(alb_path)
-            except Exception:
-                pass
-        else:
-            errors.append({"album": alb_path, "error": res.get("message", "Erreur inconnue")})
-
-    if updated_count > 0:
-        try:
-            dispatch_library_updated()
-        except Exception:
-            pass
-
-    return {
-        "success": True,
-        "genre": clean_genre,
-        "updated_albums_count": updated_count,
-        "total_tracks_updated": total_tracks_updated,
-        "errors": errors
-    }
-
-
 @router.post("/api/albums/batch-tags")
 async def batch_tags_endpoint(req: BatchTagsRequest):
     """
@@ -384,13 +339,26 @@ async def batch_tags_endpoint(req: BatchTagsRequest):
     if not req.albums:
         raise HTTPException(status_code=400, detail="Aucun album fourni.")
 
+    validated_albums = []
+    for raw_alb in req.albums:
+        clean_p = (raw_alb or "").strip()
+        if not clean_p:
+            raise HTTPException(status_code=400, detail="Chemin d'album vide dans le lot.")
+        try:
+            resolved_p = Path(clean_p).resolve()
+        except Exception:
+            raise HTTPException(status_code=400, detail=f"Chemin d'album invalide : {clean_p}")
+        if not _is_safe_audio_path(resolved_p, include_video=False):
+            raise HTTPException(status_code=403, detail="Accès non autorisé hors des répertoires configurés.")
+        validated_albums.append(str(resolved_p))
+
     from backend.tagger import apply_tags_to_album, invalidate_album_cache
 
     updated_count = 0
     total_tracks_updated = 0
     errors = []
 
-    for alb_path in req.albums:
+    for alb_path in validated_albums:
         res = apply_tags_to_album(alb_path, artist=clean_artist, genre=clean_genre, year=clean_year)
         if res.get("success"):
             updated_count += 1
@@ -712,38 +680,6 @@ async def synchronize_library_endpoint(
     return res
 
 
-@router.post("/api/library/restore-covers")
-async def restore_covers_endpoint(req: Optional[RestoreCoversRequest] = None):
-    """
-    Restaure les jaquettes originales HD depuis YouTube avec 100% de la hauteur préservée
-    (zéro rognage vertical) et les réinjecte dans les tags audio.
-    """
-    if req and req.album_dir and req.album_dir.strip():
-        p = Path(req.album_dir.strip())
-        if not p.exists() or not p.is_dir():
-            raise HTTPException(status_code=404, detail="Dossier d'album introuvable.")
-        loop = asyncio.get_event_loop()
-        ok = await loop.run_in_executor(None, repair_album_cover, p)
-        return {"success": ok, "album": p.name}
-
-    target_dir = req.library_dir if (req and req.library_dir) else None
-    res = start_restoration_task(target_dir, broadcast_fn=dispatch_cover_restoration)
-    return res
-
-
-@router.get("/api/library/restore-covers/status")
-async def get_restore_covers_status_endpoint():
-    """Retourne l'état d'avancement de la restauration des jaquettes."""
-    return get_restoration_status()
-
-
-@router.post("/api/library/restore-covers/cancel")
-async def cancel_restore_covers_endpoint():
-    """Interrompt la tâche de restauration des jaquettes en cours."""
-    cancel_restoration()
-    return {"status": "stopping"}
-
-
 @router.post("/api/library/check-migration")
 async def check_migration_endpoint(req: CheckMigrationRequest):
     """Vérifie si des médias sont présents dans l'ancien emplacement lors d'un changement de bibliothèque."""
@@ -1036,85 +972,6 @@ async def collection_rename_genre_endpoint(req: CollectionRenameGenreRequest):
     except Exception as exc:
         logger.error(f"Erreur rename-genre: {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
-
-
-@router.get("/api/library/tree")
-async def get_library_tree_endpoint():
-    """
-    Fournit l'arborescence complète Artistes -> Albums et Vidéos
-    pour l'explorateur de collection de l'Atelier.
-    """
-    artists_map = {}
-    for alb in library_indexer.albums:
-        art = alb.artist or "Artiste Inconnu"
-        if art not in artists_map:
-            artists_map[art] = []
-        artists_map[art].append({
-            "title": getattr(alb, "album", "") or getattr(alb, "title", ""),
-            "path": alb.path,
-            "tracks_count": getattr(alb, "track_count", 0),
-            "year": getattr(alb, "year", None),
-            "genre": getattr(alb, "genre", None),
-            "has_cover": bool(alb.cover_file),
-            "cover_url": _build_cover_url(alb.path, getattr(alb, "cover_file", None), getattr(alb, "mtime", None))
-        })
-
-    def _alb_year_key(a):
-        y = a.get("year")
-        try:
-            return (int(str(y).strip()) if y else 9999, (a.get("title") or "").lower())
-        except (ValueError, TypeError):
-            return (9999, (a.get("title") or "").lower())
-
-    artists_list = []
-    for art, albs in sorted(artists_map.items(), key=lambda x: x[0].lower()):
-        albs.sort(key=_alb_year_key)
-        artists_list.append({
-            "name": art,
-            "artist": art,
-            "albums_count": len(albs),
-            "tracks_count": sum(a["tracks_count"] for a in albs),
-            "albums": albs
-        })
-
-    videos_cat = video_indexer.scan_catalog()
-    raw_videos = videos_cat.get("videos", [])
-    
-    # Grouper les clips vidéo par artiste pour l'arborescence Atelier
-    v_artists_map = {}
-    for v in raw_videos:
-        vart = v.get("artist") or "Clips Divers"
-        if vart not in v_artists_map:
-            v_artists_map[vart] = []
-        v_artists_map[vart].append(v)
-
-    video_tree = []
-    for vart, vids in sorted(v_artists_map.items(), key=lambda x: x[0].lower()):
-        video_tree.append({
-            "artist": vart,
-            "name": vart,
-            "count": len(vids),
-            "videos": vids
-        })
-
-    total_albs = len(library_indexer.albums)
-    total_vids = len(raw_videos)
-
-    return {
-        "library_configured": bool(config.library_dir and os.path.isdir(config.library_dir)),
-        "library_dir": config.library_dir,
-        "video_dir": str(video_indexer.get_video_dir()),
-        "artists": artists_list,
-        "music": artists_list,
-        "total_artists": len(artists_list),
-        "total_albums": total_albs,
-        "music_albums_count": total_albs,
-        "videos": video_tree,
-        "raw_videos": raw_videos,
-        "video_artists": videos_cat.get("artists", []),
-        "total_videos": total_vids,
-        "videos_count": total_vids
-    }
 
 
 @router.get("/api/genres/list")

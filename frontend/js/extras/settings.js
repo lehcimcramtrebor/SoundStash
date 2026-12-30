@@ -665,7 +665,11 @@ function setupAppReset() {
 
         try {
             resetBtn.disabled = true;
-            const res = await fetch("/api/app/reset", { method: "POST" });
+            const res = await fetch("/api/app/reset", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ confirm: true })
+            });
             const data = await res.json();
             if (data.success) {
                 // Effacement complet de toute persistance locale dans le navigateur
@@ -2047,7 +2051,11 @@ if (btnClearLogs) {
         );
         if (confirmed) {
             try {
-                const res = await fetch("/api/logs/clear", { method: "POST" });
+                const res = await fetch("/api/logs/clear", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ confirm: true })
+            });
                 const data = await res.json();
                 await refreshLogsInfo();
                 showToast("Le journal des logs a été vidé avec succès.", "success");
@@ -2394,7 +2402,7 @@ function getActiveEditorAlbumPath() {
     return null;
 }
 
-function openCoverSearchModal(preloadedLocalFile = null, overrideAlbum = null, preloadedSourceLabel = "Fichier local") {
+function openCoverSearchModal(preloadedLocalFile = null, overrideAlbum = null, preloadedSourceLabel = "Fichier local", options = null) {
     let albumPath = (overrideAlbum && overrideAlbum.path) ? overrideAlbum.path : getActiveEditorAlbumPath();
     if (!albumPath) {
         showToast("Veuillez d'abord sélectionner ou ouvrir un album dans l'Éditeur.", "warning");
@@ -2407,6 +2415,7 @@ function openCoverSearchModal(preloadedLocalFile = null, overrideAlbum = null, p
     }
     window._coverModalTargetAlbumPath = albumPath;
     window._coverModalOverrideAlbum = overrideAlbum;
+    window._coverModalOnCoverUpdated = (options && typeof options.onCoverUpdated === "function") ? options.onCoverUpdated : null;
 
     let artist = "";
     let album = "";
@@ -2458,6 +2467,9 @@ function openCoverSearchModal(preloadedLocalFile = null, overrideAlbum = null, p
 window.openCoverSearchModal = openCoverSearchModal;
 
 function closeCoverSearchModal() {
+    window._coverModalOverrideAlbum = null;
+    window._coverModalTargetAlbumPath = null;
+    window._coverModalOnCoverUpdated = null;
     if (!coverSearchModal) return;
     coverSearchModal.classList.remove("active");
     setTimeout(() => {
@@ -2709,13 +2721,30 @@ async function applySelectedCover() {
             }
 
             // 2. Mettre à jour dans le lecteur audio s'il est en cours
+            let updatedPlayingAlbum = false;
             if (typeof AudioPlayer !== "undefined" && AudioPlayer) {
                 if (AudioPlayer.currentAlbum && (isSameAlbumPath(AudioPlayer.currentAlbum.path, canonicalPath) || isSameAlbumPath(AudioPlayer.currentAlbum.album_path, canonicalPath))) {
                     AudioPlayer.currentAlbum.cover_url = newCoverSrc;
+                    updatedPlayingAlbum = true;
                     const npThumb = document.getElementById("player-cover-img");
                     if (npThumb) npThumb.src = newCoverSrc;
                     const miniThumb = document.getElementById("mini-player-thumb");
                     if (miniThumb) miniThumb.src = newCoverSrc;
+                }
+                if (AudioPlayer.currentTrack && isSameAlbumPath(AudioPlayer.currentTrack.album_path, canonicalPath)) {
+                    AudioPlayer.currentTrack.cover_url = newCoverSrc;
+                    updatedPlayingAlbum = true;
+                    const npThumb = document.getElementById("player-cover-img");
+                    if (npThumb) npThumb.src = newCoverSrc;
+                    const miniThumb = document.getElementById("mini-player-thumb");
+                    if (miniThumb) miniThumb.src = newCoverSrc;
+                }
+                if (Array.isArray(AudioPlayer.playlist)) {
+                    AudioPlayer.playlist.forEach(trk => {
+                        if (trk && isSameAlbumPath(trk.album_path, canonicalPath)) {
+                            trk.cover_url = newCoverSrc;
+                        }
+                    });
                 }
                 if (AudioPlayer.libraryAlbums && Array.isArray(AudioPlayer.libraryAlbums)) {
                     AudioPlayer.libraryAlbums.forEach(alb => {
@@ -2727,8 +2756,25 @@ async function applySelectedCover() {
                         }
                     });
                 }
+                if (AudioPlayer.allCatalog && Array.isArray(AudioPlayer.allCatalog.albums)) {
+                    AudioPlayer.allCatalog.albums.forEach(alb => {
+                        if (isSameAlbumPath(alb.path, canonicalPath)) {
+                            alb.has_cover = true;
+                            alb.cover_url = newCoverSrc;
+                            alb.mtime = Math.floor(cacheBuster / 1000);
+                            if (Array.isArray(alb.tracks)) {
+                                alb.tracks.forEach(t => {
+                                    if (t) t.cover_url = newCoverSrc;
+                                });
+                            }
+                        }
+                    });
+                }
                 if (typeof AudioPlayer.renderCurrentView === "function") {
                     AudioPlayer.renderCurrentView();
+                }
+                if (updatedPlayingAlbum && window.MiniPlayerBridge && typeof window.MiniPlayerBridge.pushState === "function") {
+                    window.MiniPlayerBridge.pushState(true);
                 }
             }
 
@@ -2794,9 +2840,18 @@ async function applySelectedCover() {
                 }
             });
 
-            window.coversModifiedInWorkshopCount = (window.coversModifiedInWorkshopCount || 0) + 1;
+            const onUpdatedCb = window._coverModalOnCoverUpdated;
+            const isFromCollectionEditMode = Boolean(window._coverModalOverrideAlbum && window._coverModalOverrideAlbum.fromCollectionEditMode);
+            if (!isFromCollectionEditMode) {
+                window.coversModifiedInWorkshopCount = (window.coversModifiedInWorkshopCount || 0) + 1;
+            }
+            if (typeof onUpdatedCb === "function") {
+                try {
+                    onUpdatedCb({ albumPath: canonicalPath, coverUrl: newCoverSrc, cacheBuster });
+                } catch (_) {}
+            }
             closeCoverSearchModal();
-            showToast("Jaquette officielle appliquée avec succès (Règle d'Or 100% hauteur) !", "success");
+            showToast("Jaquette appliquée avec succès.", "success");
         } else {
             showToast(`Erreur : ${data.detail || data.message || "Échec de l'application"}`, "danger");
         }
@@ -3557,9 +3612,9 @@ function setupLyricsSettingsControls() {
             const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
             const title = tk ? tk("lyrics.settings.clearCacheConfirmTitle") : "Vider le cache des paroles";
             const msg = tk ? tk("lyrics.settings.clearCacheConfirmMsg") : "Voulez-vous vraiment supprimer toutes les paroles mises en cache localement ?";
-            const ok = typeof window.showConfirmModal === "function"
-                ? await window.showConfirmModal(title, msg)
-                : window.confirm(msg);
+            const ok = typeof window.showModalConfirm === "function"
+                ? await window.showModalConfirm(title, msg, "Confirmer", true, "Annuler")
+                : false;
             if (!ok) return;
             btnClearCache.disabled = true;
             try {
@@ -3585,9 +3640,9 @@ function setupLyricsSettingsControls() {
             const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
             const title = tk ? tk("lyrics.settings.resetOffsetsConfirmTitle") : "Réinitialiser tous les décalages";
             const msg = tk ? tk("lyrics.settings.resetOffsetsConfirmMsg") : "Remettre à 0 ms le décalage de synchronisation de tous les morceaux ?";
-            const ok = typeof window.showConfirmModal === "function"
-                ? await window.showConfirmModal(title, msg)
-                : window.confirm(msg);
+            const ok = typeof window.showModalConfirm === "function"
+                ? await window.showModalConfirm(title, msg, "Confirmer", true, "Annuler")
+                : false;
             if (!ok) return;
             btnResetOffsets.disabled = true;
             try {

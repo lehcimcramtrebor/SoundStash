@@ -507,6 +507,12 @@ Object.assign(window.AudioPlayer, {
                     <div class="player-card-thumb-wrap">
                         ${typeBadgeHtml}
                         <div class="player-card-edit-overlay col-edit-only">
+                            <button type="button" class="btn-card-edit-action is-folder" data-action="open-album-folder" title="Ouvrir le dossier">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                            </button>
+                            <button type="button" class="btn-card-edit-action is-cover" data-action="change-album-cover" title="Changer la jaquette">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+                            </button>
                             <button type="button" class="btn-card-edit-action is-edit" data-action="edit-album" title="Éditer / Réorganiser cet album">
                                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
                             </button>
@@ -599,6 +605,21 @@ Object.assign(window.AudioPlayer, {
                         tracks_count: albData?.tracks_count || 0,
                         cover_url: `/api/audio/cover?path=${encodeURIComponent(p)}`
                     });
+                    return;
+                }
+                if (action === "open-album-folder") {
+                    e.stopPropagation();
+                    if (typeof window.openFolderInExplorer === "function") {
+                        window.openFolderInExplorer(p);
+                    }
+                    return;
+                }
+                if (action === "change-album-cover") {
+                    e.stopPropagation();
+                    const albData = (this.libraryAlbums || []).find(a => a.path === p) || null;
+                    if (window.CollectionEditMode && typeof window.CollectionEditMode.openChangeAlbumCoverModal === "function") {
+                        window.CollectionEditMode.openChangeAlbumCoverModal(p, albData);
+                    }
                     return;
                 }
                 if (action === "edit-album") {
@@ -937,6 +958,14 @@ Object.assign(window.AudioPlayer, {
                                 <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                                 <span>${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("plus", 13) : ""} Playlist</span>
                             </button>
+                            <button type="button" class="btn-all-action is-col-folder btn-detail-alb-folder col-edit-only" title="Ouvrir le dossier">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+                                <span>Ouvrir le dossier</span>
+                            </button>
+                            <button type="button" class="btn-all-action is-col-cover btn-detail-alb-cover col-edit-only" title="Changer la jaquette de cet album">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+                                <span>Changer la jaquette</span>
+                            </button>
                             <button type="button" class="btn-all-action is-col-edit btn-detail-alb-edit col-edit-only" title="Éditer et réorganiser cet album">
                                 <span>${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("edit", 13) : ""} Éditer / Réorganiser</span>
                             </button>
@@ -994,6 +1023,23 @@ Object.assign(window.AudioPlayer, {
                                 artist: albumArtist,
                                 path: albumPath,
                                 tracks_count: rawTracks.length,
+                                cover_url: coverUrl
+                            });
+                        }
+                        return;
+                    }
+                    if (e.target.closest(".btn-detail-alb-folder")) {
+                        if (typeof window.openFolderInExplorer === "function") {
+                            window.openFolderInExplorer(albumPath);
+                        }
+                        return;
+                    }
+                    if (e.target.closest(".btn-detail-alb-cover")) {
+                        if (window.CollectionEditMode && typeof window.CollectionEditMode.openChangeAlbumCoverModal === "function") {
+                            window.CollectionEditMode.openChangeAlbumCoverModal(albumPath, {
+                                path: albumPath,
+                                title: albumTitle,
+                                artist: albumArtist,
                                 cover_url: coverUrl
                             });
                         }

@@ -38,7 +38,11 @@ function setupLibrary() {
                     tempAlbumsList.forEach(a => releaseMediaHandlesForPath(a.path));
                 }
                 try {
-                    const res = await fetch("/api/temp/clear", { method: "POST" });
+                    const res = await fetch("/api/temp/clear", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ confirm: true })
+                    });
                     const result = await res.json();
                     if (result.success) {
                         resetEditorState();
