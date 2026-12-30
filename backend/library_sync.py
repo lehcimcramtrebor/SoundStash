@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Optional, Callable, Dict, List, Tuple, Any, Iterator
 
 import json
-from backend.config import config, CONFIG_DIR
+from backend.config import config, CONFIG_DIR, TEMP_DOWNLOAD_DIR
 from backend.logger import get_logger
 from backend.tagger import (
     get_track_metadata, clean_artist_name, clean_track_title,
@@ -270,6 +270,10 @@ def suspend_library_watcher(refresh_signatures: bool = True) -> Iterator[None]:
             except Exception as e:
                 logger.debug(f"Rafraîchissement signature post-export: {e}")
 
+_COPY_STABILITY_DELAY_SEC = 0.8
+_COMPANION_MEDIA_EXTENSIONS = {".lrc", ".cue", ".m3u", ".m3u8"}
+
+
 def _is_file_accessible(path: Path) -> bool:
     """Vérifie si un fichier n'est pas verrouillé par une copie Windows en cours."""
     try:
@@ -280,6 +284,208 @@ def _is_file_accessible(path: Path) -> bool:
         return True
     except (FileNotFoundError, IOError, PermissionError, OSError):
         return False
+
+
+def _is_file_ready_for_move(path: Path, stability_delay: Optional[float] = None) -> bool:
+    """
+    Vérifie qu'un fichier n'est ni verrouillé en écriture (r+b) ni en cours de copie lente
+    depuis l'Explorateur Windows (stabilité de taille et mtime entre deux relevés espacés).
+    """
+    delay = _COPY_STABILITY_DELAY_SEC if stability_delay is None else max(0.0, float(stability_delay))
+    try:
+        if not path.is_file():
+            return False
+        st1 = path.stat()
+        if st1.st_size <= 0:
+            return False
+        with open(path, "r+b"):
+            pass
+    except (FileNotFoundError, PermissionError, OSError):
+        return False
+
+    if delay > 0:
+        if _sync_stop_requested.wait(timeout=delay):
+            return False
+
+    try:
+        if not path.is_file():
+            return False
+        st2 = path.stat()
+        if st2.st_size <= 0 or st2.st_size != st1.st_size or st2.st_mtime != st1.st_mtime:
+            return False
+        with open(path, "r+b"):
+            pass
+        return True
+    except (FileNotFoundError, PermissionError, OSError):
+        return False
+
+
+def _has_complete_audio_tags(meta: dict) -> bool:
+    """
+    Vérifie si les métadonnées audio réelles (avant tout fallback 'Artiste inconnu' / 'Singles & Rips')
+    contiennent un artiste et un album valides via _is_tag_valid().
+    """
+    from backend.deps import _is_tag_valid
+
+    raw_artist = clean_artist_name(meta.get("album_artist") or meta.get("artist") or "").strip()
+    if "raw_album" in meta:
+        raw_album = (meta.get("raw_album") or "").strip()
+    else:
+        raw_album = (meta.get("album") or "").strip()
+    if raw_album.lower() in {"singles & rips", "singles and rips"}:
+        raw_album = ""
+    is_valid, _ = _is_tag_valid(raw_artist, raw_album)
+    return bool(is_valid)
+
+
+def _resolve_unique_external_dir(external_root: Path, suggested_name: str) -> Path:
+    """Construit un sous-dossier unique et sûr dans temp_downloads/_external/ sans jamais écraser."""
+    cleaned = sanitize_name(suggested_name or "")
+    if not cleaned or cleaned.lower() in {"inconnu", "_imports", "_external"}:
+        cleaned = f"Import_{time.strftime('%Y%m%d_%H%M%S')}"
+    candidate = external_root / cleaned
+    if not candidate.exists():
+        return candidate
+    idx = 2
+    while True:
+        cand = external_root / f"{cleaned}_{idx}"
+        if not cand.exists():
+            return cand
+        idx += 1
+
+
+def _route_to_temp_external(
+    files_or_dir: Path | List[Path],
+    suggested_name: str,
+    notify_cb: Optional[Callable[[str, str, str], None]] = None,
+    source_root: Optional[Path] = None,
+) -> Optional[Path]:
+    """
+    Déplace de façon sûre un dossier ou une liste de fichiers audio sans tags complets
+    vers <temp_download_dir>/_external/<dossier_unique>/ pour passage dans le Sas.
+    """
+    temp_dir_raw = getattr(config, "temp_download_dir", None) or getattr(config, "temp_dir", None) or TEMP_DOWNLOAD_DIR
+    external_root = Path(temp_dir_raw) / "_external"
+    external_root.mkdir(parents=True, exist_ok=True)
+
+    moved_count = 0
+    dest_dir: Optional[Path] = None
+
+    if isinstance(files_or_dir, Path) and files_or_dir.is_dir():
+        src_dir = files_or_dir
+        audio_in_dir = [
+            f for f in src_dir.rglob("*")
+            if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS
+        ]
+        if not audio_in_dir:
+            return None
+        for af in audio_in_dir:
+            if not _is_file_ready_for_move(af):
+                return None
+
+        dest_dir = _resolve_unique_external_dir(external_root, suggested_name or src_dir.name)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        for item in list(src_dir.rglob("*")):
+            if not item.is_file():
+                continue
+            ext = item.suffix.lower()
+            if ext not in AUDIO_EXTENSIONS and ext not in IMAGE_EXTENSIONS and ext not in _COMPANION_MEDIA_EXTENSIONS:
+                continue
+            try:
+                rel = item.relative_to(src_dir)
+                target_file = dest_dir / rel
+                target_file.parent.mkdir(parents=True, exist_ok=True)
+                if target_file.exists():
+                    c = 2
+                    while (target_file.parent / f"{target_file.stem}_{c}{ext}").exists():
+                        c += 1
+                    target_file = target_file.parent / f"{target_file.stem}_{c}{ext}"
+                if _safe_move_path(item, target_file) and ext in AUDIO_EXTENSIONS:
+                    moved_count += 1
+            except (FileNotFoundError, PermissionError, OSError) as err:
+                logger.debug(f"Routage Sas dossier ignoré pour '{item.name}': {err}")
+
+        _cleanup_empty_dirs(src_dir)
+        safe_clean_empty_artist_dir(src_dir)
+        if source_root is not None and src_dir.parent.resolve() != source_root.resolve():
+            safe_clean_empty_artist_dir(src_dir.parent)
+    else:
+        file_list = [files_or_dir] if isinstance(files_or_dir, Path) else list(files_or_dir)
+        ready_files = [f for f in file_list if f.exists() and f.is_file() and _is_file_ready_for_move(f)]
+        if not ready_files:
+            return None
+
+        dest_dir = _resolve_unique_external_dir(external_root, suggested_name)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+
+        parents_seen = set()
+        for src_file in ready_files:
+            parents_seen.add(src_file.parent)
+            ext = src_file.suffix.lower()
+            target_file = dest_dir / src_file.name
+            if target_file.exists():
+                c = 2
+                while (dest_dir / f"{src_file.stem}_{c}{ext}").exists():
+                    c += 1
+                target_file = dest_dir / f"{src_file.stem}_{c}{ext}"
+            try:
+                if _safe_move_path(src_file, target_file):
+                    moved_count += 1
+                    src_lrc = src_file.with_suffix(".lrc")
+                    if src_lrc.is_file():
+                        try:
+                            _safe_move_path(src_lrc, target_file.with_suffix(".lrc"))
+                        except Exception:
+                            pass
+            except (FileNotFoundError, PermissionError, OSError) as err:
+                logger.debug(f"Routage Sas fichier ignoré pour '{src_file.name}': {err}")
+
+        # Déplacer les images compagnon (cover/folder/front) si le dossier parent n'est pas la racine
+        for p_dir in parents_seen:
+            if source_root is not None and p_dir.resolve() == source_root.resolve():
+                continue
+            if not p_dir.exists() or not p_dir.is_dir():
+                continue
+            for img_ext in IMAGE_EXTENSIONS:
+                for img_name in ("cover", "folder", "front"):
+                    cand = p_dir / f"{img_name}{img_ext}"
+                    if cand.is_file() and not (dest_dir / f"cover{img_ext}").exists():
+                        try:
+                            _safe_move_path(cand, dest_dir / f"cover{img_ext}")
+                        except Exception:
+                            pass
+            safe_clean_empty_artist_dir(p_dir)
+
+    if moved_count == 0:
+        if dest_dir and dest_dir.exists():
+            safe_clean_empty_artist_dir(dest_dir)
+        return None
+
+    try:
+        if "library_watcher" in globals() and library_watcher is not None:
+            library_watcher.refresh_signatures()
+    except Exception as e:
+        logger.debug(f"Rafraîchissement signatures post-routage Sas: {e}")
+
+    try:
+        if _global_temp_updated_callback is not None:
+            _global_temp_updated_callback()
+        else:
+            from backend.ws_manager import dispatch_temp_updated
+            dispatch_temp_updated()
+    except Exception as e:
+        logger.debug(f"Notification temp_updated post-routage Sas: {e}")
+
+    msg = (
+        f"Sas d'importation : {moved_count} fichier(s) aux tags incomplets dirigé(s) "
+        f"vers le Sas ({dest_dir.name}) pour tagging."
+    )
+    logger.info(msg)
+    if notify_cb:
+        notify_cb("orange", msg, str(dest_dir))
+
+    return dest_dir
 
 def safe_clean_empty_artist_dir(artist_dir: Path) -> bool:
     """
@@ -581,53 +787,25 @@ def heal_imports_folder(
         return actions_count
 
     groups: Dict[Tuple[str, str], List[Tuple[Path, dict]]] = {}
+    incomplete_groups: Dict[str, List[Path]] = {}
     for af in audio_items:
         try:
             meta = get_track_metadata(af)
+            rel_parts = af.relative_to(imports_dir).parts
+
+            if not _has_complete_audio_tags(meta):
+                if len(rel_parts) >= 2:
+                    sugg = rel_parts[0]
+                elif len(audio_items) == 1:
+                    sugg = af.stem
+                else:
+                    sugg = "Import_Explorateur"
+                incomplete_groups.setdefault(sugg, []).append(af)
+                continue
+
             artist = clean_artist_name(meta.get("album_artist") or meta.get("artist") or "")
             raw_alb = meta.get("raw_album", "").strip()
             album = raw_alb or meta.get("album", "").strip()
-            if album.lower() in {"inconnu", "unknown", "album inconnu", "singles & rips", "singles and rips"}:
-                album = ""
-
-            rel_parts = af.relative_to(imports_dir).parts
-            if not artist or artist.lower() in {"inconnu", "unknown", "artiste inconnu"}:
-                if len(rel_parts) >= 3:
-                    artist = clean_artist_name(rel_parts[0])
-                    if not album:
-                        album = rel_parts[1]
-                elif len(rel_parts) == 2:
-                    folder_name = rel_parts[0]
-                    if " - " in folder_name:
-                        sp = folder_name.split(" - ", 1)
-                        artist = clean_artist_name(sp[0].strip())
-                        if not album:
-                            album = sp[1].strip()
-                    else:
-                        parts = af.stem.split(" - ", 1)
-                        if len(parts) == 2 and len(parts[0].strip()) > 1:
-                            artist = clean_artist_name(parts[0].strip())
-                        else:
-                            artist = clean_artist_name(folder_name)
-                else:
-                    parts = af.stem.split(" - ", 1)
-                    if len(parts) == 2 and len(parts[0].strip()) > 1:
-                        artist = clean_artist_name(parts[0].strip())
-                    else:
-                        artist = "Artiste inconnu"
-
-            if not album:
-                if len(rel_parts) >= 3:
-                    album = rel_parts[1]
-                elif len(rel_parts) == 2:
-                    folder_name = rel_parts[0]
-                    if " - " in folder_name:
-                        sp = folder_name.split(" - ", 1)
-                        album = sp[1].strip()
-                    else:
-                        album = folder_name
-                else:
-                    album = "Singles & Rips"
 
             key = (artist, album)
             if key not in groups:
@@ -635,6 +813,13 @@ def heal_imports_folder(
             groups[key].append((af, meta))
         except Exception as e:
             logger.warning(f"Erreur métadonnées import '{af.name}': {e}")
+
+    for sugg_name, inc_files in incomplete_groups.items():
+        if _sync_stop_requested.is_set():
+            break
+        routed = _route_to_temp_external(inc_files, sugg_name, notify_cb=notify_cb, source_root=imports_dir)
+        if routed is not None:
+            actions_count += 1
 
     for (artist, album), file_tuples in groups.items():
         if _sync_stop_requested.is_set():
@@ -790,28 +975,24 @@ def heal_loose_tracks(
     if not loose_files:
         return 0
 
-    # Grouper les pistes par (Artiste, Album)
+    # Grouper les pistes par (Artiste, Album) et intercepter celles aux tags incomplets vers le Sas
     groups: Dict[Tuple[str, str], List[Tuple[Path, dict]]] = {}
+    incomplete_by_parent: Dict[Tuple[Path, str], List[Path]] = {}
     for f in loose_files:
         try:
             meta = get_track_metadata(f)
-            artist = clean_artist_name(meta.get("album_artist") or meta.get("artist") or "")
-            album = meta.get("album", "").strip()
-
-            # Replis intelligents si métadonnées absentes
-            if not artist or artist.lower() in {"inconnu", "unknown", "artiste inconnu"}:
+            if not _has_complete_audio_tags(meta):
                 if f.parent != library_dir and f.parent.name:
-                    artist = clean_artist_name(f.parent.name)
+                    sugg_name = f.parent.name
+                elif len(loose_files) == 1:
+                    sugg_name = f.stem
                 else:
-                    # Tenter d'extraire depuis 'Artiste - Titre'
-                    parts = f.stem.split(" - ", 1)
-                    if len(parts) == 2 and len(parts[0].strip()) > 1:
-                        artist = clean_artist_name(parts[0].strip())
-                    else:
-                        artist = "Artiste inconnu"
+                    sugg_name = "Import_Explorateur"
+                incomplete_by_parent.setdefault((f.parent, sugg_name), []).append(f)
+                continue
 
-            if not album or album.lower() in {"inconnu", "unknown", "album inconnu"}:
-                album = "Singles & Rips"
+            artist = clean_artist_name(meta.get("album_artist") or meta.get("artist") or "")
+            album = (meta.get("raw_album") or meta.get("album") or "").strip()
 
             key = (artist, album)
             if key not in groups:
@@ -819,6 +1000,14 @@ def heal_loose_tracks(
             groups[key].append((f, meta))
         except Exception as e:
             logger.warning(f"Erreur lecture métadonnées de piste orpheline '{f.name}': {e}")
+
+    for (_p_dir, sugg_name), inc_files in incomplete_by_parent.items():
+        if _sync_stop_requested.is_set():
+            logger.info("heal_loose_tracks : arrêt propre demandé avant routage Sas.")
+            break
+        routed = _route_to_temp_external(inc_files, sugg_name, notify_cb=notify_cb, source_root=library_dir)
+        if routed is not None:
+            actions_count += 1
 
     # Rangement physique pour chaque groupe
     for (artist, album), file_tuples in groups.items():
@@ -887,6 +1076,95 @@ def heal_loose_tracks(
             logger.error(f"Erreur lors du rangement des pistes orphelines ({artist} - {album}) : {e}", exc_info=True)
 
     return actions_count
+
+def heal_untagged_new_albums(
+    library_dir: Path,
+    notify_cb: Optional[Callable[[str, str, str], None]] = None
+) -> int:
+    """
+    Intercepte les nouveaux dossiers d'albums de niveau 2 (library_dir/<Artiste>/<Album>/)
+    non encore indexés dans library_indexer dont les tags audio réels (Artiste / Album)
+    sont manquants ou génériques, et les route vers temp_downloads/_external/.
+    Ne touche jamais à un album déjà indexé dans library_indexer.
+    """
+    if not library_dir.is_dir():
+        return 0
+
+    actions_count = 0
+    known_paths = {str(Path(a.path).resolve()).lower() for a in library_indexer.albums}
+
+    try:
+        artist_dirs = list(library_dir.iterdir())
+    except (FileNotFoundError, PermissionError, OSError) as e:
+        logger.debug(f"Impossible de lister {library_dir} dans heal_untagged_new_albums: {e}")
+        return 0
+
+    for artist_dir in artist_dirs:
+        if _sync_stop_requested.is_set():
+            break
+        try:
+            if not artist_dir.is_dir() or artist_dir.name.startswith(".") or artist_dir.name.lower() == "_imports":
+                continue
+            album_dirs = list(artist_dir.iterdir())
+        except (FileNotFoundError, PermissionError, OSError):
+            continue
+
+        for album_dir in album_dirs:
+            if _sync_stop_requested.is_set():
+                break
+            try:
+                if not album_dir.is_dir() or album_dir.name.startswith("."):
+                    continue
+                alb_key = str(album_dir.resolve()).lower()
+                if alb_key in known_paths:
+                    continue
+
+                album_entries = list(album_dir.iterdir())
+                audio_files = [f for f in album_entries if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS]
+                if not audio_files:
+                    for sub in album_entries:
+                        try:
+                            if sub.is_dir() and DISC_SUBFOLDER_RE.match(sub.name):
+                                audio_files.extend([f for f in sub.iterdir() if f.is_file() and f.suffix.lower() in AUDIO_EXTENSIONS])
+                        except (FileNotFoundError, PermissionError, OSError):
+                            continue
+                if not audio_files:
+                    continue
+
+                sampled_metas = []
+                for af in audio_files[:3]:
+                    if not _is_file_accessible(af):
+                        continue
+                    try:
+                        sampled_metas.append(get_track_metadata(af))
+                    except Exception:
+                        pass
+
+                if not sampled_metas:
+                    continue
+                if any(_has_complete_audio_tags(m) for m in sampled_metas):
+                    continue
+
+                art_label = artist_dir.name.strip()
+                if art_label.lower() in {"artiste inconnu", "inconnu", "unknown", "unknown artist", ""}:
+                    sugg_name = album_dir.name
+                else:
+                    sugg_name = f"{art_label} - {album_dir.name}"
+
+                routed = _route_to_temp_external(
+                    album_dir,
+                    sugg_name,
+                    notify_cb=notify_cb,
+                    source_root=library_dir,
+                )
+                if routed is not None:
+                    actions_count += 1
+                    safe_clean_empty_artist_dir(artist_dir)
+            except (FileNotFoundError, PermissionError, OSError):
+                continue
+
+    return actions_count
+
 
 def heal_misplaced_albums(
     library_dir: Path,
@@ -1349,6 +1627,12 @@ def synchronize_collection(
             total_actions += heal_loose_tracks(target_dir, eff_notify)
             if _sync_stop_requested.is_set():
                 logger.info("🛑 Arrêt propre LibrarySync validé après Phase 1.")
+                return {"status": "interrupted_cleanly", "actions_count": total_actions}
+
+            # Phase 1.5 : Interception vers le Sas des nouveaux dossiers niveau 2 sans tags complets
+            total_actions += heal_untagged_new_albums(target_dir, eff_notify)
+            if _sync_stop_requested.is_set():
+                logger.info("Arrêt propre LibrarySync validé après Phase 1.5 (Sas).")
                 return {"status": "interrupted_cleanly", "actions_count": total_actions}
 
             # Phase 2 : Réalignement des dossiers d'albums mal placés

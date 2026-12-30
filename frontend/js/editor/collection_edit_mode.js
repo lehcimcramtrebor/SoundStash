@@ -659,6 +659,13 @@ const CollectionEditMode = {
                         if (s && s.suspended) { snap = s; break; }
                     }
                 }
+                if (snap && snap.suspended) {
+                    if (ap && typeof ap.waitForPlaybackRelease === "function") {
+                        await ap.waitForPlaybackRelease(snap, 140);
+                    } else {
+                        await new Promise((resolve) => setTimeout(resolve, 140));
+                    }
+                }
 
                 const res = await fetch("/api/collection/edit/rename-artist", {
                     method: "POST",
@@ -1132,6 +1139,13 @@ const CollectionEditMode = {
                 const snap = (ap && typeof ap.suspendPlaybackIfMatching === "function")
                     ? ap.suspendPlaybackIfMatching(albumPath)
                     : null;
+                if (snap && snap.suspended) {
+                    if (ap && typeof ap.waitForPlaybackRelease === "function") {
+                        await ap.waitForPlaybackRelease(snap, 140);
+                    } else {
+                        await new Promise((resolve) => setTimeout(resolve, 140));
+                    }
+                }
 
                 const sendReq = async (allowMerge = false) => {
                     const perDiscSeq = {};
@@ -1216,7 +1230,7 @@ const CollectionEditMode = {
                             snap,
                             data.file_mappings || {},
                             data.album_mappings || {},
-                            { artist: data.artist, title: data.album, genre: data.genre, year: data.year }
+                            { artist: data.artist, album: data.album, album_title: data.album, genre: data.genre, year: data.year }
                         );
                     }
                     if (typeof ap.refreshAfterCollectionMutation === "function") {
@@ -1328,6 +1342,13 @@ const CollectionEditMode = {
                 const snap = (ap && typeof ap.suspendPlaybackIfMatching === "function")
                     ? ap.suspendPlaybackIfMatching(trackPath)
                     : null;
+                if (snap && snap.suspended) {
+                    if (ap && typeof ap.waitForPlaybackRelease === "function") {
+                        await ap.waitForPlaybackRelease(snap, 140);
+                    } else {
+                        await new Promise((resolve) => setTimeout(resolve, 140));
+                    }
+                }
 
                 const res = await fetch("/api/collection/edit/update-track", {
                     method: "POST",
@@ -1361,7 +1382,7 @@ const CollectionEditMode = {
                             snap,
                             data.file_mappings || {},
                             {},
-                            { title: data.title, artist: data.artist, album: data.album, genre: data.genre, year: data.year }
+                            { track_title: data.title, title: data.title, artist: data.artist, album: data.album, genre: data.genre, year: data.year }
                         );
                     }
                     if (typeof ap.refreshAfterCollectionMutation === "function") {
@@ -1398,6 +1419,13 @@ const CollectionEditMode = {
             const snap = (ap && typeof ap.suspendPlaybackIfMatching === "function")
                 ? ap.suspendPlaybackIfMatching(albumPath)
                 : null;
+            if (snap && snap.suspended) {
+                if (ap && typeof ap.waitForPlaybackRelease === "function") {
+                    await ap.waitForPlaybackRelease(snap, 140);
+                } else {
+                    await new Promise((resolve) => setTimeout(resolve, 140));
+                }
+            }
 
             const res = await fetch("/api/collection/edit/reorder-tracks", {
                 method: "POST",

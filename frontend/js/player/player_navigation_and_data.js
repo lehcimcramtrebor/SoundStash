@@ -335,6 +335,7 @@ Object.assign(window.AudioPlayer, {
             toolbar.style.display = shouldHideToolbar ? "none" : "flex";
         }
         this.updateDetailContextBar();
+        if (typeof this.updateActiveFilterBanner === "function") this.updateActiveFilterBanner();
         if (typeof syncPlayerControlsHeight === "function") syncPlayerControlsHeight();
 
         // Mettre à jour la barre de retour depuis "En cours d'écoute"
@@ -826,6 +827,44 @@ Object.assign(window.AudioPlayer, {
         scrollLater(120);
     },
 
+    _getDirectFilterOriginReturn() {
+        if (this.previousModeWasWorkshop) return null;
+        if (this.previousView !== "albums") return null;
+        if (!Array.isArray(this.libraryAlbums) || this.libraryAlbums.length === 0) return null;
+
+        const rawArtist = (typeof this.selectedArtistFilter === "string") ? this.selectedArtistFilter.trim() : "";
+        if (rawArtist) {
+            const normTarget = rawArtist.toLowerCase();
+            let count = 0;
+            for (const a of this.libraryAlbums) {
+                if (a && String(a.artist || "").toLowerCase().trim() === normTarget) {
+                    count += 1;
+                    if (count > 1) return null;
+                }
+            }
+            return count === 1 ? "artists" : null;
+        }
+
+        const rawGenre = (typeof this.selectedGenreFilter === "string") ? this.selectedGenreFilter.trim() : "";
+        if (rawGenre) {
+            const normTarget = rawGenre.toLowerCase();
+            const isUnclassified = (normTarget === "non classé" || normTarget === "inconnu");
+            let count = 0;
+            for (const a of this.libraryAlbums) {
+                if (!a) continue;
+                const g = String(a.genre || "").trim();
+                const matches = isUnclassified ? !g : (g.toLowerCase() === normTarget);
+                if (matches) {
+                    count += 1;
+                    if (count > 1) return null;
+                }
+            }
+            return count === 1 ? "genres" : null;
+        }
+
+        return null;
+    },
+
     updateNowPlayingBackLabel() {
         const navBar = document.getElementById("player-now-playing-nav-bar");
         const labelEl = document.getElementById("player-now-playing-back-label");
@@ -841,6 +880,16 @@ Object.assign(window.AudioPlayer, {
         if (!labelEl) return;
         if (this.previousModeWasWorkshop) {
             labelEl.textContent = "Retourner à l'Atelier";
+            return;
+        }
+
+        const directOrigin = this._getDirectFilterOriginReturn();
+        if (directOrigin === "artists") {
+            labelEl.textContent = "Retourner aux Artistes";
+            return;
+        }
+        if (directOrigin === "genres") {
+            labelEl.textContent = "Retourner aux Genres";
             return;
         }
 
@@ -941,11 +990,40 @@ Object.assign(window.AudioPlayer, {
             exitPlayerMode();
             return;
         }
+        const directOrigin = this._getDirectFilterOriginReturn();
+        if (directOrigin === "artists" || directOrigin === "genres") {
+            if (this.isAlbumDetailOpen && typeof this.closeAlbumDetail === "function") {
+                this.closeAlbumDetail(false);
+            }
+            if (directOrigin === "artists") {
+                this.selectedArtistFilter = null;
+            } else {
+                this.selectedGenreFilter = null;
+            }
+            const savedY = (this.savedScrollPositions && typeof this.savedScrollPositions[directOrigin] === "number")
+                ? this.savedScrollPositions[directOrigin]
+                : 0;
+            this.setView(directOrigin);
+            if (typeof this.updateActiveFilterBanner === "function") {
+                this.updateActiveFilterBanner();
+            }
+            this.restoreScrollPosition(savedY);
+            return;
+        }
         const targetView = (this.previousView && this.previousView !== "now-playing") ? this.previousView : (this.isRadioPlaying ? "radios" : "albums");
         const savedY = (this.savedScrollPositions && typeof this.savedScrollPositions[targetView] === "number")
             ? this.savedScrollPositions[targetView]
             : 0;
+        if (targetView === "albums" && this.isAlbumDetailOpen && typeof this.closeAlbumDetail === "function") {
+            this.closeAlbumDetail(false);
+        }
+        if (targetView === "playlists" && window.UserPlaylists && window.UserPlaylists.isDetailOpen && typeof window.UserPlaylists.closeDetail === "function") {
+            window.UserPlaylists.closeDetail();
+        }
         this.setView(targetView);
+        if (targetView === "albums" && typeof this.updateActiveFilterBanner === "function") {
+            this.updateActiveFilterBanner();
+        }
         this.restoreScrollPosition(savedY);
     },
 

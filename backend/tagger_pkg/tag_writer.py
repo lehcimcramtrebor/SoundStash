@@ -47,6 +47,9 @@ def apply_tags_to_album(
 
     locked_files = check_writable_media_files(audio_files)
     if locked_files:
+        logger.warning(
+            f"FILE_LOCKED lors de apply_tags_to_album sur '{p}' : {locked_files}"
+        )
         return {
             "success": False,
             "error_code": "FILE_LOCKED",

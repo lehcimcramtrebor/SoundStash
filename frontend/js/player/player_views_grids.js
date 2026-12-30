@@ -373,40 +373,52 @@ Object.assign(window.AudioPlayer, {
         }
     },
 
-    renderCurrentView() {
-        // Bandeau de filtre actif
+    updateActiveFilterBanner() {
         const banner = document.getElementById("player-active-filter-banner");
         const bannerText = document.getElementById("player-active-filter-text");
         const filterBackBtn = document.getElementById("player-filter-back-btn");
         const filterBackLabel = document.getElementById("player-filter-back-label");
-        if (banner && bannerText) {
-            if (this.selectedArtistFilter) {
-                banner.style.display = "flex";
-                bannerText.textContent = `Filtre actif : Artiste « ${this.selectedArtistFilter} »`;
-                if (filterBackBtn) {
-                    filterBackBtn.style.display = "inline-flex";
-                    filterBackBtn.title = "Revenir à la liste des Artistes (Bouton précédent souris / Échap)";
-                }
-                if (filterBackLabel) filterBackLabel.textContent = "← Revenir aux Artistes";
-            } else if (this.selectedGenreFilter) {
-                banner.style.display = "flex";
-                bannerText.textContent = `Filtre actif : Genre « ${this.selectedGenreFilter} »`;
-                if (filterBackBtn) {
-                    filterBackBtn.style.display = "inline-flex";
-                    filterBackBtn.title = "Revenir à la liste des Genres (Bouton précédent souris / Échap)";
-                }
-                if (filterBackLabel) filterBackLabel.textContent = "← Revenir aux Genres";
-            } else {
-                banner.style.display = "none";
-                if (filterBackBtn) filterBackBtn.style.display = "none";
+        if (!banner || !bannerText) return;
+
+        // Afficher le bandeau de filtre UNIQUEMENT sur la grille Albums filtrée
+        // (masqué sur une fiche détail d'album qui possède son propre bandeau fil d'Ariane,
+        // ainsi que sur En cours d'écoute et les autres vues non filtrées).
+        const shouldShow = (
+            this.currentView === "albums"
+            && !this.isAlbumDetailOpen
+            && Boolean(this.selectedArtistFilter || this.selectedGenreFilter)
+        );
+
+        if (shouldShow && this.selectedArtistFilter) {
+            banner.style.display = "flex";
+            bannerText.textContent = `Filtre actif : Artiste « ${this.selectedArtistFilter} »`;
+            if (filterBackBtn) {
+                filterBackBtn.style.display = "inline-flex";
+                filterBackBtn.title = "Revenir à la liste des Artistes (Bouton précédent souris / Échap)";
             }
-            if (typeof syncPlayerControlsHeight === "function") {
-                syncPlayerControlsHeight();
+            if (filterBackLabel) filterBackLabel.textContent = "← Revenir aux Artistes";
+        } else if (shouldShow && this.selectedGenreFilter) {
+            banner.style.display = "flex";
+            bannerText.textContent = `Filtre actif : Genre « ${this.selectedGenreFilter} »`;
+            if (filterBackBtn) {
+                filterBackBtn.style.display = "inline-flex";
+                filterBackBtn.title = "Revenir à la liste des Genres (Bouton précédent souris / Échap)";
             }
-            if (window.CollectionEditMode && typeof window.CollectionEditMode.updateUI === "function") {
-                window.CollectionEditMode.updateUI();
-            }
+            if (filterBackLabel) filterBackLabel.textContent = "← Revenir aux Genres";
+        } else {
+            banner.style.display = "none";
+            if (filterBackBtn) filterBackBtn.style.display = "none";
         }
+        if (typeof syncPlayerControlsHeight === "function") {
+            syncPlayerControlsHeight();
+        }
+        if (window.CollectionEditMode && typeof window.CollectionEditMode.updateUI === "function") {
+            window.CollectionEditMode.updateUI();
+        }
+    },
+
+    renderCurrentView() {
+        this.updateActiveFilterBanner();
 
         if (this.currentView === "albums") {
             this.renderAlbumsGrid();
@@ -691,6 +703,7 @@ Object.assign(window.AudioPlayer, {
         this.detailAlbumArtist = null;
         this.detailAlbumTracksCount = 0;
         this.updateDetailContextBar();
+        this.updateActiveFilterBanner();
 
         // Masquer la barre de recherche/tri de la collection pour harmoniser avec la vue Tout
         const toolbar = document.getElementById("player-toolbar-row");
@@ -1098,8 +1111,25 @@ Object.assign(window.AudioPlayer, {
                         return;
                     }
 
+                    const isDetailPlaylistSynced = () => Boolean(
+                        this.currentAlbum
+                        && this.currentAlbum.path === albumPath
+                        && this.activeAlbumPath === albumPath
+                        && Array.isArray(this.playlist)
+                        && this.playlist.length === rawTracks.length
+                        && rawTracks.every((rt, i) => {
+                            const pt = this.playlist[i];
+                            if (!pt) return false;
+                            const rp = this._normTrackPath(rt.filepath || rt.path || "");
+                            const pp = this._normTrackPath(pt.filepath || pt.path || "");
+                            return rp === pp
+                                && String(pt.title || "").trim() === String(rt.title || "").trim()
+                                && String(pt.track_number || "").trim() === String(rt.track_number || "").trim();
+                        })
+                    );
+
                     if (e.target.closest(".btn-detail-trk-play")) {
-                        if (this.currentAlbum && this.currentAlbum.path === albumPath && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
+                        if (isDetailPlaylistSynced()) {
                             const playIt = () => {
                                 this.playTrackAtIndex(trkIdx);
                                 if (typeof this.switchToNowPlayingIfNotInAllView === "function") this.switchToNowPlayingIfNotInAllView();
@@ -1155,7 +1185,7 @@ Object.assign(window.AudioPlayer, {
 
                     // Clic direct sur la ligne de piste (hors boutons)
                     if (!e.target.closest(".btn-track-action")) {
-                        if (this.currentAlbum && this.currentAlbum.path === albumPath && this.activeAlbumPath === albumPath && this.playlist && this.playlist.length > 0) {
+                        if (isDetailPlaylistSynced()) {
                             const playIt = () => {
                                 this.playTrackAtIndex(trkIdx);
                                 if (typeof this.switchToNowPlayingIfNotInAllView === "function") this.switchToNowPlayingIfNotInAllView();
@@ -1189,6 +1219,7 @@ Object.assign(window.AudioPlayer, {
         const toolbar = document.getElementById("player-toolbar-row");
         if (toolbar && this.currentView === "albums") toolbar.style.display = "flex";
         this.updateDetailContextBar();
+        this.updateActiveFilterBanner();
         if (typeof syncPlayerControlsHeight === "function") syncPlayerControlsHeight();
 
         if (restoreScroll) {

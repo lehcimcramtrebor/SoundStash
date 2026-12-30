@@ -42,6 +42,7 @@ from backend.tagger import (
     safe_rmtree,
     sanitize_folder_name,
 )
+from backend.tagger_pkg.fs_utils import check_writable_media_files
 from backend.video_indexer import VIDEO_EXTENSIONS, video_indexer
 
 logger = get_logger(__name__)
@@ -334,6 +335,129 @@ def _get_album_meta_map(audio_files: List[Path]) -> Dict[str, dict]:
         meta_map[key] = entry
         meta_map[str(af.resolve()).lower()] = entry
     return meta_map
+
+
+def _format_track_number_tag(track_num: int, total: int) -> str:
+    """Formate le tag numéro de piste en '01/03' avec borne anti-incohérence (total >= track_num)."""
+    safe_num = max(1, int(track_num))
+    safe_total = max(safe_num, int(total))
+    return f"{safe_num:02d}/{safe_total:02d}"
+
+
+def _ensure_media_files_writable(file_paths: List[Path], context: str) -> None:
+    """
+    Vérifie l'accessibilité en écriture des fichiers médias avant écriture/déplacement.
+    Effectue un court retry supplémentaire (350 ms) pour absorber un verrou passager
+    (relâchement lecteur audio ou synchronisation cloud).
+    """
+    if not file_paths:
+        return
+    locked = check_writable_media_files(file_paths)
+    if locked:
+        time.sleep(0.35)
+        locked = check_writable_media_files(file_paths)
+    if locked:
+        logger.warning(f"FILE_LOCKED lors de {context} : {locked}")
+        raise PermissionError(
+            f"Impossible d'enregistrer les tags : le fichier « {locked[0]} » est temporairement "
+            "verrouillé par la lecture audio ou une autre application."
+        )
+
+
+def _execute_kid3_batch_or_raise(commands: List[str], cwd: Path, context: str) -> None:
+    """Exécute un lot kid3-cli et remonte une erreur explicite loggée en cas d'échec."""
+    ok, err = _run_kid3_batch(commands, cwd)
+    if not ok:
+        detail = (err or "").strip() or "erreur d'exécution kid3-cli"
+        logger.error(f"Échec écriture tags Kid3 ({context}) dans '{cwd.name}' : {detail}")
+        raise RuntimeError(f"Échec de l'écriture des tags audio ({context}) : {detail}")
+
+
+def _normalize_album_disc_track_totals(album_dir: Path, strict: bool = False) -> bool:
+    """
+    Recalcule et harmonise le tag 'track number' au format '01/NN' pour toutes les pistes
+    de chaque disque d'un album (un tag discnumber absent est traité comme disque 1).
+    Ne réécrit que les fichiers dont le tag actuel diverge de la valeur normalisée.
+    """
+    audio_files = _list_album_media_files(album_dir)
+    if not audio_files:
+        return True
+
+    from backend.library_indexer import _infer_disc_from_dir_name
+
+    meta_map = _get_album_meta_map(audio_files)
+    per_disc: Dict[int, List[Tuple[Path, int, str]]] = {}
+
+    for idx, af in enumerate(audio_files, start=1):
+        tmeta = meta_map.get(str(af.resolve()).lower(), {})
+        raw_dn = tmeta.get("disc_number")
+        disc_num: Optional[int] = None
+        if raw_dn is not None and str(raw_dn).strip():
+            try:
+                disc_num = max(1, int(str(raw_dn).split("/")[0].strip()))
+            except Exception:
+                disc_num = None
+        if disc_num is None and af.parent.resolve() != album_dir.resolve():
+            disc_num = _infer_disc_from_dir_name(af.parent.name)
+        eff_disc = disc_num or 1
+
+        raw_tn = str(tmeta.get("track_number") or "").strip()
+        tn_head = raw_tn.split("/")[0].strip() if raw_tn else ""
+        if tn_head.isdigit() and int(tn_head) > 0:
+            t_num = int(tn_head)
+        else:
+            fn_num, _ = parse_track_filename(af.name)
+            t_num = fn_num if (fn_num and fn_num > 0) else idx
+
+        per_disc.setdefault(eff_disc, []).append((af, t_num, raw_tn))
+
+    commands: List[str] = []
+    files_to_update: List[Path] = []
+    last_dir: Optional[Path] = None
+
+    for _disc, items in sorted(per_disc.items()):
+        disc_count = len(items)
+        max_num = max((tn for _, tn, _ in items), default=disc_count)
+        effective_total = max(disc_count, max_num)
+
+        for af, t_num, raw_tn in items:
+            expected = _format_track_number_tag(t_num, effective_total)
+            if raw_tn == expected:
+                continue
+            af_dir = af.parent.resolve()
+            if af_dir != last_dir:
+                commands.append(f'cd "{af_dir}"')
+                last_dir = af_dir
+            commands.append("select none")
+            commands.append(f'select "{af.name}"')
+            commands.append(f'set \'track number\' "{expected}"')
+            commands.append("save")
+            files_to_update.append(af)
+
+    if not commands:
+        return True
+
+    locked = check_writable_media_files(files_to_update)
+    if locked:
+        msg = (
+            f"Recalcul des totaux de pistes ignoré/bloqué dans '{album_dir.name}' : "
+            f"fichier verrouillé ({locked[0]})."
+        )
+        logger.warning(msg)
+        if strict:
+            raise PermissionError(msg)
+        return False
+
+    ok, err = _run_kid3_batch(commands, album_dir)
+    if not ok:
+        detail = (err or "").strip() or "erreur kid3-cli"
+        if strict:
+            logger.error(f"Échec normalisation tracktotal dans '{album_dir.name}' : {detail}")
+            raise RuntimeError(f"Échec de la normalisation des numéros de pistes : {detail}")
+        logger.warning(f"Échec non bloquant de la normalisation tracktotal dans '{album_dir.name}' : {detail}")
+        return False
+
+    return True
 
 
 def _run_kid3_batch(commands: List[str], cwd: Path) -> Tuple[bool, str]:
@@ -704,6 +828,7 @@ def delete_collection_entity(
                             if library_sync_mod.safe_clean_empty_artist_dir(artist_dir):
                                 cleaned_artists.append(str(artist_dir))
                 else:
+                    _normalize_album_disc_track_totals(album_dir, strict=False)
                     invalidate_album_cache(album_dir)
                     if lib_root and album_dir.exists():
                         library_indexer.add_or_update_album(album_dir)
@@ -1111,6 +1236,8 @@ def update_and_reorganize_album(
         if not audio_files:
             raise ValueError("Aucun fichier audio trouvé dans ce dossier d'album.")
 
+        _ensure_media_files_writable(audio_files, f"update_and_reorganize_album:{src_dir.name}")
+
         sep = _detect_album_separator(audio_files)
         meta_map = _get_album_meta_map(audio_files)
         files_by_key = {str(af.resolve()).lower(): af.resolve() for af in audio_files}
@@ -1234,7 +1361,10 @@ def update_and_reorganize_album(
                 except Exception:
                     t_num = default_t_num
 
-            total_for_this_disc = disc_counts.get(eff_d, total_tracks) if effective_multi_disc else total_tracks
+            total_for_this_disc = max(
+                disc_counts.get(eff_d, total_tracks) if effective_multi_disc else total_tracks,
+                t_num,
+            )
             disc_tag_val = f"{eff_d}/{disc_total}" if effective_multi_disc else "1/1"
 
             af_dir = af.parent.resolve()
@@ -1247,7 +1377,7 @@ def update_and_reorganize_album(
             commands.append(f'set artist "{_kid3_escape(t_artist)}"')
             commands.append(f'set \'album artist\' "{esc_alb_art}"')
             commands.append(f'set album "{esc_album}"')
-            commands.append(f'set \'track number\' "{t_num:02d}/{total_for_this_disc:02d}"')
+            commands.append(f'set \'track number\' "{_format_track_number_tag(t_num, total_for_this_disc)}"')
             commands.append(f'set \'disc number\' "{disc_tag_val}"')
             if final_year:
                 commands.append(f'set year "{esc_year}"')
@@ -1271,7 +1401,7 @@ def update_and_reorganize_album(
                 "disc_total": disc_total,
             }
 
-        _run_kid3_batch(commands, src_dir)
+        _execute_kid3_batch_or_raise(commands, src_dir, f"update_and_reorganize_album:{src_dir.name}")
 
         # Phase B : Renommage en deux phases sans collision (création CD <N>/ ou remontée racine + .lrc)
         rename_plan = [(af, dst) for af, _, _, _, dst in prepared_tracks]
@@ -1431,6 +1561,8 @@ def reorder_album_tracks_quick(album_dir: str, ordered_filepaths: List[str]) -> 
         if not audio_files:
             raise ValueError("Aucun fichier audio trouvé dans cet album.")
 
+        _ensure_media_files_writable(audio_files, f"reorder_album_tracks_quick:{target_dir.name}")
+
         sep = _detect_album_separator(audio_files)
         meta_map = _get_album_meta_map(audio_files)
         files_by_key = {str(af.resolve()).lower(): af.resolve() for af in audio_files}
@@ -1457,37 +1589,71 @@ def reorder_album_tracks_quick(album_dir: str, ordered_filepaths: List[str]) -> 
                 seen.add(ak)
                 ordered.append(af.resolve())
 
+        from backend.library_indexer import _infer_disc_from_dir_name
+
         total = len(ordered)
         has_disc_subdirs = any(p.parent.resolve() != target_dir.resolve() for p in ordered)
+        ordered_discs: List[int] = []
+        for af in ordered:
+            tmeta = meta_map.get(str(af).lower(), {})
+            raw_dn = tmeta.get("disc_number")
+            d_num: Optional[int] = None
+            if raw_dn is not None and str(raw_dn).strip():
+                try:
+                    d_num = max(1, int(str(raw_dn).split("/")[0].strip()))
+                except Exception:
+                    d_num = None
+            if d_num is None and af.parent.resolve() != target_dir.resolve():
+                d_num = _infer_disc_from_dir_name(af.parent.name)
+            ordered_discs.append(d_num or 1)
+
+        is_multi_disc = has_disc_subdirs or len(set(ordered_discs)) > 1 or any(d > 1 for d in ordered_discs)
+        disc_counts: Dict[int, int] = {}
+        if is_multi_disc:
+            for d_n in ordered_discs:
+                disc_counts[d_n] = disc_counts.get(d_n, 0) + 1
+            disc_total = max(max(disc_counts.keys(), default=1), len(disc_counts), 1)
+        else:
+            disc_total = 1
+        disc_seq: Dict[int, int] = {}
 
         commands: List[str] = []
         last_dir: Optional[Path] = None
         rename_plan: List[Tuple[Path, Path]] = []
         meta_updates: Dict[str, Dict[str, Any]] = {}
 
-        for idx, af in enumerate(ordered, start=1):
+        for idx, (af, d_n) in enumerate(zip(ordered, ordered_discs), start=1):
             tmeta = meta_map.get(str(af).lower(), {})
             t_title = (tmeta.get("title") or parse_track_filename(af.name)[1] or af.stem).strip()
+            eff_d = d_n if is_multi_disc else 1
+            if is_multi_disc:
+                disc_seq[eff_d] = disc_seq.get(eff_d, 0) + 1
+                t_num = disc_seq[eff_d]
+                t_total = disc_counts.get(eff_d, total)
+            else:
+                t_num = idx
+                t_total = total
+
             af_dir = af.parent.resolve()
             if af_dir != last_dir:
                 commands.append(f'cd "{af_dir}"')
                 last_dir = af_dir
             commands.append("select none")
             commands.append(f'select "{af.name}"')
-            commands.append(f'set track "{idx}/{total}"')
-            if has_disc_subdirs:
-                commands.append('set discnumber "1/1"')
+            commands.append(f'set \'track number\' "{_format_track_number_tag(t_num, t_total)}"')
+            if is_multi_disc:
+                commands.append(f'set \'disc number\' "{eff_d}/{disc_total}"')
             commands.append("save")
 
             safe_title = _safe_folder_label(t_title)
-            dest_parent = target_dir if has_disc_subdirs else af_dir
-            rename_plan.append((af, dest_parent / f"{idx:02d}{sep}{safe_title}{af.suffix.lower()}"))
+            dest_parent = (target_dir / f"CD {eff_d}") if is_multi_disc else af_dir
+            rename_plan.append((af, dest_parent / f"{t_num:02d}{sep}{safe_title}{af.suffix.lower()}"))
             meta_updates[str(af)] = {"title": t_title}
 
-        _run_kid3_batch(commands, target_dir)
+        _execute_kid3_batch_or_raise(commands, target_dir, f"reorder_album_tracks_quick:{target_dir.name}")
         file_mappings = _two_phase_rename_tracks(rename_plan)
 
-        if has_disc_subdirs:
+        if is_multi_disc:
             _cleanup_empty_disc_subdirs(target_dir)
 
         invalidate_album_cache(target_dir)
@@ -1562,6 +1728,8 @@ def update_or_move_track(
 
         moving_album = bool(lib_root and dest_album_dir.resolve() != src_album_dir.resolve())
 
+        _ensure_media_files_writable([src_file], f"update_or_move_track:{src_file.name}")
+
         if moving_album:
             dest_album_dir.mkdir(parents=True, exist_ok=True)
             existing_dest_files = _list_album_media_files(dest_album_dir)
@@ -1579,7 +1747,7 @@ def update_or_move_track(
             else:
                 final_num = max(existing_nums) + 1
             sep = _detect_album_separator(existing_dest_files) if existing_dest_files else " - "
-            target_total = len(existing_dest_files) + 1
+            target_total = max(len(existing_dest_files) + 1, final_num)
         else:
             src_media = _list_album_media_files(src_album_dir)
             sep = _detect_album_separator(src_media)
@@ -1595,7 +1763,7 @@ def update_or_move_track(
             f'set artist "{_kid3_escape(final_artist)}"',
             f'set \'album artist\' "{_kid3_escape(final_alb_artist)}"',
             f'set album "{_kid3_escape(final_album)}"',
-            f'set track "{final_num}/{target_total}"',
+            f'set \'track number\' "{_format_track_number_tag(final_num, target_total)}"',
         ]
         if final_year:
             commands.append(f'set year "{_kid3_escape(final_year)}"')
@@ -1603,7 +1771,7 @@ def update_or_move_track(
         if final_genre:
             commands.append(f'set genre "{_kid3_escape(final_genre)}"')
         commands.append("save")
-        _run_kid3_batch(commands, src_file.parent.resolve())
+        _execute_kid3_batch_or_raise(commands, src_file.parent.resolve(), f"update_or_move_track:{src_file.name}")
 
         # Phase 2 : Déplacement / renommage fichier
         ext = src_file.suffix.lower()
@@ -1655,12 +1823,15 @@ def update_or_move_track(
                     if library_sync_mod.safe_clean_empty_artist_dir(src_artist_dir):
                         cleaned_artists.append(str(src_artist_dir))
             else:
+                _normalize_album_disc_track_totals(src_album_dir, strict=False)
                 invalidate_album_cache(src_album_dir)
                 library_indexer.add_or_update_album(src_album_dir)
 
+            _normalize_album_disc_track_totals(dest_album_dir, strict=False)
             invalidate_album_cache(dest_album_dir)
             library_indexer.add_or_update_album(dest_album_dir)
         else:
+            _normalize_album_disc_track_totals(src_album_dir, strict=False)
             invalidate_album_cache(src_album_dir)
             if lib_root:
                 library_indexer.add_or_update_album(src_album_dir)

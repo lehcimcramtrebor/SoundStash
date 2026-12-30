@@ -899,15 +899,19 @@ async def collection_update_album_endpoint(req: CollectionUpdateAlbumRequest):
             multi_disc=req.multi_disc,
         )
     except CollectionEditBusyError as exc:
+        logger.warning(f"update-album (409 occupé) sur '{req.album_dir}': {exc}")
         raise HTTPException(status_code=409, detail=str(exc))
     except FileNotFoundError as exc:
+        logger.warning(f"update-album (404 introuvable) sur '{req.album_dir}': {exc}")
         raise HTTPException(status_code=404, detail=str(exc))
     except PermissionError as exc:
+        logger.warning(f"update-album (403 verrouillé/interdit) sur '{req.album_dir}': {exc}")
         raise HTTPException(status_code=403, detail=str(exc))
     except ValueError as exc:
+        logger.warning(f"update-album (400 invalide) sur '{req.album_dir}': {exc}")
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        logger.error(f"Erreur update-album: {exc}", exc_info=True)
+        logger.error(f"Erreur update-album sur '{req.album_dir}': {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
 
 
@@ -917,15 +921,19 @@ async def collection_reorder_tracks_endpoint(req: CollectionReorderTracksRequest
     try:
         return reorder_album_tracks_quick(req.album_dir, req.ordered_filepaths)
     except CollectionEditBusyError as exc:
+        logger.warning(f"reorder-tracks (409 occupé) sur '{req.album_dir}': {exc}")
         raise HTTPException(status_code=409, detail=str(exc))
     except FileNotFoundError as exc:
+        logger.warning(f"reorder-tracks (404 introuvable) sur '{req.album_dir}': {exc}")
         raise HTTPException(status_code=404, detail=str(exc))
     except PermissionError as exc:
+        logger.warning(f"reorder-tracks (403 verrouillé/interdit) sur '{req.album_dir}': {exc}")
         raise HTTPException(status_code=403, detail=str(exc))
     except ValueError as exc:
+        logger.warning(f"reorder-tracks (400 invalide) sur '{req.album_dir}': {exc}")
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        logger.error(f"Erreur reorder-tracks: {exc}", exc_info=True)
+        logger.error(f"Erreur reorder-tracks sur '{req.album_dir}': {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
 
 
@@ -944,15 +952,19 @@ async def collection_update_track_endpoint(req: CollectionUpdateTrackRequest):
             genre=req.genre,
         )
     except CollectionEditBusyError as exc:
+        logger.warning(f"update-track (409 occupé) sur '{req.track_path}': {exc}")
         raise HTTPException(status_code=409, detail=str(exc))
     except FileNotFoundError as exc:
+        logger.warning(f"update-track (404 introuvable) sur '{req.track_path}': {exc}")
         raise HTTPException(status_code=404, detail=str(exc))
     except PermissionError as exc:
+        logger.warning(f"update-track (403 verrouillé/interdit) sur '{req.track_path}': {exc}")
         raise HTTPException(status_code=403, detail=str(exc))
     except ValueError as exc:
+        logger.warning(f"update-track (400 invalide) sur '{req.track_path}': {exc}")
         raise HTTPException(status_code=400, detail=str(exc))
     except Exception as exc:
-        logger.error(f"Erreur update-track: {exc}", exc_info=True)
+        logger.error(f"Erreur update-track sur '{req.track_path}': {exc}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(exc))
 
 

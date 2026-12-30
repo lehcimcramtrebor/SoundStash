@@ -2089,6 +2089,92 @@ body.player-mode-active .nav-tabs {
     margin-left: 12px;
 }
 
+/* Section Playlist complète dans le panneau droit de En cours d'écoute */
+.player-np-playlist-separator {
+    height: 1px;
+    margin: 14px 4px 12px 4px;
+    background-color: var(--border-subtle);
+}
+
+.player-np-playlist-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.player-np-playlist-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 6px;
+}
+
+.player-np-playlist-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-main);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.player-np-playlist-count {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+
+.player-np-playlist-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-height: 46vh;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
+.player-np-playlist-item {
+    padding: 8px 12px;
+}
+
+.player-np-playlist-item-left {
+    align-items: center;
+}
+
+.player-np-playlist-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 2px;
+}
+
+.player-np-playlist-sub {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.player-np-playlist-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.player-np-playlist-video-badge {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: var(--radius-sm);
+    background-color: var(--hover-overlay);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+}
+
 /* Animation Equalizer Bars for Playing Track */
 .player-equalizer-bars {
     display: inline-flex;

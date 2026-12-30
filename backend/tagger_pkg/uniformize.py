@@ -54,6 +54,9 @@ def uniformize_album(
     # (kid3-cli retourne un code 0 silencieux si un fichier est verrouillé en lecture sous Windows).
     locked_files = check_writable_media_files([Path(t["filepath"]) for t in tracks if t.get("filepath")])
     if locked_files:
+        logger.warning(
+            f"FILE_LOCKED lors de uniformize_album sur '{album_dir}' : {locked_files}"
+        )
         return {
             "success": False,
             "error_code": "FILE_LOCKED",
