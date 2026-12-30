@@ -1,4 +1,4 @@
-# 🎵 SoundStash v8.2.1
+# 🎵 SoundStash v8.2.2
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -13,6 +13,13 @@
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
 
 ---
+
+## Nouveautés v8.2.2
+
+- **Rip CD — Compteurs lisibles & gravité en direct** : remplacement du compteur brut par trois indicateurs explicites (`Propres`, `Corrigés`, `Illisibles`) accompagnés d'un bandeau dynamique à 6 niveaux (`evaluateRipQuality`) et d'une estimation de la durée masquée.
+- **Rip CD — Gestion des pistes irrécupérables** : maintien du watchdog anti-blocage actif pendant `force_mask`, mémoire des tentatives par piste sans boucle infinie et constat clair « piste irrécupérable » dans la modale de récupération et le bilan final.
+- **Rip CD — Éjection propre & détection automatique** : effacement immédiat de la fiche CD à l'éjection (tout en conservant le rapport final et « Ouvrir dans le Sas ») et analyse automatique au repos lors de l'insertion d'un nouveau CD via `GET /api/cd/rip/drive-presence`.
+- **Atelier — Onglets `Télécharger` / `Importer` séparés** : séparation pleine largeur entre le téléchargement d'URL web (`Télécharger`) et l'import de médias locaux vers `_imports` (`Importer`), et libellé raccourci `Export USB`.
 
 ## Nouveautés v8.2.1
 
