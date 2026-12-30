@@ -1,4 +1,4 @@
-# 🎵 SoundStash v8.2.0
+# 🎵 SoundStash v8.2.1
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -13,6 +13,10 @@
 Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve toutes ses données utilisateur de manière pérenne et sécurisée dans `%APPDATA%\SoundStash` (ou en mode portable isolé).
 
 ---
+
+## Nouveautés v8.2.1
+
+- **Rip CD** : contrôle réel de la vitesse (SET CD SPEED + SET STREAMING), pause et récupération interactive sur piste rayée, détection d'un album déjà présent en bibliothèque avec remplacement sécurisé à l'intégration depuis le Sas.
 
 ## 🚀 Nouveautés v8.2.0
 

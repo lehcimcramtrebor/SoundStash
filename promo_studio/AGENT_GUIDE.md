@@ -25,7 +25,7 @@ Ce guide permet a un humain ou un agent IA d'adapter rapidement une video promot
 | Champ | Type | Description |
 | :--- | :--- | :--- |
 | `appName` | `string` | Nom de l'application (ex. `"SoundStash"`). |
-| `version` | `string` | Etiquette de version affichee (ex. `"v8.2.0"`). |
+| `version` | `string` | Etiquette de version affichee (ex. `"v8.2.1"`). |
 | `tagline` | `string` | Accroche globale. |
 | `theme` | `string` | Theme visuel : `"outrun"`, `"minimal-dark"`, `"retro-crt"`, `"clean-light"`. |
 | `bpm` | `number` | Tempo musical utilise pour les pulsations visuelles et la duree en temps (`beats`). |
