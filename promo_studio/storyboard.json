@@ -1,7 +1,7 @@
 {
   "meta": {
     "appName": "SoundStash",
-    "version": "v8.4.3",
+    "version": "v8.4.4",
     "tagline": "Votre univers musical 100 % autonome",
     "theme": "outrun",
     "bpm": 118,
@@ -152,7 +152,7 @@
       "durationSec": 4.0,
       "transition": "glitch",
       "kicker": "NOUVELLE VERSION",
-      "title": "SOUNDSTASH v8.4.3",
+      "title": "SOUNDSTASH v8.4.4",
       "subtitle": "Votre univers musical 100 % autonome",
       "badges": ["100 % LOCAL", "WINDOWS DESKTOP", "SANS COMPTE"],
       "media": ["collection"],
@@ -232,7 +232,7 @@
       "durationSec": 4.5,
       "transition": "zoom",
       "kicker": "BY HELMICRETRO",
-      "title": "SOUNDSTASH v8.4.3",
+      "title": "SOUNDSTASH v8.4.4",
       "subtitle": "Gratuit • Local • Sans abonnement",
       "badges": ["OPEN SOURCE", "FLAC HD", "MODE AMBIANCE", "REMOTE LAN"],
       "media": ["collection", "ambient_dark", "rip_cd"],

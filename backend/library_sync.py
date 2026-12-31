@@ -1789,6 +1789,150 @@ def heal_misplaced_videos(
         video_indexer.invalidate_cache()
     return actions_count
 
+_QUARANTINE_COMPANION_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".type")
+
+
+def _next_unique_quarantine_dir(parent: Path, base_name: str) -> Path:
+    clean = sanitize_folder_name(base_name) or "Import"
+    candidate = parent / clean
+    if not candidate.exists():
+        return candidate
+    idx = 2
+    while True:
+        cand = parent / f"{clean}_{idx}"
+        if not cand.exists():
+            return cand
+        idx += 1
+
+
+def quarantine_loose_library_media_to_sas(
+    *,
+    video_dir: Optional[str | Path] = None,
+    library_dir: Optional[str | Path] = None,
+    temp_dir: Optional[str | Path] = None,
+) -> dict:
+    """
+    Intercepte les fichiers medias poses en vrac a la racine de la videotheque,
+    a la racine de la bibliotheque musicale, ou dans <library_dir>/_imports/,
+    et les deplace en brut dans temp_downloads/_external/<dossier>/ sans toucher
+    aux sous-dossiers d'artistes ni aux fichiers verrouilles en cours de copie.
+    """
+    ext_root = Path(temp_dir or config.temp_download_dir) / "_external"
+    all_media_exts = set(AUDIO_EXTENSIONS) | set(VIDEO_EXTENSIONS)
+    video_moved = 0
+    audio_moved = 0
+    imports_moved = 0
+    moved_paths: List[str] = []
+
+    def _move_loose_file(item: Path) -> bool:
+        ext_root.mkdir(parents=True, exist_ok=True)
+        dest_dir = _next_unique_quarantine_dir(ext_root, item.stem)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            shutil.move(str(item), str(dest_dir / item.name))
+        except (PermissionError, OSError) as err:
+            logger.debug(f"Quarantaine Sas ignoree (fichier verrouille/inaccessible) '{item}': {err}")
+            try:
+                dest_dir.rmdir()
+            except OSError:
+                pass
+            return False
+        for c_ext in _QUARANTINE_COMPANION_EXTS:
+            comp = item.with_suffix(c_ext)
+            if comp.is_file():
+                try:
+                    shutil.move(str(comp), str(dest_dir / comp.name))
+                except (PermissionError, OSError):
+                    pass
+        moved_paths.append(str(dest_dir.resolve()))
+        return True
+
+    # 1. Racine de la videotheque (fichiers directs uniquement, jamais les sous-dossiers artistes)
+    if video_dir is not None:
+        v_dir = Path(video_dir)
+        if v_dir.is_dir():
+            for item in list(v_dir.iterdir()):
+                if not item.is_file() or item.name.startswith("."):
+                    continue
+                if item.suffix.lower() not in all_media_exts:
+                    continue
+                if _move_loose_file(item):
+                    video_moved += 1
+                    try:
+                        from backend.video_indexer import video_indexer
+                        video_indexer.remove_video_by_path(item)
+                    except Exception:
+                        pass
+            if video_moved > 0:
+                try:
+                    from backend.video_indexer import video_indexer
+                    video_indexer.prune_missing_from_disk_cache(v_dir)
+                except Exception:
+                    pass
+
+    # 2. Racine de la bibliotheque musicale + dossier _imports/
+    if library_dir is not None:
+        l_dir = Path(library_dir)
+        if l_dir.is_dir():
+            for item in list(l_dir.iterdir()):
+                if not item.is_file() or item.name.startswith("."):
+                    continue
+                if item.suffix.lower() not in all_media_exts:
+                    continue
+                if _move_loose_file(item):
+                    audio_moved += 1
+
+            imports_dir = l_dir / "_imports"
+            if imports_dir.is_dir():
+                for item in list(imports_dir.iterdir()):
+                    if item.name.startswith(".") or item.name.lower() == "_hors_analyse":
+                        continue
+                    if item.is_dir():
+                        has_media = any(
+                            f.is_file() and f.suffix.lower() in all_media_exts
+                            for f in item.rglob("*")
+                        )
+                        if not has_media:
+                            continue
+                        ext_root.mkdir(parents=True, exist_ok=True)
+                        dest_dir = _next_unique_quarantine_dir(ext_root, item.name)
+                        try:
+                            shutil.move(str(item), str(dest_dir))
+                            moved_paths.append(str(dest_dir.resolve()))
+                            imports_moved += 1
+                        except (PermissionError, OSError) as err:
+                            logger.debug(f"Quarantaine _imports dossier ignoree '{item}': {err}")
+                    elif item.is_file() and item.suffix.lower() in all_media_exts:
+                        if _move_loose_file(item):
+                            imports_moved += 1
+                try:
+                    imports_dir.rmdir()
+                except OSError:
+                    pass
+
+    total_moved = video_moved + audio_moved + imports_moved
+    if total_moved > 0:
+        if _global_temp_updated_callback:
+            try:
+                _global_temp_updated_callback()
+            except Exception:
+                pass
+        else:
+            try:
+                from backend.ws_manager import dispatch_temp_updated
+                dispatch_temp_updated()
+            except Exception:
+                pass
+
+    return {
+        "moved_count": total_moved,
+        "video_moved": video_moved,
+        "audio_moved": audio_moved,
+        "imports_moved": imports_moved,
+        "moved_paths": moved_paths,
+    }
+
+
 def synchronize_collection(
     library_dir: Optional[str | Path] = None,
     notify_cb: Optional[Callable[[str, str, str], None]] = None,
@@ -1822,6 +1966,22 @@ def synchronize_collection(
             pass
 
     try:
+        # Phase 0 : Interception vers le Sas temporaire des fichiers en vrac (racines Musique & Videos + _imports/)
+        eff_video_dir = None
+        _vid_idx = None
+        try:
+            from backend.video_indexer import video_indexer as _vid_idx
+            eff_video_dir = _vid_idx.get_video_dir()
+        except Exception:
+            eff_video_dir = None
+        q_res = quarantine_loose_library_media_to_sas(library_dir=target_dir, video_dir=eff_video_dir)
+        if int(q_res.get("video_moved", 0) or 0) > 0 and _vid_idx is not None and eff_video_dir is not None:
+            try:
+                _vid_idx.prune_missing_from_disk_cache(eff_video_dir)
+            except Exception:
+                pass
+        total_actions += int(q_res.get("moved_count", 0) or 0)
+
         # ── Optimisation Phase 125 : empreinte de structure ──────────────────────────
         # En mode automatique, si la structure des dossiers artiste/album n'a pas changé
         # depuis le dernier sync propre, on saute les phases heal_* coûteuses (qui lisent
@@ -1840,8 +2000,6 @@ def synchronize_collection(
             # Phase 4 légère : nettoyer les dossiers artistes vides (stat() only, rapide)
             total_actions += heal_empty_artist_dirs(target_dir)
         else:
-            # Phase 0 : Rangement et intégration immédiate du sas _imports
-            total_actions += heal_imports_folder(target_dir, eff_notify)
             if _sync_stop_requested.is_set():
                 logger.info("🛑 Arrêt propre LibrarySync validé après Phase 0 (_imports).")
                 return {"status": "interrupted_cleanly", "actions_count": total_actions}

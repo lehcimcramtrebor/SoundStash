@@ -6,6 +6,7 @@ import re
 import shutil
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 import httpx
 from fastapi import HTTPException, Query
@@ -19,6 +20,7 @@ from backend.playlist_manager import playlist_manager
 from backend.playback_stats import playback_stats
 from backend.ws_manager import dispatch_sync_notification, dispatch_library_updated, dispatch_temp_updated
 from backend.schemas import ActionPathRequest, ClearEditorDraftRequest, ConfirmActionRequest, ExportAllRequest, ExportRequest, LocalImportRequest, MusicBrainzLookupRequest, MusicBrainzReleaseDetailRequest, ReconstituteRequest, RetagRequest, SaveEditorDraftRequest, SavePendingSubstitutesRequest, SetAlbumTypeRequest
+from backend.tagger_pkg.export import VIDEO_MEDIA_EXTENSIONS
 from backend.deps import _get_allowed_media_roots, _is_safe_audio_path, _build_cover_url, _collect_album_media_files, _scan_albums_in_dir, ALL_SUPPORTED_MEDIA, _is_tag_valid
 
 logger = get_logger(__name__)
@@ -46,70 +48,150 @@ async def list_albums():
     }
 
 
+def _next_unique_sas_dir(parent: Path, base_name: str) -> Path:
+    clean = sanitize_folder_name(base_name) or "Import"
+    candidate = parent / clean
+    if not candidate.exists():
+        return candidate
+    idx = 2
+    while True:
+        cand = parent / f"{clean}_{idx}"
+        if not cand.exists():
+            return cand
+        idx += 1
+
+
+def _next_unique_file_path(parent: Path, filename: str) -> Path:
+    candidate = parent / filename
+    if not candidate.exists():
+        return candidate
+    p = Path(filename)
+    idx = 2
+    while True:
+        cand = parent / f"{p.stem}_{idx}{p.suffix}"
+        if not cand.exists():
+            return cand
+        idx += 1
+
+
 @router.post("/api/library/import-local")
 async def import_local_endpoint(req: LocalImportRequest):
     """
-    Importe des fichiers ou dossiers locaux.
-    Copie quasi-instantanément ce qui est fourni tel quel dans le sas '_imports'
-    à la racine de la collection musicale configurée (ou dossier temporaire en repli).
-    Déclenche ensuite la synchronisation asynchrone qui organise, tague et classe
-    les morceaux dans 'Artiste / Album / XX - Titre.ext'.
+    Copie de maniere strictement non destructive des fichiers/dossiers audio et video
+    dans le Sas temporaire (temp_downloads/_external/), sans aucun traitement automatique
+    ni integration directe en bibliotheque/videotheque.
     """
     if not req.paths:
         raise HTTPException(status_code=400, detail="Aucun chemin fourni pour l'import.")
 
-    # Déterminer la racine cible de la collection musicale
-    lib_dir = Path(config.library_dir) if (config.library_dir and Path(config.library_dir).is_dir()) else None
-    if not lib_dir:
-        lib_dir = Path(config.temp_download_dir)
+    temp_root = Path(config.temp_download_dir)
+    ext_dir = temp_root / "_external"
+    ext_dir.mkdir(parents=True, exist_ok=True)
 
-    imports_dir = lib_dir / "_imports"
-    imports_dir.mkdir(parents=True, exist_ok=True)
-
-    copied_items = 0
+    dirs_to_copy: list[Path] = []
+    isolated_audio: list[Path] = []
+    isolated_video: list[Path] = []
+    skipped_unsupported = 0
 
     for path_str in req.paths:
         p = Path(path_str.strip('"\' '))
         if not p.exists():
             continue
+        if p.is_dir():
+            if len(_collect_album_media_files(p, ALL_SUPPORTED_MEDIA)) > 0:
+                dirs_to_copy.append(p)
+            else:
+                skipped_unsupported += 1
+        elif p.is_file():
+            ext = p.suffix.lower()
+            if ext in VIDEO_MEDIA_EXTENSIONS:
+                isolated_video.append(p)
+            elif ext in ALL_SUPPORTED_MEDIA:
+                isolated_audio.append(p)
+            else:
+                skipped_unsupported += 1
 
+    copied_items = 0
+    created_folders: list[str] = []
+
+    for src_dir in dirs_to_copy:
         try:
-            if p.is_file():
-                dest = imports_dir / p.name
-                if dest.exists() and dest.resolve() != p.resolve():
-                    dest = imports_dir / f"{p.stem}_{int(time.time() * 1000) % 100000}{p.suffix}"
-                if dest.resolve() != p.resolve():
-                    shutil.copy2(str(p), str(dest))
-                copied_items += 1
-
-            elif p.is_dir():
-                target_folder = imports_dir / (sanitize_folder_name(req.target_folder_name) if req.target_folder_name else p.name)
-                if target_folder.exists() and target_folder.resolve() != p.resolve():
-                    target_folder = imports_dir / f"{target_folder.name}_{int(time.time() * 1000) % 100000}"
-                target_folder.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(str(p), str(target_folder), dirs_exist_ok=True)
+            folder_label = (
+                req.target_folder_name
+                if (req.target_folder_name and len(dirs_to_copy) == 1)
+                else src_dir.name
+            )
+            target_folder = _next_unique_sas_dir(ext_dir, folder_label)
+            if target_folder.resolve() != src_dir.resolve():
+                shutil.copytree(str(src_dir), str(target_folder))
+                created_folders.append(str(target_folder.resolve()))
                 copied_items += 1
         except Exception as e:
-            logger.error(f"Erreur copie locale vers _imports pour '{p}': {e}", exc_info=True)
+            logger.error(f"Erreur copie dossier vers Sas temporaire pour '{src_dir}': {e}", exc_info=True)
 
-    # Déclencher immédiatement le traitement prioritaire du sas _imports puis la veille de fond
-    def _run_priority_import_sync():
+    for vf in isolated_video:
         try:
-            # 1. Priorité absolue : extraction, classement et indexation immédiate de _imports (~2ms)
-            heal_imports_folder(lib_dir, notify_cb=dispatch_sync_notification)
+            target_folder = _next_unique_sas_dir(ext_dir, vf.stem)
+            target_folder.mkdir(parents=True, exist_ok=True)
+            dest_file = _next_unique_file_path(target_folder, vf.name)
+            if dest_file.resolve() != vf.resolve():
+                shutil.copy2(str(vf), str(dest_file))
+                created_folders.append(str(target_folder.resolve()))
+                copied_items += 1
+        except Exception as e:
+            logger.error(f"Erreur copie video vers Sas temporaire pour '{vf}': {e}", exc_info=True)
 
-            # 2. Synchronisation globale en tâche de fond pour l'intégrité du reste de la collection
-            synchronize_collection(library_dir=str(lib_dir), is_automatic=True)
-        except Exception as err:
-            logger.error(f"Erreur synchronisation prioritaire post-import _imports : {err}", exc_info=True)
+    if len(isolated_audio) == 1:
+        af = isolated_audio[0]
+        try:
+            target_folder = _next_unique_sas_dir(ext_dir, af.stem)
+            target_folder.mkdir(parents=True, exist_ok=True)
+            dest_file = _next_unique_file_path(target_folder, af.name)
+            if dest_file.resolve() != af.resolve():
+                shutil.copy2(str(af), str(dest_file))
+                created_folders.append(str(target_folder.resolve()))
+                copied_items += 1
+        except Exception as e:
+            logger.error(f"Erreur copie audio vers Sas temporaire pour '{af}': {e}", exc_info=True)
+    elif len(isolated_audio) >= 2:
+        try:
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            target_folder = _next_unique_sas_dir(ext_dir, f"Import_Audio_{stamp}")
+            target_folder.mkdir(parents=True, exist_ok=True)
+            batch_copied = 0
+            for af in isolated_audio:
+                dest_file = _next_unique_file_path(target_folder, af.name)
+                if dest_file.resolve() != af.resolve():
+                    shutil.copy2(str(af), str(dest_file))
+                    batch_copied += 1
+            if batch_copied > 0:
+                created_folders.append(str(target_folder.resolve()))
+                copied_items += batch_copied
+        except Exception as e:
+            logger.error(f"Erreur copie lot audio vers Sas temporaire : {e}", exc_info=True)
 
-    threading.Thread(target=_run_priority_import_sync, daemon=True).start()
+    if copied_items > 0:
+        dispatch_temp_updated()
 
-    msg = f"{copied_items} élément(s) déposé(s) dans _imports. Intégration prioritaire en cours..."
+    if copied_items == 0:
+        return {
+            "success": False,
+            "imported_count": 0,
+            "created_folders": [],
+            "skipped_count": skipped_unsupported,
+            "destination": "temp_sas",
+            "staging_dir": str(ext_dir.resolve()),
+            "message": "Aucun fichier audio ou vidéo compatible trouvé."
+        }
+
+    msg = f"{copied_items} élément(s) copié(s) dans le Sas temporaire (prêts à vérifier)."
     return {
         "success": True,
         "imported_count": copied_items,
-        "staging_dir": str(imports_dir.resolve()),
+        "created_folders": created_folders,
+        "skipped_count": skipped_unsupported,
+        "destination": "temp_sas",
+        "staging_dir": str(ext_dir.resolve()),
         "message": msg
     }
 

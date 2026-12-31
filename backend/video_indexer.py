@@ -246,6 +246,28 @@ class VideoIndexer:
         except Exception as e:
             logger.warning(f"Erreur écriture .video_cache.json: {e}")
 
+    def prune_missing_from_disk_cache(self, video_dir: Optional[Path] = None) -> int:
+        """Retire de .video_cache.json toute entree dont le fichier physique n'existe plus."""
+        v_dir = Path(video_dir) if video_dir is not None else self.get_video_dir()
+        if not v_dir or not v_dir.exists():
+            return 0
+        disk_cache = self._load_disk_cache(v_dir)
+        if not disk_cache:
+            return 0
+        cleaned: Dict[str, Any] = {}
+        removed = 0
+        for key, val in disk_cache.items():
+            rel_part = str(key).split("::", 1)[0]
+            target_file = v_dir / rel_part if rel_part else None
+            if target_file and target_file.is_file():
+                cleaned[key] = val
+            else:
+                removed += 1
+        if removed > 0:
+            self._save_disk_cache(v_dir, cleaned)
+            self.invalidate_cache()
+        return removed
+
     def scan_catalog(self, force_refresh: bool = False) -> Dict[str, Any]:
         """
         Scanne l'arborescence des vidéos et retourne le catalogue complet.
@@ -272,12 +294,22 @@ class VideoIndexer:
         }
         """
         video_dir = self.get_video_dir()
+        try:
+            from backend.library_sync import quarantine_loose_library_media_to_sas
+            q_res = quarantine_loose_library_media_to_sas(video_dir=video_dir)
+            if int(q_res.get("moved_count", 0) or 0) > 0:
+                self.prune_missing_from_disk_cache(video_dir)
+                self.invalidate_cache()
+        except Exception as e:
+            logger.warning(f"Erreur quarantaine Sas durant scan_catalog: {e}")
+
         now = time.time()
 
         # Si le cache mémoire est récent (< 3s) et sans force_refresh, retourner le cache
         if not force_refresh and self._cache and (now - self._last_scan_time < 3.0):
             return self._cache
 
+        self.prune_missing_from_disk_cache(video_dir)
         disk_cache = self._load_disk_cache(video_dir)
         new_disk_cache = {}
         items: List[Dict[str, Any]] = []

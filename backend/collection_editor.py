@@ -9,6 +9,7 @@ Garantit le principe de vérité issue des tags (Tag-First Truth) :
 """
 
 from contextlib import contextmanager
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -52,11 +53,19 @@ _RESIDUAL_FILES = {
     "desktop.ini",
     "thumbs.db",
     "ehthumbs.db",
+    ".ds_store",
     "cover.jpg",
     "cover.jpeg",
     "cover.png",
     "cover.webp",
     "folder.jpg",
+    "folder.jpeg",
+    "folder.png",
+    "folder.webp",
+    "poster.jpg",
+    "poster.jpeg",
+    "poster.png",
+    "poster.webp",
     "front.jpg",
     ".album_meta.json",
     ".album_type",
@@ -64,6 +73,50 @@ _RESIDUAL_FILES = {
     ".editor_draft.json",
     ".playlist_meta.json",
 }
+
+_VIDEO_RESIDUAL_EXTENSIONS = {".type", ".srt", ".vtt", ".nfo", ".jpg", ".jpeg", ".png", ".webp"}
+
+_PROTECTED_VIDEO_CATEGORY_DIRS = {"clips", "concerts", "spectacles"}
+
+
+def _clear_readonly_and_system_attrs(path: Path) -> None:
+    """Retire les attributs Lecture seule / Cache / Systeme (Windows d-r--- et ---hs-)."""
+    try:
+        if os.name == "nt":
+            res = ctypes.windll.kernel32.SetFileAttributesW(str(path), 0x80)
+            if not res:
+                os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        else:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+    except Exception:
+        try:
+            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+        except Exception:
+            pass
+
+
+def _rmdir_with_retry(directory: Path, retries: int = 4, delay_sec: float = 0.12) -> bool:
+    """Supprime un dossier vide avec retry et retrait des attributs lecture seule (Windows/Google Drive)."""
+    last_exc: Optional[OSError] = None
+    for attempt in range(max(1, retries)):
+        if not directory.exists():
+            return True
+        try:
+            _clear_readonly_and_system_attrs(directory)
+            directory.rmdir()
+            return True
+        except OSError as exc:
+            last_exc = exc
+            try:
+                if any(directory.iterdir()):
+                    return False
+            except OSError:
+                pass
+            if attempt < retries - 1:
+                time.sleep(delay_sec)
+    if directory.exists() and last_exc is not None:
+        logger.warning(f"Impossible de supprimer le dossier vide {directory}: {last_exc}")
+    return not directory.exists()
 
 _FEAT_RE = re.compile(r"(\s+(?:feat\.?|ft\.?|featuring)\s+.+)$", re.IGNORECASE)
 
@@ -845,25 +898,71 @@ def delete_collection_entity(
                             cleaned_artists.append(str(artist_dir))
 
             elif itype == "video":
-                for ext_img in (".jpg", ".jpeg", ".png", ".webp", ".type"):
+                for ext_img in (".jpg", ".jpeg", ".png", ".webp", ".type", ".srt", ".vtt", ".nfo"):
                     comp = p.with_suffix(ext_img)
                     if comp.is_file():
                         cb, _ = _calc_path_stats(comp)
+                        _clear_readonly_and_system_attrs(comp)
                         if _remove_fs_target(comp, permanent=permanent):
                             freed_bytes += cb
+                        else:
+                            logger.warning(f"Impossible de supprimer le compagnon video {comp}")
                 video_indexer.remove_video_by_path(p)
                 v_dir = video_indexer.get_video_dir()
                 parent = p.parent
                 try:
-                    if v_dir and parent.exists() and parent.resolve() != v_dir.resolve() and parent.resolve().is_relative_to(v_dir.resolve()):
-                        v_left = [f for f in parent.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS]
-                        if not v_left:
-                            library_sync_mod.safe_clean_empty_artist_dir(parent)
-                            gp = parent.parent
-                            if gp.resolve() != v_dir.resolve() and gp.resolve().is_relative_to(v_dir.resolve()):
-                                library_sync_mod.safe_clean_empty_artist_dir(gp)
-                except Exception:
-                    pass
+                    if v_dir and parent.exists():
+                        v_root_res = v_dir.resolve()
+                        protected_roots = {v_root_res}
+                        for cat_name in ("Clips", "Concerts", "Spectacles"):
+                            protected_roots.add((v_root_res / cat_name).resolve())
+                        if lib_root:
+                            protected_roots.add(lib_root.resolve())
+
+                        def _is_protected_video_dir(d: Path) -> bool:
+                            d_res = d.resolve()
+                            if d_res in protected_roots:
+                                return True
+                            if d_res.parent == v_root_res and d_res.name.lower() in _PROTECTED_VIDEO_CATEGORY_DIRS:
+                                return True
+                            return False
+
+                        all_media_exts = VIDEO_EXTENSIONS | AUDIO_EXTENSIONS
+
+                        def _purge_dir_residuals(d: Path) -> int:
+                            removed_bytes = 0
+                            entries = list(d.iterdir())
+                            has_media = any(
+                                f.is_file() and f.suffix.lower() in all_media_exts
+                                for f in entries
+                            )
+                            has_subdirs = any(f.is_dir() for f in entries)
+                            if not has_media and not has_subdirs:
+                                for res_f in entries:
+                                    if res_f.is_file() and (
+                                        res_f.name.lower() in _RESIDUAL_FILES
+                                        or res_f.suffix.lower() in _VIDEO_RESIDUAL_EXTENSIONS
+                                    ):
+                                        rb, _ = _calc_path_stats(res_f)
+                                        _clear_readonly_and_system_attrs(res_f)
+                                        if _remove_fs_target(res_f, permanent=permanent):
+                                            removed_bytes += rb
+                                        else:
+                                            try:
+                                                res_f.unlink()
+                                                removed_bytes += rb
+                                            except OSError as exc:
+                                                logger.warning(f"Impossible de supprimer le fichier residuel {res_f}: {exc}")
+                            return removed_bytes
+
+                        cur = parent
+                        while cur.exists() and cur.resolve().is_relative_to(v_root_res) and not _is_protected_video_dir(cur):
+                            freed_bytes += _purge_dir_residuals(cur)
+                            if not _rmdir_with_retry(cur):
+                                break
+                            cur = cur.parent
+                except Exception as exc:
+                    logger.warning(f"Erreur nettoyage dossiers video autour de {parent}: {exc}")
 
         try:
             playlist_manager.remove_paths(deleted_targets)

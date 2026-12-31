@@ -624,6 +624,66 @@ body.workshop-drawer-open .persistent-player-bar {
     50% { opacity: 0.4; transform: scale(0.82); }
 }
 
+/* Overlay global de glisser-déposer Windows vers le Sas temporaire */
+.global-sas-drop-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal-confirm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--modal-backdrop);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.16s ease, visibility 0.16s ease;
+}
+
+.global-sas-drop-overlay.is-visible {
+    opacity: 1;
+    visibility: visible;
+}
+
+.global-sas-drop-card {
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 30px 44px;
+    border-radius: var(--radius-lg);
+    background-color: var(--bg-surface-sticky);
+    border: 2px dashed var(--accent);
+    box-shadow: var(--modal-shadow);
+    color: var(--text-main);
+    text-align: center;
+    max-width: 460px;
+}
+
+.global-sas-drop-icon {
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background-color: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+}
+
+.global-sas-drop-title {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--text-main);
+}
+
+.global-sas-drop-sub {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+
 .badge-downloading {
     background-color: rgba(255, 42, 75, 0.15);
     color: var(--accent);

@@ -323,7 +323,7 @@
 
                         <div class="form-options">
                             <label class="checkbox-label">
-                                <input type="checkbox" id="auto-retag-checkbox" checked>
+                                <input type="checkbox" id="auto-retag-checkbox">
                                 <span>Retaggage et uniformisation automatique après téléchargement (Kid3)</span>
                             </label>
                             <label class="checkbox-label">
@@ -396,7 +396,7 @@
                 </div><!-- /.download-workshop-layout -->
             </section>
 
-            <!-- ONGLET IMPORTER : MÉDIAS LOCAUX VERS _imports -->
+            <!-- ONGLET IMPORTER : MÉDIAS LOCAUX VERS LE SAS TEMPORAIRE -->
             <section id="tab-import" class="tab-pane">
                 <div class="import-workshop-layout" id="import-workshop-layout">
                 <!-- Module d'Import Local & Dépôt -->
@@ -407,7 +407,7 @@
                                 <span class="ui-icon" data-ui-icon="folder" data-ui-icon-size="18" style="color: var(--accent);"></span>
                                 <span>Importer des Médias Locaux</span>
                             </h3>
-                            <p class="text-muted" style="font-size: 0.85rem;">Ajoutez des dossiers ou des fichiers audio locaux. Ils sont copiés instantanément dans le sas <code>_imports</code> de votre collection, puis organisés et classés automatiquement par artiste et album.</p>
+                            <p class="text-muted" style="font-size: 0.85rem;" data-i18n="sasDrop.importDesc">Ajoutez des dossiers ou des fichiers audio et vidéo locaux. Ils sont copiés en brut dans le Sas temporaire (sans modifier vos fichiers d'origine) pour vérification avant intégration.</p>
                         </div>
                         <div style="display: flex; gap: 8px;">
                             <button type="button" id="btn-import-folder" class="btn btn-secondary btn-sm" title="Sélectionner un dossier complet à importer">
@@ -422,8 +422,8 @@
                     </div>
                     <div id="import-drop-zone" class="import-drop-zone" style="margin-top: 14px;">
                         <div class="drop-zone-icon"><span class="ui-icon" data-ui-icon="import" data-ui-icon-size="22"></span></div>
-                        <div class="drop-zone-text">Glissez-déposez des dossiers ou des fichiers ici</div>
-                        <div class="drop-zone-sub">Glissez vos fichiers ou dossiers musicaux • Copie immédiate dans <code>_imports</code> &amp; réorganisation automatique</div>
+                        <div class="drop-zone-text" data-i18n="sasDrop.dropZoneTitle">Glissez-déposez des dossiers ou des fichiers ici</div>
+                        <div class="drop-zone-sub" data-i18n="sasDrop.dropZoneSub">Glissez vos fichiers ou dossiers audio et vidéo (ou déposez-les partout sur la fenêtre) • Copie brute dans le Sas temporaire</div>
                     </div>
                 </div>
                 </div><!-- /.import-workshop-layout -->

@@ -303,33 +303,34 @@ function updateEditorSourceModeUI() {
     updateEditorTempViewVisibility();
 }
 
+function _isVideoFilename(name) {
+    const low = (name || "").toLowerCase();
+    return low.endsWith(".mp4") || low.endsWith(".mkv") || low.endsWith(".webm") || low.endsWith(".avi") || low.endsWith(".mov") || low.endsWith(".m4v");
+}
+
 function isCurrentEditorItemVideo() {
     if (window.editorSubMode === "videos") return true;
+    const trs = document.querySelectorAll("#tracks-table-body tr[data-filename]");
+    const hasVideoRows = trs.length > 0 && Array.from(trs).some(tr => _isVideoFilename(tr.getAttribute("data-filename")));
+    const allVideoRows = trs.length > 0 && Array.from(trs).every(tr => _isVideoFilename(tr.getAttribute("data-filename")));
     if (window.currentAlbumManualType === "video" || window.currentAlbumManualType === "clip" || window.currentAlbumManualType === "spectacle") return true;
     if (window.currentAlbumManualType === "concert") {
-        // Un concert peut être une vidéo s'il y a un fichier vidéo ou s'il s'agit d'un fichier vidéo individuel
-        const pLower = (window.currentAlbumPath || "").toLowerCase();
-        if (pLower.endsWith(".mp4") || pLower.endsWith(".mkv") || pLower.endsWith(".webm") || pLower.endsWith(".avi") || pLower.endsWith(".mov")) {
+        // Un concert peut être une vidéo (fichier direct en vidéothèque ou dossier vidéo dans le Sas)
+        if (_isVideoFilename(window.currentAlbumPath) || hasVideoRows) {
             return true;
         }
     }
-    if (window.currentAlbumManualType && window.currentAlbumManualType !== "video" && window.currentAlbumManualType !== "clip" && window.currentAlbumManualType !== "spectacle") return false;
+    if (window.currentAlbumManualType && window.currentAlbumManualType !== "video" && window.currentAlbumManualType !== "clip" && window.currentAlbumManualType !== "spectacle") {
+        return allVideoRows;
+    }
     if (window.currentAlbumDetectedType === "video" || window.currentAlbumDetectedType === "clip" || window.currentAlbumDetectedType === "spectacle") return true;
     if (window.currentAlbumPath && (
         window.currentAlbumPath.includes("[Vidéo]") || 
         window.currentAlbumPath.includes("[Video]") || 
         window.currentAlbumPath.includes("[Clip]")
     )) return true;
-    const trs = document.querySelectorAll("#tracks-table-body tr[data-filename]");
-    if (trs.length > 0) {
-        const hasVideo = Array.from(trs).some(tr => {
-            const fn = (tr.getAttribute("data-filename") || "").toLowerCase();
-            return fn.endsWith(".mp4") || fn.endsWith(".mkv") || fn.endsWith(".webm") || fn.endsWith(".avi") || fn.endsWith(".mov");
-        });
-        if (hasVideo) return true;
-    }
-    const pLow = (window.currentAlbumPath || "").toLowerCase();
-    if (pLow.endsWith(".mp4") || pLow.endsWith(".mkv") || pLow.endsWith(".webm") || pLow.endsWith(".avi") || pLow.endsWith(".mov")) {
+    if (hasVideoRows) return true;
+    if (_isVideoFilename(window.currentAlbumPath)) {
         return true;
     }
     return false;
@@ -362,6 +363,8 @@ function updateEditorVideoModeUI() {
     const thTrackArtist = document.getElementById("th-track-artist");
     const thTrackGenre = document.getElementById("th-track-genre");
     const thTrackTitle = document.getElementById("th-track-title");
+    const editorToolbarEl = document.getElementById("editor-tracks-toolbar");
+    const editorTableEl = document.getElementById("editor-tracks-table");
 
     const hasAlbum = Boolean(window.currentAlbumPath);
 
@@ -369,6 +372,8 @@ function updateEditorVideoModeUI() {
         if (banner) banner.style.display = "flex";
         if (albumNameGroup) albumNameGroup.style.display = "none";
         if (yearGenreRow) yearGenreRow.style.display = "none";
+        if (editorToolbarEl) editorToolbarEl.style.display = "none";
+        if (editorTableEl) editorTableEl.classList.remove("show-multidisc-col");
         if (artistLabel) artistLabel.textContent = "Artiste (Dossier de destination) :";
         if (artistInput) artistInput.placeholder = "Ex: Nom de l'artiste ou chaîne...";
         if (mbBtn) mbBtn.style.display = "none";
@@ -428,6 +433,7 @@ function updateEditorVideoModeUI() {
         if (banner) banner.style.display = "none";
         if (albumNameGroup) albumNameGroup.style.display = "";
         if (yearGenreRow) yearGenreRow.style.display = "";
+        if (editorToolbarEl) editorToolbarEl.style.display = "flex";
         if (artistLabel) artistLabel.textContent = "Artiste de l'Album :";
         if (artistInput) artistInput.placeholder = "Ex: Depeche Mode, Daft Punk...";
         if (mbBtn) mbBtn.style.display = "none";

@@ -404,12 +404,18 @@ def synchronize_videos() -> Dict[str, Any]:
             except Exception:
                 pass
 
+        # Phase 0 : Interception vers le Sas temporaire des fichiers poses a la racine + purge .video_cache.json
+        from backend.library_sync import quarantine_loose_library_media_to_sas
+        q_res = quarantine_loose_library_media_to_sas(video_dir=video_dir)
+        quarantined_count = int(q_res.get("moved_count", 0) or 0)
+        pruned_cache_count = video_indexer.prune_missing_from_disk_cache(video_dir)
+
         cleaned_artifacts = clean_temporary_artifacts(video_dir) if not _video_stop_requested.is_set() else 0
         loose_count = heal_loose_videos(video_dir)
         renamed_count = heal_misnamed_videos(video_dir) if not _video_stop_requested.is_set() else 0
         empty_cleaned = clean_empty_video_dirs(video_dir) if not _video_stop_requested.is_set() else 0
 
-        total_actions = loose_count + renamed_count + cleaned_artifacts
+        total_actions = quarantined_count + pruned_cache_count + loose_count + renamed_count + cleaned_artifacts
 
         if total_actions > 0 and not _video_stop_requested.is_set():
             video_indexer.invalidate_cache()

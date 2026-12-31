@@ -340,10 +340,42 @@ function setupDownloadForm() {
 
     form.addEventListener("submit", handleDownloadSubmit);
 
-    // Câblage de l'import local de médias et zone de glisser-déposer vers _imports
+    function _sasDropTk(key, fallback, vars = null) {
+        let out = fallback;
+        if (window.I18n && typeof window.I18n.tk === "function") {
+            const val = window.I18n.tk(key, vars);
+            if (val && val !== key) return val;
+        }
+        if (vars && typeof vars === "object") {
+            out = String(out).replace(/\{([A-Za-z0-9_]+)\}/g, (m, k) => (
+                Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m
+            ));
+        }
+        return out;
+    }
+
+    function _extractDropPaths(dt) {
+        if (!dt || !dt.files || dt.files.length === 0) return [];
+        const paths = [];
+        for (let i = 0; i < dt.files.length; i++) {
+            const f = dt.files[i];
+            let p = f.path;
+            if (!p && window.electronAPI && typeof window.electronAPI.getPathForFile === "function") {
+                try {
+                    p = window.electronAPI.getPathForFile(f);
+                } catch (err) {
+                    console.warn("getPathForFile error:", err);
+                }
+            }
+            if (p) paths.push(p);
+        }
+        return paths;
+    }
+
+    // Câblage de l'import local de médias et dépôt vers le Sas temporaire (temp_downloads/_external)
     async function handleLocalImport(paths) {
         if (!paths || paths.length === 0) return;
-        showToast("Dépôt immédiat dans le sas _imports de la collection...", "info");
+        showToast(_sasDropTk("sasDrop.toastCopying", "Copie vers le Sas temporaire..."), "info");
         try {
             const res = await fetch("/api/library/import-local", {
                 method: "POST",
@@ -352,21 +384,19 @@ function setupDownloadForm() {
             });
             const data = await res.json();
             if (data.success) {
-                showToast(data.message || "Éléments déposés dans _imports avec succès ! Intégration prioritaire en cours...", "success");
+                const count = Number(data.imported_count || 0);
+                const msg = _sasDropTk(
+                    "sasDrop.toastSuccess",
+                    "{count} élément(s) copié(s) dans le Sas temporaire (prêts à vérifier).",
+                    { count }
+                );
+                showToast(msg, "success");
                 if (typeof loadLibrary === "function") loadLibrary();
-                if (window.AudioPlayer) {
-                    if (window.AudioPlayer.librarySource !== "library") {
-                        window.AudioPlayer.librarySource = "library";
-                    }
-                    if (typeof window.AudioPlayer.loadLibraryData === "function") {
-                        window.AudioPlayer.loadLibraryData();
-                    }
-                }
             } else {
-                showToast(data.message || "Erreur lors de l'importation locale.", "danger");
+                showToast(data.message || _sasDropTk("sasDrop.toastEmpty", "Aucun fichier audio ou vidéo compatible trouvé."), "warning");
             }
         } catch (e) {
-            showToast("Erreur import local : " + e.message, "danger");
+            showToast(_sasDropTk("sasDrop.toastError", "Erreur import local : {error}", { error: e.message }), "danger");
         }
     }
 
@@ -401,7 +431,7 @@ function setupDownloadForm() {
                 const input = document.createElement("input");
                 input.type = "file";
                 input.multiple = true;
-                input.accept = "audio/*,video/*,image/*";
+                input.accept = "audio/*,video/*";
                 input.onchange = () => {
                     const paths = Array.from(input.files).map(f => {
                         if (window.electronAPI && typeof window.electronAPI.getPathForFile === "function") {
@@ -440,40 +470,95 @@ function setupDownloadForm() {
             e.preventDefault();
             e.stopPropagation();
             dropZone.classList.remove("drag-over");
-            const dt = e.dataTransfer;
-            if (!dt || !dt.files || dt.files.length === 0) return;
-            const paths = [];
-            for (let i = 0; i < dt.files.length; i++) {
-                const f = dt.files[i];
-                let p = f.path;
-                if (!p && window.electronAPI && typeof window.electronAPI.getPathForFile === "function") {
-                    try {
-                        p = window.electronAPI.getPathForFile(f);
-                    } catch (err) {
-                        console.warn("getPathForFile error:", err);
-                    }
-                }
-                if (p) paths.push(p);
-            }
+            const paths = _extractDropPaths(e.dataTransfer);
             if (paths.length > 0) {
                 await handleLocalImport(paths);
             } else {
-                showToast("Fichiers déposés sans chemin d'accès absolu accessible.", "warning");
-            }
-        });
-
-        // Empêcher l'ouverture sauvage par le navigateur en cas de glisser-déposer hors zone
-        window.addEventListener("dragover", (e) => {
-            if (!e.target.closest || !e.target.closest("#import-drop-zone")) {
-                e.preventDefault();
-            }
-        });
-        window.addEventListener("drop", (e) => {
-            if (!e.target.closest || !e.target.closest("#import-drop-zone")) {
-                e.preventDefault();
+                showToast(_sasDropTk("sasDrop.toastNoPath", "Fichiers déposés sans chemin d'accès absolu accessible."), "warning");
             }
         });
     }
+
+    // Glisser-déposer global Windows vers le Sas temporaire (hors Mode Soirée, hors drag interne, hors zones dédiées)
+    const SPECIALIZED_DROP_SELECTOR = "#import-drop-zone, #cover-local-dropzone, .cover-dropzone, .album-cover-box, #cover-search-modal-backdrop";
+    const globalOverlay = document.getElementById("global-sas-drop-overlay");
+    let globalDragDepth = 0;
+
+    function _isExternalFilesDrag(e) {
+        const dt = e && e.dataTransfer;
+        if (!dt || !dt.types) return false;
+        const types = Array.from(dt.types);
+        return types.includes("Files");
+    }
+
+    function _isTargetInSpecializedDropZone(target) {
+        return Boolean(target && typeof target.closest === "function" && target.closest(SPECIALIZED_DROP_SELECTOR));
+    }
+
+    function _setGlobalDropOverlayVisible(visible) {
+        if (!globalOverlay) return;
+        globalOverlay.classList.toggle("is-visible", Boolean(visible));
+        globalOverlay.setAttribute("aria-hidden", visible ? "false" : "true");
+    }
+
+    function _resetGlobalDropOverlay() {
+        globalDragDepth = 0;
+        _setGlobalDropOverlayVisible(false);
+    }
+
+    window.addEventListener("dragenter", (e) => {
+        if (!_isExternalFilesDrag(e) || window.isPartyLockActive) return;
+        if (_isTargetInSpecializedDropZone(e.target)) {
+            _setGlobalDropOverlayVisible(false);
+            return;
+        }
+        e.preventDefault();
+        globalDragDepth++;
+        _setGlobalDropOverlayVisible(true);
+    });
+
+    window.addEventListener("dragover", (e) => {
+        if (!_isExternalFilesDrag(e)) return;
+        if (_isTargetInSpecializedDropZone(e.target)) {
+            _setGlobalDropOverlayVisible(false);
+            return;
+        }
+        e.preventDefault();
+        if (window.isPartyLockActive) {
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+            _setGlobalDropOverlayVisible(false);
+            return;
+        }
+        if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+        _setGlobalDropOverlayVisible(true);
+    });
+
+    window.addEventListener("dragleave", (e) => {
+        if (!_isExternalFilesDrag(e)) return;
+        globalDragDepth = Math.max(0, globalDragDepth - 1);
+        if (globalDragDepth === 0) {
+            _setGlobalDropOverlayVisible(false);
+        }
+    });
+
+    window.addEventListener("drop", async (e) => {
+        if (!_isExternalFilesDrag(e)) return;
+        if (_isTargetInSpecializedDropZone(e.target)) {
+            _resetGlobalDropOverlay();
+            return;
+        }
+        e.preventDefault();
+        _resetGlobalDropOverlay();
+        if (window.isPartyLockActive) return;
+        const paths = _extractDropPaths(e.dataTransfer);
+        if (paths.length > 0) {
+            await handleLocalImport(paths);
+        } else {
+            showToast(_sasDropTk("sasDrop.toastNoPath", "Fichiers déposés sans chemin d'accès absolu accessible."), "warning");
+        }
+    });
+
+    window.addEventListener("blur", _resetGlobalDropOverlay);
 
     // Restauration de l'URL précédemment saisie
     try {
