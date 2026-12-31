@@ -721,6 +721,9 @@ Object.assign(window.AudioPlayer, {
     },
 
     clearQueue() {
+        if (window.LocalMixManager && typeof window.LocalMixManager.isControlsLocked === "function" && window.LocalMixManager.isControlsLocked()) {
+            return;
+        }
         if (!this.userQueue || this.userQueue.length === 0) return;
         this.userQueue = [];
         this.updateQueueBadges();
@@ -750,7 +753,20 @@ Object.assign(window.AudioPlayer, {
             drawerTotal.textContent = `${count} titre${count > 1 ? "s" : ""}`;
         }
         if (clearBtn) {
-            clearBtn.disabled = (count === 0);
+            const mixLocked = Boolean(
+                window.LocalMixManager &&
+                typeof window.LocalMixManager.isControlsLocked === "function" &&
+                window.LocalMixManager.isControlsLocked()
+            );
+            clearBtn.disabled = (count === 0) || mixLocked;
+            clearBtn.setAttribute("aria-disabled", String(clearBtn.disabled));
+            clearBtn.classList.toggle("is-disabled-by-mix", mixLocked);
+            const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+            const lockedTitle = tk ? tk("localMix.control.clearQueueLocked") : "Coupez le Mix local pour vider la file";
+            const defaultTitle = clearBtn.dataset.defaultTitle || clearBtn.getAttribute("title") || "Vider toute la file d'attente";
+            if (!clearBtn.dataset.defaultTitle) clearBtn.dataset.defaultTitle = defaultTitle;
+            clearBtn.title = mixLocked ? lockedTitle : clearBtn.dataset.defaultTitle;
+            clearBtn.setAttribute("aria-label", clearBtn.title);
         }
     },
 

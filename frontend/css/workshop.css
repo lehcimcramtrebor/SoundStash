@@ -3048,18 +3048,34 @@ body.light-mode .btn-preview-play-all:hover {
     color: var(--text-main);
 }
 
-/* Toast notifications - Premier plan absolu (infranchissable) */
+/* Toast notifications - Premier plan absolu (infranchissable), dégagées au-dessus des barres de lecture */
 .toast-container {
     position: fixed;
-    bottom: 24px;
+    bottom: 108px;
     right: 24px;
     z-index: var(--z-toast-notification, 350000) !important;
     display: flex;
     flex-direction: column;
     gap: 12px;
     pointer-events: none;
-    max-width: 460px;
+    max-width: 420px;
     width: calc(100vw - 48px);
+    transition: bottom 0.2s ease;
+}
+
+body.ambient-mode-active .toast-container {
+    bottom: 116px;
+}
+
+body:not(.ambient-mode-active):has(#persistent-player-bar[style*="display: none"]) .toast-container {
+    bottom: 24px;
+}
+
+@media (max-width: 640px) {
+    .toast-container {
+        right: 16px;
+        width: calc(100vw - 32px);
+    }
 }
 
 .toast {

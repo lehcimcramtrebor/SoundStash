@@ -87,7 +87,8 @@
                 timeLabelEl.textContent = "LIVE";
             } else {
                 const dur = Number(currentState.duration || 0);
-                const cur = Number(currentState.currentTime || 0);
+                const rawCur = Number(currentState.currentTime || 0);
+                const cur = (Number.isFinite(dur) && dur > 0) ? Math.min(rawCur, dur) : rawCur;
                 const pct = (Number.isFinite(dur) && dur > 0) ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
                 progressFillEl.style.width = `${pct.toFixed(1)}%`;
                 if (progressBarEl) progressBarEl.setAttribute("aria-valuenow", String(Math.round(pct)));

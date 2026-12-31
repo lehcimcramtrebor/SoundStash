@@ -429,6 +429,16 @@ const AudioPlayer = {
             }
         });
 
+        a.addEventListener("durationchange", () => {
+            if (a !== this.audio) return;
+            this._pendingResumeDuration = 0;
+            this.updateDurationUI();
+            this.updateProgressUI();
+            if (window.MiniPlayerBridge && typeof window.MiniPlayerBridge.pushState === "function") {
+                window.MiniPlayerBridge.pushState(false);
+            }
+        });
+
         a.addEventListener("error", (e) => {
             if (a !== this.audio) return;
             clearOnlinePlayBtnLoading();
@@ -1811,25 +1821,41 @@ const AudioPlayer = {
         showToast("Fin de l'album.", "info");
     },
 
+    _isLocalMixControlsLocked() {
+        return Boolean(
+            window.LocalMixManager &&
+            typeof window.LocalMixManager.isControlsLocked === "function" &&
+            window.LocalMixManager.isControlsLocked()
+        );
+    },
+
     updateShuffleUI() {
-        const btn = document.getElementById("player-btn-shuffle");
-        if (btn) {
-            btn.classList.toggle("active", Boolean(this.isShuffle));
-            btn.title = `Lecture aléatoire (${this.isShuffle ? "Activée" : "Désactivée"})`;
-        }
-        const miniShuffleBtn = document.getElementById("mini-player-shuffle-btn");
-        if (miniShuffleBtn) {
-            miniShuffleBtn.classList.toggle("active", Boolean(this.isShuffle));
-            miniShuffleBtn.title = `Lecture aléatoire (${this.isShuffle ? "Activée" : "Désactivée"})`;
-        }
-        const ambShuffleBtn = document.getElementById("ambient-shuffle-btn");
-        if (ambShuffleBtn) {
-            ambShuffleBtn.classList.toggle("active", Boolean(this.isShuffle));
-            ambShuffleBtn.title = `Lecture aléatoire (${this.isShuffle ? "Activée" : "Désactivée"})`;
-        }
+        const mixLocked = this._isLocalMixControlsLocked();
+        const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
+        const lockedTitle = tk ? tk("localMix.control.shuffleLocked") : "Lecture aléatoire gérée par le Mix local";
+        const normalTitle = `Lecture aléatoire (${this.isShuffle ? "Activée" : "Désactivée"})`;
+        const titleText = mixLocked ? lockedTitle : normalTitle;
+
+        const updateBtn = (btnId) => {
+            const btn = document.getElementById(btnId);
+            if (!btn) return;
+            btn.disabled = mixLocked;
+            btn.setAttribute("aria-disabled", String(mixLocked));
+            btn.classList.toggle("is-disabled-by-mix", mixLocked);
+            btn.classList.toggle("active", !mixLocked && Boolean(this.isShuffle));
+            btn.title = titleText;
+            btn.setAttribute("aria-label", titleText);
+        };
+
+        updateBtn("player-btn-shuffle");
+        updateBtn("mini-player-shuffle-btn");
+        updateBtn("ambient-shuffle-btn");
     },
 
     async toggleShuffle() {
+        if (this._isLocalMixControlsLocked()) {
+            return;
+        }
         this.isShuffle = !this.isShuffle;
         this.updateShuffleUI();
         this.savePlaybackSession(Boolean(this._hasPlayedInCurrentRun));
@@ -1842,7 +1868,10 @@ const AudioPlayer = {
     },
 
     async cycleRepeat() {
-        if (this.repeatMode === "all") {
+        const mixLocked = this._isLocalMixControlsLocked();
+        if (mixLocked) {
+            this.repeatMode = (this.repeatMode === "one") ? "none" : "one";
+        } else if (this.repeatMode === "all") {
             this.repeatMode = "one";
         } else if (this.repeatMode === "one") {
             this.repeatMode = "none";
@@ -1865,11 +1894,17 @@ const AudioPlayer = {
     },
 
     updateRepeatUI() {
+        const mixLocked = this._isLocalMixControlsLocked();
         const isOne = this.repeatMode === "one";
         const isActive = this.repeatMode !== "none";
+        const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
         const isFromAll = (this.currentView === "all" || (this.playbackOrigin && this.playbackOrigin.view === "all") || (this.currentAlbum && (this.currentAlbum.path === "system:all-collection" || this.currentAlbum.path === "system:search-results")));
         const label = this.repeatMode === "all" ? (isFromAll ? "Toute la collection" : "Tout l'album") : (this.repeatMode === "one" ? "Répéter la piste" : "Désactivée");
-        const titleText = `Mode répétition (${label})`;
+        const titleText = mixLocked
+            ? (isOne
+                ? (tk ? tk("localMix.control.repeatOneActiveTitle") : "Répéter la piste actuelle (Mix local en pause sur ce titre)")
+                : (tk ? tk("localMix.control.repeatLimitedTitle") : "Répétition limitée à la piste actuelle pendant le Mix local"))
+            : `Mode répétition (${label})`;
 
         // Repeat All (two looping arrows)
         const pathAll = "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z";
@@ -2171,13 +2206,17 @@ const AudioPlayer = {
             window.RadioManager.updateTimeshiftTimeline();
             return;
         }
-        const cur = (this._pendingResumeSeekTime > 0 && (!this.audio.currentTime || this.audio.currentTime < 0.5))
+        const rawCur = (this._pendingResumeSeekTime > 0 && (!this.audio.currentTime || this.audio.currentTime < 0.5))
             ? this._pendingResumeSeekTime
             : (this.audio.currentTime || 0);
-        const dur = (this.audio.duration && !isNaN(this.audio.duration) && this.audio.duration > 0)
+        const dur = (this.audio.duration && Number.isFinite(this.audio.duration) && this.audio.duration > 0)
             ? this.audio.duration
             : (this._pendingResumeDuration || 0);
-        const pct = dur > 0 ? (cur / dur) * 100 : 0;
+        if (dur > 0 && this._lastDisplayedDuration !== dur) {
+            this.updateDurationUI();
+        }
+        const cur = (dur > 0) ? Math.min(rawCur, dur) : rawCur;
+        const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
 
         const miniSeekBar = document.getElementById("mini-player-seek-bar");
         const miniTimeCur = document.getElementById("mini-player-time-current");
@@ -2244,9 +2283,10 @@ const AudioPlayer = {
             window.RadioManager.updateTimeshiftTimeline();
             return;
         }
-        const dur = (this.audio.duration && !isNaN(this.audio.duration) && this.audio.duration > 0)
+        const dur = (this.audio.duration && Number.isFinite(this.audio.duration) && this.audio.duration > 0)
             ? this.audio.duration
             : (this._pendingResumeDuration || 0);
+        this._lastDisplayedDuration = dur;
         const miniTimeTot = document.getElementById("mini-player-time-total");
         const playerTimeTot = document.getElementById("player-time-total");
         const ambientTimeTot = document.getElementById("ambient-time-total");

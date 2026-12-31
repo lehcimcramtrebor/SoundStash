@@ -284,9 +284,16 @@
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
                         <span class="eq-active-dot" id="ambient-eq-dot" style="display: none;"></span>
                     </button>
+                    <button type="button" id="ambient-mix-btn" class="ambient-btn" data-i18n-title="localMix.miniBtnTitle" data-i18n-aria-label="localMix.toggleAria" title="Mix local (auto-queue 100 % hors ligne)" aria-label="Activer ou désactiver le Mix local" aria-pressed="false" style="position: relative;">
+                        <span class="ui-icon" data-ui-icon="sparkles" data-ui-icon-size="17" aria-hidden="true"></span>
+                        <span class="mix-active-dot" id="ambient-mix-dot" style="display: none;"></span>
+                    </button>
                     <button type="button" id="ambient-queue-btn" class="ambient-btn" title="File d'attente &amp; Mix local" style="position: relative;">
                         <span data-ui-icon="queue" data-ui-icon-size="18"></span>
                         <span class="ambient-queue-dot" id="ambient-queue-dot" style="display: none;"></span>
+                    </button>
+                    <button type="button" id="ambient-add-playlist-btn" class="ambient-btn" data-i18n-title="ambient.addToPlaylistTitle" data-i18n-aria-label="ambient.addToPlaylistAria" title="Ajouter le morceau en cours à une playlist" aria-label="Ajouter à une playlist">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
                     </button>
                     <button type="button" id="ambient-theme-dock-btn" class="ambient-btn" title="Changer d'univers visuel (Raccourci: Maj+T)">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M12 3c-4.97 0-9 4.03-9 9 0 2.12.74 4.07 1.97 5.61L4.35 19.4c-.39.39-.39 1.02 0 1.41.39.39 1.02.39 1.41 0l1.9-1.9C9.36 19.64 10.63 20 12 20c4.97 0 9-4.03 9-9s-4.03-9-9-9zm0 15c-3.31 0-6-2.69-6-6s2.69-6 6-6 6 2.69 6 6-2.69 6-6 6z"/><circle cx="12" cy="12" r="3"/></svg>

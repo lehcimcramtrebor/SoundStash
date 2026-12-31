@@ -188,8 +188,14 @@
                 coverUrl = trk.cover_url || trk.thumbnail_url || (ap.currentAlbum ? ap.currentAlbum.cover_url : "") || fallbackThumb;
             }
 
-            const curTime = (!isRadio && ap.audio && Number.isFinite(ap.audio.currentTime)) ? ap.audio.currentTime : 0;
-            const dur = (!isRadio && ap.audio && Number.isFinite(ap.audio.duration)) ? ap.audio.duration : 0;
+            const rawCur = (!isRadio && ap.audio && Number.isFinite(ap.audio.currentTime)) ? ap.audio.currentTime : 0;
+            const dur = (!isRadio && ap.audio && Number.isFinite(ap.audio.duration) && ap.audio.duration > 0) ? ap.audio.duration : 0;
+            const curTime = (dur > 0) ? Math.min(rawCur, dur) : rawCur;
+            const localMixActive = Boolean(
+                window.LocalMixManager &&
+                typeof window.LocalMixManager.isControlsLocked === "function" &&
+                window.LocalMixManager.isControlsLocked()
+            );
 
             return {
                 title,
@@ -198,6 +204,7 @@
                 coverUrl,
                 isPlaying: Boolean(ap.isPlaying),
                 isRadio,
+                localMixActive,
                 currentTime: curTime,
                 duration: dur,
                 theme,
@@ -210,7 +217,7 @@
                 return false;
             }
             const snap = this.buildStateSnapshot();
-            const key = `${snap.title}|${snap.artist}|${snap.isPlaying}|${snap.isRadio}|${snap.theme}|${snap.lang}`;
+            const key = `${snap.title}|${snap.artist}|${snap.isPlaying}|${snap.isRadio}|${snap.localMixActive}|${Math.round(snap.duration || 0)}|${snap.theme}|${snap.lang}`;
             const now = Date.now();
             // Perf v8.0 : si le Mini-lecteur est fermé et qu'aucune métadonnée/état n'a changé,
             // ne rien envoyer en IPC sur les ticks timeupdate (zéro charge compositor / Win32).

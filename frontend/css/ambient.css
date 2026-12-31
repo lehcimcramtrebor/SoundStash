@@ -551,6 +551,23 @@ body.ambient-mode-active.ambient-idle .ambient-clock-widget {
     box-shadow: 0 0 6px var(--ambient-accent, #00f0ff);
 }
 
+#ambient-mix-btn.active {
+    color: var(--ambient-accent, #00f0ff);
+}
+
+#ambient-mix-btn.is-suspended {
+    color: var(--warning, #f59e0b);
+}
+
+.ambient-btn.is-disabled-by-mix,
+.ambient-btn.is-disabled-no-track,
+.ambient-btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+    filter: grayscale(0.7);
+    transform: none;
+}
+
 .ambient-dock-container {
     display: flex;
     justify-content: center;

@@ -200,12 +200,20 @@
             if (!ap) return "no_seed";
             if (ap.isRadioPlaying) return "radio";
             if (this._isVideoCurrentlyActive()) return "video";
-            if (ap.repeatMode === "one" || ap.repeatMode === "all" || ap.endOfAlbumBehavior === "repeat") {
+            if (ap.repeatMode === "all" || ap.endOfAlbumBehavior === "repeat") {
                 return "repeat";
             }
             const seed = this._resolveSeedTrack();
             if (!seed) return "no_seed";
             return null;
+        },
+
+        isControlsLocked() {
+            if (!this.state.enabled) return false;
+            const ap = window.AudioPlayer;
+            if (ap && ap.isRadioPlaying) return false;
+            if (this._isVideoCurrentlyActive()) return false;
+            return true;
         },
 
         _resolveSeedTrack() {
@@ -304,7 +312,11 @@
             const ap = window.AudioPlayer;
             if (!ap) return false;
             let changed = false;
-            if (ap.repeatMode === "one" || ap.repeatMode === "all") {
+            if (ap.isShuffle) {
+                ap.isShuffle = false;
+                if (typeof ap.updateShuffleUI === "function") ap.updateShuffleUI();
+            }
+            if (ap.repeatMode === "all") {
                 ap.repeatMode = "none";
                 try { localStorage.setItem("ytm_player_repeat_mode", "none"); } catch (_) {}
                 if (typeof ap.updateRepeatUI === "function") ap.updateRepeatUI();
@@ -1082,6 +1094,34 @@
                 mainBtn.title = isUnavailable ? disabledTitle : normalTitle;
             }
 
+            // Bouton compact dock Mode Ambiance
+            const ambientBtn = document.getElementById("ambient-mix-btn");
+            const ambientDot = document.getElementById("ambient-mix-dot");
+            if (ambientBtn) {
+                ambientBtn.disabled = isUnavailable;
+                ambientBtn.setAttribute("aria-disabled", String(isUnavailable));
+                ambientBtn.classList.toggle("is-disabled-no-track", isUnavailable);
+                ambientBtn.classList.toggle("active", !isUnavailable && this.state.enabled);
+                ambientBtn.classList.toggle("is-suspended", !isUnavailable && this.state.enabled && Boolean(susp));
+                ambientBtn.setAttribute("aria-pressed", String(!isUnavailable && this.state.enabled));
+                ambientBtn.title = isUnavailable ? disabledTitle : normalTitle;
+            }
+            if (ambientDot) {
+                ambientDot.style.display = (!isUnavailable && this.state.enabled) ? "block" : "none";
+                ambientDot.classList.toggle("is-paused", Boolean(susp));
+            }
+
+            // Synchroniser Shuffle, Repeat, Vider la file et Mini-lecteur
+            const ap = window.AudioPlayer;
+            if (ap) {
+                if (typeof ap.updateShuffleUI === "function") ap.updateShuffleUI();
+                if (typeof ap.updateRepeatUI === "function") ap.updateRepeatUI();
+                if (typeof ap.updateQueueBadges === "function") ap.updateQueueBadges();
+            }
+            if (window.MiniPlayerBridge && typeof window.MiniPlayerBridge.pushState === "function") {
+                window.MiniPlayerBridge.pushState(false);
+            }
+
             // Panneau dans le tiroir File d'attente
             const panel = document.getElementById("queue-local-mix-panel");
             if (panel) {
@@ -1146,6 +1186,17 @@
             if (mainBtn && !mainBtn._mixBound) {
                 mainBtn._mixBound = true;
                 mainBtn.addEventListener("click", () => this.toggleEnabled());
+            }
+            const ambientBtn = document.getElementById("ambient-mix-btn");
+            if (ambientBtn && !ambientBtn._mixBound) {
+                ambientBtn._mixBound = true;
+                ambientBtn.addEventListener("click", (e) => {
+                    e.stopPropagation();
+                    this.toggleEnabled();
+                    if (window.AmbientVisualizer && typeof window.AmbientVisualizer.handleUserActivity === "function") {
+                        window.AmbientVisualizer.handleUserActivity();
+                    }
+                });
             }
             const toggleBtn = document.getElementById("btn-local-mix-toggle");
             if (toggleBtn && !toggleBtn._mixBound) {

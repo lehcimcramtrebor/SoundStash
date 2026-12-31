@@ -652,6 +652,46 @@ const AmbientVisualizer = {
             });
         }
 
+        const mixBtn = document.getElementById("ambient-mix-btn");
+        if (mixBtn && !mixBtn._mixBound) {
+            mixBtn._mixBound = true;
+            mixBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                if (window.LocalMixManager && typeof window.LocalMixManager.toggleEnabled === "function") {
+                    window.LocalMixManager.toggleEnabled();
+                }
+                this.handleUserActivity();
+            });
+        }
+
+        const addPlaylistBtn = document.getElementById("ambient-add-playlist-btn");
+        if (addPlaylistBtn) {
+            addPlaylistBtn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const ap = window.AudioPlayer;
+                const trk = ap && (typeof ap.getEffectiveCurrentTrack === "function"
+                    ? ap.getEffectiveCurrentTrack()
+                    : (ap.currentTrack || (ap.playlist && ap.playlist[ap.currentIndex])));
+                if (!trk) {
+                    if (typeof showToast === "function") showToast("Aucun titre en cours de lecture.", "warning");
+                    this.handleUserActivity();
+                    return;
+                }
+                if (typeof openAddToPlaylistModal === "function") {
+                    openAddToPlaylistModal({
+                        type: trk.type === "video" ? "video" : "audio",
+                        title: trk.title || "Piste",
+                        artist: trk.artist || ap.currentAlbum?.artist || "Artiste",
+                        duration: trk.duration_seconds || trk.duration || 0,
+                        path: trk.path || trk.filepath || "",
+                        album_title: trk.album || ap.currentAlbum?.title,
+                        cover_url: trk.cover_url || ap.currentAlbum?.cover_url
+                    });
+                }
+                this.handleUserActivity();
+            });
+        }
+
         const clockBtn = document.getElementById("ambient-clock-btn");
         if (clockBtn) {
             clockBtn.addEventListener("click", (e) => {
@@ -925,6 +965,13 @@ const AmbientVisualizer = {
         if (!this.isActive) return;
         const videoPlayer = document.getElementById("video-modal-player");
         this.updateQueueDotUI();
+        if (window.AudioPlayer) {
+            if (typeof window.AudioPlayer.updateShuffleUI === "function") window.AudioPlayer.updateShuffleUI();
+            if (typeof window.AudioPlayer.updateRepeatUI === "function") window.AudioPlayer.updateRepeatUI();
+        }
+        if (window.LocalMixManager && typeof window.LocalMixManager.syncUI === "function") {
+            window.LocalMixManager.syncUI();
+        }
 
         const activeVidItem = window.currentModalVideoItem || currentModalVideoItem;
         if (activeVidItem && videoPlayer) {
