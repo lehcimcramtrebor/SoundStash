@@ -27,7 +27,7 @@ from backend.config import (
     PREVIEW_CACHE_DIR,
     get_effective_cookies_file,
 )
-from backend.tagger import AUDIO_EXTENSIONS, extract_embedded_cover, consolidate_album_cover, invalidate_album_cache, embed_cover_with_kid3
+from backend.tagger import AUDIO_EXTENSIONS, extract_embedded_cover, consolidate_album_cover, invalidate_album_cache, embed_cover_with_kid3, sync_album_cover_to_tracks
 from backend.ytm_client import search_ytm_innertube
 from backend.library_indexer import DISC_SUBFOLDER_RE, library_indexer
 from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS, generate_rip_audio_cover
@@ -1431,46 +1431,76 @@ async def apply_album_cover_endpoint(req: ApplyCoverRequest):
         raise HTTPException(status_code=400, detail="Aucune donnée d'image reçue.")
 
     target_cover = p / "cover.jpg"
-    try:
-        import io
-        from PIL import Image
+    from backend.library_sync import suspend_library_watcher
 
-        with Image.open(io.BytesIO(img_bytes)) as im:
-            im = im.convert("RGB")
-            w, h = im.size
-            if w > h:
-                # 16:9 ou paysage -> carré centré sans couper la hauteur (y: 0 -> h)
-                cx = (w - h) // 2
-                sq = im.crop((cx, 0, cx + h, h))
-            elif h > w:
-                # Portrait -> redimensionner en largeur vers h sans couper la hauteur
-                sq = im.resize((h, h), Image.Resampling.LANCZOS)
-            else:
-                sq = im.copy()
+    embed_warnings: list[str] = []
+    unsupported_files: list[str] = []
 
-            # Sauvegarde en haute qualité JPEG 95
-            sq.save(target_cover, "JPEG", quality=95)
+    with suspend_library_watcher():
+        try:
+            import io
+            from PIL import Image
 
-        logger.info(f"Pochette sauvegardée avec succès (Règle d'Or 100% hauteur) : {target_cover} ({target_cover.stat().st_size} octets)")
-    except Exception as e:
-        logger.error(f"Impossible de traiter/écrire cover.jpg dans {p} : {e}")
-        raise HTTPException(status_code=500, detail=f"Erreur traitement de l'image : {e}")
+            with Image.open(io.BytesIO(img_bytes)) as im:
+                im = im.convert("RGB")
+                w, h = im.size
+                if w > h:
+                    # 16:9 ou paysage -> carré centré sans couper la hauteur (y: 0 -> h)
+                    cx = (w - h) // 2
+                    sq = im.crop((cx, 0, cx + h, h))
+                elif h > w:
+                    # Portrait -> redimensionner en largeur vers h sans couper la hauteur
+                    sq = im.resize((h, h), Image.Resampling.LANCZOS)
+                else:
+                    sq = im.copy()
 
-    # Injection dans les tags audio si demandé via Kid3-CLI
-    audio_files = _collect_album_media_files(p, AUDIO_EXTENSIONS)
+                # Sauvegarde en haute qualité JPEG 95
+                sq.save(target_cover, "JPEG", quality=95)
 
-    if req.embed_in_tags and audio_files and Path(KID3_CLI_PATH).exists():
-        loop = asyncio.get_event_loop()
-        embedded = await loop.run_in_executor(None, lambda: embed_cover_with_kid3(audio_files, target_cover, timeout=30))
-        if embedded:
-            logger.info(f"Pochette injectée dans les tags de {len(audio_files)} fichier(s) via Kid3.")
+            logger.info(f"Pochette sauvegardée avec succès (Règle d'Or 100% hauteur) : {target_cover} ({target_cover.stat().st_size} octets)")
+        except Exception as e:
+            logger.error(f"Impossible de traiter/écrire cover.jpg dans {p} : {e}")
+            raise HTTPException(status_code=500, detail=f"Erreur traitement de l'image : {e}")
 
-    # Marquer la jaquette comme normalisée (Règle d'or)
-    marker = p / ".cover_normalized"
-    try:
-        marker.touch()
-    except Exception:
-        pass
+        # Injection dans les tags audio si demandé via Kid3-CLI (action explicite : force=True, y compris Singles & Rips)
+        if req.embed_in_tags and Path(KID3_CLI_PATH).exists():
+            loop = asyncio.get_event_loop()
+            sync_res = await loop.run_in_executor(
+                None,
+                lambda: sync_album_cover_to_tracks(
+                    p,
+                    force=True,
+                    skip_singles_rips=False,
+                    strict=True,
+                    consolidate=False,
+                ),
+            )
+            if sync_res.get("error_code") == "FILE_LOCKED":
+                logger.warning(f"apply-cover (409 FILE_LOCKED) sur '{p}': {sync_res.get('locked')}")
+                raise HTTPException(
+                    status_code=409,
+                    detail=sync_res.get("message") or "Fichier audio temporairement verrouillé.",
+                )
+            if sync_res.get("unsupported"):
+                unsupported_files = list(sync_res["unsupported"])
+                embed_warnings.append(
+                    f"Format non supporté pour l'embarquement d'image : {', '.join(unsupported_files[:5])}"
+                )
+            if sync_res.get("failed"):
+                failed_list = list(sync_res["failed"])
+                logger.warning(f"apply-cover échec partiel kid3-cli sur '{p}': {failed_list}")
+                embed_warnings.append(
+                    f"Échec d'embarquement sur : {', '.join(failed_list[:5])}"
+                )
+            if sync_res.get("updated"):
+                logger.info(f"Pochette injectée dans les tags de {len(sync_res['updated'])} fichier(s) via Kid3.")
+
+        # Marquer la jaquette comme normalisée (Règle d'or)
+        marker = p / ".cover_normalized"
+        try:
+            marker.touch()
+        except Exception:
+            pass
 
     # Mettre à jour l'indexothèque en mémoire et cache
     cov_mtime = target_cover.stat().st_mtime if target_cover.exists() else time.time()
@@ -1486,11 +1516,16 @@ async def apply_album_cover_endpoint(req: ApplyCoverRequest):
     except Exception:
         pass
 
-    return {
+    payload = {
         "success": True,
         "album_path": str(p),
-        "cover_url": _build_cover_url(p, str(target_cover), cov_mtime)
+        "cover_url": _build_cover_url(p, str(target_cover), cov_mtime),
     }
+    if embed_warnings:
+        payload["embed_warnings"] = embed_warnings
+    if unsupported_files:
+        payload["unsupported_files"] = unsupported_files
+    return payload
 
 
 @router.post("/api/library/extract-embedded-covers")

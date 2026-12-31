@@ -41,6 +41,7 @@ from backend.tagger import (
     parse_track_filename,
     safe_rmtree,
     sanitize_folder_name,
+    sync_album_cover_to_tracks,
 )
 from backend.tagger_pkg.fs_utils import check_writable_media_files
 from backend.video_indexer import VIDEO_EXTENSIONS, video_indexer
@@ -1488,7 +1489,17 @@ def update_and_reorganize_album(
                         merged_map[old_mid] = str(dest_item.resolve())
                     elif not dest_item.exists():
                         shutil.move(str(item), str(dest_item))
-                consolidate_album_cover(target_album_dir)
+                consolidate_album_cover(target_album_dir, embed_in_tracks=False)
+                merged_dest_files = [Path(v) for v in merged_map.values() if Path(v).is_file()]
+                if merged_dest_files:
+                    sync_album_cover_to_tracks(
+                        target_album_dir,
+                        force=False,
+                        target_files=merged_dest_files,
+                        skip_singles_rips=True,
+                        strict=False,
+                        consolidate=False,
+                    )
                 safe_rmtree(current_dir)
                 current_dir = target_album_dir.resolve()
 
@@ -1808,7 +1819,15 @@ def update_or_move_track(
                     shutil.copy2(str(src_cover), str(dest_cover))
                 except Exception:
                     pass
-            consolidate_album_cover(dest_album_dir)
+            consolidate_album_cover(dest_album_dir, embed_in_tracks=False)
+            sync_album_cover_to_tracks(
+                dest_album_dir,
+                force=False,
+                target_files=[dest_file],
+                skip_singles_rips=True,
+                strict=False,
+                consolidate=False,
+            )
 
             if src_file.parent.resolve() != src_album_dir.resolve() and src_file.parent.exists():
                 _cleanup_empty_disc_subdirs(src_album_dir)

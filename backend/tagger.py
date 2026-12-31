@@ -54,10 +54,14 @@ from backend.tagger_pkg.audio_metadata import (
     _kid3_escape,
 )
 from backend.tagger_pkg.covers import (
+    COVER_EMBED_EXTENSIONS,
+    COVER_STATE_FILENAME,
     embed_cover_with_kid3,
+    embed_cover_with_kid3_detailed,
     extract_embedded_cover,
     consolidate_album_cover,
     normalize_cover_artwork,
+    sync_album_cover_to_tracks,
 )
 from backend.tagger_pkg.album_info import (
     extract_track_num,

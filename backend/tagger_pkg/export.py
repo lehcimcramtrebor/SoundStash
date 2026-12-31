@@ -21,7 +21,7 @@ from backend.library_indexer import (
 )
 from backend.tagger_pkg.album_info import get_album_info, invalidate_album_cache
 from backend.tagger_pkg.common import AUDIO_EXTENSIONS, logger
-from backend.tagger_pkg.covers import consolidate_album_cover
+from backend.tagger_pkg.covers import consolidate_album_cover, sync_album_cover_to_tracks
 from backend.tagger_pkg.fs_utils import safe_rmtree, sanitize_path
 from backend.tagger_pkg.text_utils import (
     clean_artist_name,
@@ -757,7 +757,7 @@ def export_album(
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         # Consolidation de la pochette dans le dossier source avant planification de la copie
-        consolidate_album_cover(album_dir)
+        consolidate_album_cover(album_dir, embed_in_tracks=False)
 
         src_resolved = album_dir.resolve()
         dst_resolved = dest_dir.resolve()
@@ -954,6 +954,19 @@ def export_album(
                 safe_rmtree(album_dir)
             if not album_dir.exists():
                 _cleanup_empty_temp_parents(album_dir)
+
+        # Propagation idempotente de cover.jpg (y compris déjà 1:1) dans les pistes exportées
+        if not is_video_folder and dest_dir.exists():
+            try:
+                sync_album_cover_to_tracks(
+                    dest_dir,
+                    force=False,
+                    skip_singles_rips=True,
+                    strict=False,
+                    consolidate=True,
+                )
+            except Exception as e:
+                logger.warning(f"Propagation jaquette post-export ignorée ({dest_dir.name}): {e}")
 
         # Mise à jour incrémentale immédiate de l'indexothèque
         if not is_video_folder and dest_dir.exists():

@@ -27,7 +27,7 @@ from backend.logger import get_logger
 from backend.tagger import (
     get_track_metadata, clean_artist_name, clean_track_title,
     AUDIO_EXTENSIONS, consolidate_album_cover, sanitize_path,
-    normalize_cover_artwork, sanitize_folder_name
+    normalize_cover_artwork, sanitize_folder_name, sync_album_cover_to_tracks
 )
 from backend.library_indexer import library_indexer, normalize_text, DISC_SUBFOLDER_RE
 from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS, probe_video_metadata
@@ -123,6 +123,16 @@ _sync_lock = threading.Lock()
 _sync_stop_requested = threading.Event()
 _watcher_suspend_lock = threading.Lock()
 _watcher_suspend_count = 0
+
+# Rattrapage progressif et non bloquant des jaquettes sur les anciens albums
+COVER_BACKFILL_MAX_WRITES_PER_PASS = 10
+COVER_BACKFILL_MAX_INSPECTS_PER_PASS = 40
+COVER_BACKFILL_LOCKED_COOLDOWN_SEC = 300.0
+COVER_BACKFILL_CONTINUATION_DELAY_SEC = 5.0
+_cover_backfill_lock = threading.Lock()
+_cover_backfill_locked_until: Dict[str, float] = {}
+_cover_backfill_timer_lock = threading.Lock()
+_cover_backfill_timer: Optional[threading.Timer] = None
 _global_event_callback: Optional[Callable[[str, str, str], None]] = None
 _global_status_callback: Optional[Callable[[bool, str, str, str], None]] = None
 _global_library_updated_callback: Optional[Callable[[], None]] = None
@@ -884,7 +894,19 @@ def heal_imports_folder(
                                     except Exception:
                                         pass
 
-            consolidate_album_cover(target_album_dir)
+            consolidate_album_cover(target_album_dir, embed_in_tracks=False)
+            sync_album_cover_to_tracks(
+                target_album_dir,
+                force=False,
+                skip_singles_rips=True,
+                strict=False,
+                consolidate=False,
+            )
+            try:
+                if "library_watcher" in globals() and library_watcher is not None:
+                    library_watcher.refresh_signatures()
+            except Exception:
+                pass
 
             # Priorité absolue : intégration instantanée de l'album dans l'indexeur (~2ms)
             try:
@@ -1021,6 +1043,7 @@ def heal_loose_tracks(
             target_album_dir.mkdir(parents=True, exist_ok=True)
 
             moved_count = 0
+            moved_dest_files: List[Path] = []
             for src_file, meta in file_tuples:
                 if _sync_stop_requested.is_set():
                     logger.info("heal_loose_tracks : arrêt propre entre deux pistes.")
@@ -1048,6 +1071,7 @@ def heal_loose_tracks(
                     if src_file.resolve() != dest_file_path.resolve():
                         if _safe_move_path(src_file, dest_file_path):
                             moved_count += 1
+                            moved_dest_files.append(dest_file_path)
                 except (FileNotFoundError, PermissionError, OSError) as move_err:
                     logger.debug(f"Piste orpheline ignorée durant déplacement ({src_file.name}): {move_err}")
 
@@ -1062,8 +1086,22 @@ def heal_loose_tracks(
                             except Exception:
                                 pass
 
-            # Consolider la pochette de l'album
-            consolidate_album_cover(target_album_dir)
+            # Consolider la pochette et propager uniquement sur les pistes nouvellement rattachées
+            consolidate_album_cover(target_album_dir, embed_in_tracks=False)
+            if moved_dest_files:
+                sync_album_cover_to_tracks(
+                    target_album_dir,
+                    force=False,
+                    target_files=moved_dest_files,
+                    skip_singles_rips=True,
+                    strict=False,
+                    consolidate=False,
+                )
+                try:
+                    if "library_watcher" in globals() and library_watcher is not None:
+                        library_watcher.refresh_signatures()
+                except Exception:
+                    pass
 
             if moved_count > 0:
                 actions_count += 1
@@ -1143,6 +1181,22 @@ def heal_untagged_new_albums(
                 if not sampled_metas:
                     continue
                 if any(_has_complete_audio_tags(m) for m in sampled_metas):
+                    # Nouveau dossier niveau 2 hors index avec tags complets :
+                    # consolider et propager cover.jpg dans ses pistes sans toucher aux albums déjà indexés.
+                    sync_res = sync_album_cover_to_tracks(
+                        album_dir,
+                        force=False,
+                        skip_singles_rips=True,
+                        strict=False,
+                        consolidate=True,
+                    )
+                    if sync_res.get("updated"):
+                        actions_count += 1
+                        try:
+                            if "library_watcher" in globals() and library_watcher is not None:
+                                library_watcher.refresh_signatures()
+                        except Exception:
+                            pass
                     continue
 
                 art_label = artist_dir.name.strip()
@@ -1452,6 +1506,7 @@ def heal_album_covers(
         return 0
 
     healed_count = 0
+    known_paths = {str(Path(a.path).resolve()).lower() for a in library_indexer.albums}
     try:
         with os.scandir(str(library_dir)) as it_artists:
             for artist_entry in it_artists:
@@ -1469,6 +1524,7 @@ def heal_album_covers(
                                 continue
 
                             album_dir = Path(album_entry.path)
+                            is_already_indexed = str(album_dir.resolve()).lower() in known_paths
                             cov = album_dir / "cover.jpg"
                             if not cov.exists():
                                 cov_alt = album_dir / "folder.jpg"
@@ -1485,7 +1541,7 @@ def heal_album_covers(
 
                             if not cov.exists():
                                 try:
-                                    cov_str = consolidate_album_cover(album_dir)
+                                    cov_str = consolidate_album_cover(album_dir, embed_in_tracks=(not is_already_indexed))
                                     if cov_str:
                                         cov = Path(cov_str)
                                 except Exception:
@@ -1493,7 +1549,9 @@ def heal_album_covers(
 
                             if cov.exists():
                                 try:
-                                    if normalize_cover_artwork(cov, embed_in_tracks=True):
+                                    # Pour les albums déjà indexés, ne jamais déclencher de réécriture massive
+                                    # d'un cover.jpg déjà 1:1 juste parce que .cover_embedded_state.json est absent.
+                                    if normalize_cover_artwork(cov, embed_in_tracks=(not is_already_indexed)):
                                         healed_count += 1
                                         if notify_cb:
                                             notify_cb("orange", f"🖼️ Pochette 1:1 plein carré normalisée : {album_dir.name}", str(album_dir))
@@ -1507,6 +1565,177 @@ def heal_album_covers(
         logger.warning(f"Erreur lors de la phase heal_album_covers: {e}")
 
     return healed_count
+
+def _schedule_next_cover_backfill_pass(library_dir: Path, delay_sec: float = COVER_BACKFILL_CONTINUATION_DELAY_SEC) -> None:
+    """Planifie une passe différée légère hors _sync_lock pour terminer le rattrapage sans intervention manuelle."""
+    global _cover_backfill_timer
+    with _cover_backfill_timer_lock:
+        if _cover_backfill_timer is not None:
+            try:
+                _cover_backfill_timer.cancel()
+            except Exception:
+                pass
+            _cover_backfill_timer = None
+        if _sync_stop_requested.is_set():
+            return
+
+        def _run_deferred():
+            try:
+                if not _sync_stop_requested.is_set() and not _sync_lock.locked():
+                    backfill_legacy_album_covers(library_dir, schedule_next=True)
+            except Exception as err:
+                logger.debug(f"Erreur passe différée backfill_legacy_album_covers : {err}")
+
+        t = threading.Timer(max(0.5, float(delay_sec)), _run_deferred)
+        t.daemon = True
+        t.name = "CoverBackfillTimer"
+        _cover_backfill_timer = t
+        t.start()
+
+
+def _is_album_cover_state_up_to_date(album_dir: Path) -> bool:
+    """Vérification rapide (< 0.5 ms) si .cover_embedded_state.json est déjà aligné avec cover.jpg."""
+    from backend.tagger_pkg.covers import COVER_STATE_FILENAME, _collect_album_audio_files, _compute_file_sha1, _file_sig, _rel_track_key
+
+    cov = album_dir / "cover.jpg"
+    state_path = album_dir / COVER_STATE_FILENAME
+    if not cov.is_file() or not state_path.is_file():
+        return False
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return False
+        cov_sha1 = _compute_file_sha1(cov)
+        if str(raw.get("cover_sha1") or "") != cov_sha1:
+            return False
+        if str(raw.get("skip_reason") or "") == "distinct_track_covers":
+            return True
+        prev_files = raw.get("files")
+        if not isinstance(prev_files, dict):
+            return False
+        for af in _collect_album_audio_files(album_dir):
+            key = _rel_track_key(album_dir, af)
+            sig = _file_sig(af)
+            if sig is None or prev_files.get(key) != sig:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def backfill_legacy_album_covers(
+    library_dir: Path,
+    max_writes: Optional[int] = None,
+    max_inspects: Optional[int] = None,
+    schedule_next: bool = False,
+) -> dict:
+    """
+    Rattrapage progressif et non bloquant (exécuté hors _sync_lock) des anciens albums
+    déjà indexés dont des pistes n'ont pas encore la pochette cover.jpg embarquée.
+    Respecte un quota par passe, _sync_stop_requested, un cooldown sur les fichiers verrouillés,
+    et préserve Singles & Rips / .playlist_meta.json / pseudo-compilations.
+    """
+    stats = {
+        "albums_updated": 0,
+        "tracks_embedded": 0,
+        "already_ok": 0,
+        "locked_or_skipped": 0,
+        "remaining": 0,
+        "interrupted": False,
+    }
+    if not library_dir or not library_dir.is_dir():
+        return stats
+    if not _cover_backfill_lock.acquire(blocking=False):
+        return stats
+
+    eff_max_writes = COVER_BACKFILL_MAX_WRITES_PER_PASS if max_writes is None else max(1, int(max_writes))
+    eff_max_inspects = COVER_BACKFILL_MAX_INSPECTS_PER_PASS if max_inspects is None else max(1, int(max_inspects))
+    now = time.monotonic()
+
+    try:
+        candidates: List[Path] = []
+        with os.scandir(str(library_dir)) as it_artists:
+            for artist_entry in sorted(it_artists, key=lambda e: e.name.lower()):
+                if not artist_entry.is_dir() or artist_entry.name.startswith(".") or artist_entry.name.lower() == "_imports":
+                    continue
+                try:
+                    with os.scandir(artist_entry.path) as it_albums:
+                        for album_entry in sorted(it_albums, key=lambda e: e.name.lower()):
+                            if not album_entry.is_dir() or album_entry.name.startswith("."):
+                                continue
+                            alb_dir = Path(album_entry.path)
+                            if alb_dir.name.strip().lower() in {"singles & rips", "singles and rips"}:
+                                continue
+                            if (alb_dir / ".playlist_meta.json").is_file():
+                                continue
+                            if not (alb_dir / "cover.jpg").is_file():
+                                continue
+                            alb_key = str(alb_dir.resolve()).lower()
+                            if _cover_backfill_locked_until.get(alb_key, 0.0) > now:
+                                continue
+                            if _is_album_cover_state_up_to_date(alb_dir):
+                                continue
+                            candidates.append(alb_dir)
+                except OSError:
+                    continue
+
+        inspects_done = 0
+        for idx, alb_dir in enumerate(candidates):
+            if _sync_stop_requested.is_set():
+                stats["interrupted"] = True
+                stats["remaining"] = len(candidates) - idx
+                break
+            if stats["albums_updated"] >= eff_max_writes or inspects_done >= eff_max_inspects:
+                stats["remaining"] = len(candidates) - idx
+                break
+
+            inspects_done += 1
+            with suspend_library_watcher(refresh_signatures=False):
+                res = sync_album_cover_to_tracks(
+                    alb_dir,
+                    force=False,
+                    skip_singles_rips=True,
+                    strict=False,
+                    consolidate=False,
+                )
+
+            if res.get("updated"):
+                stats["albums_updated"] += 1
+                stats["tracks_embedded"] += len(res["updated"])
+            elif res.get("reason") == "distinct_track_covers":
+                stats["locked_or_skipped"] += 1
+            elif res.get("locked"):
+                stats["locked_or_skipped"] += len(res["locked"])
+                alb_key = str(alb_dir.resolve()).lower()
+                _cover_backfill_locked_until[alb_key] = time.monotonic() + COVER_BACKFILL_LOCKED_COOLDOWN_SEC
+            elif res.get("skipped") and not res.get("failed") and not res.get("unsupported"):
+                stats["already_ok"] += 1
+            elif res.get("unsupported") or res.get("failed"):
+                stats["locked_or_skipped"] += len(res.get("unsupported") or []) + len(res.get("failed") or [])
+
+        if stats["albums_updated"] > 0:
+            try:
+                if "library_watcher" in globals() and library_watcher is not None:
+                    library_watcher.refresh_signatures()
+            except Exception:
+                pass
+
+        if stats["albums_updated"] > 0 or stats["already_ok"] > 0 or stats["locked_or_skipped"] > 0:
+            logger.info(
+                f"Rattrapage jaquettes : {stats['albums_updated']} album(s) mis à jour, "
+                f"{stats['tracks_embedded']} piste(s) embarquée(s), "
+                f"{stats['already_ok']} déjà conforme(s), "
+                f"{stats['locked_or_skipped']} ignorée(s)/verrouillée(s), "
+                f"{stats['remaining']} restant(s)"
+            )
+
+        if schedule_next and stats["remaining"] > 0 and not stats["interrupted"] and not _sync_stop_requested.is_set():
+            _schedule_next_cover_backfill_pass(library_dir)
+
+        return stats
+    finally:
+        _cover_backfill_lock.release()
+
 
 def heal_misplaced_videos(
     library_dir: Path,
@@ -1720,6 +1949,9 @@ def synchronize_collection(
                 _global_status_callback(False, "music_sync", "Collection Musique", "Synchronisation terminée")
             except Exception:
                 pass
+        # Planifier le rattrapage progressif des jaquettes hors _sync_lock (sans bloquer les éditions)
+        if target_dir and target_dir.is_dir():
+            _schedule_next_cover_backfill_pass(target_dir, delay_sec=2.0)
 
 class LibraryWatcher(threading.Thread):
     """

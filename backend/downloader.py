@@ -18,7 +18,8 @@ from backend.config import (
 from backend.tagger import (
     uniformize_album, get_album_info, consolidate_album_cover,
     AUDIO_EXTENSIONS, safe_rmtree, is_empty_or_na, is_playlist_url, sanitize_folder_name,
-    clean_artist_name, invalidate_album_cache, parse_track_filename, get_track_metadata
+    clean_artist_name, invalidate_album_cache, parse_track_filename, get_track_metadata,
+    sync_album_cover_to_tracks
 )
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm"}
@@ -1624,7 +1625,16 @@ class DownloadManager:
                             except Exception:
                                 pass
 
-                await asyncio.to_thread(consolidate_album_cover, album_dir)
+                await asyncio.to_thread(consolidate_album_cover, album_dir, False)
+                await asyncio.to_thread(
+                    sync_album_cover_to_tracks,
+                    album_dir,
+                    False,
+                    None,
+                    True,
+                    False,
+                    False,
+                )
 
             if (aborted := await self._abort_if_cancelled(task, staging_root)) is not None:
                 return aborted
