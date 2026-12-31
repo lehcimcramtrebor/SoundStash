@@ -165,6 +165,278 @@ function disableSettingsBackgroundScrollLock() {
     }
 }
 
+let _settingsInitialSnapshot = null;
+let _settingsLivePreviewBaseline = null;
+let _isSettingsCloseConfirmOpen = false;
+
+function _collectSettingsFormState() {
+    const getVal = (id, fallback = "") => {
+        const el = document.getElementById(id);
+        return el ? String(el.value ?? "").trim() : fallback;
+    };
+    const getRawVal = (id, fallback = "") => {
+        const el = document.getElementById(id);
+        return el ? String(el.value ?? "") : fallback;
+    };
+    const getChk = (id, fallback = false) => {
+        const el = document.getElementById(id);
+        return el ? Boolean(el.checked) : fallback;
+    };
+    const parseSafeLufs = () => {
+        const parsed = parseFloat(getRawVal("cfg-audio-lufs-target", "-14"));
+        return [-14, -16, -18].includes(parsed) ? parsed : -14;
+    };
+    const parseIntOr = (id, defVal) => {
+        const parsed = parseInt(getRawVal(id, String(defVal)), 10);
+        return Number.isFinite(parsed) ? parsed : defVal;
+    };
+
+    const libraryDir = getVal("cfg-library-dir", "");
+    const videoLibraryDir = getVal("cfg-video-library-dir", "");
+    const videoExportDir = videoLibraryDir || getVal("cfg-video-export-dir", "");
+
+    return {
+        export_dir: getVal("cfg-export-dir", ""),
+        video_export_dir: videoExportDir,
+        video_library_dir: videoLibraryDir,
+        library_dir: libraryDir,
+        smart_export: getChk("cfg-smart-export", false),
+        smart_export_conflict_policy: getRawVal("cfg-smart-conflict-policy", "merge"),
+        default_video_quality: getRawVal("cfg-default-video-quality", "1080p"),
+        auto_sync_videos: getChk("cfg-auto-sync-videos", true),
+        naming_pattern: getRawVal("cfg-naming-pattern", "{track:02d} {title}"),
+        delete_temp_after_export: getChk("cfg-delete-temp", true),
+        minimize_to_tray: getChk("cfg-minimize-to-tray-direct", false),
+        minimize_to_tray_on_minimize: getChk("cfg-minimize-on-minimize", true),
+        start_in_fullscreen: getChk("cfg-start-fullscreen", true),
+        audio_fader_enabled: getChk("cfg-audio-crossfade", true),
+        audio_lufs_enabled: getChk("cfg-audio-lufs-enabled", false),
+        audio_lufs_target: parseSafeLufs(),
+        audio_gapless_enabled: getChk("cfg-audio-gapless", true),
+        cooldown_album: parseIntOr("cfg-cooldown-album", 30),
+        cooldown_single: parseIntOr("cfg-cooldown-single", 10),
+        auto_update_yt_dlp: getChk("cfg-auto-update-yt-dlp", true),
+        auto_check_app_updates: getChk("cfg-auto-check-app-updates", true),
+        max_audio_quality_when_signed: getChk("cfg-max-audio-quality-signed", true),
+        language: getRawVal("cfg-language", "auto"),
+        local_mix_default_profile: getRawVal("cfg-local-mix-profile", "balanced"),
+        local_mix_prefetch_threshold: Math.max(1, Math.min(5, parseIntOr("cfg-local-mix-threshold", 3))),
+        local_mix_same_decade_only: getChk("cfg-local-mix-same-decade", false),
+        local_mix_allow_same_album: getChk("cfg-local-mix-allow-same-album", false),
+        lyrics_enabled: getChk("cfg-lyrics-enabled", true),
+        lyrics_ambient_enabled: getChk("cfg-lyrics-ambient-enabled", true),
+        lyrics_online_enabled: getChk("cfg-lyrics-online-enabled", true),
+        lyrics_font_size: getRawVal("cfg-lyrics-font-size", "medium")
+    };
+}
+
+function captureSettingsSnapshot() {
+    const state = _collectSettingsFormState();
+    _settingsInitialSnapshot = JSON.stringify(state);
+    _settingsLivePreviewBaseline = {
+        language: state.language,
+        minimize_to_tray: state.minimize_to_tray,
+        audio_lufs_enabled: state.audio_lufs_enabled,
+        audio_lufs_target: state.audio_lufs_target,
+        audio_gapless_enabled: state.audio_gapless_enabled
+    };
+    return state;
+}
+
+function _syncSettingsSnapshotFields(patch) {
+    if (!_settingsInitialSnapshot || !patch || typeof patch !== "object") return;
+    try {
+        const parsed = JSON.parse(_settingsInitialSnapshot);
+        Object.assign(parsed, patch);
+        _settingsInitialSnapshot = JSON.stringify(parsed);
+    } catch (e) {}
+}
+
+function isSettingsDirty() {
+    if (!_settingsInitialSnapshot) return false;
+    return JSON.stringify(_collectSettingsFormState()) !== _settingsInitialSnapshot;
+}
+
+function _restoreLivePreviewedSettings() {
+    if (!_settingsLivePreviewBaseline) return;
+    const base = _settingsLivePreviewBaseline;
+    if (window.I18n && typeof window.I18n.setLanguage === "function" && base.language) {
+        window.I18n.setLanguage(base.language, true);
+    }
+    if (window.electronAPI && typeof window.electronAPI.setTraySettings === "function") {
+        window.electronAPI.setTraySettings({
+            minimizeToTray: Boolean(base.minimize_to_tray),
+            lang: base.language || "auto"
+        }).catch(() => {});
+    }
+    if (window.AudioPlayer && typeof window.AudioPlayer.setLufsSettings === "function") {
+        window.AudioPlayer.setLufsSettings({
+            enabled: Boolean(base.audio_lufs_enabled),
+            targetLufs: base.audio_lufs_target
+        });
+    }
+    if (window.AudioGapless && typeof window.AudioGapless.setEnabled === "function") {
+        window.AudioGapless.setEnabled(Boolean(base.audio_gapless_enabled));
+    }
+}
+
+async function saveSettingsFromForm() {
+    const exportDir = document.getElementById("cfg-export-dir") ? document.getElementById("cfg-export-dir").value.trim() : "";
+    const libraryDir = document.getElementById("cfg-library-dir") ? document.getElementById("cfg-library-dir").value.trim() : "";
+    const videoLibraryDir = document.getElementById("cfg-video-library-dir") ? document.getElementById("cfg-video-library-dir").value.trim() : "";
+    const videoExportDir = videoLibraryDir || (document.getElementById("cfg-video-export-dir") ? document.getElementById("cfg-video-export-dir").value.trim() : "");
+    const defaultVideoQuality = document.getElementById("cfg-default-video-quality") ? document.getElementById("cfg-default-video-quality").value : "1080p";
+    const autoSyncVideos = document.getElementById("cfg-auto-sync-videos") ? document.getElementById("cfg-auto-sync-videos").checked : true;
+    const smartExport = document.getElementById("cfg-smart-export") ? document.getElementById("cfg-smart-export").checked : false;
+    const smartConflictPolicy = document.getElementById("cfg-smart-conflict-policy") ? document.getElementById("cfg-smart-conflict-policy").value : "merge";
+    const patternEl = document.getElementById("cfg-naming-pattern");
+    const pattern = patternEl ? patternEl.value : "{track:02d} {title}";
+    const delTempEl = document.getElementById("cfg-delete-temp");
+    const delTemp = delTempEl ? delTempEl.checked : true;
+    const minToTrayDirect = document.getElementById("cfg-minimize-to-tray-direct") ? document.getElementById("cfg-minimize-to-tray-direct").checked : false;
+    const minOnMin = document.getElementById("cfg-minimize-on-minimize") ? document.getElementById("cfg-minimize-on-minimize").checked : true;
+    const startFullscreen = document.getElementById("cfg-start-fullscreen") ? document.getElementById("cfg-start-fullscreen").checked : true;
+    const audioFaderEnabled = document.getElementById("cfg-audio-crossfade") ? document.getElementById("cfg-audio-crossfade").checked : true;
+    if (typeof AudioFader !== "undefined" && AudioFader) {
+        AudioFader.enabled = audioFaderEnabled;
+    }
+    try { localStorage.setItem("ytm_audio_fader_enabled", audioFaderEnabled ? "true" : "false"); } catch (e) {}
+    const audioLufsEnabled = document.getElementById("cfg-audio-lufs-enabled") ? document.getElementById("cfg-audio-lufs-enabled").checked : false;
+    const audioLufsTarget = parseFloat(document.getElementById("cfg-audio-lufs-target")?.value || "-14");
+    const safeLufsTarget = [-14, -16, -18].includes(audioLufsTarget) ? audioLufsTarget : -14;
+    const audioGaplessEnabled = document.getElementById("cfg-audio-gapless") ? document.getElementById("cfg-audio-gapless").checked : true;
+    if (window.AudioPlayer && typeof window.AudioPlayer.setLufsSettings === "function") {
+        window.AudioPlayer.setLufsSettings({ enabled: audioLufsEnabled, targetLufs: safeLufsTarget });
+    }
+    if (window.AudioGapless && typeof window.AudioGapless.setEnabled === "function") {
+        window.AudioGapless.setEnabled(audioGaplessEnabled);
+    }
+    const cooldownAlbum = parseInt(document.getElementById("cfg-cooldown-album")?.value || "30", 10);
+    const cooldownSingle = parseInt(document.getElementById("cfg-cooldown-single")?.value || "10", 10);
+
+    // Vérification et proposition de rapatriement / migration assistée
+    const initialLibDir = (currentConfig && currentConfig.library_dir) ? currentConfig.library_dir.trim() : "";
+    const initialVidDir = (currentConfig && (currentConfig.video_library_dir || currentConfig.video_export_dir)) ? (currentConfig.video_library_dir || currentConfig.video_export_dir).trim() : "";
+
+    if (libraryDir && libraryDir !== initialLibDir) {
+        await checkAndPromptMigration("music", libraryDir);
+    }
+    if (videoLibraryDir && videoLibraryDir !== initialVidDir) {
+        await checkAndPromptMigration("video", videoLibraryDir);
+    }
+
+    try {
+        const res = await fetch("/api/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                export_dir: exportDir,
+                video_export_dir: videoExportDir,
+                video_library_dir: videoLibraryDir || null,
+                library_dir: libraryDir || null,
+                smart_export: smartExport && Boolean(libraryDir),
+                smart_export_conflict_policy: smartConflictPolicy,
+                default_video_quality: defaultVideoQuality,
+                auto_sync_videos: autoSyncVideos,
+                naming_pattern: pattern,
+                delete_temp_after_export: delTemp,
+                minimize_to_tray: minToTrayDirect,
+                minimize_to_tray_on_minimize: minOnMin,
+                start_in_fullscreen: startFullscreen,
+                audio_fader_enabled: audioFaderEnabled,
+                audio_lufs_enabled: audioLufsEnabled,
+                audio_lufs_target: safeLufsTarget,
+                audio_gapless_enabled: audioGaplessEnabled,
+                cooldown_album: cooldownAlbum,
+                cooldown_single: cooldownSingle,
+                auto_update_yt_dlp: document.getElementById("cfg-auto-update-yt-dlp") ? document.getElementById("cfg-auto-update-yt-dlp").checked : true,
+                auto_check_app_updates: document.getElementById("cfg-auto-check-app-updates") ? document.getElementById("cfg-auto-check-app-updates").checked : true,
+                max_audio_quality_when_signed: document.getElementById("cfg-max-audio-quality-signed") ? document.getElementById("cfg-max-audio-quality-signed").checked : true,
+                language: document.getElementById("cfg-language") ? document.getElementById("cfg-language").value : "auto",
+                local_mix_default_profile: document.getElementById("cfg-local-mix-profile") ? document.getElementById("cfg-local-mix-profile").value : "balanced",
+                local_mix_prefetch_threshold: Math.max(1, Math.min(5, parseInt(document.getElementById("cfg-local-mix-threshold")?.value || "3", 10) || 3)),
+                local_mix_same_decade_only: document.getElementById("cfg-local-mix-same-decade") ? document.getElementById("cfg-local-mix-same-decade").checked : false,
+                local_mix_allow_same_album: document.getElementById("cfg-local-mix-allow-same-album") ? document.getElementById("cfg-local-mix-allow-same-album").checked : false,
+                lyrics_enabled: document.getElementById("cfg-lyrics-enabled") ? document.getElementById("cfg-lyrics-enabled").checked : true,
+                lyrics_ambient_enabled: document.getElementById("cfg-lyrics-ambient-enabled") ? document.getElementById("cfg-lyrics-ambient-enabled").checked : true,
+                lyrics_online_enabled: document.getElementById("cfg-lyrics-online-enabled") ? document.getElementById("cfg-lyrics-online-enabled").checked : true,
+                lyrics_font_size: document.getElementById("cfg-lyrics-font-size") ? document.getElementById("cfg-lyrics-font-size").value : "medium"
+            })
+        });
+        if (res.ok) {
+            if (typeof showToast === "function") {
+                showToast("Paramètres enregistrés avec succès.", "success");
+            }
+            await loadConfiguration();
+            if (libraryDir !== initialLibDir || videoLibraryDir !== initialVidDir) {
+                if (window.UserPlaylists && typeof window.UserPlaylists.loadAndRenderPlaylists === "function") {
+                    window.UserPlaylists.loadAndRenderPlaylists();
+                }
+                if (window.RadioManager && typeof window.RadioManager.loadFavorites === "function") {
+                    window.RadioManager.loadFavorites();
+                }
+            }
+            return true;
+        } else {
+            const errData = await res.json().catch(() => ({}));
+            throw new Error(errData.detail || errData.message || `Erreur HTTP ${res.status}`);
+        }
+    } catch (err) {
+        if (typeof showModalAlert === "function") {
+            await showModalAlert("Erreur", err.message, "danger");
+        }
+        return false;
+    }
+}
+
+async function requestCloseSettingsModal() {
+    const modal = document.getElementById("settings-modal-backdrop");
+    if (!modal || !modal.classList.contains("active")) return false;
+    if (_isSettingsCloseConfirmOpen) return false;
+
+    if (!isSettingsDirty()) {
+        closeSettingsModal();
+        return true;
+    }
+
+    if (typeof showModalChoice3 !== "function") {
+        closeSettingsModal();
+        return true;
+    }
+
+    _isSettingsCloseConfirmOpen = true;
+    let choice = "cancel";
+    try {
+        choice = await showModalChoice3(
+            "Modifications non enregistrées",
+            "Certains paramètres ont été modifiés. Que souhaitez-vous faire avant de quitter ?",
+            "Enregistrer et quitter",
+            "Annuler",
+            "Quitter sans enregistrer",
+            true
+        );
+    } finally {
+        _isSettingsCloseConfirmOpen = false;
+    }
+
+    if (choice === "confirm") {
+        const saved = await saveSettingsFromForm();
+        if (saved) {
+            closeSettingsModal();
+            return true;
+        }
+        return false;
+    }
+
+    if (choice === "extra") {
+        _restoreLivePreviewedSettings();
+        closeSettingsModal();
+        return true;
+    }
+
+    return false;
+}
+
 function openSettingsModal(defaultSubtab = "subtab-libraries") {
     if (window.isPartyLockActive) {
         if (window.PartyLock) window.PartyLock.requestUnlock("Veuillez saisir votre code PIN pour accéder aux Paramètres.");
@@ -175,6 +447,8 @@ function openSettingsModal(defaultSubtab = "subtab-libraries") {
     }
     const modal = document.getElementById("settings-modal-backdrop");
     if (!modal) return;
+    _settingsInitialSnapshot = null;
+    _settingsLivePreviewBaseline = null;
     if (typeof window.hydrateUiIcons === "function") {
         window.hydrateUiIcons(modal);
     }
@@ -190,6 +464,8 @@ function openSettingsModal(defaultSubtab = "subtab-libraries") {
 function closeSettingsModal() {
     if (typeof stopLoudnessStatusPolling === "function") stopLoudnessStatusPolling();
     disableSettingsBackgroundScrollLock();
+    _settingsInitialSnapshot = null;
+    _settingsLivePreviewBaseline = null;
     const modal = document.getElementById("settings-modal-backdrop");
     if (!modal) return;
     modal.classList.remove("active");
@@ -408,15 +684,15 @@ function setupSettings() {
     const settingsBackdrop = document.getElementById("settings-modal-backdrop");
 
     if (btnCloseSettings) {
-        btnCloseSettings.addEventListener("click", () => closeSettingsModal());
+        btnCloseSettings.addEventListener("click", () => requestCloseSettingsModal());
     }
     if (btnCancelSettings) {
-        btnCancelSettings.addEventListener("click", () => closeSettingsModal());
+        btnCancelSettings.addEventListener("click", () => requestCloseSettingsModal());
     }
     if (settingsBackdrop) {
         settingsBackdrop.addEventListener("click", (e) => {
             if (e.target === settingsBackdrop) {
-                closeSettingsModal();
+                requestCloseSettingsModal();
             }
         });
     }
@@ -514,102 +790,7 @@ function setupSettings() {
 
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
-        const exportDir = document.getElementById("cfg-export-dir") ? document.getElementById("cfg-export-dir").value.trim() : "";
-        const libraryDir = document.getElementById("cfg-library-dir") ? document.getElementById("cfg-library-dir").value.trim() : "";
-        const videoLibraryDir = document.getElementById("cfg-video-library-dir") ? document.getElementById("cfg-video-library-dir").value.trim() : "";
-        const videoExportDir = videoLibraryDir || (document.getElementById("cfg-video-export-dir") ? document.getElementById("cfg-video-export-dir").value.trim() : "");
-        const defaultVideoQuality = document.getElementById("cfg-default-video-quality") ? document.getElementById("cfg-default-video-quality").value : "1080p";
-        const autoSyncVideos = document.getElementById("cfg-auto-sync-videos") ? document.getElementById("cfg-auto-sync-videos").checked : true;
-        const smartExport = document.getElementById("cfg-smart-export") ? document.getElementById("cfg-smart-export").checked : false;
-        const smartConflictPolicy = document.getElementById("cfg-smart-conflict-policy") ? document.getElementById("cfg-smart-conflict-policy").value : "merge";
-        const pattern = document.getElementById("cfg-naming-pattern").value;
-        const delTemp = document.getElementById("cfg-delete-temp").checked;
-        const minToTrayDirect = document.getElementById("cfg-minimize-to-tray-direct") ? document.getElementById("cfg-minimize-to-tray-direct").checked : false;
-        const minOnMin = document.getElementById("cfg-minimize-on-minimize") ? document.getElementById("cfg-minimize-on-minimize").checked : true;
-        const startFullscreen = document.getElementById("cfg-start-fullscreen") ? document.getElementById("cfg-start-fullscreen").checked : true;
-        const audioFaderEnabled = document.getElementById("cfg-audio-crossfade") ? document.getElementById("cfg-audio-crossfade").checked : true;
-        AudioFader.enabled = audioFaderEnabled;
-        try { localStorage.setItem("ytm_audio_fader_enabled", audioFaderEnabled ? "true" : "false"); } catch (e) {}
-        const audioLufsEnabled = document.getElementById("cfg-audio-lufs-enabled") ? document.getElementById("cfg-audio-lufs-enabled").checked : false;
-        const audioLufsTarget = parseFloat(document.getElementById("cfg-audio-lufs-target")?.value || "-14");
-        const safeLufsTarget = [-14, -16, -18].includes(audioLufsTarget) ? audioLufsTarget : -14;
-        const audioGaplessEnabled = document.getElementById("cfg-audio-gapless") ? document.getElementById("cfg-audio-gapless").checked : true;
-        if (window.AudioPlayer && typeof window.AudioPlayer.setLufsSettings === "function") {
-            window.AudioPlayer.setLufsSettings({ enabled: audioLufsEnabled, targetLufs: safeLufsTarget });
-        }
-        if (window.AudioGapless && typeof window.AudioGapless.setEnabled === "function") {
-            window.AudioGapless.setEnabled(audioGaplessEnabled);
-        }
-        const cooldownAlbum = parseInt(document.getElementById("cfg-cooldown-album")?.value || "30", 10);
-        const cooldownSingle = parseInt(document.getElementById("cfg-cooldown-single")?.value || "10", 10);
-
-        // Vérification et proposition de rapatriement / migration assistée
-        const initialLibDir = (currentConfig && currentConfig.library_dir) ? currentConfig.library_dir.trim() : "";
-        const initialVidDir = (currentConfig && (currentConfig.video_library_dir || currentConfig.video_export_dir)) ? (currentConfig.video_library_dir || currentConfig.video_export_dir).trim() : "";
-
-        if (libraryDir && libraryDir !== initialLibDir) {
-            await checkAndPromptMigration("music", libraryDir);
-        }
-        if (videoLibraryDir && videoLibraryDir !== initialVidDir) {
-            await checkAndPromptMigration("video", videoLibraryDir);
-        }
-
-        try {
-            const res = await fetch("/api/config", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    export_dir: exportDir,
-                    video_export_dir: videoExportDir,
-                    video_library_dir: videoLibraryDir || null,
-                    library_dir: libraryDir || null,
-                    smart_export: smartExport && Boolean(libraryDir),
-                    smart_export_conflict_policy: smartConflictPolicy,
-                    default_video_quality: defaultVideoQuality,
-                    auto_sync_videos: autoSyncVideos,
-                    naming_pattern: pattern,
-                    delete_temp_after_export: delTemp,
-                    minimize_to_tray: minToTrayDirect,
-                    minimize_to_tray_on_minimize: minOnMin,
-                    start_in_fullscreen: startFullscreen,
-                    audio_fader_enabled: audioFaderEnabled,
-                    audio_lufs_enabled: audioLufsEnabled,
-                    audio_lufs_target: safeLufsTarget,
-                    audio_gapless_enabled: audioGaplessEnabled,
-                    cooldown_album: cooldownAlbum,
-                    cooldown_single: cooldownSingle,
-                    auto_update_yt_dlp: document.getElementById("cfg-auto-update-yt-dlp") ? document.getElementById("cfg-auto-update-yt-dlp").checked : true,
-                    auto_check_app_updates: document.getElementById("cfg-auto-check-app-updates") ? document.getElementById("cfg-auto-check-app-updates").checked : true,
-                    max_audio_quality_when_signed: document.getElementById("cfg-max-audio-quality-signed") ? document.getElementById("cfg-max-audio-quality-signed").checked : true,
-                    language: document.getElementById("cfg-language") ? document.getElementById("cfg-language").value : "auto",
-                    local_mix_default_profile: document.getElementById("cfg-local-mix-profile") ? document.getElementById("cfg-local-mix-profile").value : "balanced",
-                    local_mix_prefetch_threshold: Math.max(1, Math.min(5, parseInt(document.getElementById("cfg-local-mix-threshold")?.value || "3", 10) || 3)),
-                    local_mix_same_decade_only: document.getElementById("cfg-local-mix-same-decade") ? document.getElementById("cfg-local-mix-same-decade").checked : false,
-                    local_mix_allow_same_album: document.getElementById("cfg-local-mix-allow-same-album") ? document.getElementById("cfg-local-mix-allow-same-album").checked : false,
-                    lyrics_enabled: document.getElementById("cfg-lyrics-enabled") ? document.getElementById("cfg-lyrics-enabled").checked : true,
-                    lyrics_ambient_enabled: document.getElementById("cfg-lyrics-ambient-enabled") ? document.getElementById("cfg-lyrics-ambient-enabled").checked : true,
-                    lyrics_online_enabled: document.getElementById("cfg-lyrics-online-enabled") ? document.getElementById("cfg-lyrics-online-enabled").checked : true,
-                    lyrics_font_size: document.getElementById("cfg-lyrics-font-size") ? document.getElementById("cfg-lyrics-font-size").value : "medium"
-                })
-            });
-            if (res.ok) {
-                showToast("Paramètres enregistrés avec succès.", "success");
-                await loadConfiguration();
-                if (libraryDir !== initialLibDir || videoLibraryDir !== initialVidDir) {
-                    if (window.UserPlaylists && typeof window.UserPlaylists.loadAndRenderPlaylists === "function") {
-                        window.UserPlaylists.loadAndRenderPlaylists();
-                    }
-                    if (window.RadioManager && typeof window.RadioManager.loadFavorites === "function") {
-                        window.RadioManager.loadFavorites();
-                    }
-                }
-            } else {
-                const errData = await res.json().catch(() => ({}));
-                throw new Error(errData.detail || errData.message || `Erreur HTTP ${res.status}`);
-            }
-        } catch (err) {
-            await showModalAlert("Erreur", err.message, "danger");
-        }
+        await saveSettingsFromForm();
     });
 
     const cfgLangSelect = document.getElementById("cfg-language");
@@ -754,11 +935,14 @@ function setupQuickDestButtons() {
     if (autoUpdateYtDlpCheckbox) {
         autoUpdateYtDlpCheckbox.addEventListener("change", async (e) => {
             try {
-                await fetch("/api/config", {
+                const res = await fetch("/api/config", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ auto_update_yt_dlp: e.target.checked })
                 });
+                if (res.ok) {
+                    _syncSettingsSnapshotFields({ auto_update_yt_dlp: Boolean(e.target.checked) });
+                }
             } catch (err) {
                 console.error("Erreur enregistrement option auto_update_yt_dlp:", err);
             }
@@ -1992,6 +2176,7 @@ async function loadConfiguration() {
         if (autoCheckAppUpdatesCheckbox) {
             autoCheckAppUpdatesCheckbox.checked = data.auto_check_app_updates !== false;
         }
+        captureSettingsSnapshot();
         refreshYtDlpStatus();
         refreshCookiesStatus();
         if (typeof window.onStartupConfigLoadedForGuides === "function") {
@@ -3534,8 +3719,11 @@ function setupLyricsSettingsControls() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(patch)
             });
-            if (res.ok && window.currentConfig) {
-                Object.assign(window.currentConfig, patch);
+            if (res.ok) {
+                if (window.currentConfig) {
+                    Object.assign(window.currentConfig, patch);
+                }
+                _syncSettingsSnapshotFields(patch);
             }
         } catch (e) {}
     };
@@ -3576,6 +3764,7 @@ function setupLyricsSettingsControls() {
             syncLyricsSettingsFontSizeUI(sz);
             if (window.LyricsViewer && typeof window.LyricsViewer.setFontSize === "function") {
                 window.LyricsViewer.setFontSize(sz, true);
+                _syncSettingsSnapshotFields({ lyrics_font_size: sz });
             } else {
                 persistLyricsPartial({ lyrics_font_size: sz });
             }
@@ -3668,6 +3857,10 @@ window.openSettingsModal = openSettingsModal;
 window.syncLyricsSettingsFontSizeUI = syncLyricsSettingsFontSizeUI;
 window.refreshLyricsCacheStats = refreshLyricsCacheStats;
 window.closeSettingsModal = closeSettingsModal;
+window.requestCloseSettingsModal = requestCloseSettingsModal;
+window.isSettingsDirty = isSettingsDirty;
+window.captureSettingsSnapshot = captureSettingsSnapshot;
+window.saveSettingsFromForm = saveSettingsFromForm;
 window.switchSettingsSubtab = switchSettingsSubtab;
 window.switchSettingsTab = switchSettingsSubtab;
 window.resolveSettingsSubtabId = resolveSettingsSubtabId;

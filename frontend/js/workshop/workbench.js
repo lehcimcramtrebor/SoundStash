@@ -448,7 +448,11 @@ function setupTabs() {
             }
             const settingsModal = document.getElementById("settings-modal-backdrop");
             if (settingsModal && settingsModal.classList.contains("active")) {
-                closeSettingsModal();
+                if (typeof requestCloseSettingsModal === "function") {
+                    requestCloseSettingsModal();
+                } else {
+                    closeSettingsModal();
+                }
                 e.stopPropagation();
                 return;
             }

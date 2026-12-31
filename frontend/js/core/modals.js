@@ -250,6 +250,11 @@ function showModalChoice3(title, message, confirmText = "Confirmer", cancelText 
         const btnCancel = document.getElementById("modal-btn-cancel");
         const btnConfirm = document.getElementById("modal-btn-confirm");
         const btnExtra = document.getElementById("modal-btn-extra");
+        const dialogEl = backdrop ? backdrop.querySelector(".modal-dialog") : null;
+        const footerEl = backdrop ? backdrop.querySelector(".modal-footer") : null;
+
+        if (dialogEl) dialogEl.classList.add("modal-choice-3");
+        if (footerEl) footerEl.classList.add("modal-footer-choice-3");
 
         titleEl.textContent = _trModal(title);
         msgEl.textContent = _trModal(message);
@@ -270,7 +275,7 @@ function showModalChoice3(title, message, confirmText = "Confirmer", cancelText 
         if (btnExtra) {
             btnExtra.style.display = "inline-flex";
             btnExtra.textContent = _trModal(extraText);
-            btnExtra.className = isDangerExtra ? "btn btn-danger" : "btn btn-secondary";
+            btnExtra.className = isDangerExtra ? "btn btn-danger-ghost" : "btn btn-secondary";
         }
 
         backdrop.style.display = "flex";
@@ -278,16 +283,22 @@ function showModalChoice3(title, message, confirmText = "Confirmer", cancelText 
         backdrop.classList.add("active");
 
         let unbindEsc = () => {};
+        function onBackdropClick(e) {
+            if (e.target === backdrop) onCancel();
+        }
         function cleanup(result) {
             unbindEsc();
             btnConfirm.removeEventListener("click", onConfirm);
             btnCancel.removeEventListener("click", onCancel);
             if (btnExtra) btnExtra.removeEventListener("click", onExtra);
+            backdrop.removeEventListener("click", onBackdropClick);
             if (_customModalGen === myGen) {
                 backdrop.classList.remove("active");
                 setTimeout(() => {
                     if (_customModalGen === myGen) {
                         backdrop.style.display = "none";
+                        if (dialogEl) dialogEl.classList.remove("modal-choice-3");
+                        if (footerEl) footerEl.classList.remove("modal-footer-choice-3");
                         if (btnExtra) {
                             btnExtra.style.display = "none";
                             btnExtra.textContent = "Extra";
@@ -307,6 +318,7 @@ function showModalChoice3(title, message, confirmText = "Confirmer", cancelText 
         btnConfirm.addEventListener("click", onConfirm, { once: true });
         btnCancel.addEventListener("click", onCancel, { once: true });
         if (btnExtra) btnExtra.addEventListener("click", onExtra, { once: true });
+        backdrop.addEventListener("click", onBackdropClick);
         btnConfirm.focus();
     });
 }

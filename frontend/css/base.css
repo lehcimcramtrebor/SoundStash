@@ -108,6 +108,39 @@ a:focus-visible {
     box-shadow: var(--focus-ring);
 }
 
+/* Harmonisation globale des listes déroulantes natives (<select> / <option>) en thèmes sombre et clair */
+select {
+    color-scheme: inherit;
+}
+
+select option,
+select optgroup {
+    background-color: var(--bg-select-solid);
+    color: var(--text-main);
+}
+
+select option:disabled {
+    color: var(--text-muted);
+}
+
+.settings-select {
+    width: auto;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-color);
+    background-color: var(--bg-select-solid);
+    color: var(--text-main);
+    font-family: inherit;
+    font-size: 0.9rem;
+    transition: var(--transition);
+}
+
+.settings-select:focus {
+    outline: none;
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
 /* Arrière-plan thématique statique (v3.2.1 - Subtil, flouté & 0% GPU) */
 .ambient-static-backdrop {
     position: fixed;
