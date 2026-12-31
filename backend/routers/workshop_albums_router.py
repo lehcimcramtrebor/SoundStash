@@ -537,6 +537,16 @@ async def export_album_endpoint(req: ExportRequest):
         )
         # export_album() met déjà à jour library_indexer et supprime le dossier source uniquement si copy_errors == 0
         if res.get("success"):
+            if not res.get("error_code") and int(res.get("copy_errors", 0) or 0) == 0:
+                try:
+                    from backend.cd_ripper_pkg.service import cd_ripper_manager
+                    cd_ripper_manager.prune_session_history(
+                        album_dir=str(resolved_album),
+                        artist=res.get("artist") or req.custom_artist,
+                        album=res.get("album") or req.custom_album,
+                    )
+                except Exception:
+                    pass
             dispatch_library_updated()
             if req.delete_temp:
                 dispatch_temp_updated()
@@ -614,6 +624,22 @@ async def export_all_temp_endpoint(req: ExportAllRequest):
         conflict_policy=req.conflict_policy
     )
     if res.get("success") or res.get("exported_albums_count", 0) > 0:
+        try:
+            from backend.cd_ripper_pkg.service import cd_ripper_manager
+            for item in (res.get("details") or []):
+                if (
+                    isinstance(item, dict)
+                    and item.get("success")
+                    and not item.get("error_code")
+                    and int(item.get("copy_errors", 0) or 0) == 0
+                ):
+                    cd_ripper_manager.prune_session_history(
+                        album_dir=item.get("source_album_dir"),
+                        artist=item.get("artist"),
+                        album=item.get("album"),
+                    )
+        except Exception:
+            pass
         dispatch_library_updated()
         if req.delete_temp:
             dispatch_temp_updated()

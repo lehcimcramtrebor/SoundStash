@@ -1070,6 +1070,7 @@ def export_all_temp_albums(
                 conflict_policy=conflict_policy,
                 defer_cache_save=True,
             )
+            res["source_album_dir"] = str(alb)
             results.append(res)
             if res.get("success") and not res.get("is_video"):
                 audio_indexed_count += 1

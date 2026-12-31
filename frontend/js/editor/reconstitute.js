@@ -645,6 +645,18 @@ async function submitReconstitution() {
 
     stopSubstitutePreview();
 
+    if (window.AtelierStatusHub && typeof window.AtelierStatusHub.upsert === "function") {
+        window.AtelierStatusHub.upsert({
+            id: "reconstitute",
+            tier: "active",
+            severity: "working",
+            labelKey: "atelierHub.reconstitute",
+            labelFallback: "Substituts...",
+            detailText: currentReconstituteDetails.album_name || "",
+            targetRoute: { tab: "tab-editor", subMode: "temp" }
+        });
+    }
+
     try {
         const res = await fetch("/api/album/reconstitute", {
             method: "POST",
@@ -703,6 +715,9 @@ async function submitReconstitution() {
     } catch (err) {
         await showModalAlert("Erreur de reconstitution", err.message, "danger");
     } finally {
+        if (window.AtelierStatusHub && typeof window.AtelierStatusHub.remove === "function") {
+            window.AtelierStatusHub.remove("reconstitute");
+        }
         if (submitBtn) submitBtn.disabled = false;
         if (cancelBtn) cancelBtn.disabled = false;
         updateReconstituteSubmitUI();

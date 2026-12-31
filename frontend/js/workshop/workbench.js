@@ -178,6 +178,10 @@ function switchWorkflowTab(tabId) {
 
     lastWorkflowTab = tabId;
 
+    if (window.AtelierStatusHub && typeof window.AtelierStatusHub.acknowledgeRoute === "function") {
+        window.AtelierStatusHub.acknowledgeRoute(tabId);
+    }
+
     // Activer l'onglet dans le tiroir
     document.querySelectorAll("#main-nav-tabs .nav-tab").forEach(t => {
         t.classList.toggle("active", t.getAttribute("data-tab") === tabId);
@@ -381,24 +385,19 @@ function setupTabs() {
         });
     }
 
-    // Clic sur l'indicateur global Atelier / téléchargement dans l'en-tête -> Bascule le tiroir Atelier
+    // Clic sur le bouton Atelier dynamique dans l'en-tête -> Délégation à AtelierStatusHub
     const globalStatusBadge = document.getElementById("global-status-badge");
     if (globalStatusBadge) {
         globalStatusBadge.addEventListener("click", () => {
+            if (window.AtelierStatusHub && typeof window.AtelierStatusHub.handleClick === "function") {
+                window.AtelierStatusHub.handleClick();
+                return;
+            }
             if (window.isPartyLockActive) {
                 if (window.PartyLock) window.PartyLock.requestUnlock("Veuillez saisir votre code PIN pour accéder à l'Atelier.");
                 return;
             }
-            if (isWorkshopDrawerOpen) {
-                closeWorkshopDrawer();
-            } else {
-                const isDownloading = globalStatusBadge.classList.contains("badge-downloading") || globalStatusBadge.classList.contains("badge-tagging");
-                openWorkshopDrawer(isDownloading ? "tab-download" : null);
-                if (isDownloading) {
-                    const dlSec = document.getElementById("downloads-section");
-                    if (dlSec) dlSec.scrollIntoView({ behavior: "smooth" });
-                }
-            }
+            toggleWorkshopDrawer();
         });
     }
 

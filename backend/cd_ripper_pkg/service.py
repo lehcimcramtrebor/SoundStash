@@ -2929,6 +2929,73 @@ class CdRipperManager:
             self._session_history.clear()
             return cleared
 
+    @staticmethod
+    def _norm_history_path(raw: str | Path | None) -> str:
+        if not raw:
+            return ""
+        s = str(raw).strip()
+        if not s:
+            return ""
+        return os.path.normcase(os.path.normpath(s)).rstrip("\\/")
+
+    @staticmethod
+    def _norm_history_text(raw: str | None) -> str:
+        return " ".join(str(raw or "").strip().lower().split())
+
+    def prune_session_history(
+        self,
+        *,
+        album_dir: str | Path | None = None,
+        artist: str | None = None,
+        album: str | None = None,
+        disc_number: int | None = None,
+    ) -> int:
+        """Remove RAM session history entries matching a successfully exported Sas album.
+
+        Priority 1: normalized source path (exact or descendant, so a merged multi-CD
+        boxset is pruned in one shot even if the album tag was renamed in the Sas).
+        Priority 2: fallback on normalized (artist, album) for entries without a path
+        (optionally narrowed by disc_number for single-disc exports).
+        """
+        norm_target_dir = self._norm_history_path(album_dir)
+        norm_artist = self._norm_history_text(artist)
+        norm_album = self._norm_history_text(album)
+        if not norm_target_dir and not (norm_artist and norm_album):
+            return 0
+
+        def _matches(item: dict[str, Any]) -> bool:
+            entry_dir = self._norm_history_path(item.get("output_album_dir"))
+            if norm_target_dir and entry_dir:
+                if entry_dir == norm_target_dir:
+                    return True
+                if entry_dir.startswith(norm_target_dir + os.sep):
+                    return True
+                return False
+            if not entry_dir and norm_artist and norm_album:
+                e_art = self._norm_history_text(item.get("artist"))
+                e_alb = self._norm_history_text(item.get("album"))
+                if e_art == norm_artist and e_alb == norm_album:
+                    if disc_number is not None:
+                        try:
+                            return int(item.get("disc_number") or 0) == int(disc_number)
+                        except (TypeError, ValueError):
+                            return False
+                    return True
+            return False
+
+        with self._mutex:
+            before = len(self._session_history)
+            if before == 0:
+                return 0
+            kept = deque(
+                (item for item in self._session_history if not _matches(item)),
+                maxlen=SESSION_HISTORY_MAX_ENTRIES,
+            )
+            removed = before - len(kept)
+            if removed > 0:
+                self._session_history = kept
+            return removed
+
     def get_status(self, drive_letter: str | None = None) -> dict[str, Any]:
         """Return current active or last known rip status along with RAM session history."""
         with self._mutex:

@@ -2605,10 +2605,84 @@
         }
     }
 
+    function _publishCdRipHubStatus(mode, data = {}) {
+        const hub = typeof window !== "undefined" ? window.AtelierStatusHub : null;
+        if (!hub) return;
+        if (mode === "clear") {
+            if (typeof hub.remove === "function") hub.remove("cd_rip");
+            return;
+        }
+        if (typeof hub.upsert !== "function") return;
+        const albumLabel = [data && data.artist, data && data.album].filter(Boolean).join(" — ");
+        if (mode === "paused") {
+            hub.upsert({
+                id: "cd_rip",
+                tier: "critical",
+                severity: "warning",
+                labelKey: "atelierHub.cdRipPaused",
+                labelFallback: "CD en pause",
+                detailText: albumLabel || _t("atelierHub.cdRipPausedDetail", "Action requise sur l'extraction CD"),
+                targetRoute: { tab: "tab-cd-rip", scrollToId: "cd-progress-card" },
+            });
+            return;
+        }
+        if (mode === "active") {
+            const pct = Math.max(0, Math.min(100, Math.round(Number((data && data.overall_percent) || 0))));
+            const cur = Number((data && data.current_track) || 0);
+            const tot = Number((data && data.total_tracks) || 0);
+            const trackMeta = tot > 0 ? ` (${cur}/${tot})` : "";
+            hub.upsert({
+                id: "cd_rip",
+                tier: "active",
+                severity: "working",
+                labelKey: "atelierHub.cdRipPct",
+                labelVars: { pct },
+                labelFallback: "Rip CD {pct}%",
+                detailText: albumLabel ? `${albumLabel}${trackMeta}` : (data && data.current_track_title) || "",
+                targetRoute: { tab: "tab-cd-rip", scrollToId: "cd-progress-card" },
+            });
+            return;
+        }
+        if (mode === "completed") {
+            hub.upsert({
+                id: "cd_rip",
+                tier: "notice",
+                severity: "success",
+                labelKey: "atelierHub.cdRipDone",
+                labelFallback: "Rip CD terminé",
+                detailText: albumLabel || _t("atelierHub.cdRipDoneDetail", "Album extrait disponible dans le Sas"),
+                targetRoute: { tab: "tab-editor", subMode: "temp_cd" },
+                ttlMs: 5000,
+                stickyUntilClick: true,
+            });
+            return;
+        }
+        if (mode === "error") {
+            hub.upsert({
+                id: "cd_rip",
+                tier: "critical",
+                severity: "danger",
+                labelKey: "atelierHub.cdRipError",
+                labelFallback: "Erreur Rip CD",
+                detailText: String((data && data.error) || albumLabel || ""),
+                targetRoute: { tab: "tab-cd-rip" },
+                ttlMs: 15000,
+                stickyUntilClick: true,
+            });
+        }
+    }
+
     function handleWsProgress(data) {
         if (!data) return;
         const progressCard = _byId("cd-progress-card");
         if (progressCard) progressCard.style.display = "block";
+
+        const st = String(data.state || "");
+        if (st === "paused_on_error" || st === "waiting_for_disc") {
+            _publishCdRipHubStatus("paused", data);
+        } else if (st === "starting" || st === "ripping" || st === "tagging" || st === "promoting" || state.activeRip) {
+            _publishCdRipHubStatus("active", data);
+        }
 
         const pct = Math.max(0, Math.min(100, Number(data.overall_percent || 0)));
         const fill = _byId("cd-progress-fill");
@@ -3073,10 +3147,16 @@
             ? entries.map((e) => _normalizeReportEntry(e)).filter(Boolean).slice(0, SESSION_HISTORY_MAX_ENTRIES)
             : [];
         const prevLatestId = state.sessionHistory[0] ? state.sessionHistory[0].rip_id : null;
+        const hadEntries = state.sessionHistory.length > 0;
         state.sessionHistory = normalized;
 
         if (normalized.length === 0) {
             state.selectedHistoryRipId = null;
+            if (hadEntries && !state.activeRip) {
+                state.lastOutputAlbumDir = null;
+                const resultCard = _byId("cd-result-card");
+                if (resultCard) resultCard.style.display = "none";
+            }
             renderSessionHistory();
             return;
         }
@@ -3119,6 +3199,7 @@
             if (!state.ripStartedAtMs) state.ripStartedAtMs = Date.now();
             _setRippingControls(true);
             handleWsProgress(data);
+            _publishCdRipHubStatus("paused", data);
             _renderRecoveryModal(data.error_prompt, data.drive_letter, data);
             return;
         }
@@ -3129,6 +3210,7 @@
             if (!state.ripStartedAtMs) state.ripStartedAtMs = Date.now();
             _setRippingControls(true);
             handleWsProgress(data);
+            _publishCdRipHubStatus("active", data);
             return;
         }
 
@@ -3141,6 +3223,7 @@
 
         const keptPartialAlbum = st === "cancelled" && Boolean(data.output_album_dir);
         if (st === "completed" || keptPartialAlbum) {
+            _publishCdRipHubStatus("completed", data);
             const pendingRef = state.pendingMultiDiscRef;
             state.pendingMultiDiscRef = null;
             _commitMultiDiscContextOnSuccess(pendingRef, data);
@@ -3167,6 +3250,7 @@
             }
             _syncPresencePollingState();
         } else if (st === "cancelled") {
+            _publishCdRipHubStatus("clear");
             state.pendingMultiDiscRef = null;
             state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
@@ -3199,11 +3283,14 @@
             }
             _syncPresencePollingState();
         } else if (st === "error") {
+            _publishCdRipHubStatus("error", data);
             state.pendingMultiDiscRef = null;
             state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
             _setBanner(data.error || "Erreur extraction CD", "error");
             _syncPresencePollingState();
+        } else {
+            _publishCdRipHubStatus("clear");
         }
     }
 
@@ -3280,6 +3367,8 @@
             }
             if (data && data.active && Array.isArray(data.jobs) && data.jobs.length > 0) {
                 handleWsStatus(data.jobs[0]);
+            } else if (data && !data.active && state.activeRip) {
+                _publishCdRipHubStatus("clear");
             }
         } catch (_) {}
     }
@@ -3549,6 +3638,7 @@
         stopPreview,
         handleWsProgress,
         handleWsStatus,
+        syncActiveStatus,
         evaluateRipQuality,
         renderResultReport,
         renderSessionHistory,

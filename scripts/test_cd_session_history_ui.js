@@ -216,7 +216,9 @@ async function runTests() {
 
         // History must stay hidden with only 1 entry
         assert.strictEqual(elements.get("cd-session-history").style.display, "none");
-        assert.strictEqual(localStorageWrites.length, 0, "Session history must never write to localStorage");
+        const allowedLsKeys = new Set(["soundstash_cd_rip_multidisc_v1", "soundstash_cd_rip_prefs_v1"]);
+        const historyLsWrites = localStorageWrites.filter((w) => !allowedLsKeys.has(w.k));
+        assert.strictEqual(historyLsWrites.length, 0, "Session history must never write to localStorage");
         console.log("[PASS] Test 1: Artist — Album, CD 1/2, context line, history hidden with 1 entry");
     }
 
@@ -379,7 +381,9 @@ async function runTests() {
         );
         assert.strictEqual(elements.get("cd-session-history").style.display, "none");
         assert.strictEqual(elements.get("cd-result-card").style.display, "none");
-        assert.strictEqual(localStorageWrites.length, 0, "Session history must never write to localStorage");
+        const allowedLsKeys = new Set(["soundstash_cd_rip_multidisc_v1", "soundstash_cd_rip_prefs_v1"]);
+        const historyLsWrites = localStorageWrites.filter((w) => !allowedLsKeys.has(w.k));
+        assert.strictEqual(historyLsWrites.length, 0, "Session history must never write to localStorage");
         console.log("[PASS] Test 3: History >= 2 entries, click selection, aborted_deleted button hidden, auto-select on new rip, Clear");
     }
 

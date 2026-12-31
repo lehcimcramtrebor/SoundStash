@@ -322,6 +322,43 @@ window.updateTempTabBadge = updateTempTabBadge;
 // ===================================================
 // Connexion & Cycle de Vie WebSocket
 // ===================================================
+let _wsOfflineTimer = null;
+const WS_OFFLINE_DEBOUNCE_MS = 2500;
+let _exportHydratedOnce = false;
+let _cdRipHydratedOnce = false;
+
+function _publishDownloadHubStatus(pct = null, queuedOverride = null, phase = "downloading", detail = "") {
+    const hub = window.AtelierStatusHub;
+    if (!hub || typeof hub.upsert !== "function") return;
+    if (phase === "tagging") {
+        hub.upsert({
+            id: "download",
+            tier: "active",
+            severity: "warning",
+            labelKey: "atelierHub.dlTags",
+            labelFallback: "Tags...",
+            detailText: detail || _tempLiveDownloadState.title || "",
+            targetRoute: { tab: "tab-download", scrollToId: "progress-container" }
+        });
+        return;
+    }
+    const rawPct = pct !== null && pct !== undefined ? pct : _tempLiveDownloadState.percent;
+    const safePct = Math.max(0, Math.min(100, Math.round(Number(rawPct || 0))));
+    const queued = queuedOverride !== null && queuedOverride !== undefined
+        ? Math.max(0, Math.floor(Number(queuedOverride || 0)))
+        : (Array.isArray(window.currentDownloadQueue) ? window.currentDownloadQueue.length : 0);
+    hub.upsert({
+        id: "download",
+        tier: "active",
+        severity: "working",
+        labelKey: queued > 0 ? "atelierHub.dlPctQueue" : "atelierHub.dlPct",
+        labelVars: queued > 0 ? { pct: safePct, queued } : { pct: safePct },
+        labelFallback: queued > 0 ? "DL {pct}% (+{queued})" : "DL {pct}%",
+        detailText: detail || _tempLiveDownloadState.title || "",
+        targetRoute: { tab: "tab-download", scrollToId: "progress-container" }
+    });
+}
+
 function setupWebSocket() {
     if (ws) {
         ws.onopen = null;
@@ -353,6 +390,13 @@ function setupWebSocket() {
 
     ws.onopen = () => {
         wsReconnectAttempts = 0;
+        if (_wsOfflineTimer) {
+            clearTimeout(_wsOfflineTimer);
+            _wsOfflineTimer = null;
+        }
+        if (window.AtelierStatusHub && typeof window.AtelierStatusHub.remove === "function") {
+            window.AtelierStatusHub.remove("ws_offline");
+        }
         const queueUrl = window.YTM_API_HOST ? `http://${window.YTM_API_HOST}/api/queue` : "/api/queue";
         fetch(queueUrl)
             .then(r => r.json())
@@ -362,14 +406,26 @@ function setupWebSocket() {
                     window.currentDownloadingItem = data.current || null;
                     renderQueue(data.queue, data.current, data.is_downloading);
                     if (data.is_downloading && data.current) {
+                        const liveTitle = _formatLiveDownloadTitle(data.current);
                         updateTempLiveDownloadCard({
                             active: true,
-                            title: _formatLiveDownloadTitle(data.current),
+                            title: liveTitle,
                             artist: data.current.custom_artist || "",
                             queuedCount: (data.queue || []).length
                         });
+                        _publishDownloadHubStatus(
+                            _tempLiveDownloadState.percent || 0,
+                            (data.queue || []).length,
+                            _tempLiveDownloadState.phase === "tagging" ? "tagging" : "downloading",
+                            liveTitle
+                        );
                     } else if (!data.is_downloading) {
                         updateTempLiveDownloadCard({ active: false, queuedCount: 0 });
+                        if (!data.queue || data.queue.length === 0) {
+                            if (window.AtelierStatusHub && typeof window.AtelierStatusHub.remove === "function") {
+                                window.AtelierStatusHub.remove("download");
+                            }
+                        }
                     }
                     if (typeof AudioPlayer !== "undefined" && typeof AudioPlayer.updateOnlineDownloadButtons === "function") {
                         AudioPlayer.updateOnlineDownloadButtons();
@@ -390,6 +446,28 @@ function setupWebSocket() {
 
     ws.onclose = () => {
         wsReconnectAttempts++;
+        if (!_wsOfflineTimer) {
+            _wsOfflineTimer = setTimeout(() => {
+                _wsOfflineTimer = null;
+                if (!ws || ws.readyState !== WebSocket.OPEN) {
+                    if (window.AtelierStatusHub && typeof window.AtelierStatusHub.upsert === "function") {
+                        window.AtelierStatusHub.upsert({
+                            id: "ws_offline",
+                            tier: "critical",
+                            severity: "danger",
+                            labelKey: "atelierHub.wsOffline",
+                            labelFallback: "Hors ligne",
+                            detailText: _tempLiveTk("atelierHub.wsOfflineDetail", "Connexion au serveur perdue (reconnexion en cours)"),
+                            targetRoute: {
+                                action: () => {
+                                    if (typeof setupWebSocket === "function") setupWebSocket();
+                                }
+                            }
+                        });
+                    }
+                }
+            }, WS_OFFLINE_DEBOUNCE_MS);
+        }
         const delay = Math.min(2000 * Math.pow(2, wsReconnectAttempts), 30000);
         setTimeout(setupWebSocket, delay);
     };
@@ -399,22 +477,6 @@ function setupWebSocket() {
     };
 }
 window.setupWebSocket = setupWebSocket;
-
-let badgeResetTimer = null;
-function scheduleBadgeReset(delay = 5000) {
-    if (badgeResetTimer) {
-        clearTimeout(badgeResetTimer);
-        badgeResetTimer = null;
-    }
-    badgeResetTimer = setTimeout(() => {
-        const badge = document.getElementById("global-status-badge");
-        if (badge && (badge.classList.contains("badge-finished") || badge.textContent === "File Terminée" || badge.textContent === "Prêt à Exporter")) {
-            badge.className = "badge badge-idle";
-            badge.textContent = "Atelier";
-            badge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
-        }
-    }, delay);
-}
 
 // ===================================================
 // Réception & Dispatch des Événements WebSocket
@@ -561,17 +623,6 @@ function handleWsEvent(data) {
 
         const st = String(data.state || "");
         const isActiveRip = st === "starting" || st === "ripping" || st === "tagging" || st === "promoting";
-        const globalBadge = document.getElementById("global-status-badge");
-        if (globalBadge) {
-            if (isActiveRip) {
-                const pct = Math.round(Number(data.overall_percent || 0));
-                globalBadge.textContent = `Rip CD ${pct}%`;
-                globalBadge.classList.add("working");
-            } else if (!window.currentDownloadingItem) {
-                globalBadge.textContent = "Connecté";
-                globalBadge.classList.remove("working");
-            }
-        }
 
         if (typeof updateTempLiveDownloadCard === "function") {
             if (isActiveRip) {
@@ -653,7 +704,6 @@ function handleWsEvent(data) {
         return;
     }
 
-    const badge = document.getElementById("global-status-badge");
     const startBtn = document.getElementById("start-download-btn");
     const cancelBtn = document.getElementById("cancel-download-btn");
 
@@ -664,15 +714,27 @@ function handleWsEvent(data) {
         const isWorking = Boolean(data.is_downloading || (data.queue && data.queue.length > 0));
         setDownloadTabWorking(isWorking);
         if (data.is_downloading && data.current) {
+            const liveTitle = _formatLiveDownloadTitle(data.current);
             updateTempLiveDownloadCard({
                 active: true,
                 source: "download",
-                title: _formatLiveDownloadTitle(data.current),
+                title: liveTitle,
                 artist: data.current.custom_artist || "",
                 queuedCount: (data.queue || []).length
             });
+            _publishDownloadHubStatus(
+                _tempLiveDownloadState.percent || 0,
+                (data.queue || []).length,
+                _tempLiveDownloadState.phase === "tagging" ? "tagging" : "downloading",
+                liveTitle
+            );
         } else if (!data.is_downloading && !data.current) {
             updateTempLiveDownloadCard({ active: false, queuedCount: 0 });
+            if (!data.queue || data.queue.length === 0) {
+                if (window.AtelierStatusHub && typeof window.AtelierStatusHub.remove === "function") {
+                    window.AtelierStatusHub.remove("download");
+                }
+            }
         }
         if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
         if (typeof AudioPlayer !== "undefined" && typeof AudioPlayer.updateOnlineDownloadButtons === "function") {
@@ -680,10 +742,6 @@ function handleWsEvent(data) {
         }
 
         if (data.is_downloading || (data.queue && data.queue.length > 0)) {
-            if (badgeResetTimer) {
-                clearTimeout(badgeResetTimer);
-                badgeResetTimer = null;
-            }
             if (startBtn) {
                 startBtn.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg> Ajouter à la file d'attente`;
                 startBtn.className = "btn btn-success btn-large";
@@ -700,11 +758,6 @@ function handleWsEvent(data) {
                 startBtn.disabled = false;
             }
             if (cancelBtn) cancelBtn.style.display = "none";
-            if (badge && (badge.classList.contains("badge-downloading") || badge.classList.contains("badge-tagging"))) {
-                badge.className = "badge badge-idle";
-                badge.textContent = "Atelier";
-                badge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
-            }
         }
     } else if (data.type === "status") {
         const status = data.status;
@@ -714,17 +767,11 @@ function handleWsEvent(data) {
         const progressContainerEl = document.getElementById("progress-container");
 
         if (status === "started") {
-            if (badgeResetTimer) {
-                clearTimeout(badgeResetTimer);
-                badgeResetTimer = null;
-            }
             setDownloadTabWorking(true);
             if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
-            if (badge) {
-                badge.className = "badge badge-downloading";
-                badge.textContent = "Téléchargement";
-                badge.title = "Téléchargement en cours — Cliquer pour voir les détails (Onglet Téléchargement)";
-            }
+            const liveTitle = _formatLiveDownloadTitle(window.currentDownloadingItem, data.title || data.url || "");
+            const queuedCount = Number(data.remaining_in_queue || (window.currentDownloadQueue ? window.currentDownloadQueue.length : 0));
+            _publishDownloadHubStatus(0, queuedCount, "downloading", liveTitle);
             if (progressTitleEl) progressTitleEl.textContent = "Téléchargement en cours...";
             if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
             if (startBtn) {
@@ -746,14 +793,14 @@ function handleWsEvent(data) {
             // Carte live dédiée dans le Dossier Temporaire
             updateTempLiveDownloadCard({
                 active: true,
-                title: _formatLiveDownloadTitle(window.currentDownloadingItem, data.title || data.url || ""),
+                title: liveTitle,
                 artist: (window.currentDownloadingItem && window.currentDownloadingItem.custom_artist) || "",
                 phase: "downloading",
                 itemCurrent: null,
                 itemTotal: null,
                 percent: 0,
                 subtitle: "",
-                queuedCount: Number(data.remaining_in_queue || (window.currentDownloadQueue ? window.currentDownloadQueue.length : 0))
+                queuedCount
             });
 
             // Réinitialisation visuelle de la barre de progression pour la nouvelle tâche
@@ -786,15 +833,8 @@ function handleWsEvent(data) {
                 subtitle: msg
             });
         } else if (status === "tagging") {
-            if (badgeResetTimer) {
-                clearTimeout(badgeResetTimer);
-                badgeResetTimer = null;
-            }
             setDownloadTabWorking(true);
-            if (badge) {
-                badge.className = "badge badge-tagging";
-                badge.textContent = "Retaggage Kid3";
-            }
+            _publishDownloadHubStatus(100, null, "tagging", msg || _tempLiveDownloadState.title);
             if (progressTitleEl) progressTitleEl.textContent = "Uniformisation des Tags...";
             if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
             updateTempLiveDownloadCard({
@@ -815,10 +855,8 @@ function handleWsEvent(data) {
             if (remaining === 0) {
                 setDownloadTabWorking(false);
                 updateTempLiveDownloadCard({ active: false, queuedCount: 0, percent: 0, itemCurrent: null, itemTotal: null, subtitle: "" });
-                if (badge) {
-                    badge.className = "badge badge-idle";
-                    badge.textContent = "Atelier";
-                    badge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
+                if (window.AtelierStatusHub && typeof window.AtelierStatusHub.remove === "function") {
+                    window.AtelierStatusHub.remove("download");
                 }
                 if (progressTitleEl) progressTitleEl.textContent = _tempLiveTk("tempLive.toastCancelled", "Téléchargement annulé.");
                 if (progressSubtitleEl) progressSubtitleEl.textContent = "";
@@ -883,10 +921,7 @@ function handleWsEvent(data) {
 
             if (remaining > 0) {
                 setDownloadTabWorking(true);
-                if (badge) {
-                    badge.className = "badge badge-downloading";
-                    badge.textContent = `File (${remaining})`;
-                }
+                _publishDownloadHubStatus(100, remaining, "downloading", _tempLiveDownloadState.title);
                 if (progressTitleEl) progressTitleEl.textContent = "Album terminé ! Enchaînement du suivant...";
                 if (progressSubtitleEl) progressSubtitleEl.textContent = `${remaining} album(s) restant(s) dans la file d'attente.`;
                 const fillEl = document.getElementById("progress-fill");
@@ -895,10 +930,18 @@ function handleWsEvent(data) {
                 if (pctEl) pctEl.textContent = "100%";
             } else {
                 setDownloadTabWorking(false);
-                if (badge) {
-                    badge.className = "badge badge-finished";
-                    badge.textContent = "Prêt à Exporter";
-                    badge.title = "Téléchargement terminé — Cliquer pour accéder à l'onglet Téléchargement";
+                if (window.AtelierStatusHub && typeof window.AtelierStatusHub.upsert === "function") {
+                    window.AtelierStatusHub.upsert({
+                        id: "download",
+                        tier: "notice",
+                        severity: "success",
+                        labelKey: "atelierHub.dlDone",
+                        labelFallback: "DL terminé",
+                        detailText: _tempLiveTk("atelierHub.dlDoneDetail", "Téléchargement terminé, prêt dans le Sas"),
+                        targetRoute: { tab: "tab-editor", subMode: "temp" },
+                        ttlMs: 5000,
+                        stickyUntilClick: true
+                    });
                 }
                 if (progressTitleEl) progressTitleEl.textContent = "Téléchargement & uniformisation terminés !";
                 if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
@@ -912,7 +955,6 @@ function handleWsEvent(data) {
                 if (fillEl) fillEl.style.width = "100%";
                 const pctEl = document.getElementById("progress-percentage");
                 if (pctEl) pctEl.textContent = "100%";
-                scheduleBadgeReset(5000);
             }
 
             // Gestion de détection de pistes manquantes (Approche A + B via pendingMissingAlbumsQueue)
@@ -942,9 +984,18 @@ function handleWsEvent(data) {
                 }
                 AudioPlayer.updateOnlineDownloadButtons();
             }
-            if (badge) {
-                badge.className = "badge badge-finished";
-                badge.textContent = "File Terminée";
+            if (window.AtelierStatusHub && typeof window.AtelierStatusHub.upsert === "function") {
+                window.AtelierStatusHub.upsert({
+                    id: "download",
+                    tier: "notice",
+                    severity: "success",
+                    labelKey: "atelierHub.dlQueueDone",
+                    labelFallback: "File terminée",
+                    detailText: _tempLiveTk("atelierHub.dlDoneDetail", "Téléchargement terminé, prêt dans le Sas"),
+                    targetRoute: { tab: "tab-editor", subMode: "temp" },
+                    ttlMs: 5000,
+                    stickyUntilClick: true
+                });
             }
             if (progressTitleEl) progressTitleEl.textContent = "Tous les téléchargements sont terminés !";
             if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
@@ -954,7 +1005,6 @@ function handleWsEvent(data) {
                 startBtn.disabled = false;
             }
             if (cancelBtn) cancelBtn.style.display = "none";
-            scheduleBadgeReset(5000);
         } else if (status === "warning") {
             const reason = data.reason;
             if (reason === "cookies_expired") {
@@ -1026,10 +1076,50 @@ function handleWsEvent(data) {
                 setDownloadTabWorking(false);
                 updateTempLiveDownloadCard({ active: false, queuedCount: 0 });
                 if (typeof loadLibrary === "function") loadLibrary();
-                if (badge) {
-                    badge.className = "badge badge-idle";
-                    badge.textContent = reason === "bot_detected" ? "Anti-Bot" : "Erreur";
-                    badge.title = reason === "bot_detected" ? "Téléchargement bloqué par la protection anti-bot YouTube" : "Erreur lors de l'opération";
+                if (window.AtelierStatusHub && typeof window.AtelierStatusHub.upsert === "function") {
+                    if (reason === "cookies_expired") {
+                        window.AtelierStatusHub.upsert({
+                            id: "download",
+                            tier: "critical",
+                            severity: "warning",
+                            labelKey: "atelierHub.dlCookiesExpired",
+                            labelFallback: "Session expirée",
+                            detailText: _tempLiveTk("atelierHub.dlCookiesExpiredDetail", "Cookies YouTube expirés — cliquer pour ouvrir les Paramètres"),
+                            targetRoute: {
+                                action: () => {
+                                    if (typeof window.openSettingsModal === "function") {
+                                        window.openSettingsModal("subtab-downloads");
+                                    }
+                                }
+                            },
+                            ttlMs: 15000,
+                            stickyUntilClick: true
+                        });
+                    } else if (reason === "bot_detected") {
+                        window.AtelierStatusHub.upsert({
+                            id: "download",
+                            tier: "critical",
+                            severity: "warning",
+                            labelKey: "atelierHub.dlAntiBot",
+                            labelFallback: "Anti-Bot",
+                            detailText: _tempLiveTk("atelierHub.dlAntiBotDetail", "Téléchargement bloqué par la protection anti-bot YouTube"),
+                            targetRoute: { tab: "tab-download", scrollToId: "progress-container" },
+                            ttlMs: 15000,
+                            stickyUntilClick: true
+                        });
+                    } else {
+                        window.AtelierStatusHub.upsert({
+                            id: "download",
+                            tier: "critical",
+                            severity: "danger",
+                            labelKey: "atelierHub.dlError",
+                            labelFallback: "Erreur DL",
+                            detailText: msg || "",
+                            targetRoute: { tab: "tab-download", scrollToId: "progress-container" },
+                            ttlMs: 15000,
+                            stickyUntilClick: true
+                        });
+                    }
                 }
                 if (progressTitleEl) progressTitleEl.textContent = reason === "bot_detected" ? "Téléchargement bloqué par YouTube (Anti-Bot)" : "Erreur lors de l'opération";
                 if (progressSubtitleEl) progressSubtitleEl.textContent = msg;
@@ -1262,6 +1352,14 @@ function updateProgress(p) {
     }
     if (_tempLiveDownloadState.active && Object.keys(livePatch).length > 0) {
         updateTempLiveDownloadCard(livePatch);
+        if (_tempLiveDownloadState.source === "download" && p.percent !== undefined) {
+            _publishDownloadHubStatus(
+                p.percent,
+                _tempLiveDownloadState.queuedCount,
+                _tempLiveDownloadState.phase === "tagging" ? "tagging" : "downloading",
+                _tempLiveDownloadState.title
+            );
+        }
     }
 }
 window.updateProgress = updateProgress;
@@ -1345,6 +1443,32 @@ async function checkSyncWatchStatus() {
                 updateSyncWatchIndicator(true, "music_sync", "Collection Musique", "Synchronisation de la bibliothèque musicale en cours...");
             } else if (data.is_video_syncing) {
                 updateSyncWatchIndicator(true, "video_sync", "Hub Vidéos", "Synchronisation de la vidéothèque en cours...");
+            }
+            if (data.is_exporting && !_exportHydratedOnce) {
+                _exportHydratedOnce = true;
+                fetch("/api/export/status")
+                    .then((r) => (r.ok ? r.json() : null))
+                    .then((expStatus) => {
+                        if (expStatus && expStatus.is_running) {
+                            if (window.Exporter && typeof window.Exporter.attachProgressMonitor === "function") {
+                                window.Exporter.attachProgressMonitor();
+                            }
+                            if (window.Exporter && typeof window.Exporter.syncActiveExportStatus === "function") {
+                                window.Exporter.syncActiveExportStatus(expStatus);
+                            }
+                        }
+                    })
+                    .catch(() => {});
+            } else if (!data.is_exporting) {
+                _exportHydratedOnce = false;
+            }
+            if (data.is_cd_ripping && !_cdRipHydratedOnce) {
+                _cdRipHydratedOnce = true;
+                if (window.CdRipperUI && typeof window.CdRipperUI.syncActiveStatus === "function") {
+                    window.CdRipperUI.syncActiveStatus().catch(() => {});
+                }
+            } else if (!data.is_cd_ripping) {
+                _cdRipHydratedOnce = false;
             }
         }
     } catch (e) {

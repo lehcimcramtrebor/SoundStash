@@ -1618,6 +1618,60 @@
         }
     }
 
+    function _publishUsbExportHubStatus(mode, data = {}) {
+        const hub = typeof window !== "undefined" ? window.AtelierStatusHub : null;
+        if (!hub) return;
+        if (mode === "clear") {
+            if (typeof hub.remove === "function") hub.remove("usb_export");
+            return;
+        }
+        if (typeof hub.upsert !== "function") return;
+        if (mode === "active") {
+            const pct = Math.max(0, Math.min(100, Math.round(Number((data && data.percent) || 0))));
+            const detail = data && data.current_item_title
+                ? `${data.current_item_artist ? data.current_item_artist + " — " : ""}${data.current_item_title}`
+                : "";
+            hub.upsert({
+                id: "usb_export",
+                tier: "active",
+                severity: "working",
+                labelKey: "atelierHub.usbPct",
+                labelVars: { pct },
+                labelFallback: "USB {pct}%",
+                detailText: detail,
+                targetRoute: { tab: "tab-export", scrollToId: "export-progress-panel" },
+            });
+            return;
+        }
+        if (mode === "completed") {
+            hub.upsert({
+                id: "usb_export",
+                tier: "notice",
+                severity: "success",
+                labelKey: "atelierHub.usbDone",
+                labelFallback: "Export USB prêt",
+                detailText: tk("atelierHub.usbDoneDetail", null, "Exportation USB terminée"),
+                targetRoute: { tab: "tab-export" },
+                ttlMs: 5000,
+                stickyUntilClick: true,
+            });
+            return;
+        }
+        if (mode === "error") {
+            hub.upsert({
+                id: "usb_export",
+                tier: "critical",
+                severity: "danger",
+                labelKey: "atelierHub.usbError",
+                labelFallback: "Erreur USB",
+                detailText: String((data && data.last_error_message) || ""),
+                targetRoute: { tab: "tab-export" },
+                ttlMs: 15000,
+                stickyUntilClick: true,
+            });
+        }
+    }
+
     // Lancer l'exportation
     async function startExportProcess() {
         const cfg = readFormExportSettings();
@@ -1658,6 +1712,7 @@
 
             isExportRunning = true;
             showProgressUI(true);
+            _publishUsbExportHubStatus("active", { percent: 0 });
             ensureFallbackPollingIfNeeded();
             showToast(tk("usbExport.toastStarted", null, "Exportation lancée."), "success");
         } catch (err) {
@@ -1723,6 +1778,10 @@
                 : tk("usbExport.progressPreparing", null, "Préparation des fichiers...");
         }
 
+        if (data.is_running) {
+            _publishUsbExportHubStatus("active", data);
+        }
+
         if (!data.is_running && isExportRunning) {
             isExportRunning = false;
             clearInterval(pollTimer);
@@ -1736,14 +1795,19 @@
             }
 
             if (data.status === "completed") {
+                _publishUsbExportHubStatus("completed", data);
                 showExportSuccessModal(data);
                 refreshEstimate();
             } else if (data.status === "cancelled") {
+                _publishUsbExportHubStatus("clear");
                 showToast(tk("usbExport.toastCancelled", null, "L'exportation a été interrompue."), "warning");
                 refreshEstimate();
             } else if (data.status === "error") {
+                _publishUsbExportHubStatus("error", data);
                 showToast(`Échec de l'exportation : ${data.last_error_message || "Erreur inconnue"}`, "error");
                 refreshEstimate();
+            } else {
+                _publishUsbExportHubStatus("clear");
             }
         }
     }
@@ -1878,7 +1942,13 @@
         attachProgressMonitor: () => {
             isExportRunning = true;
             showProgressUI(true);
+            _publishUsbExportHubStatus("active", { percent: 0 });
             ensureFallbackPollingIfNeeded();
+        },
+        syncActiveExportStatus: (statusData) => {
+            if (statusData) {
+                handleExportProgressUpdate(statusData);
+            }
         },
         getProfile: () => currentProfile,
         applyProfile: applyExportProfile,

@@ -62,12 +62,6 @@ function setupLibrary() {
                             if (cancelBtn) cancelBtn.style.display = "none";
                             const progEl = document.getElementById("progress-container");
                             if (progEl) progEl.style.display = "none";
-                            const gBadge = document.getElementById("global-status-badge");
-                            if (gBadge) {
-                                gBadge.className = "badge badge-idle";
-                                gBadge.textContent = "Atelier";
-                                gBadge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
-                            }
                         }
 
                         loadLibrary();
@@ -314,6 +308,46 @@ async function loadLibrary() {
         tempAlbumsList = allTempAlbums.filter(a => a.track_count > 0);
         window.tempAlbumsList = tempAlbumsList;
         updateTempTabBadge(allTempAlbums.length);
+        if (window.AtelierStatusHub) {
+            const incompleteCount = allTempAlbums.filter((a) => Boolean(
+                a && (
+                    a.has_missing_tracks ||
+                    (a.missing_tracks_count && a.missing_tracks_count > 0) ||
+                    (a.is_external && a.is_ready_for_library === false)
+                )
+            )).length;
+            if (incompleteCount > 0 && typeof window.AtelierStatusHub.upsert === "function") {
+                const detailTxt = (window.I18n && typeof window.I18n.tk === "function" && window.I18n.tk("atelierHub.sasIncompleteDetail", { count: incompleteCount }) !== "atelierHub.sasIncompleteDetail")
+                    ? window.I18n.tk("atelierHub.sasIncompleteDetail", { count: incompleteCount })
+                    : `${incompleteCount} album(s) à vérifier ou compléter dans le Sas`;
+                window.AtelierStatusHub.upsert({
+                    id: "sas_pending",
+                    tier: "passive",
+                    severity: "warning",
+                    labelKey: "atelierHub.sasIncomplete",
+                    labelVars: { count: incompleteCount },
+                    labelFallback: "Sas : {count} incomplet",
+                    detailText: detailTxt,
+                    targetRoute: { tab: "tab-editor", subMode: "temp" }
+                });
+            } else if (allTempAlbums.length > 0 && typeof window.AtelierStatusHub.upsert === "function") {
+                const detailTxt = (window.I18n && typeof window.I18n.tk === "function" && window.I18n.tk("atelierHub.sasReadyDetail", { count: allTempAlbums.length }) !== "atelierHub.sasReadyDetail")
+                    ? window.I18n.tk("atelierHub.sasReadyDetail", { count: allTempAlbums.length })
+                    : `${allTempAlbums.length} album(s) prêt(s) à intégrer dans Ma Collection`;
+                window.AtelierStatusHub.upsert({
+                    id: "sas_pending",
+                    tier: "passive",
+                    severity: "passive",
+                    labelKey: "atelierHub.sasReady",
+                    labelVars: { count: allTempAlbums.length },
+                    labelFallback: "Sas ({count})",
+                    detailText: detailTxt,
+                    targetRoute: { tab: "tab-editor", subMode: "temp" }
+                });
+            } else if (typeof window.AtelierStatusHub.remove === "function") {
+                window.AtelierStatusHub.remove("sas_pending");
+            }
+        }
         const editorTempBadge = document.getElementById("editor-temp-count-badge");
         if (editorTempBadge) editorTempBadge.textContent = allTempAlbums.length;
 

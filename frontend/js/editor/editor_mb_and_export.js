@@ -626,6 +626,9 @@ function setupEditorExportActions() {
                     if (typeof loadLibrary === "function") loadLibrary();
                     if (typeof refreshAlbumNavList === "function") await refreshAlbumNavList();
                     if (typeof window.refreshSearchBadges === "function") window.refreshSearchBadges();
+                    if (window.CdRipperUI && typeof window.CdRipperUI.syncActiveStatus === "function") {
+                        window.CdRipperUI.syncActiveStatus().catch(() => {});
+                    }
 
                     if (window.AudioPlayer) {
                         if (typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") {
@@ -893,6 +896,9 @@ function setupEditorExportActions() {
 
                 if (typeof refreshAlbumNavList === "function") await refreshAlbumNavList();
                 if (typeof loadLibrary === "function") loadLibrary();
+                if (window.CdRipperUI && typeof window.CdRipperUI.syncActiveStatus === "function") {
+                    window.CdRipperUI.syncActiveStatus().catch(() => {});
+                }
                 if (typeof window.refreshSearchBadges === "function") {
                     window.refreshSearchBadges();
                 } else if (typeof enrichItemsWithLibraryStatus === "function") {
@@ -1263,6 +1269,9 @@ function setupEditorExportActions() {
                 if (typeof refreshAlbumNavList === "function") {
                     await refreshAlbumNavList();
                 }
+                if (window.CdRipperUI && typeof window.CdRipperUI.syncActiveStatus === "function") {
+                    window.CdRipperUI.syncActiveStatus().catch(() => {});
+                }
                 if (typeof loadExternalTempAlbums === "function") {
                     loadExternalTempAlbums();
                 }
@@ -1316,12 +1325,6 @@ function setupEditorExportActions() {
                             if (cancelBtn) cancelBtn.style.display = "none";
                             const progEl = document.getElementById("progress-container");
                             if (progEl) progEl.style.display = "none";
-                            const gBadge = document.getElementById("global-status-badge");
-                            if (gBadge) {
-                                gBadge.className = "badge badge-idle";
-                                gBadge.textContent = "Atelier";
-                                gBadge.title = "Ouvrir / Replier l'Atelier (Raccourci: Maj+W)";
-                            }
                         }
                     }
                 }
@@ -1447,6 +1450,9 @@ function setupEditorExportActions() {
                     resetEditorState("Sas temporaire vide", "");
                     if (typeof loadLibrary === "function") loadLibrary();
                     if (typeof refreshAlbumNavList === "function") refreshAlbumNavList();
+                    if (window.CdRipperUI && typeof window.CdRipperUI.syncActiveStatus === "function") {
+                        window.CdRipperUI.syncActiveStatus().catch(() => {});
+                    }
                     if (window.AudioPlayer && typeof window.AudioPlayer.loadLibraryData === "function") {
                         window.AudioPlayer.loadLibraryData(true);
                     }

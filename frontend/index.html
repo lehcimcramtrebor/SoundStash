@@ -347,7 +347,11 @@
                                 </div>
                             </div>
 
-                            <span id="global-status-badge" class="badge badge-idle" title="Ouvrir / Replier l'Atelier (Raccourci: Maj+W)">Atelier</span>
+                            <button type="button" id="global-status-badge" class="badge badge-idle" title="Ouvrir / Replier l'Atelier (Raccourci: Maj+W)" aria-label="Ouvrir / Replier l'Atelier (Raccourci: Maj+W)">
+                                <span class="atelier-badge-dot" aria-hidden="true"></span>
+                                <span class="atelier-badge-label">Atelier</span>
+                                <span class="atelier-badge-multi" aria-hidden="true" style="display: none;"></span>
+                            </button>
                             <button type="button" id="btn-ambient-mode" class="btn-header-ambient" title="Mode Ambiance Plein Écran (Raccourci: T)" style="display: none;">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M4 19h2V5H4v14zm4 0h2V9H8v10zm4 0h2V2h-2v17zm4 0h2V6h-2v13zm4 0h2v-8h-2v8z"/></svg>
                                 <span>Mode Ambiance</span>
@@ -1286,6 +1290,7 @@
     <script src="/static/js/core/icons.js?v=8.4.2"></script>
     <script src="/static/js/core/utils.js?v=8.4.2"></script>
     <script src="/static/js/core/modals.js?v=8.4.2"></script>
+    <script src="/static/js/core/atelier_status_hub.js?v=8.4.2"></script>
     <script src="/static/js/core/websocket.js?v=8.4.2"></script>
     <script src="/static/js/core/app_updater.js?v=8.4.2"></script>
 

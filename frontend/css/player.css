@@ -284,20 +284,20 @@ body.ambient-mode-active .player-scroll-shade {
     flex-shrink: 0;
 }
 
-/* Badge Atelier discret & vibrant dans l'en-tête */
+/* Badge Atelier discret & vibrant dans l'en-tête (100 % variables de thème) */
 #global-status-badge.badge-idle {
-    background: rgba(255, 42, 85, 0.12);
-    color: #ff5e7e;
-    border: 1px solid rgba(255, 42, 85, 0.32);
-    box-shadow: 0 0 10px rgba(255, 42, 85, 0.15);
-    transition: all 0.2s ease;
+    background-color: var(--accent-soft);
+    color: var(--accent-text);
+    border: 1px solid var(--accent-border);
+    box-shadow: 0 0 10px var(--accent-subtle);
+    transition: var(--transition);
 }
 
 #global-status-badge.badge-idle:hover {
-    background: rgba(255, 42, 85, 0.22);
-    color: #ffffff;
-    border-color: #ff2a55;
-    box-shadow: 0 0 14px rgba(255, 42, 85, 0.35);
+    background-color: var(--surface-pill-active);
+    color: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 14px var(--accent-glow);
     transform: translateY(-1px);
 }
 

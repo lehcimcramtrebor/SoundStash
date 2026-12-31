@@ -347,6 +347,87 @@ class TestCdSessionHistory(unittest.TestCase):
         # Confirm zero files were written to temp dir for session history
         self.assertEqual(list(self._tmp.rglob("*")), [])
 
+    def test_prune_session_history_on_export(self) -> None:
+        from unittest.mock import patch
+        from backend.config import config
+
+        mono_dir = self._tmp / "Daft Punk - Homework"
+        box_dir = self._tmp / "Pink Floyd - The Wall"
+        renamed_dir = self._tmp / "Muse - Origin"
+        other_dir = self._tmp / "Air - Moon Safari"
+        for d in (mono_dir, box_dir, renamed_dir, other_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+        entries = [
+            {"rip_id": "mono_1", "artist": "Daft Punk", "album": "Homework", "disc_number": 1, "output_album_dir": str(mono_dir)},
+            {"rip_id": "box_1", "artist": "Pink Floyd", "album": "The Wall", "disc_number": 1, "output_album_dir": str(box_dir)},
+            {"rip_id": "box_2", "artist": "Pink Floyd", "album": "The Wall", "disc_number": 2, "output_album_dir": str(box_dir / "CD 2")},
+            {"rip_id": "box_3", "artist": "Pink Floyd", "album": "The Wall", "disc_number": 3, "output_album_dir": str(box_dir)},
+            {"rip_id": "ren_1", "artist": "Muse", "album": "Origin", "disc_number": 1, "output_album_dir": str(renamed_dir)},
+            {"rip_id": "other_1", "artist": "Air", "album": "Moon Safari", "disc_number": 1, "output_album_dir": str(other_dir)},
+            {"rip_id": "nopath_1", "artist": "NoPath", "album": "Live", "disc_number": 1, "output_album_dir": None},
+            {"rip_id": "nopath_2", "artist": "NoPath", "album": "Live", "disc_number": 2, "output_album_dir": None},
+        ]
+        for e in entries:
+            cd_ripper_manager._record_session_history(e)
+
+        # 1. Export mono -> 1 entree retiree
+        removed = cd_ripper_manager.prune_session_history(album_dir=str(mono_dir) + "\\")
+        self.assertEqual(removed, 1)
+        self.assertNotIn("mono_1", [x["rip_id"] for x in cd_ripper_manager.get_session_history()])
+
+        # 2. Export coffret 3 CD fusionne -> les 3 entrees retirees d'un coup
+        removed_box = cd_ripper_manager.prune_session_history(album_dir=str(box_dir))
+        self.assertEqual(removed_box, 3)
+        remaining_ids = [x["rip_id"] for x in cd_ripper_manager.get_session_history()]
+        for rid in ("box_1", "box_2", "box_3"):
+            self.assertNotIn(rid, remaining_ids)
+
+        # 3. Album renomme dans le Sas mais meme chemin source -> retire
+        removed_ren = cd_ripper_manager.prune_session_history(
+            album_dir=str(renamed_dir),
+            artist="Muse",
+            album="Origin of Symmetry (Remaster)",
+        )
+        self.assertEqual(removed_ren, 1)
+        self.assertNotIn("ren_1", [x["rip_id"] for x in cd_ripper_manager.get_session_history()])
+
+        # 4. Repli (artist, album, disc_number) sur entree sans chemin -> ne retire que CD 1
+        removed_np = cd_ripper_manager.prune_session_history(
+            album_dir=None, artist="nopath", album="live", disc_number=1
+        )
+        self.assertEqual(removed_np, 1)
+        remaining_ids = [x["rip_id"] for x in cd_ripper_manager.get_session_history()]
+        self.assertNotIn("nopath_1", remaining_ids)
+        self.assertIn("nopath_2", remaining_ids)
+
+        # 5. Export en echec ou FILE_COLLISION via /api/album/export -> rien retire, autre album conserve
+        client = TestClient(app)
+        orig_temp = config.temp_download_dir
+        try:
+            config.temp_download_dir = str(self._tmp)
+            with patch(
+                "backend.routers.workshop_albums_router.export_album",
+                return_value={"success": False, "error_code": "FILE_COLLISION", "copy_errors": 0},
+            ):
+                resp = client.post("/api/album/export", json={"album_dir": str(other_dir), "delete_temp": True})
+            self.assertEqual(resp.status_code, 200)
+            self.assertFalse(resp.json()["success"])
+            self.assertIn("other_1", [x["rip_id"] for x in cd_ripper_manager.get_session_history()])
+
+            with patch(
+                "backend.routers.workshop_albums_router.export_album",
+                return_value={"success": True, "copy_errors": 0, "artist": "Air", "album": "Moon Safari"},
+            ):
+                resp_ok = client.post("/api/album/export", json={"album_dir": str(other_dir), "delete_temp": True})
+            self.assertEqual(resp_ok.status_code, 200)
+            self.assertTrue(resp_ok.json()["success"])
+            remaining_final = [x["rip_id"] for x in cd_ripper_manager.get_session_history()]
+            self.assertNotIn("other_1", remaining_final)
+            self.assertIn("nopath_2", remaining_final)
+        finally:
+            config.temp_download_dir = orig_temp
+
 
 if __name__ == "__main__":
     unittest.main()
