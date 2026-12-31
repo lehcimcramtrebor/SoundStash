@@ -146,7 +146,7 @@ class TestVideoDeleteCleanup(unittest.TestCase):
             return real_rmdir(path_self)
 
         with patch.object(video_indexer, "remove_video_by_path"), \
-             patch("backend.collection_editor.time.sleep") as mock_sleep, \
+             patch("backend.tagger_pkg.fs_utils.time.sleep") as mock_sleep, \
              patch.object(Path, "rmdir", new=flaky_rmdir):
             res = delete_collection_entity(target_path=str(vid), item_type="video", permanent=True)
 

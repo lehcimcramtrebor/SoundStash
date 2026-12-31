@@ -1,4 +1,5 @@
 """Utilitaires système de fichiers : suppression robuste, renommage insensible à la casse, chemins, explorateur Windows."""
+import ctypes
 import os
 import re
 import shutil
@@ -6,24 +7,184 @@ import stat
 import subprocess
 import time
 from pathlib import Path
+from typing import Iterable, List
 from backend.tagger_pkg.common import logger
+
+SAFE_RESIDUAL_FILENAMES = frozenset({
+    "desktop.ini",
+    "thumbs.db",
+    "ehthumbs.db",
+    ".ds_store",
+    ".album_meta.json",
+    ".album_type",
+    ".cover_normalized",
+    ".editor_draft.json",
+    ".playlist_meta.json",
+    "cover.jpg",
+    "cover.jpeg",
+    "cover.png",
+    "cover.webp",
+    "folder.jpg",
+    "folder.jpeg",
+    "folder.png",
+    "folder.webp",
+    "poster.jpg",
+    "poster.jpeg",
+    "poster.png",
+    "poster.webp",
+    "front.jpg",
+    "front.jpeg",
+    "front.png",
+    "front.webp",
+    "back.jpg",
+    "back.jpeg",
+    "back.png",
+    "back.webp",
+})
+
+SAFE_RESIDUAL_EXTENSIONS = frozenset({
+    ".type",
+    ".cue",
+    ".log",
+    ".m3u",
+    ".m3u8",
+    ".sfv",
+    ".md5",
+    ".nfo",
+    ".lrc",
+    ".srt",
+    ".vtt",
+    ".ass",
+    ".ssa",
+    ".sub",
+    ".idx",
+})
+
+_IMAGE_RESIDUAL_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+
+AUDIO_COMPANION_SUFFIXES = (
+    ".lrc",
+    ".srt",
+    ".vtt",
+    ".ass",
+    ".ssa",
+    ".sub",
+    ".idx",
+    ".nfo",
+    ".info.json",
+)
+
+VIDEO_COMPANION_SUFFIXES = (
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".webp",
+    ".type",
+    ".srt",
+    ".vtt",
+    ".ass",
+    ".ssa",
+    ".sub",
+    ".idx",
+    ".nfo",
+    ".info.json",
+    ".lrc",
+)
+
+
+def is_safe_residual_file(path: Path, allow_any_image: bool = False) -> bool:
+    """Indique si un fichier appartient à la liste blanche des résidus sûrs pouvant être purgés."""
+    name_low = path.name.lower()
+    if name_low in SAFE_RESIDUAL_FILENAMES:
+        return True
+    if name_low.endswith(".info.json"):
+        return True
+    ext_low = path.suffix.lower()
+    if ext_low in SAFE_RESIDUAL_EXTENSIONS:
+        return True
+    if allow_any_image and ext_low in _IMAGE_RESIDUAL_EXTENSIONS:
+        return True
+    return False
+
+
+def iter_companion_files(media_path: Path, suffixes: Iterable[str]) -> List[Path]:
+    """Retourne les fichiers compagnons existants partageant le même stem que media_path."""
+    found: List[Path] = []
+    seen = set()
+    parent = media_path.parent
+    stem = media_path.stem
+    for suffix in suffixes:
+        cand = (parent / f"{stem}{suffix}") if suffix.count(".") > 1 else media_path.with_suffix(suffix)
+        key = str(cand).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if cand.is_file():
+                found.append(cand)
+        except OSError:
+            continue
+    return found
+
+
+def clear_readonly_and_system_attrs(path: str | Path) -> None:
+    """Retire les attributs Lecture seule / Caché / Système (Windows d-r--- et ---hs-)."""
+    p_str = str(path)
+    try:
+        if os.name == "nt":
+            res = ctypes.windll.kernel32.SetFileAttributesW(p_str, 0x80)
+            if not res:
+                os.chmod(p_str, stat.S_IWRITE | stat.S_IREAD)
+        else:
+            os.chmod(p_str, stat.S_IWRITE | stat.S_IREAD)
+    except Exception:
+        try:
+            os.chmod(p_str, stat.S_IWRITE | stat.S_IREAD)
+        except Exception:
+            pass
+
+
+def rmdir_with_retry(directory: str | Path, retries: int = 4, delay: float = 0.12) -> bool:
+    """Supprime un dossier vide avec retry et retrait des attributs Windows/Google Drive."""
+    p = Path(directory)
+    last_exc = None
+    for attempt in range(max(1, retries)):
+        if not p.exists():
+            return True
+        try:
+            clear_readonly_and_system_attrs(p)
+            p.rmdir()
+            return True
+        except OSError as exc:
+            last_exc = exc
+            try:
+                if any(p.iterdir()):
+                    return False
+            except OSError:
+                pass
+            if attempt < retries - 1:
+                time.sleep(delay)
+    if p.exists() and last_exc is not None:
+        logger.warning(f"Impossible de supprimer le dossier vide {p}: {last_exc}")
+    return not p.exists()
 
 
 def safe_rmtree(target_path: str | Path) -> bool:
-    """Supprime un dossier récursivement sous Windows en déverrouillant les attributs de lecture seule et permissions."""
+    """Supprime un dossier récursivement sous Windows en déverrouillant les attributs de lecture seule, caché et système."""
     p = Path(target_path)
     if not p.exists():
         return True
 
     def on_rm_error(func, path, exc_info):
         try:
-            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
+            clear_readonly_and_system_attrs(path)
             func(path)
         except Exception:
             pass
 
     for attempt in range(4):
         try:
+            clear_readonly_and_system_attrs(p)
             shutil.rmtree(str(p), onerror=on_rm_error)
             if not p.exists():
                 return True

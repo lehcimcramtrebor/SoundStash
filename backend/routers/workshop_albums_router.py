@@ -674,18 +674,31 @@ async def clear_all_temp_endpoint(req: ConfirmActionRequest):
         if p not in target_dirs:
             target_dirs.append(p)
 
+    from backend.tagger_pkg.fs_utils import clear_readonly_and_system_attrs
+
     deleted_count = 0
     try:
         for t_dir in target_dirs:
             if not t_dir.exists():
                 continue
             for item in t_dir.iterdir():
+                if item.is_dir() and item.name.lower() == "_external":
+                    for sub in list(item.iterdir()):
+                        if sub.is_dir():
+                            safe_rmtree(sub)
+                            deleted_count += 1
+                        elif sub.is_file():
+                            clear_readonly_and_system_attrs(sub)
+                            sub.unlink()
+                            deleted_count += 1
+                    continue
                 if _is_reserved_or_hidden_temp_entry(item):
                     continue
                 if item.is_dir():
                     safe_rmtree(item)
                     deleted_count += 1
                 elif item.is_file():
+                    clear_readonly_and_system_attrs(item)
                     item.unlink()
                     deleted_count += 1
         dispatch_temp_updated()

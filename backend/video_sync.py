@@ -311,43 +311,11 @@ def heal_misnamed_videos(video_dir: Path) -> int:
     return renamed_count
 
 def clean_empty_video_dirs(video_dir: Path) -> int:
-    """Supprime les dossiers d'artistes vides dans la vidéothèque."""
+    """Supprime les dossiers vidéo vides (ou ne contenant que des résidus sûrs) en protégeant les racines."""
     if not video_dir.exists() or not video_dir.is_dir():
         return 0
-
-    deleted = 0
-    try:
-        artist_dirs = list(video_dir.iterdir())
-    except (FileNotFoundError, PermissionError, OSError) as e:
-        logger.debug(f"Erreur listage clean_empty_video_dirs: {e}")
-        return 0
-
-    for artist_dir in artist_dirs:
-        try:
-            if not artist_dir.is_dir() or artist_dir.name.startswith("."):
-                continue
-            all_entries = list(artist_dir.iterdir())
-            items = [
-                f for f in all_entries
-                if not f.name.startswith(".") and f.name.lower() not in {"desktop.ini", "thumbs.db"}
-            ]
-            if not items:
-                for residual in all_entries:
-                    try:
-                        os.chmod(str(residual), stat.S_IWRITE)
-                        residual.unlink(missing_ok=True)
-                    except (FileNotFoundError, PermissionError, OSError):
-                        pass
-                try:
-                    os.chmod(str(artist_dir), stat.S_IWRITE)
-                    artist_dir.rmdir()
-                    deleted += 1
-                except (FileNotFoundError, PermissionError, OSError) as e:
-                    logger.debug(f"Impossible de supprimer dossier vidéo vide {artist_dir.name}: {e}")
-        except (FileNotFoundError, PermissionError, OSError) as e:
-            logger.debug(f"Dossier vidéo ignoré durant clean_empty_video_dirs ({artist_dir.name}): {e}")
-
-    return deleted
+    from backend.library_sync import prune_empty_library_dirs
+    return prune_empty_library_dirs(video_dir=video_dir)
 
 def clean_temporary_artifacts(video_dir: Path) -> int:
     """Nettoie les résidus temporaires de téléchargement (.part, .ytdl, etc.) dans toute la vidéothèque."""
@@ -414,8 +382,10 @@ def synchronize_videos() -> Dict[str, Any]:
         loose_count = heal_loose_videos(video_dir)
         renamed_count = heal_misnamed_videos(video_dir) if not _video_stop_requested.is_set() else 0
         empty_cleaned = clean_empty_video_dirs(video_dir) if not _video_stop_requested.is_set() else 0
+        if empty_cleaned > 0 and not _video_stop_requested.is_set():
+            pruned_cache_count += video_indexer.prune_missing_from_disk_cache(video_dir)
 
-        total_actions = quarantined_count + pruned_cache_count + loose_count + renamed_count + cleaned_artifacts
+        total_actions = quarantined_count + pruned_cache_count + loose_count + renamed_count + cleaned_artifacts + empty_cleaned
 
         if total_actions > 0 and not _video_stop_requested.is_set():
             video_indexer.invalidate_cache()

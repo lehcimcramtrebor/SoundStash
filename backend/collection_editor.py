@@ -9,7 +9,6 @@ Garantit le principe de vérité issue des tags (Tag-First Truth) :
 """
 
 from contextlib import contextmanager
-import ctypes
 import json
 import os
 from pathlib import Path
@@ -44,79 +43,20 @@ from backend.tagger import (
     sanitize_folder_name,
     sync_album_cover_to_tracks,
 )
-from backend.tagger_pkg.fs_utils import check_writable_media_files
+from backend.tagger_pkg.fs_utils import (
+    AUDIO_COMPANION_SUFFIXES,
+    VIDEO_COMPANION_SUFFIXES,
+    check_writable_media_files,
+    clear_readonly_and_system_attrs,
+    is_safe_residual_file,
+    iter_companion_files,
+    rmdir_with_retry,
+)
 from backend.video_indexer import VIDEO_EXTENSIONS, video_indexer
 
 logger = get_logger(__name__)
 
-_RESIDUAL_FILES = {
-    "desktop.ini",
-    "thumbs.db",
-    "ehthumbs.db",
-    ".ds_store",
-    "cover.jpg",
-    "cover.jpeg",
-    "cover.png",
-    "cover.webp",
-    "folder.jpg",
-    "folder.jpeg",
-    "folder.png",
-    "folder.webp",
-    "poster.jpg",
-    "poster.jpeg",
-    "poster.png",
-    "poster.webp",
-    "front.jpg",
-    ".album_meta.json",
-    ".album_type",
-    ".cover_normalized",
-    ".editor_draft.json",
-    ".playlist_meta.json",
-}
-
-_VIDEO_RESIDUAL_EXTENSIONS = {".type", ".srt", ".vtt", ".nfo", ".jpg", ".jpeg", ".png", ".webp"}
-
 _PROTECTED_VIDEO_CATEGORY_DIRS = {"clips", "concerts", "spectacles"}
-
-
-def _clear_readonly_and_system_attrs(path: Path) -> None:
-    """Retire les attributs Lecture seule / Cache / Systeme (Windows d-r--- et ---hs-)."""
-    try:
-        if os.name == "nt":
-            res = ctypes.windll.kernel32.SetFileAttributesW(str(path), 0x80)
-            if not res:
-                os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
-        else:
-            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
-    except Exception:
-        try:
-            os.chmod(path, stat.S_IWRITE | stat.S_IREAD)
-        except Exception:
-            pass
-
-
-def _rmdir_with_retry(directory: Path, retries: int = 4, delay_sec: float = 0.12) -> bool:
-    """Supprime un dossier vide avec retry et retrait des attributs lecture seule (Windows/Google Drive)."""
-    last_exc: Optional[OSError] = None
-    for attempt in range(max(1, retries)):
-        if not directory.exists():
-            return True
-        try:
-            _clear_readonly_and_system_attrs(directory)
-            directory.rmdir()
-            return True
-        except OSError as exc:
-            last_exc = exc
-            try:
-                if any(directory.iterdir()):
-                    return False
-            except OSError:
-                pass
-            if attempt < retries - 1:
-                time.sleep(delay_sec)
-    if directory.exists() and last_exc is not None:
-        logger.warning(f"Impossible de supprimer le dossier vide {directory}: {last_exc}")
-    return not directory.exists()
 
 _FEAT_RE = re.compile(r"(\s+(?:feat\.?|ft\.?|featuring)\s+.+)$", re.IGNORECASE)
 
@@ -231,10 +171,7 @@ def _is_retryable_delete_error(exc: BaseException) -> bool:
 
 
 def _clear_readonly_and_retry(func, path_str: str, _exc_info) -> None:
-    try:
-        os.chmod(path_str, stat.S_IWRITE | stat.S_IREAD)
-    except Exception:
-        pass
+    clear_readonly_and_system_attrs(path_str)
     func(path_str)
 
 
@@ -857,6 +794,18 @@ def delete_collection_entity(
             deleted_targets.append(str(p))
 
             if itype == "track":
+                for comp in iter_companion_files(p, AUDIO_COMPANION_SUFFIXES):
+                    cb, _ = _calc_path_stats(comp)
+                    clear_readonly_and_system_attrs(comp)
+                    if _remove_fs_target(comp, permanent=permanent):
+                        freed_bytes += cb
+                    else:
+                        try:
+                            comp.unlink()
+                            freed_bytes += cb
+                        except OSError as exc:
+                            logger.warning(f"Impossible de supprimer le compagnon audio {comp}: {exc}")
+
                 album_dir = _resolve_album_dir_from_track(p)
                 # Nettoyer un sous-dossier CD1/CD2 s'il est devenu vide
                 if p.parent != album_dir and p.parent.exists() and p.parent.is_dir():
@@ -898,15 +847,17 @@ def delete_collection_entity(
                             cleaned_artists.append(str(artist_dir))
 
             elif itype == "video":
-                for ext_img in (".jpg", ".jpeg", ".png", ".webp", ".type", ".srt", ".vtt", ".nfo"):
-                    comp = p.with_suffix(ext_img)
-                    if comp.is_file():
-                        cb, _ = _calc_path_stats(comp)
-                        _clear_readonly_and_system_attrs(comp)
-                        if _remove_fs_target(comp, permanent=permanent):
+                for comp in iter_companion_files(p, VIDEO_COMPANION_SUFFIXES):
+                    cb, _ = _calc_path_stats(comp)
+                    clear_readonly_and_system_attrs(comp)
+                    if _remove_fs_target(comp, permanent=permanent):
+                        freed_bytes += cb
+                    else:
+                        try:
+                            comp.unlink()
                             freed_bytes += cb
-                        else:
-                            logger.warning(f"Impossible de supprimer le compagnon video {comp}")
+                        except OSError as exc:
+                            logger.warning(f"Impossible de supprimer le compagnon video {comp}: {exc}")
                 video_indexer.remove_video_by_path(p)
                 v_dir = video_indexer.get_video_dir()
                 parent = p.parent
@@ -939,12 +890,9 @@ def delete_collection_entity(
                             has_subdirs = any(f.is_dir() for f in entries)
                             if not has_media and not has_subdirs:
                                 for res_f in entries:
-                                    if res_f.is_file() and (
-                                        res_f.name.lower() in _RESIDUAL_FILES
-                                        or res_f.suffix.lower() in _VIDEO_RESIDUAL_EXTENSIONS
-                                    ):
+                                    if res_f.is_file() and is_safe_residual_file(res_f, allow_any_image=True):
                                         rb, _ = _calc_path_stats(res_f)
-                                        _clear_readonly_and_system_attrs(res_f)
+                                        clear_readonly_and_system_attrs(res_f)
                                         if _remove_fs_target(res_f, permanent=permanent):
                                             removed_bytes += rb
                                         else:
@@ -958,7 +906,7 @@ def delete_collection_entity(
                         cur = parent
                         while cur.exists() and cur.resolve().is_relative_to(v_root_res) and not _is_protected_video_dir(cur):
                             freed_bytes += _purge_dir_residuals(cur)
-                            if not _rmdir_with_retry(cur):
+                            if not rmdir_with_retry(cur):
                                 break
                             cur = cur.parent
                 except Exception as exc:

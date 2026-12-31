@@ -500,36 +500,131 @@ def _route_to_temp_external(
 def safe_clean_empty_artist_dir(artist_dir: Path) -> bool:
     """
     Supprime un dossier d'artiste s'il ne contient plus aucun album ou fichier audio/média utile,
-    même si Windows y a laissé des fichiers système/cachés (desktop.ini, Thumbs.db, ehthumbs.db).
+    même si Windows/Google Drive y a laissé des résidus système/cachés (desktop.ini, Thumbs.db, .DS_Store, etc.)
+    ou des attributs Lecture seule / Caché / Système.
     """
     if not artist_dir.is_dir():
         return False
+    from backend.tagger_pkg.fs_utils import (
+        clear_readonly_and_system_attrs,
+        is_safe_residual_file,
+        rmdir_with_retry,
+    )
     try:
-        meaningful = [
-            f for f in artist_dir.iterdir()
-            if not f.name.startswith(".") and f.name.lower() not in {"desktop.ini", "thumbs.db", "ehthumbs.db"}
-        ]
-        if meaningful:
-            return False
+        entries = list(artist_dir.iterdir())
+        for entry in entries:
+            if entry.is_dir():
+                return False
+            if not entry.is_file():
+                return False
+            if not (entry.name.startswith(".") or is_safe_residual_file(entry)):
+                return False
 
-        # Retirer les attributs lecture seule/système sur les fichiers résiduels et sur le dossier
-        for item in artist_dir.iterdir():
+        for item in entries:
             try:
-                os.chmod(str(item), stat.S_IWRITE)
+                clear_readonly_and_system_attrs(item)
                 item.unlink(missing_ok=True)
-            except Exception:
-                pass
+            except OSError as exc:
+                logger.warning(f"Impossible de supprimer le résidu '{item}': {exc}")
 
-        try:
-            os.chmod(str(artist_dir), stat.S_IWRITE)
-            artist_dir.rmdir()
-            return True
-        except Exception:
-            shutil.rmtree(str(artist_dir), ignore_errors=True)
-            return not artist_dir.exists()
+        return rmdir_with_retry(artist_dir)
     except Exception as e:
         logger.debug(f"Impossible de supprimer le dossier vide '{artist_dir.name}': {e}")
         return False
+
+
+def prune_empty_library_dirs(
+    library_dir: Optional[Path] = None,
+    video_dir: Optional[Path] = None,
+) -> int:
+    """
+    Balaye bottom-up la bibliothèque audio et/ou la vidéothèque pour supprimer les dossiers vides
+    (ou ne contenant que des résidus sûrs listés sur liste blanche), en levant les attributs Windows
+    (d-r--- / ---hs-) et en protégeant strictement les racines, dossiers réservés et fichiers inconnus.
+    """
+    from backend.tagger_pkg.fs_utils import (
+        clear_readonly_and_system_attrs,
+        is_safe_residual_file,
+        rmdir_with_retry,
+    )
+    try:
+        from backend.video_indexer import VIDEO_EXTENSIONS
+    except Exception:
+        VIDEO_EXTENSIONS = {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"}
+
+    all_media_exts = set(AUDIO_EXTENSIONS) | set(VIDEO_EXTENSIONS)
+    protected_video_cats = {"clips", "concerts", "spectacles"}
+    removed_count = 0
+
+    targets: List[Tuple[Path, bool]] = []
+    if library_dir:
+        lib_p = Path(library_dir)
+        if lib_p.is_dir():
+            targets.append((lib_p.resolve(), False))
+    if video_dir:
+        vid_p = Path(video_dir)
+        if vid_p.is_dir():
+            vid_res = vid_p.resolve()
+            if not any(t[0] == vid_res for t in targets):
+                targets.append((vid_res, True))
+
+    for root_res, is_video_root in targets:
+        try:
+            for dirpath, _dirnames, _filenames in os.walk(str(root_res), topdown=False):
+                cur = Path(dirpath)
+                try:
+                    cur_res = cur.resolve()
+                except OSError:
+                    continue
+                if cur_res == root_res:
+                    continue
+                try:
+                    rel_parts = cur_res.relative_to(root_res).parts
+                except ValueError:
+                    continue
+                if not rel_parts:
+                    continue
+                # Protéger tout dossier caché ou réservé commençant par '.' ou '_' (ex. _imports)
+                if any(part.startswith(".") or part.startswith("_") for part in rel_parts):
+                    continue
+                # Protéger les enfants directs de catégorie vidéo (Mes Vidéos/Clips|Concerts|Spectacles)
+                if is_video_root and len(rel_parts) == 1 and rel_parts[0].lower() in protected_video_cats:
+                    continue
+
+                try:
+                    entries = list(cur.iterdir())
+                except OSError:
+                    continue
+
+                # Ne jamais supprimer s'il reste un sous-dossier
+                if any(e.is_dir() for e in entries):
+                    continue
+
+                # Vérifier que 100 % des fichiers restants sont des résidus sûrs (aucun média, aucun fichier inconnu)
+                can_clean = True
+                for e in entries:
+                    if not e.is_file():
+                        can_clean = False
+                        break
+                    if e.suffix.lower() in all_media_exts or not is_safe_residual_file(e):
+                        can_clean = False
+                        break
+                if not can_clean:
+                    continue
+
+                for res_f in entries:
+                    try:
+                        clear_readonly_and_system_attrs(res_f)
+                        res_f.unlink(missing_ok=True)
+                    except OSError as exc:
+                        logger.warning(f"Impossible de supprimer le résidu '{res_f}': {exc}")
+
+                if rmdir_with_retry(cur):
+                    removed_count += 1
+        except (PermissionError, OSError) as exc:
+            logger.warning(f"Erreur balayage dossiers vides dans '{root_res}': {exc}")
+
+    return removed_count
 
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -1905,10 +2000,6 @@ def quarantine_loose_library_media_to_sas(
                     elif item.is_file() and item.suffix.lower() in all_media_exts:
                         if _move_loose_file(item):
                             imports_moved += 1
-                try:
-                    imports_dir.rmdir()
-                except OSError:
-                    pass
 
     total_moved = video_moved + audio_moved + imports_moved
     if total_moved > 0:
@@ -1997,8 +2088,15 @@ def synchronize_collection(
 
         if structure_unchanged:
             logger.debug("Sync auto : structure inchangée — phases heal skippées, scan incrémental uniquement.")
-            # Phase 4 légère : nettoyer les dossiers artistes vides (stat() only, rapide)
+            # Phase 4 légère : nettoyer les dossiers vides (audio + vidéo)
             total_actions += heal_empty_artist_dirs(target_dir)
+            pruned_empty = prune_empty_library_dirs(library_dir=target_dir, video_dir=eff_video_dir)
+            total_actions += pruned_empty
+            if pruned_empty > 0 and _vid_idx is not None and eff_video_dir is not None:
+                try:
+                    _vid_idx.prune_missing_from_disk_cache(eff_video_dir)
+                except Exception:
+                    pass
         else:
             if _sync_stop_requested.is_set():
                 logger.info("🛑 Arrêt propre LibrarySync validé après Phase 0 (_imports).")
@@ -2042,6 +2140,15 @@ def synchronize_collection(
             if _sync_stop_requested.is_set():
                 logger.info("🛑 Arrêt propre LibrarySync validé après Phase 5.")
                 return {"status": "interrupted_cleanly", "actions_count": total_actions}
+
+            # Phase 6 : Balayage global des dossiers vides / résidus sûrs (audio + vidéo)
+            pruned_empty = prune_empty_library_dirs(library_dir=target_dir, video_dir=eff_video_dir)
+            total_actions += pruned_empty
+            if pruned_empty > 0 and _vid_idx is not None and eff_video_dir is not None:
+                try:
+                    _vid_idx.prune_missing_from_disk_cache(eff_video_dir)
+                except Exception:
+                    pass
 
         # Mémoriser la signature si le cycle complet n'a généré aucune action
         if total_actions == 0 and current_fingerprint is not None:
