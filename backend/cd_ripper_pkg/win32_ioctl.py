@@ -686,6 +686,7 @@ class Win32CdDriveTransport:
         self._handle_sptd_read_disabled: set[int] = set()
         self._retired_irps: list[tuple[Any, Any, Any, Any, Any]] = []
         self._last_speed_result: SpeedSetResult | None = None
+        self._handle: int | None = None
 
     @property
     def last_speed_result(self) -> SpeedSetResult | None:
@@ -833,6 +834,7 @@ class Win32CdDriveTransport:
         with self._state_lock:
             self._handle_has_write[int_handle] = has_write
             self._handle_sptd_read_disabled.discard(int_handle)
+            self._handle = int_handle
         logger.debug(
             f"Opened optical drive {device_path} (access={'RW+SPTD' if has_write else 'RO'})"
         )
@@ -870,6 +872,8 @@ class Win32CdDriveTransport:
     def close_drive(self, handle: Any) -> None:
         """Cancel any pending I/O and close a Win32 drive handle safely."""
         if not handle or handle == INVALID_HANDLE_VALUE or self._kernel32 is None:
+            with self._state_lock:
+                self._handle = None
             return
         int_handle = int(handle)
         self.cancel_pending_io(int_handle)
@@ -877,7 +881,20 @@ class Win32CdDriveTransport:
         with self._state_lock:
             self._handle_has_write.pop(int_handle, None)
             self._handle_sptd_read_disabled.discard(int_handle)
+            if self._handle == int_handle:
+                self._handle = None
         self._reap_retired_irps()
+
+    def reopen(self, drive_letter: str, handle: Any = None) -> int:
+        """Close any residual handle and open a fresh Win32 handle on the drive."""
+        to_close = handle if handle is not None else self._handle
+        if to_close is not None:
+            try:
+                self.close_drive(to_close)
+            except Exception:
+                with self._state_lock:
+                    self._handle = None
+        return self.open_drive(drive_letter)
 
     def _ioctl_overlapped(
         self,

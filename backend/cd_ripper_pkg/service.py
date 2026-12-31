@@ -60,6 +60,7 @@ from .extractor import (
 from .metadata_mb import fetch_cd_cover_artwork, lookup_discid_musicbrainz
 from .win32_ioctl import (
     DEFAULT_EJECT_TIMEOUT_SEC,
+    ERROR_INVALID_HANDLE,
     ERROR_MEDIA_CHANGED,
     ERROR_NO_MEDIA_IN_DRIVE,
     ERROR_NOT_READY,
@@ -1500,6 +1501,17 @@ class CdRipperManager:
                 return speed_val is not None and speed_val > 0
             return False
 
+        def _reopen_drive_handle(old_handle: Any = None) -> Any:
+            reopen_fn = getattr(self._transport, "reopen", None)
+            if callable(reopen_fn):
+                return reopen_fn(letter, old_handle)
+            if old_handle is not None:
+                try:
+                    self._transport.close_drive(old_handle)
+                except Exception:
+                    pass
+            return self._transport.open_drive(letter)
+
         def _verify_reinserted_disc(
             orig_discid: str | None,
             orig_leadout_lba: int,
@@ -1516,7 +1528,7 @@ class CdRipperManager:
                         return None, None
                 cand_h = None
                 try:
-                    cand_h = self._transport.open_drive(letter)
+                    cand_h = _reopen_drive_handle()
                     if self._transport.check_media(cand_h):
                         new_toc = self._transport.read_toc(cand_h)
                         new_full = None
@@ -1534,7 +1546,9 @@ class CdRipperManager:
                             and len(new_analysis.audio_tracks) == orig_audio_count
                         )
                         if same_disc:
-                            return cand_h, None
+                            valid_h = cand_h
+                            cand_h = None
+                            return valid_h, None
                         try:
                             self._transport.close_drive(cand_h)
                         except Exception:
@@ -1786,6 +1800,7 @@ class CdRipperManager:
                     consecutive_stalls_without_progress = 0
                     last_stall_sectors_done: int | None = None
                     track_is_unrecoverable = False
+                    handle_reopen_retried = False
 
                     def _record_attempt(act_name: str) -> None:
                         if act_name and act_name not in attempted_actions:
@@ -2057,17 +2072,58 @@ class CdRipperManager:
                                 force_mask=track_force_mask,
                             )
                         except CdDriveError as drv_exc:
-                            if not _is_missing_or_changed_media_error(drv_exc):
+                            drv_winerr = getattr(drv_exc, "winerror", None)
+                            is_invalid_or_changed = drv_winerr in (
+                                ERROR_INVALID_HANDLE,
+                                ERROR_MEDIA_CHANGED,
+                            )
+                            if not is_invalid_or_changed and not _is_missing_or_changed_media_error(drv_exc):
                                 raise
                             out_path.unlink(missing_ok=True)
+                            if is_invalid_or_changed and not handle_reopen_retried:
+                                handle_reopen_retried = True
+                                logger.warning(
+                                    f"CD handle invalidated during track {trk.number} on {letter} "
+                                    f"(winerror={drv_winerr}): reopening drive once to retry."
+                                )
+                                _close_active_proc_and_handle()
+                                fresh_h = None
+                                try:
+                                    fresh_h = _reopen_drive_handle()
+                                    if self._transport.check_media(fresh_h):
+                                        handle = fresh_h
+                                        fresh_h = None
+                                        job.active_handle = handle
+                                        speed_capped = _apply_speed_on_handle(
+                                            handle,
+                                            track_speed,
+                                            disc_end_lba_for_speed,
+                                            log_result=False,
+                                        )
+                                        continue
+                                except Exception as re_exc:
+                                    logger.warning(
+                                        f"CD drive reopen retry failed on {letter}: {re_exc}"
+                                    )
+                                finally:
+                                    if fresh_h is not None:
+                                        try:
+                                            self._transport.close_drive(fresh_h)
+                                        except Exception:
+                                            pass
                             logger.warning(
                                 f"CD media removed or changed during track {trk.number} on {letter}: {drv_exc}"
                             )
                             _close_active_proc_and_handle()
                             _mark_decision_done()
                             missing_msg = (
-                                "Le CD a été éjecté ou n'est plus détecté dans le lecteur. "
+                                "Le lecteur optique a été réinitialisé ou le CD n'est plus prêt. "
                                 "Réinsérez le CD pour reprendre, ou choisissez Ignorer / Arrêter."
+                                if is_invalid_or_changed
+                                else (
+                                    "Le CD a été éjecté ou n'est plus détecté dans le lecteur. "
+                                    "Réinsérez le CD pour reprendre, ou choisissez Ignorer / Arrêter."
+                                )
                             )
                             with self._mutex:
                                 job.state = "waiting_for_disc"

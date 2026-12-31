@@ -26,6 +26,7 @@ from backend.cd_ripper_pkg.discid_toc import LEADOUT_TRACK_NUMBER, lba_to_msf
 from backend.cd_ripper_pkg.extractor import FRAMES_PER_SECTOR_STEREO, SECTOR_PCM_BYTES
 from backend.cd_ripper_pkg.service import CdRipperManager
 from backend.cd_ripper_pkg.win32_ioctl import (
+    ERROR_INVALID_HANDLE,
     ERROR_NO_MEDIA_IN_DRIVE,
     ERROR_SEM_TIMEOUT,
     CdDriveError,
@@ -81,18 +82,31 @@ class InstrumentedFakeTransport:
         self.events: list[str] = []
         self._next_handle = 100
         self.open_handles: set[int] = set()
+        self.read_handles: list[int] = []
+        self.reopen_calls: int = 0
+        self.inject_invalid_handle_once: bool = False
+        self.fail_open: bool = False
         self.lock = threading.Lock()
 
     def list_drives(self) -> list[DriveInfo]:
         return [DriveInfo(letter="Z:", device_path="\\\\.\\Z:", root_path="Z:\\")]
 
     def open_drive(self, drive_letter: str) -> int:
+        if self.fail_open:
+            raise CdDriveError("Simulated open_drive failure (winerror=21)", winerror=21)
         with self.lock:
             h = self._next_handle
             self._next_handle += 1
             self.open_handles.add(h)
             self.events.append(f"open:{h}")
             return h
+
+    def reopen(self, drive_letter: str, handle: Any = None) -> int:
+        with self.lock:
+            self.reopen_calls += 1
+        if handle is not None:
+            self.close_drive(handle)
+        return self.open_drive(drive_letter)
 
     def close_drive(self, handle: Any) -> None:
         with self.lock:
@@ -135,6 +149,20 @@ class InstrumentedFakeTransport:
         timeout_ms: int = 10000,
         cancel_event: threading.Event | None = None,
     ) -> bytes:
+        with self.lock:
+            int_h = int(handle) if handle is not None else -1
+            if int_h not in self.open_handles:
+                raise CdDriveError(
+                    "DeviceIoControl failed for IOCTL 0x0002403E (winerror=6)",
+                    winerror=ERROR_INVALID_HANDLE,
+                )
+            if self.inject_invalid_handle_once:
+                self.inject_invalid_handle_once = False
+                raise CdDriveError(
+                    "DeviceIoControl failed for IOCTL 0x0002403E (winerror=6)",
+                    winerror=ERROR_INVALID_HANDLE,
+                )
+            self.read_handles.append(int_h)
         if not self.has_media:
             raise CdMediaNotReadyError("No media in drive", winerror=ERROR_NO_MEDIA_IN_DRIVE)
         for cur in range(lba, lba + count):
@@ -521,6 +549,110 @@ class TestCdRipperPauseEjectAndStopDelete(unittest.TestCase):
             final_job = mgr.get_status("Z:")["job"]
             self.assertEqual(final_job["state"], "cancelled")
             self.assertTrue(final_job["delete_result"]["deleted"])
+        finally:
+            mgr.cancel("Z:", wait_timeout=3.0)
+
+    def test_resume_after_eject_reopens_fresh_handle_and_completes(self) -> None:
+        """Pause -> eject_for_clean -> reinsert -> resume uses a fresh open handle, never the closed one."""
+        transport = InstrumentedFakeTransport([20, 20], fail_lbas={20, 21, 22, 23, 24})
+        mgr = self._make_manager(transport)
+        mgr.start_rip(
+            drive_letter="Z:",
+            audio_format="wav",
+            rip_mode="standard",
+            album="Resume After Eject Album",
+            artist="Test Artist",
+            fetch_cover=False,
+        )
+        try:
+            self.assertTrue(
+                _wait_until(lambda: (mgr.get_status("Z:").get("job") or {}).get("state") == "paused_on_error")
+            )
+            st = mgr.get_status("Z:")["job"]
+            pid = st["error_prompt"]["prompt_id"]
+            initial_handle = transport.read_handles[0]
+
+            # Eject for clean -> handle closed and job enters waiting_for_disc
+            res_ej = mgr.submit_decision("eject_for_clean", drive_letter="Z:", prompt_id=pid)
+            self.assertTrue(res_ej["success"])
+            self.assertTrue(
+                _wait_until(lambda: (mgr.get_status("Z:").get("job") or {}).get("state") == "waiting_for_disc")
+            )
+            self.assertNotIn(initial_handle, transport.open_handles)
+
+            # Simulate disc cleaned and reinserted
+            transport.fail_lbas.clear()
+            st2 = mgr.get_status("Z:")["job"]
+            pid2 = st2["error_prompt"]["prompt_id"]
+            reads_before_resume = len(transport.read_handles)
+
+            res_go = mgr.submit_decision("resume_after_clean", drive_letter="Z:", prompt_id=pid2)
+            self.assertTrue(res_go["success"])
+
+            self.assertTrue(_wait_until(lambda: not mgr.get_status("Z:")["active"]))
+            final_job = mgr.get_status("Z:")["job"]
+            self.assertEqual(final_job["state"], "completed")
+            self.assertGreaterEqual(transport.reopen_calls, 1)
+            post_resume_handles = transport.read_handles[reads_before_resume:]
+            self.assertTrue(post_resume_handles)
+            self.assertTrue(all(h != initial_handle for h in post_resume_handles))
+        finally:
+            mgr.cancel("Z:", wait_timeout=3.0)
+
+    def test_invalid_handle_winerror6_reopens_once_and_recovers(self) -> None:
+        """1st IOCTL_CDROM_RAW_READ fails with winerror=6 -> single reopen + retry succeeds."""
+        transport = InstrumentedFakeTransport([20])
+        transport.inject_invalid_handle_once = True
+        mgr = self._make_manager(transport)
+        mgr.start_rip(
+            drive_letter="Z:",
+            audio_format="wav",
+            rip_mode="standard",
+            album="WinError6 Recovery Album",
+            artist="Test Artist",
+            fetch_cover=False,
+        )
+        try:
+            self.assertTrue(_wait_until(lambda: not mgr.get_status("Z:")["active"]))
+            final_job = mgr.get_status("Z:")["job"]
+            self.assertEqual(final_job["state"], "completed")
+            self.assertEqual(transport.reopen_calls, 1)
+            self.assertTrue(transport.read_handles)
+        finally:
+            mgr.cancel("Z:", wait_timeout=3.0)
+
+    def test_invalid_handle_reopen_failure_returns_to_waiting_for_disc(self) -> None:
+        """If reopen fails after winerror=6, job stays in waiting_for_disc without crashing."""
+        transport = InstrumentedFakeTransport([20])
+        transport.inject_invalid_handle_once = True
+        orig_reopen = transport.reopen
+
+        def _failing_reopen(drive_letter: str, handle: Any = None) -> int:
+            transport.reopen_calls += 1
+            raise CdDriveError("Drive not ready during reopen (winerror=21)", winerror=21)
+
+        transport.reopen = _failing_reopen  # type: ignore[method-assign]
+        mgr = self._make_manager(transport)
+        mgr.start_rip(
+            drive_letter="Z:",
+            audio_format="wav",
+            rip_mode="standard",
+            album="WinError6 Pause Album",
+            artist="Test Artist",
+            fetch_cover=False,
+        )
+        try:
+            self.assertTrue(
+                _wait_until(lambda: (mgr.get_status("Z:").get("job") or {}).get("state") == "waiting_for_disc")
+            )
+            st = mgr.get_status("Z:")["job"]
+            self.assertEqual(st["state"], "waiting_for_disc")
+            self.assertIsNotNone(st["error_prompt"])
+            self.assertEqual(transport.reopen_calls, 1)
+
+            # Restore reopen and cleanly cancel
+            transport.reopen = orig_reopen  # type: ignore[method-assign]
+            mgr.cancel("Z:", wait_timeout=3.0)
         finally:
             mgr.cancel("Z:", wait_timeout=3.0)
 
