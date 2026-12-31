@@ -899,7 +899,7 @@
         if (banner) banner.style.display = "none";
     }
 
-    function _renderLibraryConflictBanner(result, discNum, totalDiscs) {
+    function _renderLibraryConflictBanner(result, discNum, totalDiscs, options = {}) {
         const banner = _byId("cd-library-conflict-banner");
         if (!banner) return;
         if (!result || !result.exists || !Array.isArray(result.matches) || result.matches.length === 0) {
@@ -922,17 +922,30 @@
             ? `Disques ${discsList.join(", ")}`
             : (discsList.length === 1 ? `Disque ${discsList[0]}` : "Disque 1");
 
+        const effDisc = Math.max(1, Number(discNum || 1));
+        const effTotalDiscs = Math.max(effDisc, Number(totalDiscs || 1));
+        const existingIsMultiDisc = Boolean(
+            result.is_multi_disc === true
+            || discsList.length > 1
+            || discsList.some((d) => d > 1)
+            || (Array.isArray(result.existing_disc_numbers) && (
+                result.existing_disc_numbers.length > 1
+                || result.existing_disc_numbers.some((d) => Number(d) > 1)
+            ))
+        );
+        const isMultiDiscContext = Boolean(effTotalDiscs > 1 || effDisc > 1 || existingIsMultiDisc);
+
         const sumEl = _byId("cd-conflict-summary");
         if (sumEl) {
             const trkLbl = totalTracks > 1 ? `${totalTracks} pistes` : `${totalTracks} piste`;
-            sumEl.textContent = `Album déjà présent dans votre bibliothèque : ${trkLbl} (${formatsStr}) — ${discsStr}`;
+            sumEl.textContent = isMultiDiscContext
+                ? `Album déjà présent dans votre bibliothèque : ${trkLbl} (${formatsStr}) — ${discsStr}`
+                : `Album déjà présent dans votre bibliothèque : ${trkLbl} (${formatsStr})`;
         }
 
         const multiNoteEl = _byId("cd-conflict-multidisc-note");
-        const effDisc = Math.max(1, Number(discNum || 1));
-        const effTotalDiscs = Math.max(effDisc, Number(totalDiscs || 1));
         if (multiNoteEl) {
-            if (result.same_disc_exists === false) {
+            if (isMultiDiscContext && result.same_disc_exists === false) {
                 const existLbl = discsList.length > 1
                     ? `Les Disques ${discsList.join(", ")} sont déjà présents`
                     : `Le Disque ${discsList[0] || 1} est déjà présent`;
@@ -950,20 +963,40 @@
             discLbl.textContent = `Remplacer uniquement le Disque ${effDisc} à l'intégration`;
         }
         if (discRow) {
-            const showDiscOpt = effTotalDiscs > 1 || discsList.length > 1 || effDisc >= 1;
-            discRow.style.display = showDiscOpt ? "flex" : "none";
+            discRow.style.display = isMultiDiscContext ? "flex" : "none";
         }
 
-        const recRaw = String(result.recommended_action || "merge");
-        const recommended = (recRaw === "replace_album" || recRaw === "replace_disc" || recRaw === "merge")
-            ? recRaw
-            : "merge";
         const radios = banner.querySelectorAll('input[name="cd-conflict-strategy"]');
+        let targetStrategy;
+        if (options && options.preserveSelection) {
+            let currentVal = "";
+            radios.forEach((r) => {
+                if (r.checked) currentVal = r.value;
+            });
+            targetStrategy = currentVal || "merge";
+        } else {
+            const recRaw = String(result.recommended_action || "merge");
+            targetStrategy = (recRaw === "replace_album" || recRaw === "replace_disc" || recRaw === "merge")
+                ? recRaw
+                : "merge";
+        }
+        if (!isMultiDiscContext && targetStrategy === "replace_disc") {
+            targetStrategy = "replace_album";
+        }
         radios.forEach((r) => {
-            r.checked = (r.value === recommended);
+            r.checked = (r.value === targetStrategy);
         });
 
         banner.style.display = "flex";
+    }
+
+    function _syncLibraryConflictDiscFields() {
+        if (!state.libraryConflict || !state.libraryConflict.exists) return;
+        const discEl = _byId("cd-field-disc-num");
+        const totalDiscsEl = _byId("cd-field-total-discs");
+        const discNum = Math.max(1, Number((discEl && discEl.value) || 1));
+        const totalDiscs = Math.max(discNum, Number((totalDiscsEl && totalDiscsEl.value) || 1));
+        _renderLibraryConflictBanner(state.libraryConflict, discNum, totalDiscs, { preserveSelection: true });
     }
 
     async function checkLibraryConflict() {
@@ -1017,7 +1050,11 @@
             return { conflict_strategy: "merge", replace_target: null };
         }
         const checked = document.querySelector('#cd-library-conflict-banner input[name="cd-conflict-strategy"]:checked');
-        const strategy = (checked && checked.value) || "merge";
+        let strategy = (checked && checked.value) || "merge";
+        const discRow = _byId("cd-conflict-replace-disc-row");
+        if (strategy === "replace_disc" && discRow && discRow.style.display === "none") {
+            strategy = "replace_album";
+        }
         if (strategy !== "replace_album" && strategy !== "replace_disc") {
             return { conflict_strategy: "merge", replace_target: null };
         }
@@ -2878,8 +2915,13 @@
         ["cd-field-artist", "cd-field-album", "cd-field-disc-num", "cd-field-total-discs"].forEach((id) => {
             const el = _byId(id);
             if (el) {
-                el.addEventListener("input", _scheduleLibraryConflictCheck);
-                el.addEventListener("change", _scheduleLibraryConflictCheck);
+                const isDiscField = id === "cd-field-disc-num" || id === "cd-field-total-discs";
+                const onFieldUpdate = () => {
+                    if (isDiscField) _syncLibraryConflictDiscFields();
+                    _scheduleLibraryConflictCheck();
+                };
+                el.addEventListener("input", onFieldUpdate);
+                el.addEventListener("change", onFieldUpdate);
             }
         });
 
@@ -2944,6 +2986,7 @@
         openStopDeleteConfirmModal,
         closeStopDeleteConfirmModal,
         checkLibraryConflict,
+        renderLibraryConflictBanner: _renderLibraryConflictBanner,
         openReportModal,
         closeReportModal,
     };
