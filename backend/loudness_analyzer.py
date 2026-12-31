@@ -18,7 +18,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from backend.config import FFMPEG_PATH, config
+from backend.config import FFMPEG_PATH, config, save_config
 from backend.db import SoundStashDB, get_db, normalize_db_path
 from backend.logger import get_logger
 
@@ -251,6 +251,18 @@ class LoudnessAnalyzer:
         except Exception:
             pass
 
+    def _persist_scan_resume(self, enabled: bool) -> None:
+        """Met à jour et persiste le drapeau de reprise auto uniquement si sa valeur change."""
+        desired = bool(enabled)
+        try:
+            current = bool(getattr(config, "audio_lufs_scan_resume", False))
+            if current == desired:
+                return
+            config.audio_lufs_scan_resume = desired
+            save_config(config)
+        except Exception as exc:
+            logger.debug(f"[Loudness] Impossible de persister audio_lufs_scan_resume : {exc}")
+
     def start_scan(
         self,
         force: bool = False,
@@ -261,6 +273,7 @@ class LoudnessAnalyzer:
             eff_target = _clamp_target_lufs(target_lufs)
             self._target_lufs = eff_target
             if self._running and self._thread and self._thread.is_alive():
+                self._persist_scan_resume(True)
                 status = self.get_status()
                 status["already_running"] = True
                 return status
@@ -271,6 +284,7 @@ class LoudnessAnalyzer:
             self._last_error = None
             self._processed_in_run = 0
             self._failed_in_run = 0
+            self._persist_scan_resume(True)
 
             self._thread = threading.Thread(
                 target=self._worker_loop,
@@ -285,6 +299,7 @@ class LoudnessAnalyzer:
 
     def _worker_loop(self, force: bool, target_lufs: float) -> None:
         db = self._get_db()
+        completed_naturally = False
         try:
             tracks = db.get_tracks_missing_loudness(force=force)
             for tr in tracks:
@@ -321,6 +336,8 @@ class LoudnessAnalyzer:
                 if self.pause_between_tracks > 0:
                     if self._stop_event.wait(self.pause_between_tracks):
                         break
+            if not self._stop_event.is_set():
+                completed_naturally = True
         except Exception as exc:
             logger.error(f"[Loudness] Erreur worker d'analyse : {exc}")
             with self._lock:
@@ -329,11 +346,20 @@ class LoudnessAnalyzer:
             with self._lock:
                 self._running = False
                 self._current_track = None
+                if completed_naturally and not self._stop_event.is_set():
+                    self._persist_scan_resume(False)
 
-    def stop(self, wait: bool = True, timeout: float = 2.0) -> Dict[str, Any]:
+    def stop(
+        self,
+        wait: bool = True,
+        timeout: float = 2.0,
+        clear_resume: bool = False,
+    ) -> Dict[str, Any]:
         """Arrête proprement le worker d'arrière-plan."""
         with self._lock:
             self._stop_event.set()
+            if clear_resume:
+                self._persist_scan_resume(False)
             th = self._thread
         if wait and th is not None and th.is_alive() and threading.current_thread() is not th:
             th.join(timeout=timeout)

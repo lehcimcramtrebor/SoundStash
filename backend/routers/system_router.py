@@ -154,6 +154,8 @@ async def update_configuration(req: UpdateConfigRequest):
         config.audio_fader_duration = max(0.0, min(10.0, float(req.audio_fader_duration)))
     if req.audio_lufs_enabled is not None:
         config.audio_lufs_enabled = bool(req.audio_lufs_enabled)
+        if not config.audio_lufs_enabled:
+            loudness_analyzer.stop(wait=False, clear_resume=True)
     if req.audio_lufs_target is not None:
         try:
             t_val = float(req.audio_lufs_target)
@@ -761,7 +763,7 @@ async def start_audio_loudness_scan(req: LoudnessScanRequest = LoudnessScanReque
 @router.post("/api/audio/loudness/stop")
 async def stop_audio_loudness_scan():
     """Arrête proprement le worker d'analyse ReplayGain / LUFS."""
-    return await asyncio.to_thread(loudness_analyzer.stop, True, 2.0)
+    return await asyncio.to_thread(loudness_analyzer.stop, True, 2.0, clear_resume=True)
 
 
 @router.get("/api/audio/loudness/track")

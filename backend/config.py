@@ -279,6 +279,7 @@ class AppConfig(BaseModel):
     # Normalisation ReplayGain / LUFS & Lecture sans blanc (Gapless) v8.0
     audio_lufs_enabled: bool = False
     audio_lufs_target: float = -14.0
+    audio_lufs_scan_resume: bool = False
     audio_gapless_enabled: bool = True
     # Télécommande Mobile LAN opt-in v8.0 (strictement désactivée par défaut)
     remote_enabled: bool = False

@@ -51,6 +51,23 @@ logger = get_logger(__name__)
 app = FastAPI(title="SoundStash API", version=APP_VERSION)
 
 
+async def _delayed_loudness_auto_resume(delay_seconds: float = 3.0) -> bool:
+    """Reprend l'analyse ReplayGain / LUFS après un court délai si interrompue par un arrêt."""
+    try:
+        if delay_seconds > 0:
+            await asyncio.sleep(delay_seconds)
+        if getattr(config, "audio_lufs_scan_resume", False) and getattr(config, "audio_lufs_enabled", False):
+            logger.info("Reprise automatique de l'analyse ReplayGain / LUFS en arrière-plan...")
+            loudness_analyzer.start_scan()
+            return True
+        return False
+    except asyncio.CancelledError:
+        return False
+    except Exception as e:
+        logger.debug(f"Erreur reprise automatique analyse LUFS au démarrage : {e}")
+        return False
+
+
 @app.on_event("startup")
 async def app_startup_sync_watcher():
     loop = asyncio.get_running_loop()
@@ -99,6 +116,7 @@ async def app_startup_sync_watcher():
             remote_control_service.start(port=getattr(config, "remote_port", 8766))
         except Exception as e:
             logger.warning(f"Impossible de démarrer la télécommande LAN au démarrage : {e}")
+    asyncio.create_task(_delayed_loudness_auto_resume(delay_seconds=3.0))
 
 
 @app.on_event("shutdown")
