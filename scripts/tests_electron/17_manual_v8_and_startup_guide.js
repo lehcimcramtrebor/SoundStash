@@ -119,16 +119,16 @@
 
                 // 47.3b Réaffichage automatique une seule fois après mise à jour de version (même si case décochée)
                 localStorage.setItem("soundstash_startup_guide_last_seen_version", "8.1.1");
-                const reopenedOnUpdate = window.maybeAutoOpenStartupGuide({ ...cfgAfterUncheck, library_dir: "D:\\MockMusic", app_version: "8.3.1", show_startup_guide: false });
+                const reopenedOnUpdate = window.maybeAutoOpenStartupGuide({ ...cfgAfterUncheck, library_dir: "D:\\MockMusic", app_version: "8.3.2", show_startup_guide: false });
                 await new Promise(r => setTimeout(r, 40));
                 const openedOnceAfterUpdate = reopenedOnUpdate.opened === true &&
                     reopenedOnUpdate.reason === "version_updated" &&
                     startupBackdrop.classList.contains("active") &&
                     startupCheckbox && startupCheckbox.checked === false &&
-                    localStorage.getItem("soundstash_startup_guide_last_seen_version") === "8.3.1";
+                    localStorage.getItem("soundstash_startup_guide_last_seen_version") === "8.3.2";
                 window.closeStartupGuideModal();
                 await new Promise(r => setTimeout(r, 230));
-                const skippedSameVersionAfter = window.maybeAutoOpenStartupGuide({ ...cfgAfterUncheck, library_dir: "D:\\MockMusic", app_version: "8.3.1", show_startup_guide: false });
+                const skippedSameVersionAfter = window.maybeAutoOpenStartupGuide({ ...cfgAfterUncheck, library_dir: "D:\\MockMusic", app_version: "8.3.2", show_startup_guide: false });
                 const stayedClosedOnSameVer = skippedSameVersionAfter.opened === false &&
                     skippedSameVersionAfter.reason === "disabled_by_user" &&
                     !startupBackdrop.classList.contains("active");
