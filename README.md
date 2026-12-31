@@ -1,4 +1,4 @@
-# 🎵 SoundStash v8.3.0
+# 🎵 SoundStash v8.3.1
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Platform: Windows](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011%20x64-0078D6.svg)](https://microsoft.com)
@@ -14,7 +14,7 @@ Entièrement autonome, elle fonctionne en local sans cloud tiers et conserve tou
 
 ---
 
-## Nouveautés v8.3.0
+## Nouveautés v8.3.1
 
 - **Mode édition — Jaquette & édition enrichie** : ajout du bouton `Changer la jaquette` (réutilisant le sélecteur HD/local/presse-papier du Sas en isolation complète), détection rapide `Année officielle` et `Détecter genre`, sélecteur de type de dossier (`.album_type`), garde-fou anti-perte de modifications non sauvegardées et synchronisation immédiate du mini-lecteur (`MiniPlayerBridge.pushState`).
 - **Parité lecteur** : bouton `Ouvrir le dossier` dans l'Explorateur (Grille Albums, Vue détaillée, Vue Tout, Recherche unifiée, Clips & Concerts) et ajout des 4 actions rapides (`Aléatoire`, `Ensuite`, `+ File`, `+ Playlist`) sur les cartes Albums de la Recherche unifiée.
