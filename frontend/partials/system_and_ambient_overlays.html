@@ -115,7 +115,7 @@
 
     <!-- Modale de Confirmation de Fermeture : Fermer vs Réduire en zone de notification -->
     <div id="close-confirm-modal" class="modal-backdrop" style="display: none;">
-        <div class="modal-dialog close-confirm-dialog" style="max-width: 500px;">
+        <div class="modal-dialog close-confirm-dialog">
             <div class="modal-header" style="display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; border-bottom: 1px solid var(--border-color);">
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <div style="width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, var(--accent, #ff2a4b), #e02443); display: flex; align-items: center; justify-content: center; color: white;">
@@ -155,7 +155,7 @@
                     <span id="close-confirm-cancel-text">Annuler</span>
                 </button>
                 <button type="button" id="close-confirm-minimize-btn" class="btn btn-secondary btn-sm" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; order: 2;" title="Masquer la fenêtre dans la zone de notification">
-                    <span class="ui-icon" data-ui-icon="bellOff" data-ui-icon-size="18"></span>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
                     <span>Réduire près de l'horloge</span>
                 </button>
                 <button type="button" id="close-confirm-quit-btn" class="btn btn-danger btn-sm" style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; order: 3;" title="Arrêter complètement l'application et les serveurs">

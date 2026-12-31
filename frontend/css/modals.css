@@ -794,21 +794,40 @@
     box-shadow: var(--modal-shadow);
     transform: scale(0.94) translateY(10px);
     transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-    max-width: 540px;
-    width: 95%;
+    width: min(650px, 94vw);
+    max-width: 650px;
 }
 
 .modal-backdrop.active .close-confirm-dialog {
     transform: scale(1) translateY(0);
 }
 
-.close-confirm-footer {
+.modal-footer.close-confirm-footer {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: 10px;
+    flex-wrap: nowrap;
     padding-top: 16px;
     border-top: 1px solid var(--border-color);
+}
+
+.modal-footer.close-confirm-footer .btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+@media (max-width: 560px) {
+    .modal-footer.close-confirm-footer {
+        flex-direction: column;
+        align-items: stretch;
+        flex-wrap: wrap;
+    }
+
+    .modal-footer.close-confirm-footer .btn {
+        justify-content: center;
+        margin-right: 0 !important;
+    }
 }
 
 /* Bouton Forcer la fermeture discret (mode traitement en cours) */
