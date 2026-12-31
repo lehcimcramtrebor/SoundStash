@@ -688,6 +688,7 @@
                                     <strong id="cd-rec-stat-corr" class="cd-mono">0</strong>
                                 </div>
                             </div>
+                            <div id="cd-recovery-choose-error" class="cd-recovery-alert" style="display: none;" role="alert"></div>
                             <p id="cd-recovery-choose-loading" class="cd-recovery-loading" style="display: none;"></p>
                             <div class="cd-recovery-actions">
                                 <button type="button" id="cd-rec-btn-retry-paranoid" class="btn btn-primary">
@@ -707,6 +708,9 @@
                                 </button>
                                 <button type="button" id="cd-rec-btn-abort-keep" class="btn btn-danger">
                                     Arrêter (garder les pistes déjà extraites)
+                                </button>
+                                <button type="button" id="cd-rec-btn-stop-delete" class="btn btn-danger-ghost">
+                                    Arrêter et supprimer l'album
                                 </button>
                             </div>
                         </div>
@@ -729,9 +733,24 @@
                                     Ignorer cette piste
                                 </button>
                                 <button type="button" id="cd-rec-btn-reinsert-abort" class="btn btn-danger">
-                                    Arrêter
+                                    Arrêter (garder les pistes déjà extraites)
+                                </button>
+                                <button type="button" id="cd-rec-btn-reinsert-stop-delete" class="btn btn-danger-ghost">
+                                    Arrêter et supprimer l'album
                                 </button>
                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Modale interne de confirmation : Arreter et supprimer l'album -->
+                <div id="cd-stop-delete-confirm-modal" class="cd-report-modal-backdrop cd-stop-delete-modal-backdrop" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="cd-stop-delete-title">
+                    <div class="cd-stop-delete-modal-card card">
+                        <h3 id="cd-stop-delete-title">Arrêter et supprimer l'album</h3>
+                        <p id="cd-stop-delete-message" class="cd-recovery-message"></p>
+                        <div class="cd-stop-delete-actions">
+                            <button type="button" id="cd-stop-delete-cancel" class="btn btn-ghost">Annuler</button>
+                            <button type="button" id="cd-stop-delete-confirm" class="btn btn-danger">Supprimer et arrêter</button>
                         </div>
                     </div>
                 </div>

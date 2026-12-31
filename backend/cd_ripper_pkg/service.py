@@ -59,13 +59,19 @@ from .extractor import (
 )
 from .metadata_mb import fetch_cd_cover_artwork, lookup_discid_musicbrainz
 from .win32_ioctl import (
+    DEFAULT_EJECT_TIMEOUT_SEC,
+    ERROR_MEDIA_CHANGED,
+    ERROR_NO_MEDIA_IN_DRIVE,
+    ERROR_NOT_READY,
     SECTOR_SIZE_CDDA,
     TRACK_MODE_CDDA,
     CdDriveError,
     CdDriveTransport,
+    CdMediaNotReadyError,
     CdReadCancelledError,
     DriveInfo,
     Win32CdDriveTransport,
+    eject_optical_drive_windows,
     normalize_drive_letter,
 )
 
@@ -111,8 +117,16 @@ PREVIEW_BLOCK_SECTORS = 16
 PREVIEW_MIN_DURATION_SEC = 5
 PREVIEW_MAX_DURATION_SEC = 90
 PREVIEW_DEFAULT_DURATION_SEC = 45
-_RETRYABLE_WINERRORS = (5, 32, 145)
+_RETRYABLE_WINERRORS = (5, 32, 33, 145)
 _FS_RETRY_DELAYS = (0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50)
+_STOP_PRIORITY_ACTIONS = frozenset({"abort_keep_done", "stop_and_delete"})
+
+
+def _is_missing_or_changed_media_error(exc: BaseException) -> bool:
+    if isinstance(exc, CdMediaNotReadyError):
+        return True
+    winerr = getattr(exc, "winerror", None)
+    return winerr in (ERROR_NOT_READY, ERROR_NO_MEDIA_IN_DRIVE, ERROR_MEDIA_CHANGED)
 
 
 def _is_retryable_fs_error(exc: BaseException) -> bool:
@@ -580,6 +594,13 @@ class ActiveRipJob:
     last_sector_progress_at: float = field(default_factory=time.monotonic)
     current_track_force_mask: bool = False
     started_at: float = field(default_factory=time.time)
+    staging_root: str | None = None
+    staging_owned: bool = False
+    completed_tracks_count: int = 0
+    decision_in_progress: bool = False
+    decision_in_progress_action: str | None = None
+    decision_seq: int = 0
+    delete_result: dict[str, Any] | None = None
 
     def to_status_dict(self) -> dict[str, Any]:
         return {
@@ -595,6 +616,7 @@ class ActiveRipJob:
             "total_discs": self.total_discs,
             "current_track": self.current_track,
             "total_tracks": self.total_tracks,
+            "completed_tracks_count": self.completed_tracks_count,
             "current_track_title": self.current_track_title,
             "track_percent": round(self.track_percent, 1),
             "overall_percent": round(self.overall_percent, 1),
@@ -603,8 +625,12 @@ class ActiveRipJob:
             "sectors_unreadable": self.sectors_unreadable,
             "error": self.error,
             "error_prompt": dict(self.error_prompt) if self.error_prompt is not None else None,
+            "decision_in_progress": self.decision_in_progress,
+            "decision_in_progress_action": self.decision_in_progress_action,
+            "decision_seq": self.decision_seq,
             "output_album_dir": self.output_album_dir,
             "report_summary": self.report_summary,
+            "delete_result": dict(self.delete_result) if self.delete_result is not None else None,
             "perfect_count": self.perfect_count,
             "warning_tracks": list(self.warning_tracks),
             "skipped_tracks": list(self.skipped_tracks),
@@ -643,6 +669,9 @@ class CdRipperManager:
         self.watchdog_poll_sec: float = WATCHDOG_POLL_INTERVAL_SEC
         self.reinsert_timeout_sec: float = REINSERT_WAIT_TIMEOUT_SEC
         self.reinsert_poll_sec: float = REINSERT_POLL_INTERVAL_SEC
+        self.eject_timeout_sec: float = DEFAULT_EJECT_TIMEOUT_SEC
+        self._eject_mci_fallback: Any = None
+        self._eject_powershell_fallback: Any = None
 
     @property
     def transport(self) -> CdDriveTransport:
@@ -853,6 +882,200 @@ class CdRipperManager:
         except Exception as exc:
             logger.debug(f"Orphan staging scan skipped: {exc}")
 
+    def _eject_drive_media(self, drive_letter: str) -> dict[str, Any]:
+        """Shared bounded optical drive eject helper (IOCTL + MCI/PowerShell fallback)."""
+        return eject_optical_drive_windows(
+            drive_letter,
+            transport=self._transport,
+            timeout_sec=self.eject_timeout_sec,
+            mci_fallback=self._eject_mci_fallback,
+            powershell_fallback=self._eject_powershell_fallback,
+        )
+
+    def _validate_owned_staging_dir(
+        self,
+        target_dir: Path,
+        staging_owned: bool,
+    ) -> tuple[bool, str | None]:
+        """Strictly validate that target_dir is an owned rip staging folder inside temp_downloads/.downloading/."""
+        if not staging_owned:
+            reason = (
+                f"Suppression refusée : le dossier '{target_dir}' n'est pas enregistré "
+                "comme créé par la session d'extraction active."
+            )
+            logger.warning(reason)
+            return False, reason
+
+        try:
+            if target_dir.is_symlink():
+                reason = f"Suppression refusée : la cible '{target_dir}' est un lien symbolique."
+                logger.warning(reason)
+                return False, reason
+
+            temp_root = self._get_temp_dir().resolve()
+            downloading_root = (temp_root / ".downloading").resolve()
+            resolved = target_dir.resolve()
+        except Exception as exc:
+            reason = f"Suppression refusée : chemin temporaire invalide ({exc})."
+            logger.warning(reason)
+            return False, reason
+
+        if resolved == temp_root or resolved == downloading_root:
+            reason = (
+                f"Suppression refusée : la cible '{resolved}' correspond à la racine temporaire."
+            )
+            logger.warning(reason)
+            return False, reason
+
+        if not resolved.is_relative_to(temp_root) or not resolved.is_relative_to(downloading_root):
+            reason = (
+                f"Suppression refusée : '{resolved}' est en dehors du dossier temporaire dédié."
+            )
+            logger.warning(reason)
+            return False, reason
+
+        if any(part.lower() == "_external" for part in (*target_dir.parts, *resolved.parts)):
+            reason = f"Suppression refusée : chemin protégé '_external' détecté ('{resolved}')."
+            logger.warning(reason)
+            return False, reason
+
+        for attr_name in ("library_dir", "export_dir", "video_library_dir", "video_export_dir", "music_dir"):
+            protected_cfg = getattr(config, attr_name, None)
+            if not protected_cfg:
+                continue
+            try:
+                protected_root = Path(protected_cfg).resolve()
+                if protected_root != temp_root and (
+                    resolved == protected_root or resolved.is_relative_to(protected_root)
+                ):
+                    reason = (
+                        f"Suppression refusée : '{resolved}' se trouve dans un dossier protégé ({attr_name})."
+                    )
+                    logger.warning(reason)
+                    return False, reason
+            except Exception:
+                pass
+
+        if target_dir.exists():
+            for root, dirs, files in os.walk(target_dir, followlinks=False):
+                root_path = Path(root)
+                for name in (*dirs, *files):
+                    entry = root_path / name
+                    if entry.is_symlink():
+                        try:
+                            link_target = entry.resolve()
+                            escapes = not link_target.is_relative_to(resolved)
+                        except Exception:
+                            escapes = True
+                        if escapes:
+                            reason = (
+                                f"Suppression refusée : lien symbolique sortant détecté dans '{entry}'."
+                            )
+                            logger.warning(reason)
+                            return False, reason
+
+        return True, None
+
+    def _safe_delete_staging_dir(
+        self,
+        target_dir: Path,
+        staging_owned: bool,
+        label: str = "stop_and_delete",
+    ) -> dict[str, Any]:
+        """Safely delete an owned rip staging directory with Windows lock retries and honest reporting."""
+        valid, reason = self._validate_owned_staging_dir(target_dir, staging_owned)
+        if not valid:
+            return {
+                "deleted": False,
+                "refused": True,
+                "remaining_files": [],
+                "remaining_count": 0,
+                "error": reason,
+            }
+
+        if not target_dir.exists():
+            try:
+                invalidate_album_cache()
+            except Exception:
+                pass
+            dispatch_temp_updated()
+            return {
+                "deleted": True,
+                "refused": False,
+                "remaining_files": [],
+                "remaining_count": 0,
+                "error": None,
+            }
+
+        last_exc: BaseException | None = None
+        try:
+            _retry_fs_op(lambda: shutil.rmtree(str(target_dir)), label)
+        except Exception as exc:
+            last_exc = exc
+            # Fallback: best-effort bottom-up removal so unlocked files are cleaned and locked ones are enumerated
+            for root, dirs, files in os.walk(target_dir, topdown=False, followlinks=False):
+                root_p = Path(root)
+                for fname in files:
+                    fpath = root_p / fname
+                    try:
+                        _retry_fs_op(lambda p=fpath: p.unlink(), f"{label} unlink {fname}")
+                    except Exception as f_exc:
+                        last_exc = f_exc
+                for dname in dirs:
+                    dpath = root_p / dname
+                    try:
+                        dpath.rmdir()
+                    except Exception as d_exc:
+                        last_exc = d_exc
+            try:
+                target_dir.rmdir()
+            except Exception as r_exc:
+                last_exc = r_exc
+
+        if not target_dir.exists():
+            try:
+                invalidate_album_cache()
+            except Exception:
+                pass
+            dispatch_temp_updated()
+            return {
+                "deleted": True,
+                "refused": False,
+                "remaining_files": [],
+                "remaining_count": 0,
+                "error": None,
+            }
+
+        remaining_files: list[str] = []
+        try:
+            for root, _, files in os.walk(target_dir, followlinks=False):
+                for fname in files:
+                    fpath = Path(root) / fname
+                    try:
+                        remaining_files.append(str(fpath.relative_to(target_dir)))
+                    except Exception:
+                        remaining_files.append(fname)
+        except Exception:
+            pass
+
+        rem_count = len(remaining_files)
+        err_detail = (
+            f"Suppression incomplète du dossier temporaire ({rem_count} fichier(s) encore verrouillé(s)) : {last_exc}"
+            if rem_count > 0
+            else f"Impossible de supprimer le dossier temporaire : {last_exc}"
+        )
+        logger.warning(
+            f"Safe staging deletion incomplete for '{target_dir}' ({label}): {err_detail} "
+            f"remaining={remaining_files[:10]}"
+        )
+        return {
+            "deleted": False,
+            "refused": False,
+            "remaining_files": remaining_files,
+            "remaining_count": rem_count,
+            "error": err_detail,
+        }
+
     def eject_drive(self, drive_letter: str) -> dict[str, Any]:
         """Eject the requested optical drive if not currently ripping."""
         letter, _, _ = normalize_drive_letter(drive_letter)
@@ -860,17 +1083,9 @@ class CdRipperManager:
         lock = self._get_drive_lock(letter)
         if not lock.acquire(blocking=False):
             raise CdDriveError(f"Drive {letter} is busy with an active operation")
-        handle = None
         try:
-            handle = self._transport.open_drive(letter)
-            self._transport.eject(handle)
-            return {"success": True, "drive_letter": letter}
+            return self._eject_drive_media(letter)
         finally:
-            if handle is not None:
-                try:
-                    self._transport.close_drive(handle)
-                except Exception:
-                    pass
             lock.release()
 
     def _inspect_drive_sync(self, drive_letter: str) -> dict[str, Any]:
@@ -1206,6 +1421,8 @@ class CdRipperManager:
             unreadable_sectors: int,
             repaired_sectors: int,
             reinsert_error: str | None = None,
+            decision_error: str | None = None,
+            eject_status: str | None = None,
             attempted_actions: list[str] | None = None,
             unrecoverable: bool = False,
         ) -> dict[str, Any]:
@@ -1217,12 +1434,12 @@ class CdRipperManager:
                 else str(reason)
             )
             if step == "awaiting_reinsert":
-                actions = ["resume_after_clean", "skip_track", "abort_keep_done"]
+                actions = ["resume_after_clean", "skip_track", "abort_keep_done", "stop_and_delete"]
             elif is_unrec:
                 actions = ["skip_track"]
                 if "eject_for_clean" not in attempted:
                     actions.append("eject_for_clean")
-                actions.append("abort_keep_done")
+                actions.extend(["abort_keep_done", "stop_and_delete"])
             else:
                 actions = []
                 if current_mode == "standard":
@@ -1235,7 +1452,7 @@ class CdRipperManager:
                     actions.append("eject_for_clean")
                 if "force_mask" not in attempted:
                     actions.append("force_mask")
-                actions.extend(["skip_track", "abort_keep_done"])
+                actions.extend(["skip_track", "abort_keep_done", "stop_and_delete"])
             return {
                 "prompt_id": uuid.uuid4().hex[:10],
                 "step": step,
@@ -1248,10 +1465,13 @@ class CdRipperManager:
                     "Difficulté de lecture détectée sur cette piste.",
                 ),
                 "reinsert_error": reinsert_error,
+                "decision_error": decision_error if decision_error is not None else reinsert_error,
+                "eject_status": eject_status,
                 "current_mode": current_mode,
                 "current_speed": current_speed,
                 "track_unreadable_sectors": int(unreadable_sectors),
                 "track_repaired_sectors": int(repaired_sectors),
+                "completed_tracks_count": int(job.completed_tracks_count),
                 "available_actions": actions,
                 "attempted_actions": attempted,
                 "unrecoverable": is_unrec,
@@ -1290,6 +1510,10 @@ class CdRipperManager:
             while True:
                 if job.cancel_event.is_set():
                     raise CdReadCancelledError("CD rip cancelled while waiting for disc")
+                with self._mutex:
+                    pend = job.pending_decision
+                    if pend and pend.get("action") in _STOP_PRIORITY_ACTIONS:
+                        return None, None
                 cand_h = None
                 try:
                     cand_h = self._transport.open_drive(letter)
@@ -1355,6 +1579,42 @@ class CdRipperManager:
             watchdog_thread: threading.Thread | None = None
             self._purge_orphan_staging_dirs()
             set_download_lock_state(True, f"Rip CD : {raw_artist} - {raw_album}", source="cd_rip")
+
+            def _close_active_proc_and_handle() -> None:
+                nonlocal handle, speed_capped
+                proc = job.active_proc
+                if proc is not None:
+                    job.active_proc = None
+                    try:
+                        if proc.stdin is not None:
+                            proc.stdin.close()
+                    except OSError:
+                        pass
+                    try:
+                        if proc.poll() is None:
+                            proc.terminate()
+                            try:
+                                proc.wait(timeout=1.0)
+                            except subprocess.TimeoutExpired:
+                                proc.kill()
+                                proc.wait(timeout=0.5)
+                    except OSError:
+                        pass
+                if handle is not None:
+                    h_to_close = handle
+                    handle = None
+                    job.active_handle = None
+                    speed_capped = False
+                    try:
+                        self._transport.close_drive(h_to_close)
+                    except Exception:
+                        pass
+
+            def _mark_decision_done() -> None:
+                with self._mutex:
+                    job.decision_in_progress = False
+                    job.decision_in_progress_action = None
+                    job.decision_seq += 1
 
             def _watchdog_loop() -> None:
                 stall_timeout = max(0.05, float(self.watchdog_timeout_sec))
@@ -1443,6 +1703,18 @@ class CdRipperManager:
                     f"{raw_artist} - {raw_album}",
                     fallback=f"CD_{task_id}",
                 )
+                downloading_parent = self._get_temp_dir() / ".downloading"
+                downloading_parent.mkdir(parents=True, exist_ok=True)
+                if not staging_root.exists():
+                    staging_root.mkdir(parents=False, exist_ok=False)
+                    job.staging_root = str(staging_root.resolve())
+                    job.staging_owned = True
+                else:
+                    job.staging_root = str(staging_root.resolve())
+                    job.staging_owned = False
+                    logger.warning(
+                        f"Staging directory already existed before rip session: {staging_root}"
+                    )
                 staging_album_dir = staging_root / folder_label
                 is_multi_disc = (job.total_discs > 1) or (job.disc_number > 1)
                 track_target_dir = (
@@ -1466,6 +1738,7 @@ class CdRipperManager:
                 track_reports: list[TrackRipReport] = []
                 tagged_entries: list[dict[str, Any]] = []
                 aborted_keep_done = False
+                aborted_delete_album = False
 
                 for idx, trk in enumerate(audio_tracks, start=1):
                     if job.cancel_event.is_set():
@@ -1524,11 +1797,17 @@ class CdRipperManager:
 
                         # If previous track skipped while disc was ejected, verify disc before starting
                         if handle is None:
-                            new_h, err_msg = _verify_reinserted_disc(
-                                analysis.discid,
-                                analysis.leadout_lba,
-                                len(analysis.audio_tracks),
+                            already_waiting = (
+                                job.state == "waiting_for_disc" and job.error_prompt is not None
                             )
+                            new_h = None
+                            err_msg: str | None = None
+                            if not already_waiting:
+                                new_h, err_msg = _verify_reinserted_disc(
+                                    analysis.discid,
+                                    analysis.leadout_lba,
+                                    len(analysis.audio_tracks),
+                                )
                             if new_h is not None and err_msg is None:
                                 handle = new_h
                                 job.active_handle = handle
@@ -1539,22 +1818,24 @@ class CdRipperManager:
                                     log_result=True,
                                 )
                             else:
-                                # Wait for user to reinsert or abort
+                                # Wait for user to reinsert, skip, or abort
                                 wait_reason = "scratched_sectors"
-                                job.state = "waiting_for_disc"
-                                job.error_prompt = _build_error_prompt(
-                                    step="awaiting_reinsert",
-                                    track_number=trk.number,
-                                    track_title=t_title,
-                                    track_percent=0.0,
-                                    reason=wait_reason,
-                                    current_mode=track_mode,
-                                    current_speed=track_speed,
-                                    unreadable_sectors=0,
-                                    repaired_sectors=0,
-                                    reinsert_error=err_msg,
-                                )
-                                self._emit_status(job)
+                                if not already_waiting:
+                                    job.state = "waiting_for_disc"
+                                    job.error_prompt = _build_error_prompt(
+                                        step="awaiting_reinsert",
+                                        track_number=trk.number,
+                                        track_title=t_title,
+                                        track_percent=0.0,
+                                        reason=wait_reason,
+                                        current_mode=track_mode,
+                                        current_speed=track_speed,
+                                        unreadable_sectors=0,
+                                        repaired_sectors=0,
+                                        reinsert_error=err_msg,
+                                        decision_error=err_msg,
+                                    )
+                                    self._emit_status(job)
                                 while handle is None:
                                     job.decision_event.wait()
                                     if job.cancel_event.is_set():
@@ -1566,11 +1847,20 @@ class CdRipperManager:
                                     if not dec:
                                         continue
                                     d_act = dec["action"]
+                                    if d_act == "stop_and_delete":
+                                        _mark_decision_done()
+                                        aborted_delete_album = True
+                                        job.error_prompt = None
+                                        track_done = True
+                                        break
                                     if d_act == "abort_keep_done":
+                                        _mark_decision_done()
                                         aborted_keep_done = True
+                                        job.error_prompt = None
                                         track_done = True
                                         break
                                     if d_act == "skip_track":
+                                        _mark_decision_done()
                                         job.skipped_tracks.append(
                                             {
                                                 "track_number": trk.number,
@@ -1579,45 +1869,51 @@ class CdRipperManager:
                                             }
                                         )
                                         completed_sectors_before += trk.length_sectors
+                                        job.error_prompt = None
                                         track_done = True
                                         break
                                     if d_act == "resume_after_clean":
-                                        cand_h, cand_err = _verify_reinserted_disc(
-                                            analysis.discid,
-                                            analysis.leadout_lba,
-                                            len(analysis.audio_tracks),
-                                        )
-                                        if cand_h is not None and cand_err is None:
-                                            handle = cand_h
-                                            job.active_handle = handle
-                                            if dec.get("use_paranoid"):
-                                                track_mode = "paranoid"
-                                                track_speed = (
-                                                    norm_speed
-                                                    if (norm_speed is not None and norm_speed <= 2)
-                                                    else 4
-                                                )
-                                                used_paranoid_recovery = True
-                                                need_restore_speed = True
-                                            speed_capped = _apply_speed_on_handle(
-                                                handle,
-                                                track_speed,
-                                                disc_end_lba_for_speed,
-                                                log_result=True,
+                                        try:
+                                            cand_h, cand_err = _verify_reinserted_disc(
+                                                analysis.discid,
+                                                analysis.leadout_lba,
+                                                len(analysis.audio_tracks),
                                             )
-                                            break
-                                        job.error_prompt = _build_error_prompt(
-                                            step="awaiting_reinsert",
-                                            track_number=trk.number,
-                                            track_title=t_title,
-                                            track_percent=0.0,
-                                            reason=wait_reason,
-                                            current_mode=track_mode,
-                                            current_speed=track_speed,
-                                            unreadable_sectors=0,
-                                            repaired_sectors=0,
-                                            reinsert_error=cand_err,
-                                        )
+                                            if cand_h is not None and cand_err is None:
+                                                handle = cand_h
+                                                job.active_handle = handle
+                                                if dec.get("use_paranoid"):
+                                                    track_mode = "paranoid"
+                                                    track_speed = (
+                                                        norm_speed
+                                                        if (norm_speed is not None and norm_speed <= 2)
+                                                        else 4
+                                                    )
+                                                    used_paranoid_recovery = True
+                                                    need_restore_speed = True
+                                                speed_capped = _apply_speed_on_handle(
+                                                    handle,
+                                                    track_speed,
+                                                    disc_end_lba_for_speed,
+                                                    log_result=True,
+                                                )
+                                                break
+                                            with self._mutex:
+                                                job.error_prompt = _build_error_prompt(
+                                                    step="awaiting_reinsert",
+                                                    track_number=trk.number,
+                                                    track_title=t_title,
+                                                    track_percent=0.0,
+                                                    reason=wait_reason,
+                                                    current_mode=track_mode,
+                                                    current_speed=track_speed,
+                                                    unreadable_sectors=0,
+                                                    repaired_sectors=0,
+                                                    reinsert_error=cand_err,
+                                                    decision_error=cand_err,
+                                                )
+                                        finally:
+                                            _mark_decision_done()
                                         self._emit_status(job)
                                 if track_done:
                                     break
@@ -1728,8 +2024,12 @@ class CdRipperManager:
                                     job.current_track_force_mask = True
                                     job.watchdog_stall_event.clear()
                                     job.attempt_abort_event.clear()
-                                    job.error_prompt = None
-                                    job.state = "ripping"
+                                    with self._mutex:
+                                        job.decision_in_progress = False
+                                        job.decision_in_progress_action = None
+                                        job.decision_seq += 1
+                                        job.error_prompt = None
+                                        job.state = "ripping"
                                     job.last_sector_progress_at = time.monotonic()
                                     self._emit_status(job)
                                     return "force_mask"
@@ -1756,6 +2056,38 @@ class CdRipperManager:
                                 io_abort_event=job.attempt_abort_event,
                                 force_mask=track_force_mask,
                             )
+                        except CdDriveError as drv_exc:
+                            if not _is_missing_or_changed_media_error(drv_exc):
+                                raise
+                            out_path.unlink(missing_ok=True)
+                            logger.warning(
+                                f"CD media removed or changed during track {trk.number} on {letter}: {drv_exc}"
+                            )
+                            _close_active_proc_and_handle()
+                            _mark_decision_done()
+                            missing_msg = (
+                                "Le CD a été éjecté ou n'est plus détecté dans le lecteur. "
+                                "Réinsérez le CD pour reprendre, ou choisissez Ignorer / Arrêter."
+                            )
+                            with self._mutex:
+                                job.state = "waiting_for_disc"
+                                job.error_prompt = _build_error_prompt(
+                                    step="awaiting_reinsert",
+                                    track_number=trk.number,
+                                    track_title=t_title,
+                                    track_percent=job.track_percent,
+                                    reason="scratched_sectors",
+                                    current_mode=track_mode,
+                                    current_speed=track_speed,
+                                    unreadable_sectors=0,
+                                    repaired_sectors=0,
+                                    reinsert_error=missing_msg,
+                                    decision_error=missing_msg,
+                                    attempted_actions=attempted_actions,
+                                    unrecoverable=track_is_unrecoverable,
+                                )
+                            self._emit_status(job)
+                            continue
                         except CdTrackPauseDecision as pause_dec:
                             out_path.unlink(missing_ok=True)
                             act = pause_dec.action
@@ -1766,64 +2098,99 @@ class CdRipperManager:
                                 else 0.0
                             )
                             if act == "retry_paranoid":
-                                _record_attempt("retry_paranoid")
-                                track_mode = "paranoid"
-                                track_speed = (
-                                    2 if (track_speed is not None and track_speed <= 4) else 4
-                                )
-                                track_force_mask = False
-                                used_paranoid_recovery = True
-                                need_restore_speed = True
-                                if handle is not None:
-                                    speed_capped = _apply_speed_on_handle(
-                                        handle,
-                                        track_speed,
-                                        disc_end_lba_for_speed,
-                                        log_result=True,
+                                try:
+                                    _record_attempt("retry_paranoid")
+                                    track_mode = "paranoid"
+                                    track_speed = (
+                                        2 if (track_speed is not None and track_speed <= 4) else 4
                                     )
+                                    track_force_mask = False
+                                    used_paranoid_recovery = True
+                                    need_restore_speed = True
+                                    media_ok = False
+                                    if handle is not None:
+                                        try:
+                                            media_ok = bool(self._transport.check_media(handle))
+                                        except Exception as chk_exc:
+                                            if _is_missing_or_changed_media_error(chk_exc):
+                                                media_ok = False
+                                            else:
+                                                media_ok = True
+                                    if not media_ok:
+                                        _close_active_proc_and_handle()
+                                        continue
+                                    if handle is not None:
+                                        speed_capped = _apply_speed_on_handle(
+                                            handle,
+                                            track_speed,
+                                            disc_end_lba_for_speed,
+                                            log_result=True,
+                                        )
+                                finally:
+                                    _mark_decision_done()
                                 continue
                             if act == "retry_track":
-                                _record_attempt("retry_track")
-                                track_force_mask = False
+                                try:
+                                    _record_attempt("retry_track")
+                                    track_force_mask = False
+                                    if handle is not None:
+                                        try:
+                                            if not self._transport.check_media(handle):
+                                                _close_active_proc_and_handle()
+                                        except Exception as chk_exc:
+                                            if _is_missing_or_changed_media_error(chk_exc):
+                                                _close_active_proc_and_handle()
+                                finally:
+                                    _mark_decision_done()
                                 continue
                             if act == "skip_track":
-                                if need_restore_speed and handle is not None:
-                                    speed_capped = _apply_speed_on_handle(
-                                        handle,
-                                        norm_speed,
-                                        disc_end_lba_for_speed,
-                                        log_result=False,
+                                try:
+                                    if need_restore_speed and handle is not None:
+                                        speed_capped = _apply_speed_on_handle(
+                                            handle,
+                                            norm_speed,
+                                            disc_end_lba_for_speed,
+                                            log_result=False,
+                                        )
+                                        need_restore_speed = False
+                                    job.rip_mode = rip_mode
+                                    job.read_speed = norm_speed
+                                    job.current_track_force_mask = False
+                                    skip_entry = {
+                                        "track_number": trk.number,
+                                        "title": t_title,
+                                        "reason": (
+                                            "unrecoverable_track"
+                                            if track_is_unrecoverable
+                                            else p_info.reason
+                                        ),
+                                        "unrecoverable": bool(track_is_unrecoverable),
+                                    }
+                                    job.skipped_tracks.append(skip_entry)
+                                    if track_is_unrecoverable:
+                                        job.unrecoverable_tracks.append(dict(skip_entry))
+                                    completed_sectors_before += trk.length_sectors
+                                    job.track_percent = 100.0
+                                    job.overall_percent = (
+                                        (completed_sectors_before / float(total_disc_sectors)) * 100.0
+                                        if total_disc_sectors > 0
+                                        else 100.0
                                     )
-                                    need_restore_speed = False
-                                job.rip_mode = rip_mode
-                                job.read_speed = norm_speed
-                                job.current_track_force_mask = False
-                                skip_entry = {
-                                    "track_number": trk.number,
-                                    "title": t_title,
-                                    "reason": (
-                                        "unrecoverable_track"
-                                        if track_is_unrecoverable
-                                        else p_info.reason
-                                    ),
-                                    "unrecoverable": bool(track_is_unrecoverable),
-                                }
-                                job.skipped_tracks.append(skip_entry)
-                                if track_is_unrecoverable:
-                                    job.unrecoverable_tracks.append(dict(skip_entry))
-                                completed_sectors_before += trk.length_sectors
-                                job.track_percent = 100.0
-                                job.overall_percent = (
-                                    (completed_sectors_before / float(total_disc_sectors)) * 100.0
-                                    if total_disc_sectors > 0
-                                    else 100.0
-                                )
-                                job.error_prompt = None
+                                    job.error_prompt = None
+                                finally:
+                                    _mark_decision_done()
                                 self._emit_progress(job, force=True)
                                 track_done = True
                                 continue
                             if act == "abort_keep_done":
+                                _mark_decision_done()
                                 aborted_keep_done = True
+                                job.error_prompt = None
+                                track_done = True
+                                continue
+                            if act == "stop_and_delete":
+                                _mark_decision_done()
+                                aborted_delete_album = True
                                 job.error_prompt = None
                                 track_done = True
                                 continue
@@ -1831,57 +2198,58 @@ class CdRipperManager:
                                 _record_attempt("eject_for_clean")
                                 track_force_mask = False
                                 job.current_track_force_mask = False
-                                # Close active drive handle cleanly BEFORE ejecting
-                                if handle is not None:
-                                    job.active_handle = None
-                                    try:
-                                        self._transport.close_drive(handle)
-                                    except Exception:
-                                        pass
-                                    handle = None
-                                    speed_capped = False
-
                                 eject_note: str | None = None
+                                eject_status: str = "ejected"
                                 try:
-                                    ej_h = self._transport.open_drive(letter)
-                                    try:
-                                        self._transport.eject(ej_h)
-                                    finally:
-                                        self._transport.close_drive(ej_h)
+                                    # Release active subprocess and optical handle cleanly BEFORE ejecting
+                                    _close_active_proc_and_handle()
+                                    self._eject_drive_media(letter)
                                 except Exception as ej_exc:
+                                    eject_status = "failed"
                                     logger.warning(
                                         f"Software eject unavailable on {letter}: {ej_exc}"
                                     )
                                     eject_note = (
                                         "Éjection logicielle indisponible sur ce lecteur : "
-                                        "ouvrez le tiroir manuellement pour nettoyer le CD."
+                                        "ouvrez le tiroir manuellement pour nettoyer le CD, puis réinsérez-le."
                                     )
-
-                                with self._mutex:
-                                    job.pending_decision = None
-                                    job.decision_event.clear()
-                                    job.state = "waiting_for_disc"
-                                    job.error_prompt = _build_error_prompt(
-                                        step="awaiting_reinsert",
-                                        track_number=trk.number,
-                                        track_title=t_title,
-                                        track_percent=p_pct,
-                                        reason=(
-                                            "unrecoverable_track"
-                                            if track_is_unrecoverable
-                                            else p_info.reason
-                                        ),
-                                        current_mode=track_mode,
-                                        current_speed=track_speed,
-                                        unreadable_sectors=p_info.sectors_unreadable,
-                                        repaired_sectors=p_info.sectors_corrected,
-                                        reinsert_error=eject_note,
-                                        attempted_actions=attempted_actions,
-                                        unrecoverable=track_is_unrecoverable,
-                                    )
+                                finally:
+                                    with self._mutex:
+                                        # Preserve any preempting stop decision submitted while eject was running
+                                        pend = job.pending_decision
+                                        has_preempt_stop = bool(
+                                            pend and pend.get("action") in _STOP_PRIORITY_ACTIONS
+                                        )
+                                        if not has_preempt_stop:
+                                            job.pending_decision = None
+                                            job.decision_event.clear()
+                                        job.decision_in_progress = False
+                                        job.decision_in_progress_action = None
+                                        job.decision_seq += 1
+                                        job.state = "waiting_for_disc"
+                                        job.error_prompt = _build_error_prompt(
+                                            step="awaiting_reinsert",
+                                            track_number=trk.number,
+                                            track_title=t_title,
+                                            track_percent=p_pct,
+                                            reason=(
+                                                "unrecoverable_track"
+                                                if track_is_unrecoverable
+                                                else p_info.reason
+                                            ),
+                                            current_mode=track_mode,
+                                            current_speed=track_speed,
+                                            unreadable_sectors=p_info.sectors_unreadable,
+                                            repaired_sectors=p_info.sectors_corrected,
+                                            reinsert_error=eject_note,
+                                            decision_error=eject_note,
+                                            eject_status=eject_status,
+                                            attempted_actions=attempted_actions,
+                                            unrecoverable=track_is_unrecoverable,
+                                        )
                                 self._emit_status(job)
 
-                                # Wait in waiting_for_disc until valid CD confirmed, skip, abort, or cancel
+                                # Wait in waiting_for_disc until valid CD confirmed, skip, abort, stop_and_delete, or cancel
                                 while True:
                                     job.decision_event.wait()
                                     if job.cancel_event.is_set():
@@ -1893,12 +2261,20 @@ class CdRipperManager:
                                     if not dec2:
                                         continue
                                     act2 = str(dec2["action"])
+                                    if act2 == "stop_and_delete":
+                                        _mark_decision_done()
+                                        aborted_delete_album = True
+                                        job.error_prompt = None
+                                        track_done = True
+                                        break
                                     if act2 == "abort_keep_done":
+                                        _mark_decision_done()
                                         aborted_keep_done = True
                                         job.error_prompt = None
                                         track_done = True
                                         break
                                     if act2 == "skip_track":
+                                        _mark_decision_done()
                                         skip_entry = {
                                             "track_number": trk.number,
                                             "title": t_title,
@@ -1918,60 +2294,76 @@ class CdRipperManager:
                                         break
                                     if act2 == "resume_after_clean":
                                         use_par = bool(dec2.get("use_paranoid"))
-                                        cand_h, cand_err = _verify_reinserted_disc(
-                                            analysis.discid,
-                                            analysis.leadout_lba,
-                                            len(analysis.audio_tracks),
-                                        )
-                                        if cand_h is not None and cand_err is None:
-                                            handle = cand_h
-                                            job.active_handle = handle
-                                            track_force_mask = False
-                                            consecutive_stalls_without_progress = 0
-                                            last_stall_sectors_done = None
-                                            if use_par:
-                                                _record_attempt("retry_paranoid")
-                                                track_mode = "paranoid"
-                                                track_speed = (
-                                                    norm_speed
-                                                    if (norm_speed is not None and norm_speed <= 2)
-                                                    else 4
+                                        cand_h = None
+                                        cand_err: str | None = None
+                                        try:
+                                            cand_h, cand_err = _verify_reinserted_disc(
+                                                analysis.discid,
+                                                analysis.leadout_lba,
+                                                len(analysis.audio_tracks),
+                                            )
+                                            if cand_h is not None and cand_err is None:
+                                                handle = cand_h
+                                                job.active_handle = handle
+                                                track_force_mask = False
+                                                consecutive_stalls_without_progress = 0
+                                                last_stall_sectors_done = None
+                                                if use_par:
+                                                    _record_attempt("retry_paranoid")
+                                                    track_mode = "paranoid"
+                                                    track_speed = (
+                                                        norm_speed
+                                                        if (norm_speed is not None and norm_speed <= 2)
+                                                        else 4
+                                                    )
+                                                    used_paranoid_recovery = True
+                                                    need_restore_speed = True
+                                                else:
+                                                    track_mode = rip_mode
+                                                    track_speed = norm_speed
+                                                    need_restore_speed = False
+                                                speed_capped = _apply_speed_on_handle(
+                                                    handle,
+                                                    track_speed,
+                                                    disc_end_lba_for_speed,
+                                                    log_result=True,
                                                 )
-                                                used_paranoid_recovery = True
-                                                need_restore_speed = True
-                                            else:
-                                                track_mode = rip_mode
-                                                track_speed = norm_speed
-                                                need_restore_speed = False
-                                            speed_capped = _apply_speed_on_handle(
-                                                handle,
-                                                track_speed,
-                                                disc_end_lba_for_speed,
-                                                log_result=True,
+                                                job.error_prompt = None
+                                                break
+                                        except CdReadCancelledError:
+                                            raise
+                                        except Exception as res_exc:
+                                            logger.warning(
+                                                f"Resume after clean failed on {letter}: {res_exc}"
                                             )
-                                            job.error_prompt = None
-                                            break
-                                        with self._mutex:
-                                            job.state = "waiting_for_disc"
-                                            job.error_prompt = _build_error_prompt(
-                                                step="awaiting_reinsert",
-                                                track_number=trk.number,
-                                                track_title=t_title,
-                                                track_percent=p_pct,
-                                                reason=(
-                                                    "unrecoverable_track"
-                                                    if track_is_unrecoverable
-                                                    else p_info.reason
-                                                ),
-                                                current_mode=track_mode,
-                                                current_speed=track_speed,
-                                                unreadable_sectors=p_info.sectors_unreadable,
-                                                repaired_sectors=p_info.sectors_corrected,
-                                                reinsert_error=cand_err,
-                                                attempted_actions=attempted_actions,
-                                                unrecoverable=track_is_unrecoverable,
-                                            )
-                                        self._emit_status(job)
+                                            cand_err = f"Vérification du CD impossible : {res_exc}"
+                                        finally:
+                                            _mark_decision_done()
+
+                                        if cand_err is not None:
+                                            with self._mutex:
+                                                job.state = "waiting_for_disc"
+                                                job.error_prompt = _build_error_prompt(
+                                                    step="awaiting_reinsert",
+                                                    track_number=trk.number,
+                                                    track_title=t_title,
+                                                    track_percent=p_pct,
+                                                    reason=(
+                                                        "unrecoverable_track"
+                                                        if track_is_unrecoverable
+                                                        else p_info.reason
+                                                    ),
+                                                    current_mode=track_mode,
+                                                    current_speed=track_speed,
+                                                    unreadable_sectors=p_info.sectors_unreadable,
+                                                    repaired_sectors=p_info.sectors_corrected,
+                                                    reinsert_error=cand_err,
+                                                    decision_error=cand_err,
+                                                    eject_status=eject_status,
+                                                    attempted_actions=attempted_actions,
+                                                    unrecoverable=track_is_unrecoverable,
+                                                )
+                                            self._emit_status(job)
                                 continue
                             raise
 
@@ -1989,6 +2381,7 @@ class CdRipperManager:
                         job.current_track_force_mask = False
 
                         track_reports.append(report)
+                        job.completed_tracks_count = len(track_reports)
                         tagged_entries.append(
                             {
                                 "index": trk.number,
@@ -2036,12 +2429,46 @@ class CdRipperManager:
                         self._emit_progress(job, force=True)
                         track_done = True
 
-                    if aborted_keep_done:
+                    if aborted_keep_done or aborted_delete_album:
                         break
 
                 watchdog_stop.set()
                 if job.cancel_event.is_set():
                     raise CdReadCancelledError("CD rip cancelled before tagging")
+
+                # Handle stop_and_delete: close handles/procs first, then strictly bounded staging deletion
+                if aborted_delete_album:
+                    if handle is not None and speed_capped:
+                        try:
+                            _apply_speed_on_handle(
+                                handle,
+                                None,
+                                disc_end_lba_for_speed,
+                                log_result=False,
+                                timeout_ms=1000,
+                            )
+                        except Exception:
+                            pass
+                    _close_active_proc_and_handle()
+                    target_del = Path(job.staging_root) if job.staging_root else staging_root
+                    del_res = self._safe_delete_staging_dir(
+                        target_del,
+                        job.staging_owned,
+                        label=f"stop_and_delete {task_id}",
+                    )
+                    job.delete_result = del_res
+                    job.error_prompt = None
+                    job.output_album_dir = None
+                    job.state = "cancelled"
+                    if del_res.get("deleted"):
+                        job.error = None
+                    else:
+                        job.error = (
+                            del_res.get("error")
+                            or "Extraction arrêtée, mais le dossier temporaire n'a pas pu être supprimé complètement."
+                        )
+                    self._emit_status(job)
+                    return
 
                 # Handle case where 0 tracks were extracted (all skipped or aborted on track 1)
                 if not track_reports:
@@ -2342,6 +2769,7 @@ class CdRipperManager:
         use_paranoid: bool = False,
     ) -> dict[str, Any]:
         """Deliver a user recovery decision to a paused CD rip job."""
+        is_stop_priority = action in _STOP_PRIORITY_ACTIONS
         with self._mutex:
             job: ActiveRipJob | None = None
             if drive_letter:
@@ -2363,20 +2791,29 @@ class CdRipperManager:
             if job is None or job.state not in ("paused_on_error", "waiting_for_disc") or job.error_prompt is None:
                 raise CdDriveError("Aucune extraction CD en attente de décision.")
 
-            expected_pid = job.error_prompt.get("prompt_id")
-            if prompt_id and expected_pid and str(prompt_id) != str(expected_pid):
-                raise ValueError("Décision obsolète : prompt_id ne correspond plus.")
+            if not is_stop_priority:
+                if job.decision_in_progress:
+                    raise CdDriveError(
+                        "Une décision est déjà en cours de traitement. Patientez ou choisissez une option d'arrêt."
+                    )
+                expected_pid = job.error_prompt.get("prompt_id")
+                if prompt_id and expected_pid and str(prompt_id) != str(expected_pid):
+                    raise ValueError("Décision obsolète : prompt_id ne correspond plus.")
 
-            allowed = job.error_prompt.get("available_actions") or []
-            if action not in allowed:
-                raise ValueError(
-                    f"Action '{action}' non autorisée dans l'état '{job.state}' (autorisées : {allowed})."
-                )
+                allowed = job.error_prompt.get("available_actions") or []
+                if action not in allowed:
+                    raise ValueError(
+                        f"Action '{action}' non autorisée dans l'état '{job.state}' (autorisées : {allowed})."
+                    )
 
+            job.decision_in_progress = True
+            job.decision_in_progress_action = action
             job.pending_decision = {
                 "action": action,
                 "use_paranoid": bool(use_paranoid),
             }
+            if is_stop_priority:
+                job.attempt_abort_event.set()
             job.decision_event.set()
             return {
                 "success": True,

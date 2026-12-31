@@ -10,6 +10,9 @@
     const PRESENCE_POLL_INTERVAL_MS = 2800;
     const AUTO_SCAN_STABILIZE_MS = 1350;
     const AUTO_SCAN_RETRY_DELAY_MS = 1200;
+    const DECISION_REQUEST_TIMEOUT_MS = 12000;
+    const DECISION_POLL_INTERVAL_MS = 600;
+    const DECISION_POLL_MAX_TICKS = 20;
 
     const ATTEMPT_ACTION_LABELS = {
         retry_paranoid: "Mode Rayé",
@@ -44,8 +47,12 @@
         lastOutputAlbumDir: null,
         activePrompt: null,
         activePromptDrive: "",
+        lastJobSnapshot: null,
+        lastDecisionSeq: -1,
         decisionBusy: false,
         decisionPollTimer: null,
+        stopDeleteConfirmOpen: false,
+        stopDeleteEscHandler: null,
         libraryConflict: null,
         conflictCheckTimer: null,
         conflictCheckSeq: 0,
@@ -1485,11 +1492,102 @@
         }
     }
 
+    function _setRecoveryAlert(step, message) {
+        const txt = String(message || "").trim();
+        const chooseErr = _byId("cd-recovery-choose-error");
+        const reinsertErr = _byId("cd-recovery-reinsert-error");
+        if (step === "awaiting_reinsert") {
+            if (chooseErr) {
+                chooseErr.textContent = "";
+                chooseErr.style.display = "none";
+            }
+            if (reinsertErr) {
+                reinsertErr.textContent = txt;
+                reinsertErr.style.display = txt ? "block" : "none";
+            }
+        } else {
+            if (reinsertErr) {
+                reinsertErr.textContent = "";
+                reinsertErr.style.display = "none";
+            }
+            if (chooseErr) {
+                chooseErr.textContent = txt;
+                chooseErr.style.display = txt ? "block" : "none";
+            }
+        }
+    }
+
+    function closeStopDeleteConfirmModal() {
+        state.stopDeleteConfirmOpen = false;
+        if (state.stopDeleteEscHandler && typeof window !== "undefined") {
+            window.removeEventListener("keydown", state.stopDeleteEscHandler, true);
+            state.stopDeleteEscHandler = null;
+        }
+        const confirmModal = _byId("cd-stop-delete-confirm-modal");
+        if (confirmModal) confirmModal.style.display = "none";
+    }
+
+    function openStopDeleteConfirmModal() {
+        if (!_checkPartyLockGuard()) return;
+        const confirmModal = _byId("cd-stop-delete-confirm-modal");
+        if (!confirmModal) return;
+
+        const snap = state.lastJobSnapshot || {};
+        const prompt = state.activePrompt || {};
+        const albumEl = _byId("cd-field-album");
+        const albumName = String(
+            snap.album || (albumEl && albumEl.value && albumEl.value.trim()) || "cet album"
+        );
+        const completedCount = Number(
+            prompt.completed_tracks_count !== undefined
+                ? prompt.completed_tracks_count
+                : (snap.completed_tracks_count || 0)
+        );
+        const tracksPhrase = completedCount > 1
+            ? `${completedCount} pistes déjà extraites`
+            : (completedCount === 1 ? "1 piste déjà extraite" : "0 piste déjà extraite");
+
+        const msgEl = _byId("cd-stop-delete-message");
+        if (msgEl) {
+            msgEl.textContent = (
+                `Voulez-vous arrêter l'extraction de « ${albumName} » et supprimer `
+                + `définitivement le dossier temporaire de cette session (${tracksPhrase}) ? `
+                + "Votre bibliothèque musicale ne sera pas modifiée."
+            );
+        }
+
+        state.stopDeleteConfirmOpen = true;
+        confirmModal.style.display = "flex";
+
+        const cancelBtn = _byId("cd-stop-delete-cancel");
+        if (cancelBtn && typeof cancelBtn.focus === "function") {
+            cancelBtn.focus();
+        }
+
+        if (state.stopDeleteEscHandler && typeof window !== "undefined") {
+            window.removeEventListener("keydown", state.stopDeleteEscHandler, true);
+        }
+        state.stopDeleteEscHandler = (e) => {
+            if (e && e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                closeStopDeleteConfirmModal();
+            }
+        };
+        if (typeof window !== "undefined") {
+            window.addEventListener("keydown", state.stopDeleteEscHandler, true);
+        }
+    }
+
     function _hideRecoveryModal() {
+        closeStopDeleteConfirmModal();
         _stopDecisionPoll();
         state.activePrompt = null;
         state.activePromptDrive = "";
+        state.lastDecisionSeq = -1;
         _setRecoveryBusy(false, "");
+        _setRecoveryAlert("choose_action", "");
+        _setRecoveryAlert("awaiting_reinsert", "");
         const modal = _byId("cd-error-recovery-modal");
         if (modal) modal.style.display = "none";
     }
@@ -1499,24 +1597,34 @@
         return n > 0 ? `${n}x` : "Max";
     }
 
-    function _renderRecoveryModal(prompt, driveLetter) {
+    function _renderRecoveryModal(prompt, driveLetter, jobSnapshot) {
         const modal = _byId("cd-error-recovery-modal");
         if (!modal || !prompt || typeof prompt !== "object") {
             _hideRecoveryModal();
             return;
         }
 
+        if (jobSnapshot && typeof jobSnapshot === "object") {
+            state.lastJobSnapshot = jobSnapshot;
+        }
+        const snap = jobSnapshot || state.lastJobSnapshot || {};
         const prevId = state.activePrompt && state.activePrompt.prompt_id;
         const prevStep = state.activePrompt && state.activePrompt.step;
-        const prevErr = state.activePrompt && state.activePrompt.reinsert_error;
+        const prevErr = state.activePrompt && (state.activePrompt.decision_error || state.activePrompt.reinsert_error);
+        const curErr = prompt.decision_error || prompt.reinsert_error || "";
+        const curSeq = typeof snap.decision_seq === "number" ? snap.decision_seq : state.lastDecisionSeq;
+        const backendDecisionFinished = snap.decision_in_progress === false;
         const changed = (
             prevId !== prompt.prompt_id
             || prevStep !== prompt.step
-            || prevErr !== prompt.reinsert_error
+            || prevErr !== curErr
+            || curSeq !== state.lastDecisionSeq
+            || backendDecisionFinished
         );
 
         state.activePrompt = prompt;
         if (driveLetter) state.activePromptDrive = driveLetter;
+        state.lastDecisionSeq = curSeq;
 
         if (changed) {
             _stopDecisionPoll();
@@ -1533,7 +1641,7 @@
         const pctEl = _byId("cd-rec-stat-pct");
         const unrEl = _byId("cd-rec-stat-unr");
         const corrEl = _byId("cd-rec-stat-corr");
-        const errBox = _byId("cd-recovery-reinsert-error");
+        const guideEl = _byId("cd-recovery-reinsert-guide");
 
         const tNum = Number(prompt.track_number || 0);
         const tTitle = String(prompt.track_title || `Piste ${tNum}`);
@@ -1543,6 +1651,7 @@
             prompt.unrecoverable || prompt.reason === "unrecoverable_track"
         );
         const attempted = Array.isArray(prompt.attempted_actions) ? prompt.attempted_actions : [];
+        const actions = Array.isArray(prompt.available_actions) ? prompt.available_actions : [];
 
         if (badgeEl) badgeEl.textContent = `${modeLabel} / ${speedLabel}`;
         if (modalCard) modalCard.classList.toggle("is-unrecoverable", isUnrecoverable);
@@ -1582,13 +1691,13 @@
             if (unrEl) unrEl.textContent = String(Number(prompt.track_unreadable_sectors || 0));
             if (corrEl) corrEl.textContent = String(Number(prompt.track_repaired_sectors || 0));
 
-            const actions = Array.isArray(prompt.available_actions) ? prompt.available_actions : [];
             const btnRetryPar = _byId("cd-rec-btn-retry-paranoid");
             const btnRetryTrk = _byId("cd-rec-btn-retry-track");
             const btnEject = _byId("cd-rec-btn-eject-clean");
             const btnForce = _byId("cd-rec-btn-force-mask");
             const btnSkip = _byId("cd-rec-btn-skip-track");
             const btnAbort = _byId("cd-rec-btn-abort-keep");
+            const btnStopDel = _byId("cd-rec-btn-stop-delete");
 
             if (btnRetryPar) {
                 const showPar = actions.includes("retry_paranoid");
@@ -1615,15 +1724,33 @@
                     : "Ignorer cette piste";
             }
             if (btnAbort) btnAbort.style.display = actions.includes("abort_keep_done") ? "inline-flex" : "none";
-        } else if (errBox) {
-            const errTxt = String(prompt.reinsert_error || "").trim();
-            if (errTxt) {
-                errBox.textContent = errTxt;
-                errBox.style.display = "block";
-            } else {
-                errBox.textContent = "";
-                errBox.style.display = "none";
+            if (btnStopDel) {
+                btnStopDel.style.display = (actions.length === 0 || actions.includes("stop_and_delete"))
+                    ? "inline-flex"
+                    : "none";
             }
+            _setRecoveryAlert("choose_action", curErr);
+        } else {
+            if (guideEl) {
+                if (prompt.eject_status === "failed") {
+                    guideEl.textContent = (
+                        "Éjectez le CD manuellement depuis le bouton du lecteur, nettoyez la face brillante "
+                        + "du centre vers le bord extérieur, puis réinsérez-le avant de reprendre."
+                    );
+                } else {
+                    guideEl.textContent = (
+                        "CD éjecté. Nettoyez la face brillante du centre vers le bord extérieur, "
+                        + "séchez-le bien, puis réinsérez-le dans le lecteur."
+                    );
+                }
+            }
+            const btnReinsertStopDel = _byId("cd-rec-btn-reinsert-stop-delete");
+            if (btnReinsertStopDel) {
+                btnReinsertStopDel.style.display = (actions.length === 0 || actions.includes("stop_and_delete"))
+                    ? "inline-flex"
+                    : "none";
+            }
+            _setRecoveryAlert("awaiting_reinsert", curErr);
         }
 
         modal.style.display = "flex";
@@ -1631,17 +1758,31 @@
 
     async function submitRecoveryDecision(action, useParanoid = false) {
         if (!_checkPartyLockGuard()) return;
-        if (state.decisionBusy || !state.activePrompt) return;
+        const isStopPriority = action === "abort_keep_done" || action === "stop_and_delete";
+        if (!state.activePrompt) return;
+        if (state.decisionBusy && !isStopPriority) return;
 
+        if (isStopPriority) {
+            _stopDecisionPoll();
+        }
+
+        const activeStep = state.activePrompt.step || "choose_action";
         const promptId = state.activePrompt.prompt_id || null;
+        const prevSeq = state.lastDecisionSeq;
         const drive = state.activePromptDrive || state.selectedDrive || null;
         const loadingMsg = action === "resume_after_clean"
             ? "Vérification du CD inséré en cours..."
             : (action === "eject_for_clean"
                 ? "Éjection du lecteur optique en cours..."
-                : "Application de votre décision...");
+                : (action === "stop_and_delete"
+                    ? "Arrêt et suppression du dossier temporaire..."
+                    : "Application de votre décision..."));
 
+        _setRecoveryAlert(activeStep, "");
         _setRecoveryBusy(true, loadingMsg);
+
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const reqTimer = ctrl ? setTimeout(() => ctrl.abort(), DECISION_REQUEST_TIMEOUT_MS) : null;
 
         try {
             const resp = await fetch("/api/cd-rip/decision", {
@@ -1653,13 +1794,14 @@
                     action,
                     use_paranoid: Boolean(useParanoid),
                 }),
+                signal: ctrl ? ctrl.signal : undefined,
             });
             if (!resp.ok) {
                 const errData = await resp.json().catch(() => ({}));
                 throw new Error(errData.detail || `HTTP ${resp.status}`);
             }
 
-            // Garde-fou polling pendant que le backend traite la transition (ejection / reinsertion / reprise)
+            // Garde-fou polling pendant que le backend traite la transition (ejection / reinsertion / reprise / arret)
             _stopDecisionPoll();
             let ticks = 0;
             state.decisionPollTimer = setInterval(async () => {
@@ -1672,11 +1814,18 @@
                         const job = sData && (sData.job || (Array.isArray(sData.jobs) && sData.jobs[0]));
                         if (job) {
                             const newPid = job.error_prompt && job.error_prompt.prompt_id;
+                            const newSeq = typeof job.decision_seq === "number" ? job.decision_seq : prevSeq;
+                            const newErr = job.error_prompt && (job.error_prompt.decision_error || job.error_prompt.reinsert_error);
                             const st = String(job.state || "");
-                            if (
+                            const doneWaiting = (
                                 (st !== "paused_on_error" && st !== "waiting_for_disc")
-                                || (newPid && newPid !== promptId)
-                            ) {
+                                || (job.decision_in_progress === false && (
+                                    (newPid && newPid !== promptId)
+                                    || newSeq !== prevSeq
+                                    || Boolean(newErr)
+                                ))
+                            );
+                            if (doneWaiting) {
                                 _stopDecisionPoll();
                                 handleWsStatus(job);
                                 return;
@@ -1688,21 +1837,27 @@
                         }
                     }
                 } catch (_) {}
-                if (ticks >= 25) {
+                if (ticks >= DECISION_POLL_MAX_TICKS) {
                     _stopDecisionPoll();
                     _setRecoveryBusy(false, "");
+                    const curStep = (state.activePrompt && state.activePrompt.step) || activeStep;
+                    _setRecoveryAlert(
+                        curStep,
+                        "Le lecteur tarde à répondre. Vous pouvez réessayer, ignorer la piste ou arrêter l'extraction."
+                    );
                 }
-            }, 600);
+            }, DECISION_POLL_INTERVAL_MS);
         } catch (err) {
+            _stopDecisionPoll();
             _setRecoveryBusy(false, "");
-            const errBox = _byId("cd-recovery-reinsert-error");
-            const msg = err && err.message ? err.message : "Décision impossible";
-            if (state.activePrompt && state.activePrompt.step === "awaiting_reinsert" && errBox) {
-                errBox.textContent = msg;
-                errBox.style.display = "block";
-            } else {
-                _setBanner(msg, "error");
-            }
+            const isAbort = Boolean(err && (err.name === "AbortError" || String(err.message || "").includes("aborted")));
+            const msg = isAbort
+                ? "Délai d'attente dépassé (12 s) lors de l'envoi de la décision. Vous pouvez réessayer ou arrêter l'extraction."
+                : (err && err.message ? err.message : "Décision impossible");
+            const curStep = (state.activePrompt && state.activePrompt.step) || activeStep;
+            _setRecoveryAlert(curStep, msg);
+        } finally {
+            if (reqTimer) clearTimeout(reqTimer);
         }
     }
 
@@ -2004,7 +2159,7 @@
             if (!state.ripStartedAtMs) state.ripStartedAtMs = Date.now();
             _setRippingControls(true);
             handleWsProgress(data);
-            _renderRecoveryModal(data.error_prompt, data.drive_letter);
+            _renderRecoveryModal(data.error_prompt, data.drive_letter, data);
             return;
         }
 
@@ -2086,7 +2241,24 @@
         } else if (st === "cancelled") {
             state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
-            _setBanner(data.error || _t("cdRip.statusCancelled", "Extraction annulée et fichiers temporaires purgés."), "info");
+            const delRes = data.delete_result;
+            if (delRes && typeof delRes === "object") {
+                if (delRes.deleted) {
+                    _setBanner("Extraction arrêtée et dossier temporaire supprimé.", "info");
+                    if (typeof window.loadLibrary === "function") {
+                        window.loadLibrary();
+                    }
+                } else {
+                    const rem = Number(delRes.remaining_count || 0);
+                    const detail = delRes.error
+                        || (rem > 0
+                            ? `Extraction arrêtée, mais ${rem} fichier(s) temporaire(s) n'ont pas pu être supprimés.`
+                            : "Extraction arrêtée, mais la suppression du dossier temporaire a échoué.");
+                    _setBanner(detail, "error");
+                }
+            } else {
+                _setBanner(data.error || _t("cdRip.statusCancelled", "Extraction annulée et fichiers temporaires purgés."), "info");
+            }
             _syncPresencePollingState();
         } else if (st === "error") {
             state.lastRipAutoEject = false;
@@ -2293,6 +2465,37 @@
         _bindRecBtn("cd-rec-btn-reinsert-skip", "skip_track", false);
         _bindRecBtn("cd-rec-btn-reinsert-abort", "abort_keep_done", false);
 
+        // Boutons Arreter et supprimer l'album + modale de confirmation interne
+        ["cd-rec-btn-stop-delete", "cd-rec-btn-reinsert-stop-delete"].forEach((id) => {
+            const el = _byId(id);
+            if (el) {
+                el.addEventListener("click", () => {
+                    openStopDeleteConfirmModal();
+                });
+            }
+        });
+        const stopDelCancel = _byId("cd-stop-delete-cancel");
+        if (stopDelCancel) {
+            stopDelCancel.addEventListener("click", () => {
+                closeStopDeleteConfirmModal();
+            });
+        }
+        const stopDelConfirm = _byId("cd-stop-delete-confirm");
+        if (stopDelConfirm) {
+            stopDelConfirm.addEventListener("click", () => {
+                closeStopDeleteConfirmModal();
+                submitRecoveryDecision("stop_and_delete", false).catch(() => {});
+            });
+        }
+        const stopDelBackdrop = _byId("cd-stop-delete-confirm-modal");
+        if (stopDelBackdrop) {
+            stopDelBackdrop.addEventListener("click", (e) => {
+                if (e.target === stopDelBackdrop) {
+                    closeStopDeleteConfirmModal();
+                }
+            });
+        }
+
         // Observateurs cycle de vie onglet Rip CD / visibilite page pour le polling de presence
         _bindPresenceLifecycleObservers();
 
@@ -2361,6 +2564,8 @@
         handleWsStatus,
         evaluateRipQuality,
         submitRecoveryDecision,
+        openStopDeleteConfirmModal,
+        closeStopDeleteConfirmModal,
         checkLibraryConflict,
         openReportModal,
         closeReportModal,

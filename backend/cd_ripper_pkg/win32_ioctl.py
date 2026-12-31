@@ -12,11 +12,13 @@ import ctypes
 import logging
 import math
 import struct
+import subprocess
 import sys
 import threading
 import time
+import uuid
 from dataclasses import dataclass
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Callable, Protocol, runtime_checkable
 
 logger = logging.getLogger("soundstash.cd_ripper_pkg.win32_ioctl")
 
@@ -26,6 +28,7 @@ logger = logging.getLogger("soundstash.cd_ripper_pkg.win32_ioctl")
 
 FILE_DEVICE_CD_ROM = 0x00000002
 FILE_DEVICE_CONTROLLER = 0x00000004
+FILE_DEVICE_FILE_SYSTEM = 0x00000009
 FILE_DEVICE_MASS_STORAGE = 0x0000002D
 
 METHOD_BUFFERED = 0
@@ -92,11 +95,20 @@ IOCTL_STORAGE_CHECK_VERIFY = ctl_code(
 IOCTL_STORAGE_CHECK_VERIFY2 = ctl_code(
     FILE_DEVICE_MASS_STORAGE, 0x0200, METHOD_BUFFERED, FILE_ANY_ACCESS
 )
+IOCTL_STORAGE_MEDIA_REMOVAL = ctl_code(
+    FILE_DEVICE_MASS_STORAGE, 0x0201, METHOD_BUFFERED, FILE_READ_ACCESS
+)
 IOCTL_STORAGE_EJECT_MEDIA = ctl_code(
     FILE_DEVICE_MASS_STORAGE, 0x0202, METHOD_BUFFERED, FILE_READ_ACCESS
 )
 IOCTL_STORAGE_LOAD_MEDIA = ctl_code(
     FILE_DEVICE_MASS_STORAGE, 0x0203, METHOD_BUFFERED, FILE_READ_ACCESS
+)
+FSCTL_LOCK_VOLUME = ctl_code(
+    FILE_DEVICE_FILE_SYSTEM, 0x0006, METHOD_BUFFERED, FILE_ANY_ACCESS
+)
+FSCTL_DISMOUNT_VOLUME = ctl_code(
+    FILE_DEVICE_FILE_SYSTEM, 0x0008, METHOD_BUFFERED, FILE_ANY_ACCESS
 )
 
 # CDROM_READ_TOC_EX formats
@@ -148,6 +160,7 @@ ERROR_NOT_READY = 21
 ERROR_CRC = 23
 ERROR_NOT_SUPPORTED = 50
 ERROR_INVALID_PARAMETER = 87
+ERROR_SEM_TIMEOUT = 121
 ERROR_NO_SUCH_DEVICE = 433
 ERROR_OPERATION_ABORTED = 995
 ERROR_IO_PENDING = 997
@@ -349,6 +362,12 @@ class OVERLAPPED(ctypes.Structure):
         ("OffsetHigh", ctypes.c_uint32),
         ("hEvent", ctypes.c_void_p),
     ]
+
+
+class PREVENT_MEDIA_REMOVAL(ctypes.Structure):
+    """Win32 PREVENT_MEDIA_REMOVAL structure for IOCTL_STORAGE_MEDIA_REMOVAL."""
+
+    _fields_ = [("PreventMediaRemoval", ctypes.c_ubyte)]
 
 
 # ---------------------------------------------------------------------------
@@ -1041,8 +1060,42 @@ class Win32CdDriveTransport:
                     return False
         return False
 
-    def eject(self, handle: Any) -> None:
-        """Eject optical media using IOCTL_STORAGE_EJECT_MEDIA."""
+    def eject(self, handle: Any, timeout_ms: int = 8000) -> None:
+        """Eject optical media: unlock tray, dismount volume, then IOCTL_STORAGE_EJECT_MEDIA."""
+        eff_timeout = max(1000, int(timeout_ms))
+        short_timeout = min(1500, eff_timeout)
+
+        # 1. Best-effort unlock media removal (in case another app/driver locked the tray)
+        prevent = PREVENT_MEDIA_REMOVAL(0)
+        try:
+            self._ioctl_overlapped(
+                handle,
+                IOCTL_STORAGE_MEDIA_REMOVAL,
+                prevent,
+                ctypes.sizeof(prevent),
+                None,
+                0,
+                timeout_ms=short_timeout,
+            )
+        except Exception as exc:
+            logger.debug(f"IOCTL_STORAGE_MEDIA_REMOVAL unlock skipped: {exc}")
+
+        # 2. Best-effort lock & dismount volume so Windows releases cached filesystem handles
+        for fsctl in (FSCTL_LOCK_VOLUME, FSCTL_DISMOUNT_VOLUME):
+            try:
+                self._ioctl_overlapped(
+                    handle,
+                    fsctl,
+                    None,
+                    0,
+                    None,
+                    0,
+                    timeout_ms=short_timeout,
+                )
+            except Exception as exc:
+                logger.debug(f"FSCTL 0x{fsctl:08X} before eject skipped: {exc}")
+
+        # 3. Eject media (authoritative call; propagates CdDriveError / CdReadTimeoutError)
         self._ioctl_overlapped(
             handle,
             IOCTL_STORAGE_EJECT_MEDIA,
@@ -1050,7 +1103,7 @@ class Win32CdDriveTransport:
             0,
             None,
             0,
-            timeout_ms=10000,
+            timeout_ms=eff_timeout,
         )
 
     def read_toc(self, handle: Any) -> RawToc:
@@ -1467,3 +1520,210 @@ class Win32CdDriveTransport:
             cancel_event=cancel_event,
         )
         return bytes(out_buf[:returned])
+
+
+# ---------------------------------------------------------------------------
+# Bounded Windows Optical Eject Helper (DeviceIoControl + MCI + Shell fallback)
+# ---------------------------------------------------------------------------
+
+DEFAULT_EJECT_TIMEOUT_SEC = 8.0
+
+
+def _run_bounded_call(fn: Callable[[], Any], timeout_sec: float, label: str) -> Any:
+    """Execute a potentially blocking Win32 call in a daemon thread with a strict timeout."""
+    result_box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def _runner() -> None:
+        try:
+            result_box["value"] = fn()
+        except BaseException as exc:
+            result_box["error"] = exc
+        finally:
+            done.set()
+
+    thr = threading.Thread(target=_runner, name=f"cd-eject-{uuid.uuid4().hex[:6]}", daemon=True)
+    thr.start()
+    if not done.wait(timeout=max(0.05, float(timeout_sec))):
+        raise CdReadTimeoutError(
+            f"{label} timed out after {timeout_sec:.1f}s",
+            winerror=ERROR_SEM_TIMEOUT,
+        )
+    if "error" in result_box:
+        raise result_box["error"]
+    return result_box.get("value")
+
+
+def _eject_via_mci(letter: str, timeout_sec: float = 4.0) -> None:
+    """Fallback Windows tray eject using winmm.dll mciSendStringW."""
+    if sys.platform != "win32":
+        raise CdDriveError("MCI eject is only supported on Windows")
+
+    def _mci_call() -> None:
+        winmm = ctypes.WinDLL("winmm", use_last_error=True)
+        winmm.mciSendStringW.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+        ]
+        winmm.mciSendStringW.restype = ctypes.c_uint32
+        winmm.mciGetErrorStringW.argtypes = [
+            ctypes.c_uint32,
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+        ]
+        winmm.mciGetErrorStringW.restype = ctypes.c_int
+
+        def _mci_err_text(code: int) -> str:
+            buf = ctypes.create_unicode_buffer(256)
+            if winmm.mciGetErrorStringW(code, buf, len(buf)):
+                return buf.value.strip()
+            return f"MCI error {code}"
+
+        alias = f"cd_ej_{uuid.uuid4().hex[:8]}"
+        opened = False
+        try:
+            rc = int(winmm.mciSendStringW(f"open {letter} type cdaudio alias {alias} shareable", None, 0, None))
+            if rc != 0:
+                rc = int(winmm.mciSendStringW(f"open {letter} type cdaudio alias {alias}", None, 0, None))
+            if rc != 0:
+                raise CdDriveError(f"mciSendStringW open failed on {letter}: {_mci_err_text(rc)} (mci={rc})")
+            opened = True
+            rc_eject = int(winmm.mciSendStringW(f"set {alias} door open", None, 0, None))
+            if rc_eject != 0:
+                raise CdDriveError(
+                    f"mciSendStringW door open failed on {letter}: {_mci_err_text(rc_eject)} (mci={rc_eject})"
+                )
+        finally:
+            if opened:
+                try:
+                    winmm.mciSendStringW(f"close {alias}", None, 0, None)
+                except Exception:
+                    pass
+
+    _run_bounded_call(_mci_call, timeout_sec=timeout_sec, label=f"mciSendStringW eject on {letter}")
+
+
+def _eject_via_powershell(letter: str, timeout_sec: float = 8.0) -> None:
+    """Fallback Windows tray eject using Shell.Application via PowerShell (CREATE_NO_WINDOW)."""
+    if sys.platform != "win32":
+        raise CdDriveError("PowerShell Shell.Application eject is only supported on Windows")
+
+    root_path = f"{letter}\\"
+    ps_script = (
+        "$ErrorActionPreference = 'Stop'; "
+        "$shell = New-Object -ComObject Shell.Application; "
+        f"$drive = $shell.NameSpace(17).ParseName('{root_path}'); "
+        "if ($null -eq $drive) { [Console]::Error.WriteLine('Drive not found in Shell.Application'); exit 2 }; "
+        "$verb = $drive.Verbs() | Where-Object { $_.Name -match 'Eject|Éjecter|éjecter' } | Select-Object -First 1; "
+        "if ($null -ne $verb) { $verb.DoIt(); exit 0 }; "
+        "$drive.InvokeVerb('Eject'); exit 0"
+    )
+    try:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=max(0.5, float(timeout_sec)),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CdReadTimeoutError(
+            f"PowerShell eject timed out on {letter} after {timeout_sec:.1f}s",
+            winerror=ERROR_SEM_TIMEOUT,
+        ) from exc
+    except OSError as exc:
+        raise CdDriveError(
+            f"PowerShell eject failed to launch on {letter}: {exc}",
+            winerror=getattr(exc, "winerror", None),
+        ) from exc
+
+    if proc.returncode != 0:
+        stderr_txt = (proc.stderr or "").strip()
+        raise CdDriveError(
+            f"PowerShell eject failed on {letter} (returncode={proc.returncode}, stderr={stderr_txt or 'none'})"
+        )
+
+
+def eject_optical_drive_windows(
+    drive_letter: str,
+    transport: CdDriveTransport | None = None,
+    timeout_sec: float = DEFAULT_EJECT_TIMEOUT_SEC,
+    mci_fallback: Callable[[str, float], None] | None = None,
+    powershell_fallback: Callable[[str, float], None] | None = None,
+) -> dict[str, Any]:
+    """Eject an optical drive reliably with bounded timeout and verified fallbacks.
+
+    Order:
+    1. Direct Win32 IOCTL via ``transport.open_drive`` + ``transport.eject`` (always closes handle).
+    2. Fallback ``mciSendStringW`` (winmm.dll) if primary fails.
+    3. Fallback PowerShell ``Shell.Application`` (CREATE_NO_WINDOW, strict timeout) if MCI fails.
+
+    Never returns a false success: logs WARNING with the exact cause and raises ``CdDriveError``
+    when all attempted methods fail.
+    """
+    letter, _, _ = normalize_drive_letter(drive_letter)
+    eff_timeout = max(0.2, float(timeout_sec))
+    errors: list[str] = []
+    last_winerror: int | None = None
+
+    # 1. Primary: direct DeviceIoControl via transport
+    if transport is not None:
+        def _primary_ioctl() -> None:
+            handle = None
+            try:
+                handle = transport.open_drive(letter)
+                transport.eject(handle)
+            finally:
+                if handle is not None:
+                    try:
+                        transport.close_drive(handle)
+                    except Exception:
+                        pass
+
+        try:
+            _run_bounded_call(_primary_ioctl, timeout_sec=eff_timeout, label=f"DeviceIoControl eject on {letter}")
+            return {"success": True, "drive_letter": letter, "method": "ioctl"}
+        except Exception as exc:
+            last_winerror = getattr(exc, "winerror", last_winerror)
+            errors.append(f"ioctl: {exc}")
+            logger.warning(f"Primary IOCTL eject failed on {letter} (winerror={last_winerror}): {exc}")
+
+    # Only invoke real OS fallbacks when using Win32CdDriveTransport on Windows,
+    # or when explicit fallback callables are injected (e.g. unit tests).
+    use_os_fallbacks = isinstance(transport, Win32CdDriveTransport) and sys.platform == "win32"
+    eff_mci = mci_fallback if mci_fallback is not None else (_eject_via_mci if use_os_fallbacks else None)
+    eff_ps = (
+        powershell_fallback
+        if powershell_fallback is not None
+        else (_eject_via_powershell if use_os_fallbacks else None)
+    )
+
+    # 2. Fallback 1: mciSendStringW
+    if eff_mci is not None:
+        try:
+            eff_mci(letter, min(4.0, eff_timeout))
+            logger.info(f"Optical drive {letter} ejected via MCI fallback")
+            return {"success": True, "drive_letter": letter, "method": "mci"}
+        except Exception as exc:
+            last_winerror = getattr(exc, "winerror", last_winerror)
+            errors.append(f"mci: {exc}")
+            logger.warning(f"MCI eject fallback failed on {letter}: {exc}")
+
+    # 3. Fallback 2: PowerShell Shell.Application
+    if eff_ps is not None:
+        try:
+            eff_ps(letter, eff_timeout)
+            logger.info(f"Optical drive {letter} ejected via PowerShell Shell.Application fallback")
+            return {"success": True, "drive_letter": letter, "method": "powershell"}
+        except Exception as exc:
+            last_winerror = getattr(exc, "winerror", last_winerror)
+            errors.append(f"powershell: {exc}")
+            logger.warning(f"PowerShell eject fallback failed on {letter}: {exc}")
+
+    detail = "; ".join(errors) if errors else "no eject method available"
+    logger.warning(f"All optical eject methods failed on {letter} (winerror={last_winerror}): {detail}")
+    raise CdDriveError(f"Éjection impossible sur {letter} ({detail})", winerror=last_winerror)

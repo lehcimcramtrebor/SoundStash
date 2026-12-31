@@ -552,6 +552,7 @@ CdRipDecisionAction = Literal[
     "force_mask",
     "skip_track",
     "abort_keep_done",
+    "stop_and_delete",
 ]
 
 
@@ -571,10 +572,13 @@ class CdRipErrorPrompt(BaseModel):
     reason: Literal["scratched_sectors", "read_timeouts", "drive_stalled", "unrecoverable_track"]
     message: str
     reinsert_error: Optional[str] = None
+    decision_error: Optional[str] = None
+    eject_status: Optional[Literal["ejected", "failed"]] = None
     current_mode: Literal["standard", "paranoid"] = "standard"
     current_speed: Optional[int] = None
     track_unreadable_sectors: int = 0
     track_repaired_sectors: int = 0
+    completed_tracks_count: int = 0
     available_actions: List[CdRipDecisionAction] = Field(default_factory=list)
     attempted_actions: List[str] = Field(default_factory=list)
     unrecoverable: bool = False

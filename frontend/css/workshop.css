@@ -4186,9 +4186,9 @@ body.light-mode .btn-preview-play-all:hover {
     border-radius: var(--radius-sm);
     font-size: 0.84rem;
     line-height: 1.4;
-    background: rgba(239, 68, 68, 0.14);
-    border: 1px solid rgba(239, 68, 68, 0.45);
-    color: #ef4444;
+    background: var(--danger-soft, rgba(239, 68, 68, 0.14));
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+    color: var(--danger);
 }
 
 .cd-recovery-loading {
@@ -4207,6 +4207,42 @@ body.light-mode .btn-preview-play-all:hover {
 .cd-recovery-actions .btn {
     width: 100%;
     justify-content: center;
+}
+
+.cd-recovery-actions .btn-danger-ghost {
+    background: transparent;
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+    color: var(--danger);
+    box-shadow: none;
+}
+
+.cd-recovery-actions .btn-danger-ghost:hover:not(:disabled) {
+    background: var(--danger-soft);
+    border-color: var(--danger);
+    box-shadow: none;
+}
+
+.cd-stop-delete-modal-backdrop {
+    z-index: 2750;
+}
+
+.cd-stop-delete-modal-card {
+    width: min(440px, 100%);
+    padding: 18px 20px;
+}
+
+.cd-stop-delete-modal-card h3 {
+    margin: 0 0 10px 0;
+    font-size: 1rem;
+    color: var(--text-main);
+}
+
+.cd-stop-delete-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 14px;
 }
 
 /* Bilan detaille de fin d'extraction CD */
