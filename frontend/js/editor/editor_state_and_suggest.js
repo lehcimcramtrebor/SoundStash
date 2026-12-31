@@ -6,6 +6,7 @@
 window.currentAlbumPath = window.currentAlbumPath || null;
 window.currentAlbumIsPlaylist = window.currentAlbumIsPlaylist || false;
 window.currentAlbumIsConcert = window.currentAlbumIsConcert || false;
+window.currentAlbumIsSpectacle = window.currentAlbumIsSpectacle || false;
 window.currentAlbumManualType = window.currentAlbumManualType || null;
 window.currentAlbumDetectedType = window.currentAlbumDetectedType || "album";
 window.tempAlbumsList = window.tempAlbumsList || [];
@@ -44,7 +45,9 @@ async function loadVideoLibraryForEditor(force = false) {
             vids.forEach(v => {
                 const opt = document.createElement("option");
                 opt.value = v.filepath;
-                const typeIcon = (v.video_type === "concert" || v.is_concert) ? "[Concert]" : "[Clip]";
+                const typeIcon = (v.video_type === "spectacle" || v.is_spectacle)
+                    ? "[Spectacle]"
+                    : ((v.video_type === "concert" || v.is_concert) ? "[Concert]" : "[Clip]");
                 const durStr = v.duration_str ? ` (${v.duration_str})` : "";
                 opt.textContent = `${typeIcon} ${v.artist || "Inconnu"} - ${v.title || v.filename}${durStr}`;
                 select.appendChild(opt);
@@ -302,7 +305,7 @@ function updateEditorSourceModeUI() {
 
 function isCurrentEditorItemVideo() {
     if (window.editorSubMode === "videos") return true;
-    if (window.currentAlbumManualType === "video" || window.currentAlbumManualType === "clip") return true;
+    if (window.currentAlbumManualType === "video" || window.currentAlbumManualType === "clip" || window.currentAlbumManualType === "spectacle") return true;
     if (window.currentAlbumManualType === "concert") {
         // Un concert peut être une vidéo s'il y a un fichier vidéo ou s'il s'agit d'un fichier vidéo individuel
         const pLower = (window.currentAlbumPath || "").toLowerCase();
@@ -310,8 +313,8 @@ function isCurrentEditorItemVideo() {
             return true;
         }
     }
-    if (window.currentAlbumManualType && window.currentAlbumManualType !== "video" && window.currentAlbumManualType !== "clip") return false;
-    if (window.currentAlbumDetectedType === "video" || window.currentAlbumDetectedType === "clip") return true;
+    if (window.currentAlbumManualType && window.currentAlbumManualType !== "video" && window.currentAlbumManualType !== "clip" && window.currentAlbumManualType !== "spectacle") return false;
+    if (window.currentAlbumDetectedType === "video" || window.currentAlbumDetectedType === "clip" || window.currentAlbumDetectedType === "spectacle") return true;
     if (window.currentAlbumPath && (
         window.currentAlbumPath.includes("[Vidéo]") || 
         window.currentAlbumPath.includes("[Video]") || 
@@ -373,7 +376,7 @@ function updateEditorVideoModeUI() {
         if (mbMagicBtn) mbMagicBtn.style.display = "none";
 
         if (directExportBtn) {
-            directExportBtn.style.display = window.isCollectionEditorMode ? "none" : "inline-flex";
+            directExportBtn.style.display = (window.editorSourceMode === "temp") ? "inline-flex" : "none";
         }
         if (openExportBtn) {
             openExportBtn.style.display = "none";
@@ -389,12 +392,15 @@ function updateEditorVideoModeUI() {
         const currentArtistVal = (artistInput ? artistInput.value : "").trim();
 
         // Ajuster les cellules des pistes déjà affichées dans tbody
+        // Colonnes (7 td) : [0]=Disque, [1]=N°, [2]=Titre (visible), [3]=Artiste, [4]=Genre, [5]=Fichier, [6]=Actions
         document.querySelectorAll("#tracks-table-body tr").forEach(tr => {
             const cells = tr.children;
-            if (cells.length >= 6) {
-                cells[0].style.display = "none"; // N° Piste
-                cells[2].style.display = "none"; // Artiste de piste (masqué pour éviter la double saisie)
-                cells[3].style.display = "none"; // Genre
+            if (cells.length >= 7) {
+                cells[0].style.display = "none"; // Disque (multi-disques)
+                cells[1].style.display = "none"; // N° Piste
+                cells[2].style.display = "";     // Titre / Nom de fichier (toujours visible)
+                cells[3].style.display = "none"; // Artiste de piste (masqué pour éviter la double saisie)
+                cells[4].style.display = "none"; // Genre
             }
             const trackArtistInput = tr.querySelector(".track-artist-input");
             if (trackArtistInput) {
@@ -443,10 +449,12 @@ function updateEditorVideoModeUI() {
         // Restaurer les cellules des pistes
         document.querySelectorAll("#tracks-table-body tr").forEach(tr => {
             const cells = tr.children;
-            if (cells.length >= 6) {
-                cells[0].style.display = ""; // N° Piste
-                cells[2].style.display = ""; // Artiste
-                cells[3].style.display = ""; // Genre
+            if (cells.length >= 7) {
+                cells[0].style.display = ""; // Disque (contrôlé par CSS .show-multidisc-col)
+                cells[1].style.display = ""; // N° Piste
+                cells[2].style.display = ""; // Titre
+                cells[3].style.display = ""; // Artiste
+                cells[4].style.display = ""; // Genre
             }
             const titleInput = tr.querySelector(".track-title-input");
             if (titleInput) {
@@ -882,6 +890,7 @@ function updateEditorInteractiveState() {
         "toggle-type-rip-btn",          // Type Rip Audio
         "toggle-type-playlist-btn",     // Type Playlist
         "toggle-type-concert-btn",      // Type Concert & Live
+        "toggle-type-spectacle-btn",    // Type Spectacle
         "toggle-type-video-btn"         // Type Clip Vidéo
     ];
 

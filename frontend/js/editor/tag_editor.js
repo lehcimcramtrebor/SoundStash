@@ -322,16 +322,19 @@ function setupEditorActions() {
     const toggleRipBtn = document.getElementById("toggle-type-rip-btn");
     const togglePlaylistBtn = document.getElementById("toggle-type-playlist-btn");
     const toggleConcertBtn = document.getElementById("toggle-type-concert-btn");
+    const toggleSpectacleBtn = document.getElementById("toggle-type-spectacle-btn");
     const toggleVideoBtn = document.getElementById("toggle-type-video-btn");
     const badgePreviewEl = document.getElementById("editor-type-badge-preview");
 
     if (toggleAutoBtn) {
         toggleAutoBtn.addEventListener("click", () => {
             if (!currentAlbumPath) return;
+            window.editorAlbumTypeTouched = true;
             currentAlbumManualType = null;
             const det = currentAlbumDetectedType || "album";
             currentAlbumIsPlaylist = (det === "playlist");
             currentAlbumIsConcert = (det === "concert");
+            window.currentAlbumIsSpectacle = (det === "spectacle");
             updateEditorTypeToggleUI(det, false);
             updateEditorBadgePreview(det, false);
             markEditorDirty();
@@ -343,9 +346,11 @@ function setupEditorActions() {
     if (toggleAlbumBtn) {
         toggleAlbumBtn.addEventListener("click", () => {
             if (!currentAlbumPath) return;
+            window.editorAlbumTypeTouched = true;
             currentAlbumManualType = "album";
             currentAlbumIsPlaylist = false;
             currentAlbumIsConcert = false;
+            window.currentAlbumIsSpectacle = false;
             updateEditorTypeToggleUI("album", true);
             updateEditorBadgePreview("album", true);
 
@@ -390,9 +395,11 @@ function setupEditorActions() {
     if (toggleSingleBtn) {
         toggleSingleBtn.addEventListener("click", () => {
             if (!currentAlbumPath) return;
+            window.editorAlbumTypeTouched = true;
             currentAlbumManualType = "single";
             currentAlbumIsPlaylist = false;
             currentAlbumIsConcert = false;
+            window.currentAlbumIsSpectacle = false;
             updateEditorTypeToggleUI("single", true);
             updateEditorBadgePreview("single", true);
 
@@ -404,9 +411,11 @@ function setupEditorActions() {
     if (toggleRipBtn) {
         toggleRipBtn.addEventListener("click", () => {
             if (!currentAlbumPath) return;
+            window.editorAlbumTypeTouched = true;
             currentAlbumManualType = "rip";
             currentAlbumIsPlaylist = false;
             currentAlbumIsConcert = false;
+            window.currentAlbumIsSpectacle = false;
             updateEditorTypeToggleUI("rip", true);
             updateEditorBadgePreview("rip", true);
 
@@ -428,9 +437,11 @@ function setupEditorActions() {
     if (togglePlaylistBtn) {
         togglePlaylistBtn.addEventListener("click", () => {
             if (!currentAlbumPath) return;
+            window.editorAlbumTypeTouched = true;
             currentAlbumManualType = "playlist";
             currentAlbumIsPlaylist = true;
             currentAlbumIsConcert = false;
+            window.currentAlbumIsSpectacle = false;
             updateEditorTypeToggleUI("playlist", true);
             updateEditorBadgePreview("playlist", true);
 
@@ -455,9 +466,11 @@ function setupEditorActions() {
     if (toggleConcertBtn) {
         toggleConcertBtn.addEventListener("click", () => {
             if (!currentAlbumPath) return;
+            window.editorAlbumTypeTouched = true;
             currentAlbumManualType = "concert";
             currentAlbumIsPlaylist = false;
             currentAlbumIsConcert = true;
+            window.currentAlbumIsSpectacle = false;
             updateEditorTypeToggleUI("concert", true);
             updateEditorBadgePreview("concert", true);
 
@@ -480,12 +493,44 @@ function setupEditorActions() {
         });
     }
 
+    if (toggleSpectacleBtn) {
+        toggleSpectacleBtn.addEventListener("click", () => {
+            if (!currentAlbumPath) return;
+            window.editorAlbumTypeTouched = true;
+            currentAlbumManualType = "spectacle";
+            currentAlbumIsPlaylist = false;
+            currentAlbumIsConcert = false;
+            window.currentAlbumIsSpectacle = true;
+            updateEditorTypeToggleUI("spectacle", true);
+            updateEditorBadgePreview("spectacle", true);
+
+            const nameInput = document.getElementById("edit-album-name");
+            if (nameInput) {
+                if (nameInput.value.trim().toLowerCase() === "singles & rips") {
+                    nameInput.value = nameInput.dataset.originalAlbumName || "Spectacle";
+                }
+                const titleEl = document.getElementById("editor-album-title");
+                if (titleEl) titleEl.textContent = nameInput.value || "Spectacle";
+                nameInput.classList.add("input-highlight");
+                setTimeout(() => nameInput.classList.remove("input-highlight"), 600);
+            }
+
+            markEditorDirty();
+            if (typeof updateEditorVideoModeUI === "function") {
+                updateEditorVideoModeUI();
+            }
+            showToast("Type forcé en « SPECTACLE ».", "info");
+        });
+    }
+
     if (toggleVideoBtn) {
         toggleVideoBtn.addEventListener("click", () => {
             if (!currentAlbumPath) return;
+            window.editorAlbumTypeTouched = true;
             currentAlbumManualType = "video";
             currentAlbumIsPlaylist = false;
             currentAlbumIsConcert = false;
+            window.currentAlbumIsSpectacle = false;
             updateEditorTypeToggleUI("video", true);
             updateEditorBadgePreview("video", true);
 
@@ -513,7 +558,7 @@ function setupEditorActions() {
     if (badgePreviewEl) {
         badgePreviewEl.addEventListener("click", () => {
             if (!currentAlbumPath) return;
-            const cycle = ["auto", "album", "single", "rip", "playlist", "concert", "video"];
+            const cycle = ["auto", "album", "single", "rip", "playlist", "concert", "spectacle", "video"];
             const currentMode = currentAlbumManualType || "auto";
             const nextIdx = (cycle.indexOf(currentMode) + 1) % cycle.length;
             const nextMode = cycle[nextIdx];
@@ -530,6 +575,8 @@ function setupEditorActions() {
                 if (togglePlaylistBtn) togglePlaylistBtn.click();
             } else if (nextMode === "concert") {
                 if (toggleConcertBtn) toggleConcertBtn.click();
+            } else if (nextMode === "spectacle") {
+                if (toggleSpectacleBtn) toggleSpectacleBtn.click();
             } else if (nextMode === "video") {
                 if (toggleVideoBtn) toggleVideoBtn.click();
             }
@@ -612,6 +659,12 @@ function setupEditorActions() {
         }
 
         try {
+            const albumTypeTouched = Boolean(window.editorAlbumTypeTouched);
+            const effectiveCustomType = currentAlbumManualType
+                ? currentAlbumManualType
+                : (albumTypeTouched ? "auto" : null);
+            const clearTypeOverride = Boolean(albumTypeTouched && !currentAlbumManualType);
+
             const res = await fetch("/api/album/retag", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -625,7 +678,8 @@ function setupEditorActions() {
                     clean_titles: true,
                     custom_tracks: customTracks.length > 0 ? customTracks : undefined,
                     is_playlist: currentAlbumIsPlaylist,
-                    custom_album_type: currentAlbumManualType || (isVideoItem ? "video" : "auto"),
+                    custom_album_type: effectiveCustomType,
+                    clear_type_override: clearTypeOverride,
                     multi_disc: isVideoItem ? false : isMultiDiscActive
                 })
             });
@@ -685,6 +739,7 @@ function setupEditorActions() {
                     if (window.AudioPlayer) {
                         if (typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") window.AudioPlayer.loadAndRenderVideosCatalog(true);
                         if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") window.AudioPlayer.loadAndRenderConcertsCatalog(true);
+                        if (typeof window.AudioPlayer.loadAndRenderSpectaclesCatalog === "function") window.AudioPlayer.loadAndRenderSpectaclesCatalog(true);
                     }
                     showToast(_tk("atelierSas.toastTagsSavedVideo", "Tags de la vidéo enregistrés"), "success");
                 } else if (isCollectionEditorMode) {
@@ -696,6 +751,7 @@ function setupEditorActions() {
                         if (typeof window.AudioPlayer.loadLibraryData === "function") window.AudioPlayer.loadLibraryData(true);
                         if (typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") window.AudioPlayer.loadAndRenderVideosCatalog(true);
                         if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") window.AudioPlayer.loadAndRenderConcertsCatalog(true);
+                        if (typeof window.AudioPlayer.loadAndRenderSpectaclesCatalog === "function") window.AudioPlayer.loadAndRenderSpectaclesCatalog(true);
                     }
                     if (typeof ensureLibraryTagSuggestions === "function") ensureLibraryTagSuggestions(true);
                     if (Array.isArray(window.genreBatchAlbums) && window.genreBatchAlbums.length > 0 && typeof loadGenreBatchAlbums === "function") {
@@ -1112,13 +1168,29 @@ async function loadAlbumInEditor(albumPath, modeOrIsCollection = null, forceRefr
         updateCollectionMatchBadges();
         updateEditorInteractiveState();
 
+        window.editorAlbumTypeTouched = false;
         const coverImg = document.getElementById("editor-cover");
-        if (info.cover_art) {
-            coverImg.src = `/api/cover?path=${encodeURIComponent(info.cover_art)}&t=${Date.now()}`;
-        } else if (info.album_dir) {
-            coverImg.src = `/api/audio/cover?path=${encodeURIComponent(info.album_dir)}&t=${Date.now()}`;
-        } else {
-            coverImg.src = "/static/placeholder-cover.png";
+        if (coverImg) {
+            const isLoadedVideo = Boolean(
+                targetMode === "videos"
+                || info.is_video
+                || info.is_concert
+                || info.is_spectacle
+                || (typeof isCurrentEditorItemVideo === "function" && isCurrentEditorItemVideo())
+            );
+            coverImg.onerror = () => {
+                coverImg.onerror = null;
+                coverImg.src = "/static/placeholder-cover.svg";
+            };
+            if (info.cover_art) {
+                coverImg.src = `/api/cover?path=${encodeURIComponent(info.cover_art)}&t=${Date.now()}`;
+            } else if (info.album_dir && isLoadedVideo) {
+                coverImg.src = `/api/videos/thumbnail?path=${encodeURIComponent(info.album_dir)}&t=${Date.now()}`;
+            } else if (info.album_dir) {
+                coverImg.src = `/api/audio/cover?path=${encodeURIComponent(info.album_dir)}&t=${Date.now()}`;
+            } else {
+                coverImg.src = "/static/placeholder-cover.svg";
+            }
         }
 
         // Gestion du bandeau d'avertissement de pistes manquantes

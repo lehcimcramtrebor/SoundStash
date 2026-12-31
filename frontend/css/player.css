@@ -1036,6 +1036,12 @@ body.player-mode-active .nav-tabs {
     color: #ffffff;
 }
 
+.player-card-type-badge.badge-spectacle {
+    background-color: var(--bg-surface-sticky);
+    border-color: var(--accent-border);
+    color: var(--accent-text);
+}
+
 .player-card-overlay-btn,
 .player-card-play-btn {
     position: absolute;

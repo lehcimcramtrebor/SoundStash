@@ -856,6 +856,9 @@ async function confirmDeleteCollectionItem(targetPath, itemType = "album", itemN
                     if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") {
                         window.AudioPlayer.loadAndRenderConcertsCatalog(true);
                     }
+                    if (typeof window.AudioPlayer.loadAndRenderSpectaclesCatalog === "function") {
+                        window.AudioPlayer.loadAndRenderSpectaclesCatalog(true);
+                    }
                 }
                 if (typeof loadVideoLibraryForEditor === "function") {
                     await loadVideoLibraryForEditor(true);

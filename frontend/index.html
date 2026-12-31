@@ -449,6 +449,11 @@
                                 <span>Concerts</span>
                                 <span class="badge badge-sm badge-tab-count" id="player-concerts-count-badge" style="display: none;">0</span>
                             </button>
+                            <button type="button" class="player-subtab-btn" data-pview="spectacles" id="player-subtab-spectacles">
+                                <span class="ui-icon" data-ui-icon="spectacles" data-ui-icon-size="15"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg></span>
+                                <span data-i18n="video.spectaclesTab">Spectacles</span>
+                                <span class="badge badge-sm badge-tab-count" id="player-spectacles-count-badge" style="display: none;">0</span>
+                            </button>
                             <button type="button" class="player-subtab-btn" data-pview="playlists" id="player-subtab-playlists">
                                 <span class="ui-icon" data-ui-icon="playlists" data-ui-icon-size="15"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12"/><path d="M4 11h12"/><path d="M4 16h7"/><path d="M16 18V11l4-1v6"/><circle cx="14.5" cy="18" r="1.5"/></svg></span>
                                 <span>Playlists</span>
@@ -661,6 +666,33 @@
                         <!-- Grille 16:9 des concerts vidéo -->
                         <div id="player-concerts-grid" class="player-videos-grid">
                             <p class="text-muted" style="padding: 40px 20px; text-align: center; grid-column: 1 / -1;">Chargement des concerts vidéo...</p>
+                        </div>
+                    </div>
+
+                    <!-- VUE SPECTACLES : HUMOUR, STAND-UP, THÉÂTRE & GALAS -->
+                    <div id="player-view-spectacles" class="player-view-pane" style="display: none;">
+                        <div class="player-videos-toolbar" style="display: flex; gap: 12px; align-items: center; margin-bottom: 20px; flex-wrap: wrap;">
+                            <div class="player-search-wrapper" style="display: none;">
+                                <input type="text" id="player-spectacles-search-input" autocomplete="off">
+                            </div>
+                            <div class="player-sort-wrapper" style="display: flex; align-items: center; gap: 8px;">
+                                <span class="text-muted" style="font-size: 0.82rem; white-space: nowrap;">Trier par :</span>
+                                <select id="player-spectacles-sort-select" style="padding: 7px 12px; border-radius: 8px; background: var(--bg-surface-elevated); border: 1px solid var(--border-card); color: var(--text-main); font-size: 0.85rem;">
+                                    <option value="duration-desc">Durée (Plus long)</option>
+                                    <option value="recent">Plus récents d'abord</option>
+                                    <option value="artist-asc">Artiste (A → Z)</option>
+                                    <option value="title-asc">Titre (A → Z)</option>
+                                    <option value="resolution-desc">Qualité (4K / 1080p)</option>
+                                </select>
+                            </div>
+                            <button type="button" id="player-spectacles-sync-btn" class="btn btn-secondary btn-sm" title="Actualiser la liste des spectacles" style="display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border-radius: 8px;">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
+                            </button>
+                            <span id="player-spectacles-total-badge" class="badge badge-idle">0 spectacle</span>
+                        </div>
+
+                        <div id="player-spectacles-grid" class="player-videos-grid">
+                            <p class="text-muted" style="padding: 40px 20px; text-align: center; grid-column: 1 / -1;" data-i18n="video.spectaclesLoading">Chargement des spectacles...</p>
                         </div>
                     </div>
 

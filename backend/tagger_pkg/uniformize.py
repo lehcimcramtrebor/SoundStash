@@ -32,6 +32,7 @@ def uniformize_album(
     is_playlist: Optional[bool] = None,
     origin_album: Optional[str] = None,
     custom_album_type: Optional[str] = None,
+    clear_type_override: bool = False,
     allow_dedup: bool = False,
     manual_edit: bool = False,
     multi_disc: Optional[bool] = None
@@ -183,13 +184,13 @@ def uniformize_album(
     eff_cat = (custom_album_type or "").strip().lower()
     if eff_cat == "playlist":
         is_playlist = True
-    elif eff_cat in ("album", "single", "rip", "concert", "video", "clip"):
+    elif eff_cat in ("album", "single", "rip", "concert", "spectacle", "video", "clip"):
         is_playlist = False
     elif is_playlist is None:
         is_playlist = info.get("is_playlist", False)
 
     has_video = any(Path(t["filepath"]).suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"} for t in tracks)
-    is_video_category = has_video or eff_cat in ("video", "clip")
+    is_video_category = has_video or eff_cat in ("video", "clip", "spectacle")
 
     explicit_real_album_in_manual = bool(
         manual_edit
@@ -199,7 +200,7 @@ def uniformize_album(
     )
     if eff_cat == "rip":
         is_single = not is_playlist and not is_video_category and len(tracks) == 1
-    elif eff_cat in ("album", "concert") or (manual_edit and (eff_cat == "single" or explicit_real_album_in_manual)):
+    elif eff_cat in ("album", "concert", "spectacle") or (manual_edit and (eff_cat == "single" or explicit_real_album_in_manual)):
         is_single = False
     else:
         is_single = len(tracks) == 1 and not is_playlist and not is_video_category
@@ -209,9 +210,24 @@ def uniformize_album(
     native_album_name = info["album_name"]
 
     if is_video_category:
-        final_album = custom_album.strip() if custom_album and not is_empty_or_na(custom_album) else (info.get("album_name") or "Vidéos")
-        if is_empty_or_na(final_album) or final_album in {"Singles & Rips", "Extrait Vidéo", "Extrait Video"}:
-            final_album = "Vidéos"
+        from backend.video_categories import classify_video_category, video_album_tag_for_category
+        if eff_cat in ("concert", "spectacle", "clip", "video"):
+            _vid_cat_for_tag = "clip" if eff_cat == "video" else eff_cat
+        elif clear_type_override:
+            _vid_cat_for_tag = classify_video_category(
+                path=None,
+                parent_parts=p.parent.parts if is_single_file_mode else p.parts,
+                text=p.stem,
+                mode="export",
+            )
+        else:
+            _vid_cat_for_tag = classify_video_category(path=p, text=p.stem, mode="export")
+        default_vid_album = video_album_tag_for_category(_vid_cat_for_tag)
+        raw_cust_alb = custom_album.strip() if custom_album and not is_empty_or_na(custom_album) else ""
+        if raw_cust_alb and raw_cust_alb not in {"Vidéos", "Singles & Rips", "Extrait Vidéo", "Extrait Video"}:
+            final_album = raw_cust_alb
+        else:
+            final_album = default_vid_album
     elif eff_cat == "rip":
         final_album = "Singles & Rips"
     else:
@@ -916,80 +932,114 @@ def uniformize_album(
     if is_single_file_mode:
         # En mode fichier unique (ex: vidéo ou clip individuel), on ne renomme JAMAIS le dossier parent !
         final_file = new_path
-        
-        # Enregistrer ou supprimer le marqueur de type d'album (.type compagne et .album_type)
-        effective_single_cat = None
-        if custom_album_type:
-            cat = custom_album_type.strip().lower()
-            effective_single_cat = "clip" if cat in ("video", "clip") else cat
-            type_f_single = final_file.with_suffix(".type")
-            if cat in ("album", "single", "rip", "playlist", "concert", "video", "clip"):
-                try:
-                    type_f_single.write_text("clip" if cat == "video" else cat, encoding="utf-8")
-                except Exception:
-                    pass
-            elif cat == "auto" and type_f_single.exists():
-                try:
-                    type_f_single.unlink()
-                except Exception:
-                    pass
 
-        # Si l'artiste a changé ou si le type vidéo (concert vs clip) a changé et qu'on est dans la vidéothèque :
+        # Déterminer l'intention sur le marqueur .type :
+        # - custom_album_type forcé (clip/video/concert/spectacle) -> écriture .type
+        # - clear_type_override=True (clic explicite sur Auto) -> suppression .type + reclassification
+        # - sinon (type non touché) -> conservation du .type existant sans écrasement
+        raw_cat = (custom_album_type or "").strip().lower()
+        forced_single_cat = None
+        if raw_cat in ("album", "single", "rip", "playlist", "concert", "spectacle", "video", "clip"):
+            forced_single_cat = "clip" if raw_cat == "video" else raw_cat
+
+        type_f_single = final_file.with_suffix(".type")
+        target_file = final_file
+        should_move = False
+        dest_parent = final_file.parent
+        v_dir = None
+
         if final_artist and final_artist not in {"Artiste inconnu", "Various Artists"}:
             from backend.library_sync import sanitize_name
+            from backend.video_categories import classify_video_category, video_subfolder_for_category
             from backend.video_indexer import video_indexer
             v_dir = video_indexer.get_video_dir()
             try:
                 if v_dir and v_dir.exists() and final_file.resolve().is_relative_to(v_dir.resolve()):
-                    if effective_single_cat == "concert":
-                        is_concert_dest = True
-                    elif effective_single_cat == "clip":
-                        is_concert_dest = False
+                    if forced_single_cat in ("concert", "spectacle", "clip"):
+                        dest_vid_cat = forced_single_cat
+                    elif clear_type_override:
+                        dest_vid_cat = classify_video_category(
+                            path=None,
+                            parent_parts=final_file.parent.parts,
+                            text=final_file.stem,
+                            mode="export",
+                        )
                     else:
-                        is_concert_dest = "concert" in str(final_file.parent).lower() or "[concert]" in str(final_file).lower()
-                        if not is_concert_dest:
-                            # Même détection que l'éditeur (mots-clés, dossier, durée >= 10 min) via get_album_info
-                            try:
-                                is_concert_dest = bool(get_album_info(final_file).get("is_concert"))
-                            except Exception as e_concert:
-                                logger.debug(f"Détection concert indisponible pour {final_file.name}: {e_concert}")
-
-                    dest_parent = v_dir / sanitize_name(final_artist) / ("Concerts" if is_concert_dest else "")
-                    dest_parent.mkdir(parents=True, exist_ok=True)
+                        dest_vid_cat = classify_video_category(
+                            path=final_file,
+                            text=final_file.stem,
+                            mode="export",
+                        )
+                    subfolder = video_subfolder_for_category(dest_vid_cat)
+                    dest_parent = (v_dir / sanitize_name(final_artist) / subfolder) if subfolder else (v_dir / sanitize_name(final_artist))
                     target_file = dest_parent / final_file.name
-                    if target_file.resolve() != final_file.resolve():
-                        if target_file.exists():
-                            target_file.unlink()
-                        shutil.move(str(final_file), str(target_file))
-                        # Déplacer aussi les miniatures compagnes et marqueur .type si présents
-                        for ext_t in [".jpg", ".png", ".webp", ".type"]:
-                            old_companion = final_file.with_suffix(ext_t)
-                            if old_companion.exists():
-                                new_companion = target_file.with_suffix(ext_t)
-                                shutil.move(str(old_companion), str(new_companion))
 
-                        # Nettoyer l'ancien dossier s'il ne contient plus de vidéos
-                        old_p = final_file.parent
-                        if old_p.exists() and old_p.resolve() != target_file.parent.resolve() and old_p.resolve() != v_dir.resolve():
-                            from backend.video_indexer import VIDEO_EXTENSIONS
-                            remaining_videos = [f for f in old_p.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS]
-                            if not remaining_videos:
-                                # Aucun fichier vidéo ne reste dans ce dossier : supprimer les résidus (cover.jpg, desktop.ini, miniatures)
-                                for res_file in list(old_p.iterdir()):
-                                    if res_file.is_file():
-                                        try:
-                                            os.chmod(str(res_file), stat.S_IWRITE)
-                                            res_file.unlink(missing_ok=True)
-                                        except Exception:
-                                            pass
-                                try:
-                                    os.chmod(str(old_p), stat.S_IWRITE)
-                                    old_p.rmdir()
-                                except Exception:
-                                    pass
-                        final_file = target_file
+                    if target_file.exists():
+                        try:
+                            same_phys = (
+                                target_file.resolve() == final_file.resolve()
+                                or os.path.samefile(target_file, final_file)
+                            )
+                        except OSError:
+                            same_phys = False
+                        if not same_phys:
+                            return {
+                                "success": False,
+                                "error_code": "FILE_COLLISION",
+                                "message": (
+                                    f"Déplacement annulé : un autre fichier nommé « {target_file.name} » "
+                                    f"existe déjà dans « {dest_parent.name} ». Renommez la vidéo avant de la déplacer."
+                                ),
+                            }
+                    elif target_file.resolve() != final_file.resolve():
+                        should_move = True
             except Exception as e:
                 logger.warning(f"Routage fichier unique post-retag: {e}")
+
+        # Appliquer l'intention .type uniquement après validation anti-collision
+        if forced_single_cat is not None:
+            try:
+                type_f_single.write_text(forced_single_cat, encoding="utf-8")
+            except Exception:
+                pass
+        elif clear_type_override and type_f_single.exists():
+            try:
+                type_f_single.unlink()
+            except Exception:
+                pass
+
+        if should_move and v_dir is not None:
+            try:
+                dest_parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(final_file), str(target_file))
+                # Déplacer aussi les miniatures compagnes et marqueur .type si présents
+                for ext_t in [".jpg", ".png", ".webp", ".type"]:
+                    old_companion = final_file.with_suffix(ext_t)
+                    if old_companion.exists():
+                        new_companion = target_file.with_suffix(ext_t)
+                        shutil.move(str(old_companion), str(new_companion))
+
+                # Nettoyer l'ancien dossier s'il ne contient plus de vidéos
+                old_p = final_file.parent
+                if old_p.exists() and old_p.resolve() != target_file.parent.resolve() and old_p.resolve() != v_dir.resolve():
+                    from backend.video_indexer import VIDEO_EXTENSIONS
+                    remaining_videos = [f for f in old_p.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXTENSIONS]
+                    if not remaining_videos:
+                        for res_file in list(old_p.iterdir()):
+                            if res_file.is_file():
+                                try:
+                                    os.chmod(str(res_file), stat.S_IWRITE)
+                                    res_file.unlink(missing_ok=True)
+                                except Exception:
+                                    pass
+                        try:
+                            os.chmod(str(old_p), stat.S_IWRITE)
+                            old_p.rmdir()
+                        except Exception:
+                            pass
+                final_file = target_file
+            except Exception as e:
+                logger.warning(f"Déplacement fichier unique post-retag: {e}")
         
         # Invalider le cache vidéo
         try:
@@ -1100,7 +1150,7 @@ def uniformize_album(
         eff_type = "video"
     if eff_type:
         cat = eff_type.strip().lower()
-        if cat in ("album", "single", "rip", "playlist", "concert", "video", "clip"):
+        if cat in ("album", "single", "rip", "playlist", "concert", "spectacle", "video", "clip"):
             try:
                 type_file.write_text("video" if cat == "clip" else cat, encoding="utf-8")
             except Exception as e:
@@ -1165,6 +1215,7 @@ def uniformize_album(
         path=new_album_str,
         track_count=len(updated_tracks),
         is_concert=(eff_cat == "concert"),
+        is_spectacle=(eff_cat == "spectacle"),
         is_playlist=bool(is_playlist),
         is_video=is_video_category,
     )

@@ -311,6 +311,7 @@ const CollectionEditMode = {
                     if (window.AudioPlayer.currentView === "concerts") window.AudioPlayer.renderConcertsGrid();
                     if (typeof window.AudioPlayer.loadAndRenderVideosCatalog === "function") window.AudioPlayer.loadAndRenderVideosCatalog(true);
                     if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") window.AudioPlayer.loadAndRenderConcertsCatalog(true);
+                    if (typeof window.AudioPlayer.loadAndRenderSpectaclesCatalog === "function") window.AudioPlayer.loadAndRenderSpectaclesCatalog(true);
                 }
                 if (typeof loadVideoLibraryForEditor === "function") {
                     await loadVideoLibraryForEditor(true);

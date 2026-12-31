@@ -17,6 +17,7 @@ from typing import Optional, List, Dict, Any
 
 from backend.config import config, FFPROBE_PATH, FFMPEG_PATH, PREVIEW_CACHE_DIR, FRONTEND_DIR
 from backend.logger import get_logger
+from backend.video_categories import classify_video_category
 
 logger = get_logger(__name__)
 
@@ -351,40 +352,17 @@ class VideoIndexer:
 
                         vid_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', str(rel))
 
-                        # Détection du type de vidéo (Clip vs Concert / Live)
-                        # 1. Vérifier la présence d'une surcharge manuelle explicite (.type ou .album_type)
-                        manual_video_type = None
-                        type_file_candidates = [
-                            f_path.with_suffix(".type"),
-                            f_path.parent / (f_path.name + ".type"),
-                            f_path.parent / ".album_type"
-                        ]
-                        for tfc in type_file_candidates:
-                            if tfc.exists():
-                                try:
-                                    t_val = tfc.read_text(encoding="utf-8").strip().lower()
-                                    if t_val in ("clip", "video", "concert"):
-                                        manual_video_type = "clip" if t_val in ("clip", "video") else "concert"
-                                        break
-                                except Exception:
-                                    pass
-
-                        is_in_concert_subfolder = any(p.lower() in ("concerts", "concert", "live", "lives") for p in rel.parts[:-1])
+                        # Détection centralisée de la catégorie vidéo (clip / concert / spectacle)
                         dur_sec = v_meta.get("duration", 0.0)
-                        has_concert_keywords = bool(re.search(
-                            r"\b(concert|full\s+concert|concert\s+complet|festival|tour|spectacle|recital|unplugged)\b",
-                            f"{f_path.stem} {' '.join(rel.parts)}",
-                            re.IGNORECASE
-                        ))
-                        # Si durée >= 15 min (900s) et mot-clé ou sous-dossier, ou durée >= 25 min (1500s)
-                        has_concert_duration = dur_sec >= 1500.0 or (dur_sec >= 900.0 and has_concert_keywords)
-
-                        if manual_video_type:
-                            video_type = manual_video_type
-                            is_concert = (video_type == "concert")
-                        else:
-                            is_concert = is_in_concert_subfolder or has_concert_duration or has_concert_keywords
-                            video_type = "concert" if is_concert else "clip"
+                        video_type = classify_video_category(
+                            path=f_path,
+                            parent_parts=rel.parts[:-1],
+                            text=f"{f_path.stem} {' '.join(rel.parts)}",
+                            duration_sec=dur_sec,
+                            mode="index",
+                        )
+                        is_concert = (video_type == "concert")
+                        is_spectacle = (video_type == "spectacle")
 
                         video_obj = {
                             "id": vid_id,
@@ -395,6 +373,7 @@ class VideoIndexer:
                             "rel_path": str(rel).replace("\\", "/"),
                             "video_type": video_type,
                             "is_concert": is_concert,
+                            "is_spectacle": is_spectacle,
                             "resolution": v_meta.get("resolution", "HD"),
                             "width": v_meta.get("width", 0),
                             "height": v_meta.get("height", 0),
@@ -425,6 +404,7 @@ class VideoIndexer:
 
         clips_count = sum(1 for v in items if v.get("video_type") == "clip")
         concerts_count = sum(1 for v in items if v.get("video_type") == "concert")
+        spectacles_count = sum(1 for v in items if v.get("video_type") == "spectacle")
 
         result = {
             "video_dir": str(video_dir),
@@ -432,6 +412,7 @@ class VideoIndexer:
             "total_videos": len(items),
             "clips_count": clips_count,
             "concerts_count": concerts_count,
+            "spectacles_count": spectacles_count,
             "total_artists": len(artists_list),
             "artists": artists_list,
             "videos": items

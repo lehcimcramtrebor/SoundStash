@@ -294,6 +294,8 @@ function getBadgeInfoForType(type) {
             return { label: "LISTE", class: "badge-playlist", emoji: "", title: "Listes de lecture importées" };
         case "concert":
             return { label: "CONCERT", class: "badge-concert", emoji: "", title: "Concerts & Lives" };
+        case "spectacle":
+            return { label: "SPECTACLE", class: "badge-spectacle", emoji: "", title: "Spectacles (humour, stand-up, théâtre)" };
         case "album":
         default:
             return { label: "ALBUM", class: "badge-album", emoji: "", title: "Albums officiels" };
@@ -308,6 +310,7 @@ function updateEditorTypeToggleUI(mode, isManual = false) {
     const ripBtn = document.getElementById("toggle-type-rip-btn");
     const plBtn = document.getElementById("toggle-type-playlist-btn");
     const concertBtn = document.getElementById("toggle-type-concert-btn");
+    const spectacleBtn = document.getElementById("toggle-type-spectacle-btn");
     const videoBtn = document.getElementById("toggle-type-video-btn");
 
     const isAuto = !isManual;
@@ -315,8 +318,9 @@ function updateEditorTypeToggleUI(mode, isManual = false) {
     const isSingle = mode === "single";
     const isRip = mode === "rip";
     const isConcert = mode === "concert";
+    const isSpectacle = mode === "spectacle";
     const isVideo = mode === "video" || mode === "clip";
-    const isAlbum = mode === "album" || (!isPlaylist && !isSingle && !isRip && !isConcert && !isVideo);
+    const isAlbum = mode === "album" || (!isPlaylist && !isSingle && !isRip && !isConcert && !isSpectacle && !isVideo);
 
     if (autoBtn) autoBtn.classList.toggle("active", isAuto);
     if (albumBtn) albumBtn.classList.toggle("active", isManual && isAlbum);
@@ -324,6 +328,7 @@ function updateEditorTypeToggleUI(mode, isManual = false) {
     if (ripBtn) ripBtn.classList.toggle("active", isManual && isRip);
     if (plBtn) plBtn.classList.toggle("active", isManual && isPlaylist);
     if (concertBtn) concertBtn.classList.toggle("active", isManual && isConcert);
+    if (spectacleBtn) spectacleBtn.classList.toggle("active", isManual && isSpectacle);
     if (videoBtn) videoBtn.classList.toggle("active", isManual && isVideo);
 
     // Synchroniser le libellé et l'icône du sélecteur compact "Type : ... ▾"
@@ -333,6 +338,7 @@ function updateEditorTypeToggleUI(mode, isManual = false) {
     let iconName = "bot";
     if (isManual) {
         if (isVideo) { displayLabel = "Clip Vidéo"; iconName = "clips"; }
+        else if (isSpectacle) { displayLabel = "Spectacle"; iconName = "spectacles"; }
         else if (isConcert) { displayLabel = "Concert"; iconName = "concerts"; }
         else if (isPlaylist) { displayLabel = "Playlist"; iconName = "playlists"; }
         else if (isRip) { displayLabel = "Rip Audio"; iconName = "rip"; }

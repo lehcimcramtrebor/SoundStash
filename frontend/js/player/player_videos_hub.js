@@ -127,10 +127,82 @@ Object.assign(window.AudioPlayer, {
         }
     },
 
+    _resolveVideoCategory(v) {
+        if (!v || typeof v !== "object") return "clip";
+        if (v.video_type === "spectacle" || v.is_spectacle) return "spectacle";
+        if (v.video_type === "concert" || v.is_concert) return "concert";
+        return "clip";
+    },
+
+    _getVideoDurationSec(v) {
+        if (!v || typeof v !== "object") return 0;
+        return Number(v.duration ?? v.duration_seconds ?? 0) || 0;
+    },
+
+    async loadAndRenderSpectaclesCatalog(force = false) {
+        const grid = document.getElementById("player-spectacles-grid");
+        if (this.videosCatalog && this.videosCatalog.length > 0 && !force) {
+            this.updateVideoBadges();
+            this.renderSpectaclesGrid();
+            if (this.currentView === "spectacles") {
+                const targetY = (this.savedScrollPositions && typeof this.savedScrollPositions["spectacles"] === "number")
+                    ? this.savedScrollPositions["spectacles"]
+                    : 0;
+                this.restoreScrollPosition(targetY);
+            }
+            return;
+        }
+
+        const specSeq = (this._spectaclesCatalogSeq = (this._spectaclesCatalogSeq || 0) + 1);
+        this.isLoadingVideos = true;
+        if (grid) {
+            grid.innerHTML = `
+                <div style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
+                    <span class="spinner" style="display:inline-block;width:24px;height:24px;margin-bottom:12px;vertical-align:middle;"></span>
+                    <p class="text-muted" style="font-size: 0.9rem;">Chargement des spectacles...</p>
+                </div>
+            `;
+        }
+
+        try {
+            const url = `/api/videos/catalog${force ? "?force_refresh=true" : ""}`;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error("Erreur de récupération du catalogue vidéo");
+            const data = await res.json();
+            if (specSeq !== this._spectaclesCatalogSeq) return;
+            this.videosCatalog = data.videos || [];
+            this.updateVideoBadges();
+            this.renderSpectaclesGrid();
+            this.updateScrollBounds();
+            if (this.currentView === "spectacles") {
+                const targetY = (this.savedScrollPositions && typeof this.savedScrollPositions["spectacles"] === "number")
+                    ? this.savedScrollPositions["spectacles"]
+                    : 0;
+                this.restoreScrollPosition(targetY);
+            }
+        } catch (err) {
+            console.error("Erreur loadAndRenderSpectaclesCatalog:", err);
+            if (grid) {
+                grid.innerHTML = `
+                    <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
+                        <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("spectacles", 40) : ""}</div>
+                        <h4>Aucun spectacle disponible</h4>
+                        <p class="text-muted" style="font-size: 0.88rem; max-width: 480px; margin: 0 auto 16px auto;">
+                            Configurez un dossier de vidéos dans les Paramètres ou classez vos spectacles dans un sous-dossier Spectacles.
+                        </p>
+                    </div>
+                `;
+            }
+        } finally {
+            this.isLoadingVideos = false;
+        }
+    },
+
     updateVideoBadges() {
         const all = this.videosCatalog || [];
-        const clips = all.filter(v => v.video_type !== "concert" && !v.is_concert);
-        const concerts = all.filter(v => v.video_type === "concert" || v.is_concert);
+        const clips = all.filter(v => this._resolveVideoCategory(v) === "clip");
+        const concerts = all.filter(v => this._resolveVideoCategory(v) === "concert");
+        const spectacles = all.filter(v => this._resolveVideoCategory(v) === "spectacle");
 
         const clipsBadge = document.getElementById("player-videos-total-badge");
         if (clipsBadge) {
@@ -142,6 +214,12 @@ Object.assign(window.AudioPlayer, {
         if (concertsBadge) {
             concertsBadge.textContent = `${concerts.length} concert${concerts.length > 1 ? "s" : ""}`;
             concertsBadge.className = concerts.length > 0 ? "badge badge-success" : "badge badge-idle";
+        }
+
+        const spectaclesBadge = document.getElementById("player-spectacles-total-badge");
+        if (spectaclesBadge) {
+            spectaclesBadge.textContent = `${spectacles.length} spectacle${spectacles.length > 1 ? "s" : ""}`;
+            spectaclesBadge.className = spectacles.length > 0 ? "badge badge-success" : "badge badge-idle";
         }
     },
 
@@ -199,7 +277,7 @@ Object.assign(window.AudioPlayer, {
         const countBadge = document.getElementById("player-videos-total-badge");
         if (!grid) return;
 
-        let list = [...(this.videosCatalog || [])].filter(v => v.video_type !== "concert" && !v.is_concert);
+        let list = [...(this.videosCatalog || [])].filter(v => this._resolveVideoCategory(v) === "clip");
 
         // 1. Filtrage recherche
         if (this.videosSearchFilter && this.videosSearchFilter.trim()) {
@@ -230,8 +308,8 @@ Object.assign(window.AudioPlayer, {
                     return (hB - hA) || artA.localeCompare(artB);
                 }
                 case "duration-desc": {
-                    const dA = a.duration_seconds || 0;
-                    const dB = b.duration_seconds || 0;
+                    const dA = this._getVideoDurationSec(a);
+                    const dB = this._getVideoDurationSec(b);
                     return (dB - dA);
                 }
                 case "recent":
@@ -512,7 +590,7 @@ Object.assign(window.AudioPlayer, {
         const countBadge = document.getElementById("player-concerts-total-badge");
         if (!grid) return;
 
-        let list = [...(this.videosCatalog || [])].filter(v => v.video_type === "concert" || v.is_concert);
+        let list = [...(this.videosCatalog || [])].filter(v => this._resolveVideoCategory(v) === "concert");
 
         // 1. Filtrage recherche
         if (this.concertsSearchFilter && this.concertsSearchFilter.trim()) {
@@ -546,8 +624,8 @@ Object.assign(window.AudioPlayer, {
                     return (b.mtime || 0) - (a.mtime || 0);
                 case "duration-desc":
                 default: {
-                    const dA = a.duration_seconds || 0;
-                    const dB = b.duration_seconds || 0;
+                    const dA = this._getVideoDurationSec(a);
+                    const dB = this._getVideoDurationSec(b);
                     return (dB - dA);
                 }
             }
@@ -834,9 +912,245 @@ Object.assign(window.AudioPlayer, {
         });
     },
 
+    renderSpectaclesGrid() {
+        const grid = document.getElementById("player-spectacles-grid");
+        const countBadge = document.getElementById("player-spectacles-total-badge");
+        if (!grid) return;
+
+        let list = [...(this.videosCatalog || [])].filter(v => this._resolveVideoCategory(v) === "spectacle");
+
+        if (this.spectaclesSearchFilter && this.spectaclesSearchFilter.trim()) {
+            const q = this.spectaclesSearchFilter.toLowerCase().trim();
+            list = list.filter(v =>
+                (v.title || "").toLowerCase().includes(q) ||
+                (v.artist || "").toLowerCase().includes(q) ||
+                (v.filename || "").toLowerCase().includes(q)
+            );
+        }
+
+        const sortMode = this.spectaclesSortMode || "duration-desc";
+        list.sort((a, b) => {
+            const artA = (a.artist || "").toLowerCase();
+            const artB = (b.artist || "").toLowerCase();
+            const titA = (a.title || "").toLowerCase();
+            const titB = (b.title || "").toLowerCase();
+
+            switch (sortMode) {
+                case "artist-asc":
+                    return artA.localeCompare(artB) || titA.localeCompare(titB);
+                case "title-asc":
+                    return titA.localeCompare(titB) || artA.localeCompare(artB);
+                case "resolution-desc": {
+                    const hA = a.height || 0;
+                    const hB = b.height || 0;
+                    return (hB - hA) || artA.localeCompare(artB);
+                }
+                case "recent":
+                    return (b.mtime || 0) - (a.mtime || 0);
+                case "duration-desc":
+                default: {
+                    const dA = this._getVideoDurationSec(a);
+                    const dB = this._getVideoDurationSec(b);
+                    return (dB - dA);
+                }
+            }
+        });
+
+        if (countBadge) {
+            countBadge.textContent = `${list.length} spectacle${list.length > 1 ? "s" : ""}`;
+            countBadge.className = list.length > 0 ? "badge badge-success" : "badge badge-idle";
+        }
+
+        if (list.length === 0) {
+            grid.innerHTML = `
+                <div class="empty-state" style="grid-column: 1 / -1; padding: 40px 20px; text-align: center;">
+                    <div class="ui-icon" style="opacity: 0.45; margin-bottom: 8px;">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("spectacles", 40) : ""}</div>
+                    <h4>Aucun spectacle trouvé</h4>
+                    <p class="text-muted" style="font-size: 0.88rem; max-width: 480px; margin: 0 auto 16px auto;">
+                        ${this.spectaclesSearchFilter ? `Aucun spectacle ne correspond à « ${escapeHtml(this.spectaclesSearchFilter)} »` : "Votre bibliothèque de spectacles est vide pour le moment. Classez vos vidéos dans un sous-dossier Spectacles ou forcez le type Spectacle dans l'Atelier."}
+                    </p>
+                </div>
+            `;
+            return;
+        }
+
+        let html = "";
+        list.forEach((v, idx) => {
+            const h = v.height || 0;
+            let resBadge = "HD";
+            let resClass = "";
+            if (h >= 2160) { resBadge = "4K"; resClass = "badge-4k"; }
+            else if (h >= 1440) { resBadge = "2K"; resClass = "badge-2k"; }
+            else if (h >= 1080) { resBadge = "1080p"; resClass = "badge-1080p"; }
+            else if (h >= 720) { resBadge = "720p"; }
+            else if (h > 0) { resBadge = `${h}p`; }
+
+            const durVal = this._getVideoDurationSec(v);
+            let durFormatted = "";
+            if (durVal > 0) {
+                const sec = Math.round(durVal);
+                const hrs = Math.floor(sec / 3600);
+                const mins = Math.floor((sec % 3600) / 60);
+                durFormatted = hrs > 0
+                    ? `${hrs}h ${mins.toString().padStart(2, "0")}m`
+                    : `${mins}m ${(sec % 60).toString().padStart(2, "0")}s`;
+            } else if (v.duration_str) {
+                durFormatted = v.duration_str;
+            }
+
+            const thumbUrl = `/api/videos/thumbnail?path=${encodeURIComponent(v.rel_path || v.path || v.filepath || "")}`;
+
+            html += `
+                <div class="player-video-card player-spectacle-card" data-spectacle-idx="${idx}">
+                    <div class="player-video-thumb-wrap">
+                        <img class="player-video-thumb" src="${thumbUrl}" alt="${escapeHtml(v.title)}" loading="lazy" onerror="this.onerror=null; this.src='/static/placeholder-cover.svg';">
+                        <span class="player-video-badge-spectacle">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("spectacles", 11)) || ""}<span>Spectacle</span></span>
+                        <span class="player-video-badge-res ${resClass}">${resBadge}</span>
+                        ${durFormatted ? `<span class="player-video-badge-dur" style="font-weight: 700; background: rgba(0,0,0,0.85);">${durFormatted}</span>` : ""}
+                        <div class="player-video-play-overlay">
+                            <div class="player-video-play-icon-btn" title="Regarder le spectacle">
+                                <svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="player-video-body">
+                        <h4 class="player-video-title" title="${escapeHtml(v.title)}">${escapeHtml(v.title)}</h4>
+                        <div class="player-video-artist ${this.isUnknownArtist(v.artist) ? "artist-unknown" : ""}" title="${escapeHtml(v.artist)}">
+                            <span>${escapeHtml(v.artist)}</span>
+                            ${this.isUnknownArtist(v.artist) ? `<button type="button" class="btn-tag-unknown-artist" title="Identifier et taguer cet artiste dans l'Atelier" data-spectacle-idx="${idx}">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("genres", 12) : ""} Taguer</button>` : ""}
+                        </div>
+                        <div class="player-video-footer">
+                            <span>${v.size_str || ""}</span>
+                            <div class="player-video-actions">
+                                ${this.isUnknownArtist(v.artist) ? `
+                                    <button type="button" class="player-video-action-btn btn-send-to-tagger" title="Artiste inconnu : envoyer vers l'Atelier de tag" data-spectacle-idx="${idx}">
+                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M21.41 11.58l-9-9C12.05 2.22 11.55 2 11 2H4c-1.1 0-2 .9-2 2v7c0 .55.22 1.05.59 1.42l9 9c.36.36.86.58 1.41.58.55 0 1.05-.22 1.41-.59l7-7c.37-.36.59-.86.59-1.41 0-.55-.23-1.06-.59-1.42zM5.5 7C4.67 7 4 6.33 4 5.5S4.67 4 5.5 4 7 4.67 7 5.5 6.33 7 5.5 7z"/></svg>
+                                    </button>
+                                ` : ""}
+                                <button type="button" class="player-video-action-btn btn-spectacle-enqueue-next" title="Lire ce spectacle ensuite (priorité)" data-spectacle-idx="${idx}">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                                </button>
+                                <button type="button" class="player-video-action-btn btn-spectacle-enqueue" title="Ajouter ce spectacle à la file d'attente" data-spectacle-idx="${idx}">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M15 6H3v2h12V6zm0 4H3v2h12v-2zM3 16h8v-2H3v2zM17 6v8.18c-.31-.11-.65-.18-1-.18-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3V8h3V6h-5z"/></svg>
+                                </button>
+                                <button type="button" class="player-video-action-btn btn-spectacle-add-playlist" title="Ajouter ce spectacle à une playlist" data-spectacle-idx="${idx}">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M14 10H2v2h12v-2zm0-4H2v2h12V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM2 16h8v-2H2v2z"/></svg>
+                                </button>
+                                <button type="button" class="player-video-action-btn btn-col-folder-inline btn-spectacle-open-folder col-edit-only" title="Ouvrir le dossier" data-spectacle-idx="${idx}"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg></button>
+                                <button type="button" class="player-video-action-btn btn-col-edit-inline btn-spectacle-edit-tags col-edit-only" title="Éditer les tags dans l'Atelier" data-spectacle-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("edit", 14)) || ""}</button>
+                                <button type="button" class="player-video-action-btn btn-col-delete-inline btn-spectacle-delete col-edit-only" title="Supprimer ce spectacle" data-spectacle-idx="${idx}">${(typeof window.getUiIconSvg === "function" && window.getUiIconSvg("trash", 14)) || "x"}</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+
+        grid.innerHTML = html;
+
+        grid.querySelectorAll(".btn-tag-unknown-artist, .btn-send-to-tagger").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-spectacle-idx"), 10);
+                const item = list[idx];
+                if (item) this.sendVideoToTagEditor(item);
+            });
+        });
+
+        grid.querySelectorAll(".player-spectacle-card").forEach(card => {
+            card.addEventListener("click", (e) => {
+                if (e.target.closest(".player-video-action-btn") || e.target.closest(".btn-tag-unknown-artist")) return;
+                const idx = parseInt(card.getAttribute("data-spectacle-idx"), 10);
+                const item = list[idx];
+                if (item) {
+                    if (typeof window.captureAudioStateBeforeVideo === "function") {
+                        window.captureAudioStateBeforeVideo();
+                    }
+                    openLocalVideoModal(item);
+                }
+            });
+        });
+
+        grid.querySelectorAll(".btn-spectacle-enqueue-next").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-spectacle-idx"), 10);
+                const item = list[idx];
+                if (item) this.enqueueVideo(item, true);
+            });
+        });
+
+        grid.querySelectorAll(".btn-spectacle-enqueue").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-spectacle-idx"), 10);
+                const item = list[idx];
+                if (item) this.enqueueVideo(item, false);
+            });
+        });
+
+        grid.querySelectorAll(".btn-spectacle-add-playlist").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-spectacle-idx"), 10);
+                const item = list[idx];
+                if (!item) return;
+                openAddToPlaylistModal({
+                    type: "video",
+                    video_type: "spectacle",
+                    is_spectacle: true,
+                    title: item.title,
+                    artist: item.artist,
+                    path: item.rel_path || item.filepath || item.path,
+                    filepath: item.filepath || item.path || item.rel_path,
+                    rel_path: item.rel_path || "",
+                    duration: this._getVideoDurationSec(item),
+                    height: item.height || 1080,
+                    cover_url: `/api/videos/thumbnail?path=${encodeURIComponent(item.rel_path || item.path || item.filepath)}`
+                });
+            });
+        });
+
+        grid.querySelectorAll(".btn-spectacle-open-folder").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-spectacle-idx"), 10);
+                const item = list[idx];
+                if (item && typeof window.openFolderInExplorer === "function") {
+                    window.openFolderInExplorer(item.filepath || item.path || item.rel_path);
+                }
+            });
+        });
+
+        grid.querySelectorAll(".btn-spectacle-edit-tags").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-spectacle-idx"), 10);
+                const item = list[idx];
+                if (item && typeof this.sendVideoToTagEditor === "function") this.sendVideoToTagEditor(item);
+            });
+        });
+
+        grid.querySelectorAll(".btn-spectacle-delete").forEach(btn => {
+            btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute("data-spectacle-idx"), 10);
+                const item = list[idx];
+                if (item && window.CollectionEditMode) {
+                    window.CollectionEditMode.confirmAndDelete({
+                        path: item.filepath || item.path || item.rel_path,
+                        type: "video",
+                        name: item.title || "Spectacle"
+                    });
+                }
+            });
+        });
+    },
+
     async syncAndReloadVideos() {
         const syncBtn = document.getElementById("player-videos-sync-btn");
         const concSyncBtn = document.getElementById("player-concerts-sync-btn");
+        const specSyncBtn = document.getElementById("player-spectacles-sync-btn");
         if (syncBtn) {
             syncBtn.disabled = true;
             syncBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:14px;height:14px;"></span>`;
@@ -845,6 +1159,10 @@ Object.assign(window.AudioPlayer, {
             concSyncBtn.disabled = true;
             concSyncBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:14px;height:14px;"></span>`;
         }
+        if (specSyncBtn) {
+            specSyncBtn.disabled = true;
+            specSyncBtn.innerHTML = `<span class="spinner" style="display:inline-block;width:14px;height:14px;"></span>`;
+        }
 
         try {
             const res = await fetch("/api/videos/synchronize", { method: "POST" });
@@ -852,9 +1170,9 @@ Object.assign(window.AudioPlayer, {
             if (res.ok && data.success) {
                 const rep = data.report || {};
                 if (rep.healed_loose > 0 || rep.renamed_titles > 0) {
-                    showToast(`Sync terminée : ${rep.healed_loose} clip(s)/concert(s) classé(s), ${rep.renamed_titles} titre(s) nettoyé(s).`, "success");
+                    showToast(`Sync terminée : ${rep.healed_loose} vidéo(s) classée(s), ${rep.renamed_titles} titre(s) nettoyé(s).`, "success");
                 } else {
-                    showToast("Vidéothèque et concerts actualisés avec succès !", "success");
+                    showToast("Vidéothèque, concerts et spectacles actualisés avec succès !", "success");
                 }
             } else {
                 showToast(data.detail || "Erreur lors de l'actualisation", "warning");
@@ -871,9 +1189,15 @@ Object.assign(window.AudioPlayer, {
                 concSyncBtn.disabled = false;
                 concSyncBtn.innerHTML = syncIcon;
             }
+            if (specSyncBtn) {
+                specSyncBtn.disabled = false;
+                specSyncBtn.innerHTML = syncIcon;
+            }
             await this.loadAndRenderVideosCatalog(true);
             if (this.currentView === "concerts") {
                 this.renderConcertsGrid();
+            } else if (this.currentView === "spectacles") {
+                this.renderSpectaclesGrid();
             }
         }
     },

@@ -40,6 +40,7 @@ class RetagRequest(BaseModel):
     custom_tracks: Optional[List[dict]] = None
     is_playlist: Optional[bool] = None
     custom_album_type: Optional[str] = None
+    clear_type_override: bool = False
     multi_disc: Optional[bool] = None
 
 class SetAlbumTypeRequest(BaseModel):
@@ -103,6 +104,7 @@ class ExportRequest(BaseModel):
     custom_tracks: Optional[List[dict]] = None
     is_playlist: Optional[bool] = None
     is_concert: Optional[bool] = None
+    is_spectacle: Optional[bool] = None
     conflict_policy: Optional[str] = None
     conflict_strategy: Optional[Literal["merge", "replace_disc", "replace_album"]] = None
     replace_target: Optional[dict] = None

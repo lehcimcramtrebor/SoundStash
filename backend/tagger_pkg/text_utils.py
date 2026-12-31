@@ -66,6 +66,7 @@ def classify_album_type(
     path: str = "",
     track_count: int = 0,
     is_concert: bool = False,
+    is_spectacle: bool = False,
     is_playlist: bool = False,
     is_video: bool = False
 ) -> str:
@@ -77,6 +78,7 @@ def classify_album_type(
     - 'video' (Clips et Vidéos musicales autonomes)
     - 'playlist' (Playlist)
     - 'concert' (Concert & Live)
+    - 'spectacle' (Spectacle, humour, stand-up, théâtre, gala)
     """
     # 1. Choix manuel forcé enregistré dans le fichier ou le dossier
     if path:
@@ -86,7 +88,7 @@ def classify_album_type(
                 type_file_single = p_obj.with_suffix(".type")
                 if type_file_single.exists():
                     forced = type_file_single.read_text(encoding="utf-8").strip().lower()
-                    if forced in ("album", "single", "rip", "playlist", "concert", "video", "clip"):
+                    if forced in ("album", "single", "rip", "playlist", "concert", "spectacle", "video", "clip"):
                         return "video" if forced == "clip" else forced
                 p_dir = p_obj.parent
             else:
@@ -94,10 +96,13 @@ def classify_album_type(
             type_file = p_dir / ".album_type"
             if type_file.exists():
                 forced = type_file.read_text(encoding="utf-8").strip().lower()
-                if forced in ("album", "single", "rip", "playlist", "concert", "video", "clip"):
+                if forced in ("album", "single", "rip", "playlist", "concert", "spectacle", "video", "clip"):
                     return "video" if forced == "clip" else forced
         except Exception:
             pass
+
+    if is_spectacle:
+        return "spectacle"
 
     if is_concert:
         return "concert"

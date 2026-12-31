@@ -6,6 +6,38 @@
 // =========================================================
 // Modale Lecteur Vidéo Clip In-App & Moteur Audio Vidéo
 // =========================================================
+function _getVideoKind(item) {
+    if (!item || typeof item !== "object") return "clip";
+    const rawPath = String(item.rel_path || item.path || item.filepath || "").toLowerCase();
+    if (
+        item.video_type === "spectacle"
+        || item.is_spectacle
+        || rawPath.includes("/spectacles/")
+        || rawPath.includes("\\spectacles\\")
+    ) {
+        return "spectacle";
+    }
+    const dur = Number(item.duration ?? item.duration_seconds ?? 0) || 0;
+    if (
+        item.video_type === "concert"
+        || item.is_concert
+        || rawPath.includes("/concerts/")
+        || rawPath.includes("\\concerts\\")
+        || dur >= 1200
+    ) {
+        return "concert";
+    }
+    return "clip";
+}
+
+function isLongFormVideo(item) {
+    const kind = _getVideoKind(item);
+    return kind === "concert" || kind === "spectacle";
+}
+
+window._getVideoKind = _getVideoKind;
+window.isLongFormVideo = isLongFormVideo;
+
 const VideoAudioManager = {
     audioCtx: null,
     sourceNode: null,
@@ -367,11 +399,7 @@ function setupVideoModal() {
             }
         }
 
-        const clips = (catalog || []).filter(v => {
-            const relP = String(v.rel_path || v.path || "").toLowerCase();
-            const isConcert = v.video_type === 'concert' || v.is_concert || relP.includes('/concerts/') || relP.includes('\\concerts\\') || (v.duration_seconds && v.duration_seconds >= 1200);
-            return !isConcert;
-        });
+        const clips = (catalog || []).filter(v => !isLongFormVideo(v));
 
         if (!clips || clips.length === 0) {
             closeVideoModal(true);
@@ -849,9 +877,9 @@ function setupVideoModal() {
             // Priorité 3 : Aucune lecture audio n'était en cours au lancement -> enchaîner les clips vidéo aléatoirement !
             const curItem = currentModalVideoItem;
             const curPath = (curItem && (curItem.rel_path || curItem.path || curItem.filepath)) || "";
-            const isConcert = Boolean(curItem && (curItem.is_concert || curItem.video_type === "concert" || (curItem.duration_seconds && curItem.duration_seconds >= 1200)));
+            const isLongForm = isLongFormVideo(curItem);
 
-            if (!isConcert) {
+            if (!isLongForm) {
                 playNextRandomVideoClip(curPath);
             } else {
                 closeVideoModal(true);
@@ -974,7 +1002,11 @@ function syncAudioPlayerWithVideo(item) {
     ap.isPlaying = true;
 
     const vidPath = item.path || item.rel_path || item.filepath || "";
-    const isConc = Boolean(item.is_concert || item.video_type === "concert" || (item.duration_seconds && item.duration_seconds >= 1200) || (vidPath && (vidPath.toLowerCase().includes('/concerts/') || vidPath.toLowerCase().includes('\\concerts\\'))));
+    const kind = _getVideoKind(item);
+    const isConc = (kind === "concert");
+    const isSpec = (kind === "spectacle");
+    const fallbackLabel = isSpec ? "Spectacle" : (isConc ? "Concert Vidéo" : "Clip Vidéo");
+    const formatLabel = isSpec ? "SPECTACLE" : (isConc ? "CONCERT" : "VIDÉO");
     const thumb = item.thumbnail || item.thumbnail_url || item.cover_url || "/static/placeholder-cover.svg";
 
     // Vérifier si cette vidéo fait déjà partie de la playlist ou de l'album actif en cours de lecture
@@ -999,28 +1031,32 @@ function syncAudioPlayerWithVideo(item) {
     }
 
     const videoTrack = {
-        title: item.title || (isConc ? "Concert Vidéo" : "Clip Vidéo"),
+        title: item.title || fallbackLabel,
         artist: item.artist || "Artiste inconnu",
-        album: item.album || (isConc ? "Concert Vidéo" : "Clip Vidéo"),
+        album: item.album || fallbackLabel,
         cover_url: thumb,
         thumbnail_url: thumb,
         is_video: true,
+        video_type: kind,
         is_concert: isConc,
+        is_spectacle: isSpec,
         filepath: vidPath,
         path: vidPath,
         rel_path: item.rel_path || vidPath,
-        duration_seconds: item.duration_seconds || 0,
+        duration_seconds: Number(item.duration ?? item.duration_seconds ?? 0) || 0,
         id: item.id || item.video_id || "",
-        format: isConc ? "CONCERT" : "VIDÉO"
+        format: formatLabel
     };
 
     ap.currentAlbum = {
-        title: item.title || (isConc ? "Concert Vidéo" : "Clip Vidéo"),
+        title: item.title || fallbackLabel,
         artist: item.artist || "Artiste inconnu",
         cover_url: thumb,
         thumbnail_url: thumb,
         is_video: true,
+        video_type: kind,
         is_concert: isConc,
+        is_spectacle: isSpec,
         is_online: Boolean(item.is_online || (!vidPath && item.url)),
         path: vidPath || "video_standalone",
         year: item.year || ""
@@ -1218,12 +1254,17 @@ function openLocalVideoModal(item) {
 
     syncAudioPlayerWithVideo(item);
 
-    const isConcert = item.video_type === 'concert' || item.is_concert || (item.duration_seconds && item.duration_seconds >= 600) || (item.path && (item.path.toLowerCase().includes('/concerts/') || item.path.toLowerCase().includes('\\concerts\\')));
+    const vidKind = _getVideoKind(item);
+    const isConcert = (vidKind === "concert");
+    const isSpectacle = (vidKind === "spectacle");
 
     const typeBadge = document.getElementById("video-modal-type-badge");
     if (typeBadge) {
         const tk = (window.I18n && typeof window.I18n.tk === "function") ? window.I18n.tk : null;
-        if (isConcert) {
+        if (isSpectacle) {
+            typeBadge.textContent = (tk && tk("ambient.spectacleBadge") !== "ambient.spectacleBadge") ? tk("ambient.spectacleBadge") : "Spectacle";
+            typeBadge.className = "search-type-badge badge-spectacle";
+        } else if (isConcert) {
             typeBadge.textContent = tk ? tk("ambient.concertBadge") : "Concert";
             typeBadge.className = "search-type-badge badge-concert";
         } else {
@@ -1232,7 +1273,7 @@ function openLocalVideoModal(item) {
         }
     }
 
-    if (titleEl) titleEl.textContent = item.title || (isConcert ? "Concert vidéo" : "Clip vidéo");
+    if (titleEl) titleEl.textContent = item.title || (isSpectacle ? "Spectacle" : (isConcert ? "Concert vidéo" : "Clip vidéo"));
     if (artistEl) artistEl.textContent = item.artist || "Artiste inconnu";
 
     const tagArtistBtn = document.getElementById("video-modal-tag-artist-btn");
@@ -1263,7 +1304,7 @@ function openLocalVideoModal(item) {
     if (videoPlayer) {
         if (spinner) {
             spinner.style.display = "flex";
-            if (spinnerText) spinnerText.textContent = isConcert ? "Lecture du concert vidéo..." : "Lecture du clip vidéo local...";
+            if (spinnerText) spinnerText.textContent = isSpectacle ? "Lecture du spectacle..." : (isConcert ? "Lecture du concert vidéo..." : "Lecture du clip vidéo local...");
         }
         let vidPath = item.rel_path || item.path || item.filepath || "";
         if (!vidPath && (item.thumbnail || item.thumbnail_url || item.cover_url)) {

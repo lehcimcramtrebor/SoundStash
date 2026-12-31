@@ -234,6 +234,7 @@ async def retag_album(req: RetagRequest):
                 custom_tracks=req.custom_tracks,
                 is_playlist=req.is_playlist,
                 custom_album_type=req.custom_album_type,
+                clear_type_override=req.clear_type_override,
                 allow_dedup=False,
                 manual_edit=True,
                 multi_disc=req.multi_disc,
@@ -309,7 +310,7 @@ async def set_album_type_endpoint(req: SetAlbumTypeRequest):
         raise HTTPException(status_code=404, detail="Dossier introuvable.")
     type_file = target_dir / ".album_type"
     cat = (req.album_type or "").strip().lower()
-    if cat in ("album", "single", "rip", "playlist", "concert", "video", "clip"):
+    if cat in ("album", "single", "rip", "playlist", "concert", "spectacle", "video", "clip"):
         try:
             type_file.write_text("video" if cat == "clip" else cat, encoding="utf-8")
         except Exception as e:
@@ -527,6 +528,7 @@ async def export_album_endpoint(req: ExportRequest):
             custom_tracks=req.custom_tracks,
             is_playlist=req.is_playlist,
             is_concert=req.is_concert,
+            is_spectacle=req.is_spectacle,
             conflict_policy=req.conflict_policy,
             conflict_strategy=req.conflict_strategy,
             replace_target=req.replace_target,

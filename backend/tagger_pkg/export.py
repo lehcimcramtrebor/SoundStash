@@ -556,6 +556,7 @@ def export_album(
     custom_tracks: Optional[list] = None,
     is_playlist: Optional[bool] = None,
     is_concert: Optional[bool] = None,
+    is_spectacle: Optional[bool] = None,
     conflict_policy: Optional[str] = None,
     custom_album_type: Optional[str] = None,
     skip_uniformize: bool = False,
@@ -610,8 +611,8 @@ def export_album(
         has_video_files = any(Path(t["filepath"]).suffix.lower() in VIDEO_MEDIA_EXTENSIONS for t in tracks)
         is_video_folder = (
             has_video_files
-            or (bool(custom_album_type) and custom_album_type.lower() in ("video", "clip"))
-            or info.get("album_type") == "video"
+            or (bool(custom_album_type) and custom_album_type.lower() in ("video", "clip", "spectacle"))
+            or info.get("album_type") in ("video", "spectacle")
             or (
                 has_video_files
                 and (
@@ -718,36 +719,35 @@ def export_album(
             clean_target_base = sanitize_path(target_base_dir)
 
             if is_video_folder:
-                is_concert_dest = False
-                if is_concert is True or (bool(custom_album_type) and custom_album_type.lower() == "concert"):
-                    is_concert_dest = True
-                elif is_concert is False or (bool(custom_album_type) and custom_album_type.lower() in ("video", "clip")):
-                    is_concert_dest = False
-                elif is_concert is None:
-                    def _is_long_duration(tr_dur) -> bool:
-                        if isinstance(tr_dur, (int, float)):
-                            return tr_dur >= 600
-                        if isinstance(tr_dur, str) and tr_dur:
-                            parts = [int(x) for x in tr_dur.split(":") if x.isdigit()]
-                            if len(parts) >= 3 or (len(parts) == 2 and parts[0] >= 10):
-                                return True
-                        return False
+                from backend.video_categories import (
+                    classify_video_category,
+                    parse_duration_seconds,
+                    video_subfolder_for_category,
+                )
+                manual_vid_cat = None
+                if is_spectacle is True or (bool(custom_album_type) and custom_album_type.lower() == "spectacle"):
+                    manual_vid_cat = "spectacle"
+                elif is_concert is True or (bool(custom_album_type) and custom_album_type.lower() == "concert"):
+                    manual_vid_cat = "concert"
+                elif (
+                    (is_concert is False and is_spectacle is not True)
+                    or (bool(custom_album_type) and custom_album_type.lower() in ("video", "clip"))
+                ):
+                    manual_vid_cat = "clip"
 
-                    is_concert_dest = (
-                        "[concert]" in str(album_dir).lower()
-                        or "concert" in album_name.lower()
-                        or any(_is_long_duration(t.get("duration", 0)) for t in tracks)
-                        or any(
-                            re.search(
-                                r"\b(concert|live|tour|festival|show|session|recital|spectacle|acoustique|unplugged|en\s+public|in\s+concert|full\s+concert|concert\s+complet)\b",
-                                t.get("title", ""),
-                                re.IGNORECASE
-                            )
-                            for t in tracks
-                        )
-                    )
-
-                dest_dir = (clean_target_base / artist_name / "Concerts") if is_concert_dest else (clean_target_base / artist_name)
+                max_dur = max((parse_duration_seconds(t.get("duration", 0)) for t in tracks), default=0.0)
+                combined_text = " ".join(
+                    [str(album_dir.name), str(album_name)] + [str(t.get("title", "")) for t in tracks]
+                ).strip()
+                video_cat = classify_video_category(
+                    path=album_dir,
+                    text=combined_text,
+                    duration_sec=max_dur,
+                    manual_type=manual_vid_cat,
+                    mode="export",
+                )
+                subfolder = video_subfolder_for_category(video_cat)
+                dest_dir = (clean_target_base / artist_name / subfolder) if subfolder else (clean_target_base / artist_name)
             elif is_pl and (artist_name in {"Various Artists", "Artiste Inconnu"} or is_empty_or_na(info["album_artist"])):
                 dest_dir = clean_target_base / "Various Artists" / album_name
             else:

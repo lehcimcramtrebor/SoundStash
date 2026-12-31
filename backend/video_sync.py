@@ -23,6 +23,11 @@ from typing import Optional, Callable, Dict, List, Tuple, Any
 from backend.config import config, KID3_CLI_PATH
 from backend.logger import get_logger
 from backend.tagger import _kid3_escape
+from backend.video_categories import (
+    classify_video_category,
+    video_album_tag_for_category,
+    video_subfolder_for_category,
+)
 from backend.video_indexer import video_indexer, VIDEO_EXTENSIONS, probe_video_metadata
 
 logger = get_logger(__name__)
@@ -139,16 +144,17 @@ def _is_file_accessible(path: Path) -> bool:
     except (FileNotFoundError, IOError, PermissionError, OSError):
         return False
 
-def tag_video_file(video_path: Path, artist: str, title: str):
-    """Injecte proprement les tags Artiste et Titre dans le fichier MP4 via Kid3-CLI."""
+def tag_video_file(video_path: Path, artist: str, title: str, category: str = "clip"):
+    """Injecte proprement les tags Artiste, Titre et Album adapté à la catégorie dans le fichier MP4 via Kid3-CLI."""
     if not video_path.exists() or not Path(KID3_CLI_PATH).exists():
         return
+    album_tag = video_album_tag_for_category(category)
     try:
         cmd = [
             KID3_CLI_PATH,
             "-c", f'set artist "{_kid3_escape(artist)}"',
             "-c", f'set title "{_kid3_escape(title)}"',
-            "-c", 'set album "Clips Vidéos"',
+            "-c", f'set album "{_kid3_escape(album_tag)}"',
             str(video_path)
         ]
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6)
@@ -193,14 +199,15 @@ def heal_loose_videos(video_dir: Path) -> int:
 
             meta = probe_video_metadata(entry)
             dur_sec = meta.get("duration", 0.0)
-            has_concert_dur = dur_sec >= 600.0  # >= 10 minutes (la durée met la puce à l'oreille : concert et non simple clip)
-            has_concert_kw = bool(re.search(
-                r"\b(concert|live|tour|festival|show|session|recital|spectacle|acoustique|unplugged|en\s+public|in\s+concert|full\s+concert|concert\s+complet)\b",
-                stem,
-                re.IGNORECASE
-            ))
-            is_concert = has_concert_dur or has_concert_kw
-            target_dir = video_dir / artist / "Concerts" if is_concert else video_dir / artist
+            video_cat = classify_video_category(
+                path=entry,
+                parent_parts=(),
+                text=stem,
+                duration_sec=dur_sec,
+                mode="loose_sync",
+            )
+            subfolder = video_subfolder_for_category(video_cat)
+            target_dir = (video_dir / artist / subfolder) if subfolder else (video_dir / artist)
             target_dir.mkdir(parents=True, exist_ok=True)
 
             safe_title = sanitize_folder_name(title)
@@ -213,8 +220,8 @@ def heal_loose_videos(video_dir: Path) -> int:
             if not _safe_move_or_rename(entry, target_file, use_shutil=True):
                 continue
 
-            # Déplacer aussi la miniature compagnon si elle existe à la racine
-            for img_ext in [".jpg", ".png", ".webp"]:
+            # Déplacer aussi la miniature compagnon et le marqueur .type si présents à la racine
+            for img_ext in [".jpg", ".png", ".webp", ".type"]:
                 companion = entry.with_suffix(img_ext)
                 try:
                     if companion.exists() and companion.is_file():
@@ -223,12 +230,17 @@ def heal_loose_videos(video_dir: Path) -> int:
                 except (FileNotFoundError, PermissionError, OSError):
                     pass
 
-            tag_video_file(target_file, artist, title)
+            tag_video_file(target_file, artist, title, category=video_cat)
             healed_count += 1
+            notif_title = (
+                "Rangement concert" if video_cat == "concert"
+                else ("Rangement spectacle" if video_cat == "spectacle" else "Rangement clip vidéo")
+            )
+            sub_display = f"/{subfolder}" if subfolder else ""
             dispatch_video_notification(
                 "orange",
-                "Rangement concert" if is_concert else "Rangement clip vidéo",
-                f"'{title}' rangé sous '{artist}{'/Concerts' if is_concert else ''}'"
+                notif_title,
+                f"'{title}' rangé sous '{artist}{sub_display}'"
             )
         except (FileNotFoundError, PermissionError, OSError) as e:
             logger.debug(f"Fichier vidéo ignoré durant heal_loose_videos ({entry.name}): {e}")

@@ -10,6 +10,7 @@ from backend.config import config, FFMPEG_PATH, KID3_CLI_PATH
 from backend.tagger import clean_artist_name, invalidate_album_cache, sanitize_folder_name, _kid3_escape
 from backend.library_indexer import library_indexer
 from backend.video_indexer import video_indexer, generate_rip_audio_cover
+from backend.video_categories import classify_video_category
 from backend.video_sync import synchronize_videos, clean_video_title
 from backend.schemas import ExtractAudioRequest
 from backend.deps import _is_safe_audio_path
@@ -131,14 +132,22 @@ async def extract_audio_from_video_endpoint(req: ExtractAudioRequest):
     if not p.exists() or not p.is_file():
         raise HTTPException(status_code=404, detail="Fichier vidéo introuvable")
 
-    # Protection stricte : l'extraction audio est interdite pour les concerts et lives complets
-    is_concert = (
-        "concerts" in [part.lower() for part in p.parts]
-        or "concert" in p.name.lower()
-        or bool(re.search(r"\b(full\s+concert|live\s+at|live\s+in|concert\s+complet|live\s+tour|festival\s+live|en\s+concert)\b", p.name, re.IGNORECASE))
+    # Protection stricte : l'extraction audio est interdite pour les concerts, lives complets et spectacles
+    video_cat = classify_video_category(
+        path=p,
+        text=p.stem,
+        mode="export",
     )
-    if is_concert:
-        raise HTTPException(status_code=400, detail="L'extraction audio n'a aucun sens pour des concerts ou lives complets de longue durée et n'est pas autorisée.")
+    if video_cat == "concert":
+        raise HTTPException(
+            status_code=400,
+            detail="L'extraction audio n'a aucun sens pour des concerts ou lives complets de longue durée et n'est pas autorisée.",
+        )
+    if video_cat == "spectacle":
+        raise HTTPException(
+            status_code=400,
+            detail="L'extraction audio n'est pas autorisée pour les spectacles (humour, stand-up, théâtre, galas).",
+        )
 
     target_base = Path(config.library_dir or config.export_dir)
     v_dir = video_indexer.get_video_dir()

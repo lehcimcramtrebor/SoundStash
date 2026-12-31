@@ -313,6 +313,7 @@ Object.assign(window.AudioPlayer, {
             "genres": document.getElementById("player-view-genres"),
             "videos": document.getElementById("player-view-videos"),
             "concerts": document.getElementById("player-view-concerts"),
+            "spectacles": document.getElementById("player-view-spectacles"),
             "playlists": document.getElementById("player-view-playlists"),
             "radios": document.getElementById("player-view-radios"),
             "now-playing": document.getElementById("player-view-now-playing")
@@ -361,6 +362,7 @@ Object.assign(window.AudioPlayer, {
         this.searchFilter = q;
         this.videosSearchFilter = q;
         this.concertsSearchFilter = q;
+        this.spectaclesSearchFilter = q;
         this.allSearchQuery = q;
         if (window.UserPlaylists) window.UserPlaylists.searchFilter = q;
         if (view === "radios" && window.RadioManager) {
@@ -619,7 +621,13 @@ Object.assign(window.AudioPlayer, {
         }
 
         if (type === "video") {
-            view = alb.is_concert ? "concerts" : (view === "concerts" ? "concerts" : "videos");
+            if (alb.is_spectacle || alb.video_type === "spectacle") {
+                view = "spectacles";
+            } else if (alb.is_concert || alb.video_type === "concert") {
+                view = "concerts";
+            } else if (view !== "concerts" && view !== "spectacles") {
+                view = "videos";
+            }
         }
 
         this.playbackOrigin = {
@@ -900,6 +908,7 @@ Object.assign(window.AudioPlayer, {
             "genres": "Retourner aux Genres",
             "videos": "Retourner aux Clips",
             "concerts": "Retourner aux Concerts",
+            "spectacles": "Retourner aux Spectacles",
             "playlists": "Retourner aux Playlists",
             "radios": "Retourner aux Radios"
         };
@@ -1072,6 +1081,10 @@ Object.assign(window.AudioPlayer, {
         }
         if (view === "concerts") {
             if (searchInput) searchInput.placeholder = "Filtrer les concerts...";
+            return;
+        }
+        if (view === "spectacles") {
+            if (searchInput) searchInput.placeholder = "Filtrer les spectacles...";
             return;
         }
         if (view === "playlists") {

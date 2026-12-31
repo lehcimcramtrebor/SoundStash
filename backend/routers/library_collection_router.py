@@ -708,7 +708,7 @@ async def resolve_export_destination_endpoint(req: ResolveExportDestinationReque
     tracks = info.get("tracks", [])
     is_video = (
         any(Path(t["filepath"]).suffix.lower() in {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"} for t in tracks)
-        or info.get("album_type") == "video"
+        or info.get("album_type") in ("video", "spectacle")
         or "[vidéo]" in p.name.lower() or "[video]" in p.name.lower()
     )
     is_pl = info.get("is_playlist", False)
@@ -717,26 +717,28 @@ async def resolve_export_destination_endpoint(req: ResolveExportDestinationReque
 
     if is_video:
         from backend.config import DEFAULT_VIDEO_EXPORT_DIR
+        from backend.video_categories import classify_video_category, video_subfolder_for_category
         video_root = Path(config.video_export_dir or getattr(config, "video_library_dir", "") or DEFAULT_VIDEO_EXPORT_DIR)
         san_art = sanitize_folder_name(clean_art)
-        is_concert_dest = (
-            "[concert]" in str(p).lower()
-            or "concert" in album_name.lower()
-            or bool(info.get("is_concert"))
-        )
-        if is_concert_dest:
-            target_dest = video_root / san_art / "Concerts"
+        if info.get("is_spectacle") or info.get("album_type") == "spectacle":
+            vid_cat = "spectacle"
+        elif info.get("is_concert") or info.get("album_type") == "concert":
+            vid_cat = "concert"
         else:
-            target_dest = video_root / san_art
+            vid_cat = classify_video_category(path=p, text=album_name, mode="export")
+        subfolder = video_subfolder_for_category(vid_cat)
+        target_dest = (video_root / san_art / subfolder) if subfolder else (video_root / san_art)
+        folder_lbl = subfolder or "Vidéos"
+        display_lbl = subfolder or "Clips Vidéo"
 
         return {
             "dest_dir": str(target_dest.resolve()),
             "artist_folder": san_art,
-            "album_folder": "Concerts" if is_concert_dest else "Vidéos",
+            "album_folder": folder_lbl,
             "is_video": True,
             "is_smart": False,
             "conflict": False,
-            "display_path": f"{target_dest.name} ({'Concerts' if is_concert_dest else 'Clips Vidéo'})"
+            "display_path": f"{target_dest.name} ({display_lbl})"
         }
 
     is_single = (album_name == "Singles & Rips")

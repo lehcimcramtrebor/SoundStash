@@ -216,10 +216,6 @@ def get_album_info(album_dir: Path | str) -> dict:
     elif "[playlist]" in album_dir.name.lower() or (len(tracks) > 1 and len(set(valid_albums)) > 1):
         is_playlist_folder = True
 
-    CONCERT_KEYWORDS_RE = re.compile(
-        r'\b(concert|live|tour|festival|show|session|recital|spectacle|acoustique|unplugged|en\s+public|in\s+concert|full\s+concert|concert\s+complet)\b',
-        re.IGNORECASE
-    )
     is_video_folder = (
         "[vidéo]" in str(album_dir).lower()
         or "[video]" in str(album_dir).lower()
@@ -385,23 +381,22 @@ def get_album_info(album_dir: Path | str) -> dict:
             logger.warning(f"Lecture .editor_draft.json: {e}")
 
     is_concert = False
+    is_spectacle = False
     if is_video_folder:
-        dir_name = album_dir.name.lower()
-        parent_name = album_dir.parent.name.lower()
-        if "concert" in dir_name or "concerts" in parent_name or CONCERT_KEYWORDS_RE.search(album_dir.name):
-            is_concert = True
-        else:
-            for tr in tracks:
-                tr_title = tr.get("title", "")
-                if CONCERT_KEYWORDS_RE.search(tr_title):
-                    is_concert = True
-                    break
-                dur_str = tr.get("duration", "")
-                if dur_str:
-                    parts = [int(p) for p in dur_str.split(":") if p.isdigit()]
-                    if len(parts) >= 3 or (len(parts) == 2 and parts[0] >= 10):
-                        is_concert = True
-                        break
+        from backend.video_categories import classify_video_category, parse_duration_seconds
+        max_dur_sec = max((parse_duration_seconds(tr.get("duration", 0)) for tr in tracks), default=0.0)
+        combined_titles = " ".join(
+            [album_dir.name] + [str(tr.get("title") or "") for tr in tracks]
+        ).strip()
+        target_vid_path = p if is_single_file_mode else album_dir
+        video_cat = classify_video_category(
+            path=target_vid_path,
+            text=combined_titles,
+            duration_sec=max_dur_sec,
+            mode="export",
+        )
+        is_concert = (video_cat == "concert")
+        is_spectacle = (video_cat == "spectacle")
 
     if is_single_file_mode:
         album_name = p.stem
@@ -418,7 +413,7 @@ def get_album_info(album_dir: Path | str) -> dict:
         if type_file_single.exists():
             try:
                 val = type_file_single.read_text(encoding="utf-8").strip().lower()
-                if val in ("album", "single", "rip", "playlist", "concert", "video", "clip"):
+                if val in ("album", "single", "rip", "playlist", "concert", "spectacle", "video", "clip"):
                     manual_type = "video" if val == "clip" else val
             except Exception:
                 pass
@@ -428,13 +423,22 @@ def get_album_info(album_dir: Path | str) -> dict:
         if type_file.exists():
             try:
                 val = type_file.read_text(encoding="utf-8").strip().lower()
-                if val in ("album", "single", "rip", "playlist", "concert", "video", "clip"):
+                if val in ("album", "single", "rip", "playlist", "concert", "spectacle", "video", "clip"):
                     manual_type = "video" if val == "clip" else val
             except Exception:
                 pass
 
     if manual_type == "concert":
         is_concert = True
+        is_spectacle = False
+        is_playlist_folder = False
+    elif manual_type == "spectacle":
+        is_spectacle = True
+        is_concert = False
+        is_playlist_folder = False
+    elif manual_type == "video":
+        is_concert = False
+        is_spectacle = False
         is_playlist_folder = False
     elif manual_type == "playlist":
         is_playlist_folder = True
@@ -446,6 +450,7 @@ def get_album_info(album_dir: Path | str) -> dict:
         path=str(p if is_single_file_mode else target_check_dir),
         track_count=len(tracks),
         is_concert=is_concert,
+        is_spectacle=is_spectacle,
         is_playlist=is_playlist_folder,
         is_video=is_video_folder
     )
@@ -468,6 +473,7 @@ def get_album_info(album_dir: Path | str) -> dict:
         "is_playlist": is_playlist_folder,
         "is_video": is_video_folder,
         "is_concert": is_concert,
+        "is_spectacle": is_spectacle,
         "album_type": detected_type,
         "is_manual_type": bool(manual_type),
         "manual_type": manual_type,

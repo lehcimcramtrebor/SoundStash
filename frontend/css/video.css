@@ -973,11 +973,41 @@ body.ambient-mode-active .video-modal-footer {
     z-index: 2;
 }
 
-.player-concert-card .player-video-badge-res {
+.player-concert-card .player-video-badge-res,
+.player-spectacle-card .player-video-badge-res {
     top: 8px;
     right: 8px;
     left: auto;
     z-index: 2;
+}
+
+/* Badge spécifique aux cartes de spectacles (100 % variables CSS de thème) */
+.player-video-badge-spectacle {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    background: var(--bg-surface-sticky);
+    color: var(--text-main);
+    border: 1px solid var(--accent-border);
+    padding: 2.5px 8px;
+    border-radius: 5px;
+    font-size: 0.69rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+    box-shadow: var(--nav-shadow);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 2;
+}
+
+.search-type-badge.badge-spectacle {
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    border: 1px solid var(--accent-border);
 }
 
 /* Informations sous la vidéo */

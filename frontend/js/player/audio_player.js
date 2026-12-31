@@ -1019,6 +1019,27 @@ const AudioPlayer = {
             concSyncBtn.addEventListener("click", () => this.syncAndReloadVideos());
         }
 
+        // 5-quinquies. Recherche dynamique, tri et synchronisation dans la vue « Spectacles »
+        const specSearch = document.getElementById("player-spectacles-search-input");
+        const specSort = document.getElementById("player-spectacles-sort-select");
+        const specSyncBtn = document.getElementById("player-spectacles-sync-btn");
+
+        if (specSearch) {
+            specSearch.addEventListener("input", () => {
+                this.spectaclesSearchFilter = specSearch.value;
+                this.renderSpectaclesGrid();
+            });
+        }
+        if (specSort) {
+            specSort.addEventListener("change", () => {
+                this.spectaclesSortMode = specSort.value;
+                this.renderSpectaclesGrid();
+            });
+        }
+        if (specSyncBtn) {
+            specSyncBtn.addEventListener("click", () => this.syncAndReloadVideos());
+        }
+
         // 6. Contrôles Onglet Player (Grand Écran / Vue Focus)
         const playerPlayBtn = document.getElementById("player-btn-play-pause");
         const playerPrevBtn = document.getElementById("player-btn-prev");

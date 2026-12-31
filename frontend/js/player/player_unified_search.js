@@ -74,6 +74,7 @@ Object.assign(window.AudioPlayer, {
         this.searchFilter = q;
         this.videosSearchFilter = q;
         this.concertsSearchFilter = q;
+        this.spectaclesSearchFilter = q;
         this.allSearchQuery = q;
         if (window.UserPlaylists) window.UserPlaylists.searchFilter = q;
         if (window.RadioManager) window.RadioManager.state.searchQuery = q;
@@ -90,6 +91,7 @@ Object.assign(window.AudioPlayer, {
         this.searchFilter = "";
         this.videosSearchFilter = "";
         this.concertsSearchFilter = "";
+        this.spectaclesSearchFilter = "";
         this.allSearchQuery = "";
         if (window.UserPlaylists) window.UserPlaylists.searchFilter = "";
         if (window.RadioManager) {
@@ -120,6 +122,7 @@ Object.assign(window.AudioPlayer, {
             genres: document.getElementById("player-genres-count-badge"),
             videos: document.getElementById("player-videos-count-badge"),
             concerts: document.getElementById("player-concerts-count-badge"),
+            spectacles: document.getElementById("player-spectacles-count-badge"),
             playlists: document.getElementById("player-playlists-count-badge")
         };
 
@@ -165,14 +168,16 @@ Object.assign(window.AudioPlayer, {
         }
         const genresCount = genSet.size;
 
-        // Compter clips et concerts
+        // Compter clips, concerts et spectacles
         let videosCount = 0;
         let concertsCount = 0;
+        let spectaclesCount = 0;
         const vids = this.videosCatalog || [];
         for (const v of vids) {
             const m = this._normalizeSearchText(v.title).includes(q) || this._normalizeSearchText(v.artist).includes(q) || this._normalizeSearchText(v.filename).includes(q);
             if (m) {
-                if (v.video_type === "concert" || v.is_concert) concertsCount++;
+                if (v.video_type === "spectacle" || v.is_spectacle) spectaclesCount++;
+                else if (v.video_type === "concert" || v.is_concert) concertsCount++;
                 else videosCount++;
             }
         }
@@ -189,7 +194,7 @@ Object.assign(window.AudioPlayer, {
             window.RadioManager.updateFilterPillBadges(q);
         }
 
-        const allCount = albumsCount + artistsCount + genresCount + videosCount + concertsCount + playlistsCount;
+        const allCount = albumsCount + artistsCount + genresCount + videosCount + concertsCount + spectaclesCount + playlistsCount;
 
         const counts = {
             all: allCount,
@@ -198,6 +203,7 @@ Object.assign(window.AudioPlayer, {
             genres: genresCount,
             videos: videosCount,
             concerts: concertsCount,
+            spectacles: spectaclesCount,
             playlists: playlistsCount
         };
 
@@ -222,6 +228,8 @@ Object.assign(window.AudioPlayer, {
             this.renderVideosGrid();
         } else if (this.currentView === "concerts") {
             this.renderConcertsGrid();
+        } else if (this.currentView === "spectacles") {
+            this.renderSpectaclesGrid();
         } else if (this.currentView === "playlists") {
             if (window.UserPlaylists) window.UserPlaylists.renderGrid();
         } else if (this.currentView === "radios") {
@@ -914,13 +922,19 @@ Object.assign(window.AudioPlayer, {
     _buildSearchVideoCardHtml(v, query) {
         const thumbUrl = `/api/videos/thumbnail?path=${encodeURIComponent(v.rel_path || v.path)}`;
         const durStr = v.duration_str || (v.duration_seconds ? formatTime(v.duration_seconds) : "");
-        const isConcert = v.is_concert || v.video_type === "concert";
+        const isSpectacle = v.is_spectacle || v.video_type === "spectacle";
+        const isConcert = !isSpectacle && (v.is_concert || v.video_type === "concert");
+        const badgeHtml = isSpectacle
+            ? `<span class="player-video-badge-spectacle">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("spectacles", 12) : ""} Spectacle</span>`
+            : (isConcert
+                ? `<span class="player-video-badge-concert">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("concerts", 12) : ""} Concert</span>`
+                : "");
 
         return `
             <div class="player-video-card" data-action="play-video" data-video-path="${escapeHtml(v.rel_path || v.path)}" style="cursor: pointer;">
                 <div class="player-video-thumb-wrap">
                     <img class="player-video-thumb" src="${thumbUrl}" alt="Thumb" onerror="this.src='/static/placeholder-cover.svg';">
-                    ${isConcert ? `<span class="player-video-badge-concert">${typeof window.getUiIconSvg === "function" ? window.getUiIconSvg("concerts", 12) : ""} Concert</span>` : ""}
+                    ${badgeHtml}
                     ${durStr ? `<span class="player-video-badge-dur">${durStr}</span>` : ""}
                     <div class="player-video-play-overlay">
                         <div class="player-video-play-icon-btn">

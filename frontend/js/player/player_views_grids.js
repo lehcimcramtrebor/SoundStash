@@ -432,6 +432,8 @@ Object.assign(window.AudioPlayer, {
             this.loadAndRenderVideosCatalog();
         } else if (this.currentView === "concerts") {
             this.loadAndRenderConcertsCatalog();
+        } else if (this.currentView === "spectacles") {
+            this.loadAndRenderSpectaclesCatalog();
         } else if (this.currentView === "playlists") {
             if (window.UserPlaylists && !window.UserPlaylists.isDetailOpen) {
                 window.UserPlaylists.loadAndRenderPlaylists();

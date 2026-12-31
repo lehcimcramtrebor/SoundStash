@@ -521,6 +521,9 @@ function setupEditorExportActions() {
 
     if (directVideoExportBtn) {
         directVideoExportBtn.addEventListener("click", async () => {
+            if (window.editorSourceMode !== "temp") {
+                return;
+            }
             if (!currentAlbumPath) {
                 await showModalAlert("Aucun élément sélectionné", "Veuillez d'abord sélectionner ou télécharger une vidéo.", "warning");
                 return;
@@ -563,6 +566,9 @@ function setupEditorExportActions() {
             directVideoExportBtn.disabled = true;
             directVideoExportBtn.textContent = "Rangement dans la Vidéothèque...";
 
+            const targetVideoType = currentAlbumManualType || null;
+            const clearVideoTypeOverride = Boolean(window.editorAlbumTypeTouched && !currentAlbumManualType);
+
             try {
                 // Étape 1 : Sauvegarde transparente des tags (sans numérotation) et renommage propre
                 let videoRetagSucceeded = false;
@@ -574,7 +580,8 @@ function setupEditorExportActions() {
                         custom_album: albumName,
                         custom_artist: albumArtist,
                         custom_tracks: customTracks,
-                        custom_album_type: "video"
+                        custom_album_type: targetVideoType,
+                        clear_type_override: clearVideoTypeOverride
                     })
                 });
                 try {
@@ -598,7 +605,9 @@ function setupEditorExportActions() {
                         custom_album: albumName,
                         custom_artist: albumArtist,
                         custom_tracks: customTracks,
-                        custom_album_type: "video",
+                        custom_album_type: targetVideoType,
+                        is_concert: currentAlbumIsConcert,
+                        is_spectacle: Boolean(window.currentAlbumIsSpectacle),
                         conflict_policy: "overwrite",
                         skip_uniformize: videoRetagSucceeded
                     })
@@ -624,6 +633,9 @@ function setupEditorExportActions() {
                         }
                         if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") {
                             window.AudioPlayer.loadAndRenderConcertsCatalog(true);
+                        }
+                        if (typeof window.AudioPlayer.loadAndRenderSpectaclesCatalog === "function") {
+                            window.AudioPlayer.loadAndRenderSpectaclesCatalog(true);
                         }
                     }
 
@@ -851,6 +863,7 @@ function setupEditorExportActions() {
                     custom_tracks: (exportWithCustomTags && customTracks.length > 0) ? customTracks : undefined,
                     is_playlist: currentAlbumIsPlaylist,
                     is_concert: currentAlbumIsConcert,
+                    is_spectacle: Boolean(window.currentAlbumIsSpectacle),
                     conflict_policy: conflictPolicy,
                     conflict_strategy: hasExplicitReplace ? explicitCdStrategy : "merge",
                     replace_target: hasExplicitReplace ? (window.currentAlbumReplaceTarget || null) : null,
@@ -894,6 +907,9 @@ function setupEditorExportActions() {
                     }
                     if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") {
                         window.AudioPlayer.loadAndRenderConcertsCatalog(true);
+                    }
+                    if (typeof window.AudioPlayer.loadAndRenderSpectaclesCatalog === "function") {
+                        window.AudioPlayer.loadAndRenderSpectaclesCatalog(true);
                     }
                 }
 
@@ -1203,6 +1219,7 @@ function setupEditorExportActions() {
                     custom_tracks: (exportWithCustomTags && customTracks.length > 0) ? customTracks : undefined,
                     is_playlist: currentAlbumIsPlaylist,
                     is_concert: currentAlbumIsConcert,
+                    is_spectacle: Boolean(window.currentAlbumIsSpectacle),
                     conflict_policy: conflictPolicy,
                     conflict_strategy: hasExplicitReplace2 ? explicitCdStrategy2 : "merge",
                     replace_target: hasExplicitReplace2 ? (window.currentAlbumReplaceTarget || null) : null,
@@ -1219,12 +1236,15 @@ function setupEditorExportActions() {
             }
 
             if (res.ok && result.success) {
-                const isVideoExport = !!(result.album === "Vidéos" || result.album === "Concerts" || effectiveAlbumType === "video" || currentAlbumIsConcert);
+                const isVideoExport = !!(result.album === "Vidéos" || result.album === "Concerts" || result.album === "Spectacles" || effectiveAlbumType === "video" || effectiveAlbumType === "spectacle" || currentAlbumIsConcert || window.currentAlbumIsSpectacle);
 
                 let successMsg = "";
                 if (isVideoExport) {
-                    const isConcert = result.album === "Concerts" || currentAlbumIsConcert;
-                    successMsg = `${isConcert ? "Concert" : "Clip Vidéo"} exporté avec succès !\n\nDestination : ${result.export_dir}\nFichiers exportés : ${result.files_count}\n\nRetrouvez votre vidéo dans le Lecteur > Onglet « ${isConcert ? "Concerts" : "Clips"} » !${deleteTemp ? "\n\nLe dossier temporaire a été nettoyé." : ""}`;
+                    const isSpectacle = result.album === "Spectacles" || effectiveAlbumType === "spectacle" || Boolean(window.currentAlbumIsSpectacle);
+                    const isConcert = !isSpectacle && (result.album === "Concerts" || currentAlbumIsConcert);
+                    const kindLabel = isSpectacle ? "Spectacle" : (isConcert ? "Concert" : "Clip Vidéo");
+                    const tabLabel = isSpectacle ? "Spectacles" : (isConcert ? "Concerts" : "Clips");
+                    successMsg = `${kindLabel} exporté avec succès !\n\nDestination : ${result.export_dir}\nFichiers exportés : ${result.files_count}\n\nRetrouvez votre vidéo dans le Lecteur > Onglet « ${tabLabel} » !${deleteTemp ? "\n\nLe dossier temporaire a été nettoyé." : ""}`;
                 } else {
                     successMsg = `Album exporté avec succès !\n\nDestination : ${result.export_dir}\nFichiers exportés : ${result.files_count}${result.is_smart ? "\n\nIntégré directement dans votre collection musicale !" : ""}${deleteTemp ? "\n\nLe dossier temporaire a été intégralement vidé." : ""}`;
                 }
@@ -1261,6 +1281,9 @@ function setupEditorExportActions() {
                     }
                     if (typeof window.AudioPlayer.loadAndRenderConcertsCatalog === "function") {
                         window.AudioPlayer.loadAndRenderConcertsCatalog(true);
+                    }
+                    if (typeof window.AudioPlayer.loadAndRenderSpectaclesCatalog === "function") {
+                        window.AudioPlayer.loadAndRenderSpectaclesCatalog(true);
                     }
                 }
 
