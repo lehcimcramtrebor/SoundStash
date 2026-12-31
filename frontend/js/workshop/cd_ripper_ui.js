@@ -45,6 +45,8 @@
         speedSamples: [],
         emaInstSpeed: null,
         lastOutputAlbumDir: null,
+        sessionHistory: [],
+        selectedHistoryRipId: null,
         activePrompt: null,
         activePromptDrive: "",
         lastJobSnapshot: null,
@@ -463,6 +465,8 @@
         if (!preserveResultCard) {
             const resultCard = _byId("cd-result-card");
             if (resultCard) resultCard.style.display = "none";
+            const histCard = _byId("cd-session-history");
+            if (histCard) histCard.style.display = "none";
         }
 
         const title = state.selectedDrive || _t("cdRip.noDriveTitle", "Aucun lecteur optique détecté");
@@ -2148,6 +2152,390 @@
         }
     }
 
+    const SESSION_HISTORY_MAX_ENTRIES = 20;
+
+    function _formatDiscIdentity(rep) {
+        const rawArtist = String((rep && rep.artist) || "").trim();
+        const artist = rawArtist && rawArtist !== "Artiste inconnu" ? rawArtist : "";
+        const album = String((rep && rep.album) || "").trim();
+        const drive = String((rep && rep.drive_letter) || "").trim();
+        const discNum = Number((rep && rep.disc_number) || 0);
+        const discTotal = Number((rep && (rep.disc_total !== undefined ? rep.disc_total : rep.total_discs)) || 1);
+
+        let label;
+        if (artist && album) {
+            label = `${artist} — ${album}`;
+        } else if (album) {
+            label = album;
+        } else if (drive) {
+            label = `CD Audio (${drive})`;
+        } else {
+            label = "CD Audio";
+        }
+
+        const discBadge = discTotal > 1 && discNum >= 1 ? `CD ${discNum}/${discTotal}` : "";
+        const fullLabel = discBadge ? `${label} (${discBadge})` : label;
+        return { label, discBadge, fullLabel };
+    }
+
+    function _formatLocalTimeHHMM(finishedAt) {
+        if (!finishedAt) return "";
+        const d = new Date(finishedAt);
+        if (Number.isNaN(d.getTime())) return "";
+        return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    }
+
+    function _resolveReportOutcome(rep, fallbackState) {
+        const explicit = String((rep && rep.outcome) || "").trim();
+        if (
+            explicit === "perfect"
+            || explicit === "corrected"
+            || explicit === "degraded"
+            || explicit === "aborted_kept"
+            || explicit === "aborted_deleted"
+        ) {
+            return explicit;
+        }
+        const status = String((rep && rep.status) || "").trim();
+        if (status === "aborted_deleted") return "aborted_deleted";
+        if (Boolean(rep && rep.kept_partial_album)) return "aborted_kept";
+        if (fallbackState === "cancelled") {
+            return rep && rep.output_album_dir ? "aborted_kept" : "aborted_deleted";
+        }
+        const skips = Array.isArray(rep && rep.skipped_tracks) ? rep.skipped_tracks : [];
+        if (status === "degraded" || skips.length > 0) return "degraded";
+        if (status === "corrected") return "corrected";
+        return "perfect";
+    }
+
+    function _getOutcomeBadgeMeta(outcome) {
+        if (outcome === "aborted_deleted") {
+            return {
+                text: _t("cdRip.reportBadgeAbortedDeleted", "Arrêté et supprimé"),
+                shortText: _t("cdRip.historyOutcomeAbortedDeleted", "Supprimé"),
+                cls: "cd-q-deleted",
+            };
+        }
+        if (outcome === "aborted_kept") {
+            return {
+                text: _t("cdRip.reportBadgeAbortedKept", "Extraction partielle conservée"),
+                shortText: _t("cdRip.historyOutcomeAbortedKept", "Partiel"),
+                cls: "cd-q-corrected",
+            };
+        }
+        if (outcome === "degraded") {
+            return {
+                text: _t("cdRip.reportBadgeDegraded", "CD Dégradé"),
+                shortText: _t("cdRip.historyOutcomeDegraded", "Dégradé"),
+                cls: "cd-q-degraded",
+            };
+        }
+        if (outcome === "corrected") {
+            return {
+                text: _t("cdRip.reportBadgeCorrected", "CD Corrigé"),
+                shortText: _t("cdRip.historyOutcomeCorrected", "Corrigé"),
+                cls: "cd-q-corrected",
+            };
+        }
+        return {
+            text: _t("cdRip.reportBadgePerfect", "CD Parfait"),
+            shortText: _t("cdRip.historyOutcomePerfect", "Parfait"),
+            cls: "cd-q-perfect",
+        };
+    }
+
+    function _normalizeReportEntry(data) {
+        if (!data || typeof data !== "object") return null;
+        const rep = data.report_summary && typeof data.report_summary === "object"
+            ? data.report_summary
+            : data;
+        const fallbackState = data.report_summary ? String(data.state || "") : "";
+        const outcome = _resolveReportOutcome(rep, fallbackState);
+        const tracksDone = Number(
+            rep.tracks_done !== undefined
+                ? rep.tracks_done
+                : (rep.tracks_count !== undefined
+                    ? rep.tracks_count
+                    : (data.completed_tracks_count || 0))
+        );
+        const tracksTotal = Math.max(
+            tracksDone,
+            Number(
+                rep.tracks_total !== undefined
+                    ? rep.tracks_total
+                    : (data.total_tracks !== undefined ? data.total_tracks : tracksDone)
+            )
+        );
+        const outputDir = outcome === "aborted_deleted"
+            ? null
+            : (rep.output_album_dir !== undefined ? rep.output_album_dir : (data.output_album_dir || null));
+        const sasAvailable = outcome === "aborted_deleted"
+            ? false
+            : (rep.sas_available !== undefined ? Boolean(rep.sas_available) : Boolean(outputDir));
+        const ripId = String(
+            rep.rip_id || data.task_id || `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+        );
+
+        return {
+            rip_id: ripId,
+            status: String(rep.status || outcome),
+            outcome,
+            artist: rep.artist !== undefined ? rep.artist : (data.artist || null),
+            album: rep.album !== undefined ? rep.album : (data.album || null),
+            year: rep.year !== undefined ? rep.year : (data.year || null),
+            disc_number: Number(rep.disc_number || data.disc_number || 1),
+            disc_total: Number(
+                rep.disc_total !== undefined
+                    ? rep.disc_total
+                    : (data.total_discs !== undefined ? data.total_discs : 1)
+            ),
+            drive_letter: String(rep.drive_letter || data.drive_letter || ""),
+            finished_at: rep.finished_at || new Date().toISOString(),
+            tracks_done: tracksDone,
+            tracks_total: tracksTotal,
+            sectors_clean: Number(rep.sectors_clean || 0),
+            sectors_corrected: Number(rep.sectors_corrected || 0),
+            sectors_unreadable: Number(rep.sectors_unreadable || 0),
+            perfect_count: Number(
+                rep.perfect_count !== undefined ? rep.perfect_count : (data.perfect_count || 0)
+            ),
+            warning_tracks: Array.isArray(rep.warning_tracks)
+                ? rep.warning_tracks
+                : (Array.isArray(data.warning_tracks) ? data.warning_tracks : []),
+            skipped_tracks: Array.isArray(rep.skipped_tracks)
+                ? rep.skipped_tracks
+                : (Array.isArray(data.skipped_tracks) ? data.skipped_tracks : []),
+            unrecoverable_tracks: Array.isArray(rep.unrecoverable_tracks)
+                ? rep.unrecoverable_tracks
+                : (Array.isArray(data.unrecoverable_tracks) ? data.unrecoverable_tracks : []),
+            paranoid_recovered_tracks: Array.isArray(rep.paranoid_recovered_tracks)
+                ? rep.paranoid_recovered_tracks
+                : (Array.isArray(data.paranoid_recovered_tracks) ? data.paranoid_recovered_tracks : []),
+            kept_partial_album: outcome === "aborted_kept" || Boolean(rep.kept_partial_album),
+            output_album_dir: outputDir,
+            sas_folder_name: rep.sas_folder_name || null,
+            sas_available: sasAvailable,
+            error: rep.error !== undefined ? rep.error : (data.error || null),
+        };
+    }
+
+    function _recordSessionHistoryEntry(entry) {
+        if (!entry || !entry.rip_id) return;
+        const filtered = state.sessionHistory.filter((item) => item && item.rip_id !== entry.rip_id);
+        state.sessionHistory = [entry, ...filtered].slice(0, SESSION_HISTORY_MAX_ENTRIES);
+    }
+
+    function renderResultReport(entry) {
+        const resultCard = _byId("cd-result-card");
+        if (!resultCard || !entry) return;
+
+        const outcome = _resolveReportOutcome(entry, "");
+        const badgeMeta = _getOutcomeBadgeMeta(outcome);
+        const ident = _formatDiscIdentity(entry);
+
+        const badgeEl = _byId("cd-result-badge");
+        if (badgeEl) {
+            badgeEl.textContent = badgeMeta.text;
+            badgeEl.className = `cd-quality-badge ${badgeMeta.cls}`;
+        }
+
+        const olderBadgeEl = _byId("cd-result-older-badge");
+        if (olderBadgeEl) {
+            const latest = state.sessionHistory[0];
+            const isOlder = Boolean(
+                state.sessionHistory.length >= 2
+                && latest
+                && latest.rip_id
+                && entry.rip_id
+                && latest.rip_id !== entry.rip_id
+            );
+            olderBadgeEl.style.display = isOlder ? "inline-flex" : "none";
+        }
+
+        const identWrap = _byId("cd-result-identity");
+        const discLabelEl = _byId("cd-result-disc-label");
+        const discNumEl = _byId("cd-result-disc-num");
+        const ctxEl = _byId("cd-result-context");
+        if (discLabelEl) {
+            discLabelEl.textContent = ident.label;
+            discLabelEl.title = ident.fullLabel;
+        }
+        if (discNumEl) {
+            if (ident.discBadge) {
+                discNumEl.textContent = ident.discBadge;
+                discNumEl.style.display = "inline-flex";
+            } else {
+                discNumEl.textContent = "";
+                discNumEl.style.display = "none";
+            }
+        }
+        if (ctxEl) {
+            const parts = [];
+            if (entry.drive_letter) parts.push(entry.drive_letter);
+            const hhmm = _formatLocalTimeHHMM(entry.finished_at);
+            if (hhmm) parts.push(hhmm);
+            if (entry.tracks_total > 0) {
+                const trackWord = entry.tracks_total === 1 ? "piste" : "pistes";
+                parts.push(`${entry.tracks_done}/${entry.tracks_total} ${trackWord}`);
+            }
+            ctxEl.textContent = parts.join(" · ");
+        }
+        if (identWrap) {
+            identWrap.style.display = "flex";
+        }
+
+        const sumEl = _byId("cd-result-summary");
+        if (sumEl) {
+            let desc;
+            if (outcome === "aborted_kept") {
+                desc = _t(
+                    "cdRip.report.aborted_kept",
+                    "Extraction arrêtée : les pistes déjà terminées ont été conservées dans le Sas."
+                );
+            } else if (outcome === "aborted_deleted") {
+                desc = entry.error
+                    || _t("cdRip.report.aborted_deleted", "Extraction arrêtée et dossier temporaire supprimé.");
+            } else {
+                const repStatus = entry.status || outcome;
+                desc = _t(`cdRip.report.${repStatus}`, "Extraction terminée.");
+            }
+            sumEl.textContent = `${desc} (${entry.sectors_clean || 0} propres, ${entry.sectors_corrected || 0} corrigés, ${entry.sectors_unreadable || 0} illisibles)`;
+        }
+
+        _renderResultBreakdown(entry, entry);
+
+        const qBanner = _byId("cd-result-quality-banner");
+        const totalSectors = Number(entry.sectors_clean || 0)
+            + Number(entry.sectors_corrected || 0)
+            + Number(entry.sectors_unreadable || 0);
+        if (outcome === "aborted_deleted" && totalSectors === 0) {
+            if (qBanner) qBanner.style.display = "none";
+        } else {
+            const resQuality = evaluateRipQuality(
+                Number(entry.sectors_clean || 0),
+                Number(entry.sectors_corrected || 0),
+                Number(entry.sectors_unreadable || 0),
+                { isPaused: false }
+            );
+            _applyQualityToBanner("cd-result-quality-banner", "cd-result-quality-pill", "cd-result-quality-msg", resQuality);
+        }
+
+        const canOpenSas = (
+            outcome !== "aborted_deleted"
+            && entry.sas_available !== false
+            && Boolean(entry.output_album_dir)
+        );
+        state.lastOutputAlbumDir = canOpenSas ? entry.output_album_dir : null;
+        const openSasBtn = _byId("cd-open-in-sas-btn");
+        if (openSasBtn) {
+            openSasBtn.style.display = canOpenSas ? "inline-flex" : "none";
+            openSasBtn.disabled = !canOpenSas;
+        }
+        resultCard.style.display = "block";
+    }
+
+    function renderSessionHistory() {
+        const container = _byId("cd-session-history");
+        const listEl = _byId("cd-session-history-list");
+        const titleEl = _byId("cd-session-history-title");
+        if (!container || !listEl) return;
+
+        if (!Array.isArray(state.sessionHistory) || state.sessionHistory.length < 2) {
+            container.style.display = "none";
+            listEl.innerHTML = "";
+            return;
+        }
+
+        if (titleEl) {
+            const baseTitle = _t("cdRip.historyTitle", "Rips de cette session");
+            titleEl.textContent = `${baseTitle} (${state.sessionHistory.length})`;
+        }
+
+        listEl.innerHTML = state.sessionHistory
+            .map((entry) => {
+                const ident = _formatDiscIdentity(entry);
+                const hhmm = _formatLocalTimeHHMM(entry.finished_at) || "--:--";
+                const outcome = _resolveReportOutcome(entry, "");
+                const meta = _getOutcomeBadgeMeta(outcome);
+                const tracksTxt = entry.tracks_total > 0
+                    ? `${entry.tracks_done}/${entry.tracks_total}`
+                    : "";
+                const isActive = Boolean(
+                    state.selectedHistoryRipId && entry.rip_id === state.selectedHistoryRipId
+                );
+                const rowLabel = ident.discBadge
+                    ? `${ident.label} (${ident.discBadge})`
+                    : ident.label;
+                return (
+                    `<button type="button" class="cd-session-history-item${isActive ? " is-active" : ""}" `
+                    + `role="listitem" data-rip-id="${_esc(entry.rip_id)}" `
+                    + `aria-current="${isActive ? "true" : "false"}">`
+                    + `<span class="cd-sh-time">${_esc(hhmm)}</span>`
+                    + `<span class="cd-sh-label" title="${_esc(ident.fullLabel)}">${_esc(rowLabel)}</span>`
+                    + `<span class="cd-quality-badge cd-sh-verdict ${meta.cls}">${_esc(meta.shortText)}</span>`
+                    + `<span class="cd-sh-tracks">${_esc(tracksTxt)}</span>`
+                    + `</button>`
+                );
+            })
+            .join("");
+
+        listEl.querySelectorAll(".cd-session-history-item").forEach((btn) => {
+            btn.addEventListener("click", () => {
+                const ripId = btn.getAttribute("data-rip-id");
+                if (ripId) selectSessionHistoryEntry(ripId);
+            });
+        });
+
+        container.style.display = "block";
+    }
+
+    function selectSessionHistoryEntry(ripId) {
+        if (!ripId) return;
+        const found = state.sessionHistory.find((item) => item && item.rip_id === ripId);
+        if (!found) return;
+        state.selectedHistoryRipId = found.rip_id;
+        renderResultReport(found);
+        renderSessionHistory();
+    }
+
+    function syncSessionHistory(entries, options = {}) {
+        const normalized = Array.isArray(entries)
+            ? entries.map((e) => _normalizeReportEntry(e)).filter(Boolean).slice(0, SESSION_HISTORY_MAX_ENTRIES)
+            : [];
+        const prevLatestId = state.sessionHistory[0] ? state.sessionHistory[0].rip_id : null;
+        state.sessionHistory = normalized;
+
+        if (normalized.length === 0) {
+            state.selectedHistoryRipId = null;
+            renderSessionHistory();
+            return;
+        }
+
+        const newLatest = normalized[0];
+        const hasNewLatest = Boolean(newLatest && newLatest.rip_id && newLatest.rip_id !== prevLatestId);
+        const currentExists = Boolean(
+            state.selectedHistoryRipId
+            && normalized.some((item) => item.rip_id === state.selectedHistoryRipId)
+        );
+        if (options.selectLatest || hasNewLatest || !currentExists) {
+            state.selectedHistoryRipId = newLatest.rip_id;
+            renderResultReport(newLatest);
+        }
+        renderSessionHistory();
+    }
+
+    async function clearSessionHistory() {
+        try {
+            await fetch("/api/cd-rip/session-history/clear", { method: "POST" });
+        } catch (_) {}
+        state.sessionHistory = [];
+        state.selectedHistoryRipId = null;
+        state.lastOutputAlbumDir = null;
+        const resultCard = _byId("cd-result-card");
+        if (resultCard) resultCard.style.display = "none";
+        renderSessionHistory();
+    }
+
     function handleWsStatus(data) {
         if (!data) return;
         const st = String(data.state || "");
@@ -2183,47 +2571,12 @@
         if (st === "completed" || keptPartialAlbum) {
             loadAutocompleteSuggestions(true).catch(() => {});
             if (progressCard) progressCard.style.display = "none";
-            state.lastOutputAlbumDir = data.output_album_dir || null;
-            if (resultCard) {
-                const rep = data.report_summary || {};
-                const repStatus = rep.status || "perfect";
-                const badgeEl = _byId("cd-result-badge");
-                const sumEl = _byId("cd-result-summary");
-                const hasSkips = Array.isArray(rep.skipped_tracks || data.skipped_tracks)
-                    && (rep.skipped_tracks || data.skipped_tracks).length > 0;
-                if (badgeEl) {
-                    if (keptPartialAlbum) {
-                        badgeEl.textContent = "Extraction partielle conservée";
-                        badgeEl.className = "cd-quality-badge cd-q-corrected";
-                    } else if (repStatus === "degraded" || hasSkips) {
-                        badgeEl.textContent = _t("cdRip.reportBadgeDegraded", "CD Dégradé");
-                        badgeEl.className = "cd-quality-badge cd-q-degraded";
-                    } else if (repStatus === "corrected") {
-                        badgeEl.textContent = _t("cdRip.reportBadgeCorrected", "CD Corrigé");
-                        badgeEl.className = "cd-quality-badge cd-q-corrected";
-                    } else {
-                        badgeEl.textContent = _t("cdRip.reportBadgePerfect", "CD Parfait");
-                        badgeEl.className = "cd-quality-badge cd-q-perfect";
-                    }
-                }
-                if (sumEl) {
-                    const msgKey = `cdRip.report.${repStatus}`;
-                    const desc = keptPartialAlbum
-                        ? "Extraction arrêtée : les pistes déjà terminées ont été conservées dans le Sas."
-                        : _t(msgKey, "Extraction terminée.");
-                    sumEl.textContent = `${desc} (${rep.sectors_clean || 0} propres, ${rep.sectors_corrected || 0} corrigés, ${rep.sectors_unreadable || 0} illisibles)`;
-                }
-                _renderResultBreakdown(data, rep);
-                const resQuality = evaluateRipQuality(
-                    Number(rep.sectors_clean || 0),
-                    Number(rep.sectors_corrected || 0),
-                    Number(rep.sectors_unreadable || 0),
-                    { isPaused: false }
-                );
-                _applyQualityToBanner("cd-result-quality-banner", "cd-result-quality-pill", "cd-result-quality-msg", resQuality);
-                const openSasBtn = _byId("cd-open-in-sas-btn");
-                if (openSasBtn) openSasBtn.style.display = state.lastOutputAlbumDir ? "inline-flex" : "none";
-                resultCard.style.display = "block";
+            const entry = _normalizeReportEntry(data);
+            if (entry) {
+                _recordSessionHistoryEntry(entry);
+                state.selectedHistoryRipId = entry.rip_id;
+                renderResultReport(entry);
+                renderSessionHistory();
             }
             if (st === "completed" && state.lastRipAutoEject) {
                 state.lastRipAutoEject = false;
@@ -2258,6 +2611,15 @@
                 }
             } else {
                 _setBanner(data.error || _t("cdRip.statusCancelled", "Extraction annulée et fichiers temporaires purgés."), "info");
+            }
+            if (data.report_summary && typeof data.report_summary === "object") {
+                const entry = _normalizeReportEntry(data);
+                if (entry) {
+                    _recordSessionHistoryEntry(entry);
+                    state.selectedHistoryRipId = entry.rip_id;
+                    renderResultReport(entry);
+                    renderSessionHistory();
+                }
             }
             _syncPresencePollingState();
         } else if (st === "error") {
@@ -2336,6 +2698,9 @@
             const resp = await fetch("/api/cd/rip/status");
             if (!resp.ok) return;
             const data = await resp.json();
+            if (data && Array.isArray(data.session_history)) {
+                syncSessionHistory(data.session_history);
+            }
             if (data && data.active && Array.isArray(data.jobs) && data.jobs.length > 0) {
                 handleWsStatus(data.jobs[0]);
             }
@@ -2424,6 +2789,13 @@
                 if (state.lastOutputAlbumDir && typeof window.loadAlbumInEditor === "function") {
                     window.loadAlbumInEditor(state.lastOutputAlbumDir, false).catch(() => {});
                 }
+            });
+        }
+
+        const histClearBtn = _byId("cd-session-history-clear-btn");
+        if (histClearBtn) {
+            histClearBtn.addEventListener("click", () => {
+                clearSessionHistory().catch(() => {});
             });
         }
 
@@ -2563,6 +2935,11 @@
         handleWsProgress,
         handleWsStatus,
         evaluateRipQuality,
+        renderResultReport,
+        renderSessionHistory,
+        selectSessionHistoryEntry,
+        syncSessionHistory,
+        clearSessionHistory,
         submitRecoveryDecision,
         openStopDeleteConfirmModal,
         closeStopDeleteConfirmModal,

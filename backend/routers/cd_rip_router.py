@@ -24,6 +24,7 @@ from backend.schemas import (
     CdRipCheckLibraryRequest,
     CdRipDecisionRequest,
     CdRipSasStrategyRequest,
+    CdRipSessionHistoryResponse,
     CdRipStartRequest,
 )
 from backend.tagger_pkg.album_info import invalidate_album_cache
@@ -301,6 +302,22 @@ async def get_cd_rip_report(
                 ) from exc
 
     raise HTTPException(status_code=404, detail="Aucun rapport .cd_rip_report.json trouve.")
+
+
+@router.get("/api/cd-rip/session-history", response_model=CdRipSessionHistoryResponse)
+@_cd_router.get("/rip/session-history", response_model=CdRipSessionHistoryResponse)
+async def get_cd_rip_session_history():
+    """Return the in-memory session history of CD rips (zero disk persistence)."""
+    entries = cd_ripper_manager.get_session_history()
+    return {"entries": entries, "count": len(entries)}
+
+
+@router.post("/api/cd-rip/session-history/clear")
+@_cd_router.post("/rip/session-history/clear")
+async def clear_cd_rip_session_history():
+    """Clear the in-memory session history of CD rips."""
+    cleared = cd_ripper_manager.clear_session_history()
+    return {"success": True, "cleared": cleared, "count": 0}
 
 
 @router.post("/api/cd-rip/decision")

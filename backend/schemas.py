@@ -590,4 +590,50 @@ class CdDrivePresenceResponse(BaseModel):
     busy: bool
 
 
+CdRipOutcome = Literal[
+    "perfect",
+    "corrected",
+    "degraded",
+    "aborted_kept",
+    "aborted_deleted",
+]
+
+
+class CdRipReportSummary(BaseModel):
+    status: str = "perfect"
+    sectors_clean: int = 0
+    sectors_corrected: int = 0
+    sectors_unreadable: int = 0
+    audio_format: Optional[str] = None
+    rip_mode: Optional[str] = None
+    tracks_count: int = 0
+    perfect_count: int = 0
+    warning_tracks: List[dict] = Field(default_factory=list)
+    skipped_tracks: List[dict] = Field(default_factory=list)
+    unrecoverable_tracks: List[dict] = Field(default_factory=list)
+    paranoid_recovered_tracks: List[dict] = Field(default_factory=list)
+    kept_partial_album: bool = False
+    rip_id: Optional[str] = None
+    artist: Optional[str] = None
+    album: Optional[str] = None
+    year: Optional[str] = None
+    disc_number: Optional[int] = None
+    disc_total: Optional[int] = None
+    drive_letter: Optional[str] = None
+    finished_at: Optional[str] = None
+    tracks_done: Optional[int] = None
+    tracks_total: Optional[int] = None
+    outcome: Optional[CdRipOutcome] = None
+    output_album_dir: Optional[str] = None
+    sas_folder_name: Optional[str] = None
+    sas_available: Optional[bool] = None
+    error: Optional[str] = None
+
+
+class CdRipSessionHistoryResponse(BaseModel):
+    entries: List[CdRipReportSummary] = Field(default_factory=list)
+    count: int = 0
+
+
+
 

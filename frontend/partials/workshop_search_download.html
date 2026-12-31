@@ -465,8 +465,18 @@
                     <!-- Bilan fin de rip (conserve visible meme apres ejection du CD) -->
                     <div id="cd-result-card" class="card cd-result-card" style="display: none;">
                         <div class="cd-result-header">
+                            <div class="cd-result-title-group">
+                                <strong data-i18n="cdRip.reportTitle">Rapport d'extraction CD</strong>
+                                <span id="cd-result-older-badge" class="cd-result-older-badge" style="display: none;" data-i18n="cdRip.historyOlderBadge">Rip antérieur</span>
+                            </div>
                             <span id="cd-result-badge" class="cd-quality-badge"></span>
-                            <strong data-i18n="cdRip.reportTitle">Rapport d'extraction CD</strong>
+                        </div>
+                        <div id="cd-result-identity" class="cd-result-identity" style="display: none;">
+                            <div class="cd-result-identity-main">
+                                <span id="cd-result-disc-label" class="cd-result-disc-label"></span>
+                                <span id="cd-result-disc-num" class="cd-result-disc-num" style="display: none;"></span>
+                            </div>
+                            <div id="cd-result-context" class="cd-result-context text-muted"></div>
                         </div>
                         <p id="cd-result-summary" class="text-muted cd-result-summary"></p>
                         <div id="cd-result-quality-banner" class="cd-quality-banner cd-ql-perfect" style="display: none;" role="status">
@@ -478,6 +488,15 @@
                             <span class="ui-icon" data-ui-icon="tempFolder" data-ui-icon-size="14"></span>
                             <span data-i18n="cdRip.openInSasBtn">Ouvrir dans le Sas</span>
                         </button>
+                    </div>
+
+                    <!-- Journal de session en memoire (affiche a partir de 2 rips) -->
+                    <div id="cd-session-history" class="card cd-session-history-card" style="display: none;">
+                        <div class="cd-session-history-header">
+                            <span id="cd-session-history-title" class="cd-session-history-title">Rips de cette session (0)</span>
+                            <button type="button" id="cd-session-history-clear-btn" class="btn btn-secondary btn-xs cd-session-history-clear-btn" data-i18n="cdRip.historyClearBtn">Effacer</button>
+                        </div>
+                        <div id="cd-session-history-list" class="cd-session-history-list" role="list"></div>
                     </div>
 
                     <!-- Etat vide / sans lecteur / disque donnees -->

@@ -11,6 +11,7 @@ lock coordination, and throttled WebSocket notifications.
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import os
 import re
@@ -21,7 +22,9 @@ import threading
 import time
 import unicodedata
 import uuid
+from collections import deque
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -121,6 +124,7 @@ PREVIEW_DEFAULT_DURATION_SEC = 45
 _RETRYABLE_WINERRORS = (5, 32, 33, 145)
 _FS_RETRY_DELAYS = (0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.45, 0.50)
 _STOP_PRIORITY_ACTIONS = frozenset({"abort_keep_done", "stop_and_delete"})
+SESSION_HISTORY_MAX_ENTRIES = 20
 
 
 def _is_missing_or_changed_media_error(exc: BaseException) -> bool:
@@ -566,6 +570,8 @@ class ActiveRipJob:
     disc_number: int
     total_discs: int
     total_tracks: int
+    year: str = ""
+    has_explicit_album: bool = True
     cancel_event: threading.Event = field(default_factory=threading.Event)
     decision_event: threading.Event = field(default_factory=threading.Event)
     watchdog_stall_event: threading.Event = field(default_factory=threading.Event)
@@ -610,6 +616,7 @@ class ActiveRipJob:
             "state": self.state,
             "album": self.album,
             "artist": self.artist,
+            "year": self.year,
             "audio_format": self.audio_format,
             "rip_mode": self.rip_mode,
             "read_speed": self.read_speed,
@@ -662,6 +669,7 @@ class CdRipperManager:
         self._drive_locks: dict[str, threading.Lock] = {}
         self._active_jobs: dict[str, ActiveRipJob] = {}
         self._last_jobs: dict[str, dict[str, Any]] = {}
+        self._session_history: deque[dict[str, Any]] = deque(maxlen=SESSION_HISTORY_MAX_ENTRIES)
         self._last_progress_emit: dict[str, float] = {}
         self._inspecting_drives: set[str] = set()
         self._preview_mutex = threading.Lock()
@@ -1392,7 +1400,8 @@ class CdRipperManager:
                 raw_artist = "Various Artists" if (diff / len(ov_artists)) > 0.30 else (first_art or raw_artist)
 
         norm_genre = clean_genre_str(genre) or ""
-        raw_album = (album or "").strip() or f"CD Audio ({letter.rstrip(':')})"
+        explicit_album = (album or "").strip()
+        raw_album = explicit_album or f"CD Audio ({letter.rstrip(':')})"
         eff_disc_num = max(1, int(disc_number))
         eff_total_discs = max(eff_disc_num, int(total_discs))
         job = ActiveRipJob(
@@ -1400,6 +1409,8 @@ class CdRipperManager:
             drive_letter=letter,
             album=raw_album,
             artist=raw_artist,
+            year=(year or "").strip(),
+            has_explicit_album=bool(explicit_album),
             audio_format=audio_format,
             rip_mode=rip_mode,
             disc_number=eff_disc_num,
@@ -2523,6 +2534,20 @@ class CdRipperManager:
                             del_res.get("error")
                             or "Extraction arrêtée, mais le dossier temporaire n'a pas pu être supprimé complètement."
                         )
+                    job.report_summary = self._build_enriched_report_summary(
+                        job,
+                        status="aborted_deleted",
+                        outcome="aborted_deleted",
+                        sectors_clean=job.sectors_clean,
+                        sectors_corrected=job.sectors_corrected,
+                        sectors_unreadable=job.sectors_unreadable,
+                        tracks_done=job.completed_tracks_count,
+                        tracks_total=job.total_tracks,
+                        kept_partial_album=False,
+                        sas_available=False,
+                        error=job.error,
+                    )
+                    self._record_session_history(job.report_summary)
                     self._emit_status(job)
                     return
 
@@ -2549,23 +2574,25 @@ class CdRipperManager:
                         handle = None
                     _best_effort_rmtree(staging_root, f"empty staging {task_id}")
                     job.error_prompt = None
-                    job.report_summary = {
-                        "status": "degraded" if job.skipped_tracks else "perfect",
-                        "sectors_clean": 0,
-                        "sectors_corrected": 0,
-                        "sectors_unreadable": 0,
-                        "audio_format": audio_format,
-                        "rip_mode": rip_mode,
-                        "tracks_count": 0,
-                        "perfect_count": job.perfect_count,
-                        "warning_tracks": list(job.warning_tracks),
-                        "skipped_tracks": list(job.skipped_tracks),
-                        "unrecoverable_tracks": list(job.unrecoverable_tracks),
-                        "paranoid_recovered_tracks": list(job.paranoid_recovered_tracks),
-                    }
+                    empty_status = "degraded" if job.skipped_tracks else "perfect"
+                    empty_outcome = "aborted_kept" if aborted_keep_done else empty_status
                     job.state = "cancelled" if aborted_keep_done else "completed"
                     if aborted_keep_done:
                         job.error = "Extraction arrêtée (aucune piste complétée)."
+                    job.report_summary = self._build_enriched_report_summary(
+                        job,
+                        status=empty_status,
+                        outcome=empty_outcome,
+                        sectors_clean=0,
+                        sectors_corrected=0,
+                        sectors_unreadable=0,
+                        tracks_done=0,
+                        tracks_total=job.total_tracks,
+                        kept_partial_album=aborted_keep_done,
+                        sas_available=False,
+                        error=job.error,
+                    )
+                    self._record_session_history(job.report_summary)
                     self._emit_status(job)
                     return
 
@@ -2707,21 +2734,27 @@ class CdRipperManager:
                     handle = None
 
                 job.output_album_dir = str(final_album_dir.resolve())
-                job.report_summary = {
-                    "status": album_report.status,
-                    "sectors_clean": album_report.sectors_clean,
-                    "sectors_corrected": album_report.sectors_corrected,
-                    "sectors_unreadable": album_report.sectors_unreadable,
-                    "audio_format": album_report.audio_format,
-                    "rip_mode": album_report.rip_mode,
-                    "tracks_count": len(album_report.tracks),
-                    "perfect_count": job.perfect_count,
-                    "warning_tracks": list(job.warning_tracks),
-                    "skipped_tracks": list(job.skipped_tracks),
-                    "unrecoverable_tracks": list(job.unrecoverable_tracks),
-                    "paranoid_recovered_tracks": list(job.paranoid_recovered_tracks),
-                    "kept_partial_album": aborted_keep_done,
-                }
+                if aborted_keep_done:
+                    final_outcome = "aborted_kept"
+                elif album_report.status == "degraded" or bool(job.skipped_tracks):
+                    final_outcome = "degraded"
+                elif album_report.status == "corrected":
+                    final_outcome = "corrected"
+                else:
+                    final_outcome = "perfect"
+                job.report_summary = self._build_enriched_report_summary(
+                    job,
+                    status=album_report.status,
+                    outcome=final_outcome,
+                    sectors_clean=album_report.sectors_clean,
+                    sectors_corrected=album_report.sectors_corrected,
+                    sectors_unreadable=album_report.sectors_unreadable,
+                    tracks_done=len(album_report.tracks),
+                    tracks_total=job.total_tracks,
+                    kept_partial_album=aborted_keep_done,
+                    sas_available=True,
+                )
+                self._record_session_history(job.report_summary)
                 if aborted_keep_done:
                     job.state = "cancelled"
                     job.error = None
@@ -2743,7 +2776,22 @@ class CdRipperManager:
                 job.state = "cancelled"
                 job.error_prompt = None
                 job.error = "Extraction annulée par l'utilisateur."
+                job.output_album_dir = None
                 _best_effort_rmtree(staging_root, f"cancel staging {task_id}")
+                job.report_summary = self._build_enriched_report_summary(
+                    job,
+                    status="aborted_deleted",
+                    outcome="aborted_deleted",
+                    sectors_clean=job.sectors_clean,
+                    sectors_corrected=job.sectors_corrected,
+                    sectors_unreadable=job.sectors_unreadable,
+                    tracks_done=job.completed_tracks_count,
+                    tracks_total=job.total_tracks,
+                    kept_partial_album=False,
+                    sas_available=False,
+                    error=job.error,
+                )
+                self._record_session_history(job.report_summary)
                 self._emit_status(job)
             except Exception as exc:
                 job.state = "error"
@@ -2800,21 +2848,112 @@ class CdRipperManager:
             "status": job.to_status_dict(),
         }
 
-    def get_status(self, drive_letter: str | None = None) -> dict[str, Any]:
-        """Return current active or last known rip status."""
+    def _build_enriched_report_summary(
+        self,
+        job: ActiveRipJob,
+        *,
+        status: str,
+        outcome: str,
+        sectors_clean: int,
+        sectors_corrected: int,
+        sectors_unreadable: int,
+        tracks_done: int,
+        tracks_total: int,
+        kept_partial_album: bool = False,
+        sas_available: bool = False,
+        finished_at: str | None = None,
+        error: str | None = None,
+    ) -> dict[str, Any]:
+        """Build a backwards-compatible enriched report summary for UI & RAM history."""
+        raw_artist = (job.artist or "").strip()
+        rep_artist = None if (not raw_artist or raw_artist == "Artiste inconnu") else raw_artist
+        rep_album = (job.album or "").strip() if job.has_explicit_album else None
+        if rep_album == "":
+            rep_album = None
+        rep_year = (job.year or "").strip() or None
+        out_dir = job.output_album_dir if sas_available and job.output_album_dir else None
+        sas_folder_name = Path(out_dir).name if out_dir else None
+        eff_total = max(int(tracks_total or 0), int(tracks_done or 0))
+        return {
+            "rip_id": job.task_id,
+            "status": status,
+            "outcome": outcome,
+            "artist": rep_artist,
+            "album": rep_album,
+            "year": rep_year,
+            "disc_number": int(job.disc_number),
+            "disc_total": int(job.total_discs),
+            "drive_letter": job.drive_letter,
+            "finished_at": finished_at or datetime.now(timezone.utc).isoformat(),
+            "tracks_done": int(tracks_done or 0),
+            "tracks_total": eff_total,
+            "tracks_count": int(tracks_done or 0),
+            "sectors_clean": int(sectors_clean or 0),
+            "sectors_corrected": int(sectors_corrected or 0),
+            "sectors_unreadable": int(sectors_unreadable or 0),
+            "audio_format": job.audio_format,
+            "rip_mode": job.rip_mode,
+            "perfect_count": int(job.perfect_count or 0),
+            "warning_tracks": list(job.warning_tracks),
+            "skipped_tracks": list(job.skipped_tracks),
+            "unrecoverable_tracks": list(job.unrecoverable_tracks),
+            "paranoid_recovered_tracks": list(job.paranoid_recovered_tracks),
+            "kept_partial_album": bool(kept_partial_album),
+            "output_album_dir": out_dir,
+            "sas_folder_name": sas_folder_name,
+            "sas_available": bool(sas_available and out_dir),
+            "error": error,
+        }
+
+    def _record_session_history(self, report_summary: dict[str, Any]) -> None:
+        """Record a completed or aborted rip report snapshot strictly in RAM (capped at 20)."""
+        snapshot = copy.deepcopy(report_summary)
+        rip_id = snapshot.get("rip_id")
         with self._mutex:
+            if rip_id:
+                self._session_history = deque(
+                    (item for item in self._session_history if item.get("rip_id") != rip_id),
+                    maxlen=SESSION_HISTORY_MAX_ENTRIES,
+                )
+            self._session_history.appendleft(snapshot)
+
+    def get_session_history(self) -> list[dict[str, Any]]:
+        """Return the in-memory session rip history (newest first, max 20 entries)."""
+        with self._mutex:
+            return [copy.deepcopy(item) for item in self._session_history]
+
+    def clear_session_history(self) -> int:
+        """Clear the in-memory session rip history and return the number of cleared entries."""
+        with self._mutex:
+            cleared = len(self._session_history)
+            self._session_history.clear()
+            return cleared
+
+    def get_status(self, drive_letter: str | None = None) -> dict[str, Any]:
+        """Return current active or last known rip status along with RAM session history."""
+        with self._mutex:
+            history = [copy.deepcopy(item) for item in self._session_history]
             if drive_letter:
                 letter, _, _ = normalize_drive_letter(drive_letter)
                 active = self._active_jobs.get(letter)
                 if active is not None:
-                    return {"active": True, "job": active.to_status_dict()}
-                return {"active": False, "job": self._last_jobs.get(letter)}
+                    return {
+                        "active": True,
+                        "job": active.to_status_dict(),
+                        "session_history": history,
+                    }
+                return {
+                    "active": False,
+                    "job": self._last_jobs.get(letter),
+                    "session_history": history,
+                }
 
             active_list = [job.to_status_dict() for job in self._active_jobs.values()]
             return {
                 "active": len(active_list) > 0,
                 "jobs": active_list,
                 "last_jobs": dict(self._last_jobs),
+                "session_history": history,
             }
 
     def submit_decision(
