@@ -3739,6 +3739,25 @@ body.light-mode .btn-preview-play-all:hover {
     font-size: 0.8rem;
 }
 
+.cd-mb-rematch-hint {
+    display: inline-flex;
+    align-items: center;
+    flex-basis: 100%;
+    padding: 4px 10px;
+    border-radius: var(--radius-sm);
+    font-size: 0.76rem;
+    font-weight: 500;
+    background: var(--accent-soft);
+    color: var(--accent-text, var(--accent));
+    border: 1px solid var(--accent-border);
+}
+
+.cd-mb-rematch-hint.is-warning {
+    background: var(--warning-soft, var(--surface-pill));
+    color: var(--warning);
+    border-color: var(--warning);
+}
+
 .cd-meta-header {
     display: flex;
     gap: 14px;

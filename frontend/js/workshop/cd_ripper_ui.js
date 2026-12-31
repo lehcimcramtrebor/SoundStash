@@ -7,6 +7,9 @@
     "use strict";
 
     const CD_PREFS_STORAGE_KEY = "soundstash_cd_rip_prefs_v1";
+    const CD_MULTIDISC_STORAGE_KEY = "soundstash_cd_rip_multidisc_v1";
+    const CD_MULTIDISC_TTL_MS = 24 * 60 * 60 * 1000;
+    const MULTIDISC_OVERRIDE_FIELDS = ["album", "artist", "year", "genre", "total_discs"];
     const PRESENCE_POLL_INTERVAL_MS = 2800;
     const AUTO_SCAN_STABILIZE_MS = 1350;
     const AUTO_SCAN_RETRY_DELAY_MS = 1200;
@@ -28,6 +31,7 @@
         selectedDrive: "",
         lastInspect: null,
         mbReleases: [],
+        pendingMultiDiscRef: null,
         activeRip: false,
         metadataLocked: false,
         scanning: false,
@@ -114,6 +118,322 @@
                 ejectChk.checked = prefs.eject_when_done;
             }
         } catch (_) {}
+    }
+
+    function clearMultiDiscContext() {
+        try {
+            if (typeof localStorage !== "undefined" && localStorage) {
+                if (typeof localStorage.removeItem === "function") {
+                    localStorage.removeItem(CD_MULTIDISC_STORAGE_KEY);
+                } else if (typeof localStorage.setItem === "function") {
+                    localStorage.setItem(CD_MULTIDISC_STORAGE_KEY, "");
+                }
+            }
+        } catch (_) {}
+    }
+
+    function _sanitizeManualOverrides(rawOverrides) {
+        const clean = {};
+        if (!rawOverrides || typeof rawOverrides !== "object") return clean;
+        MULTIDISC_OVERRIDE_FIELDS.forEach((key) => {
+            if (!Object.prototype.hasOwnProperty.call(rawOverrides, key)) return;
+            const val = rawOverrides[key];
+            if (key === "total_discs") {
+                const n = Number(val);
+                if (Number.isFinite(n) && n >= 1) clean.total_discs = Math.floor(n);
+            } else if (val !== undefined && val !== null) {
+                clean[key] = String(val).trim();
+            }
+        });
+        return clean;
+    }
+
+    function loadMultiDiscContext(nowMs = Date.now()) {
+        try {
+            if (typeof localStorage === "undefined" || !localStorage || typeof localStorage.getItem !== "function") {
+                return null;
+            }
+            const raw = localStorage.getItem(CD_MULTIDISC_STORAGE_KEY);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (!parsed || typeof parsed !== "object") {
+                clearMultiDiscContext();
+                return null;
+            }
+            const updatedAt = Number(parsed.updated_at);
+            if (!Number.isFinite(updatedAt) || (nowMs - updatedAt) > CD_MULTIDISC_TTL_MS) {
+                clearMultiDiscContext();
+                return null;
+            }
+            const releaseMbid = String(parsed.release_mbid || "").trim();
+            const releaseGroupMbid = String(parsed.release_group_mbid || "").trim();
+            const totalDiscs = Math.max(1, Math.floor(Number(parsed.total_discs || 1)));
+            if ((!releaseMbid && !releaseGroupMbid) || totalDiscs <= 1) {
+                return null;
+            }
+            const rippedDiscs = Array.from(
+                new Set(
+                    (Array.isArray(parsed.ripped_discs) ? parsed.ripped_discs : [])
+                        .map((d) => Math.floor(Number(d)))
+                        .filter((d) => Number.isFinite(d) && d >= 1)
+                )
+            ).sort((a, b) => a - b);
+            const rippedDiscIds = Array.from(
+                new Set(
+                    (Array.isArray(parsed.ripped_discids) ? parsed.ripped_discids : [])
+                        .map((id) => String(id || "").trim())
+                        .filter(Boolean)
+                )
+            );
+            const lastDiscNum = Math.max(
+                1,
+                Math.floor(Number(parsed.last_disc_number || rippedDiscs[rippedDiscs.length - 1] || 1))
+            );
+            return {
+                release_mbid: releaseMbid,
+                release_group_mbid: releaseGroupMbid,
+                title: String(parsed.title || "").trim(),
+                artist: String(parsed.artist || "").trim(),
+                year: String(parsed.year || "").trim(),
+                country: String(parsed.country || "").trim(),
+                genre: String(parsed.genre || "").trim(),
+                total_discs: totalDiscs,
+                manual_overrides: _sanitizeManualOverrides(parsed.manual_overrides),
+                ripped_discs: rippedDiscs,
+                ripped_discids: rippedDiscIds,
+                last_disc_number: lastDiscNum,
+                updated_at: updatedAt,
+            };
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function saveMultiDiscContext(ctx) {
+        if (!ctx || typeof ctx !== "object") return;
+        try {
+            if (typeof localStorage === "undefined" || !localStorage || typeof localStorage.setItem !== "function") {
+                return;
+            }
+            const payload = {
+                release_mbid: String(ctx.release_mbid || "").trim(),
+                release_group_mbid: String(ctx.release_group_mbid || "").trim(),
+                title: String(ctx.title || "").trim(),
+                artist: String(ctx.artist || "").trim(),
+                year: String(ctx.year || "").trim(),
+                country: String(ctx.country || "").trim(),
+                genre: String(ctx.genre || "").trim(),
+                total_discs: Math.max(1, Math.floor(Number(ctx.total_discs || 1))),
+                manual_overrides: _sanitizeManualOverrides(ctx.manual_overrides),
+                ripped_discs: Array.from(
+                    new Set(
+                        (Array.isArray(ctx.ripped_discs) ? ctx.ripped_discs : [])
+                            .map((d) => Math.floor(Number(d)))
+                            .filter((d) => Number.isFinite(d) && d >= 1)
+                    )
+                ).sort((a, b) => a - b),
+                ripped_discids: Array.from(
+                    new Set(
+                        (Array.isArray(ctx.ripped_discids) ? ctx.ripped_discids : [])
+                            .map((id) => String(id || "").trim())
+                            .filter(Boolean)
+                    )
+                ),
+                last_disc_number: Math.max(1, Math.floor(Number(ctx.last_disc_number || 1))),
+                updated_at: Number.isFinite(Number(ctx.updated_at)) ? Number(ctx.updated_at) : Date.now(),
+            };
+            localStorage.setItem(CD_MULTIDISC_STORAGE_KEY, JSON.stringify(payload));
+        } catch (_) {}
+    }
+
+    function selectMatchingReleaseIndex(releases, ctx) {
+        if (!Array.isArray(releases) || releases.length === 0 || !ctx || typeof ctx !== "object") {
+            return { index: 0, matchLevel: "none" };
+        }
+        const ctxReleaseId = String(ctx.release_mbid || "").trim();
+        if (ctxReleaseId) {
+            for (let i = 0; i < releases.length; i++) {
+                const rel = releases[i];
+                if (rel && String(rel.release_mbid || "").trim() === ctxReleaseId) {
+                    return { index: i, matchLevel: "exact" };
+                }
+            }
+        }
+
+        const ctxGroupId = String(ctx.release_group_mbid || "").trim();
+        const ctxTotalDiscs = Math.floor(Number(ctx.total_discs || 1));
+        if (!ctxGroupId || ctxTotalDiscs <= 1) {
+            return { index: 0, matchLevel: "none" };
+        }
+
+        const ctxCountry = String(ctx.country || "").trim().toLowerCase();
+        const ctxYear = String(ctx.year || "").trim();
+        const ctxNormTitle = _normSearch(ctx.title || "");
+
+        const candidates = [];
+        for (let i = 0; i < releases.length; i++) {
+            const rel = releases[i];
+            if (!rel) continue;
+            const relGroupId = String(rel.release_group_mbid || "").trim();
+            const relTotalDiscs = Math.floor(Number(rel.total_discs || 1));
+            if (relGroupId !== ctxGroupId || relTotalDiscs !== ctxTotalDiscs || relTotalDiscs <= 1) {
+                continue;
+            }
+            let score = 0;
+            const relCountry = String(rel.country || "").trim().toLowerCase();
+            if (ctxCountry && relCountry && relCountry === ctxCountry) score += 4;
+            const relYear = String(rel.year || "").trim();
+            if (ctxYear && relYear && relYear === ctxYear) score += 2;
+            const relNormTitle = _normSearch(rel.title || "");
+            if (ctxNormTitle && relNormTitle && relNormTitle === ctxNormTitle) score += 1;
+            candidates.push({ index: i, score });
+        }
+
+        if (candidates.length === 1) {
+            return { index: candidates[0].index, matchLevel: "group" };
+        }
+        if (candidates.length > 1) {
+            candidates.sort((a, b) => b.score - a.score);
+            if (candidates[0].score > candidates[1].score) {
+                return { index: candidates[0].index, matchLevel: "group" };
+            }
+        }
+        return { index: 0, matchLevel: "none" };
+    }
+
+    function _isSameMultiDiscBoxset(prev, ref, effTotalDiscs) {
+        if (!prev || !ref) return false;
+        if (prev.release_mbid && ref.release_mbid && prev.release_mbid === ref.release_mbid) {
+            return true;
+        }
+        if (
+            prev.release_group_mbid
+            && ref.release_group_mbid
+            && prev.release_group_mbid === ref.release_group_mbid
+            && Number(prev.total_discs || 1) === effTotalDiscs
+            && effTotalDiscs > 1
+        ) {
+            return true;
+        }
+        return false;
+    }
+
+    function _commitMultiDiscContextOnSuccess(ref, wsData) {
+        const effDisc = Math.max(
+            1,
+            Math.floor(Number((ref && ref.disc_number) || (wsData && wsData.disc_number) || 1))
+        );
+        const effTotal = Math.max(
+            effDisc,
+            Math.floor(
+                Number(
+                    (ref && ref.total_discs)
+                    || (wsData && wsData.total_discs)
+                    || (wsData && wsData.report_summary && wsData.report_summary.disc_total)
+                    || 1
+                )
+            )
+        );
+
+        if (effTotal <= 1 && effDisc <= 1) {
+            clearMultiDiscContext();
+            return;
+        }
+        if (!ref || (!ref.release_mbid && !ref.release_group_mbid)) {
+            clearMultiDiscContext();
+            return;
+        }
+
+        const prev = loadMultiDiscContext();
+        const sameBox = _isSameMultiDiscBoxset(prev, ref, effTotal);
+        const rippedDiscs = sameBox && Array.isArray(prev.ripped_discs)
+            ? prev.ripped_discs.slice()
+            : [];
+        if (!rippedDiscs.includes(effDisc)) rippedDiscs.push(effDisc);
+        rippedDiscs.sort((a, b) => a - b);
+
+        const rippedDiscIds = sameBox && Array.isArray(prev.ripped_discids)
+            ? prev.ripped_discids.slice()
+            : [];
+        const curDiscId = String(ref.discid || "").trim();
+        if (curDiscId && !rippedDiscIds.includes(curDiscId)) {
+            rippedDiscIds.push(curDiscId);
+        }
+
+        let allDiscsRipped = effTotal > 1;
+        for (let d = 1; d <= effTotal; d++) {
+            if (!rippedDiscs.includes(d)) {
+                allDiscsRipped = false;
+                break;
+            }
+        }
+        if (allDiscsRipped) {
+            clearMultiDiscContext();
+            return;
+        }
+
+        const mergedOverrides = _sanitizeManualOverrides(ref.manual_overrides);
+        saveMultiDiscContext({
+            release_mbid: ref.release_mbid || (sameBox && prev ? prev.release_mbid : ""),
+            release_group_mbid: ref.release_group_mbid || (sameBox && prev ? prev.release_group_mbid : ""),
+            title: ref.title || (sameBox && prev ? prev.title : ""),
+            artist: ref.artist || (sameBox && prev ? prev.artist : ""),
+            year: ref.year || (sameBox && prev ? prev.year : ""),
+            country: ref.country || (sameBox && prev ? prev.country : ""),
+            genre: ref.genre || (sameBox && prev ? prev.genre : ""),
+            total_discs: effTotal,
+            manual_overrides: mergedOverrides,
+            ripped_discs: rippedDiscs,
+            ripped_discids: rippedDiscIds,
+            last_disc_number: effDisc,
+            updated_at: Date.now(),
+        });
+    }
+
+    function _hideMbRematchHint() {
+        const hintEl = _byId("cd-mb-rematch-hint");
+        if (!hintEl) return;
+        hintEl.textContent = "";
+        hintEl.className = "cd-mb-rematch-hint";
+        hintEl.style.display = "none";
+    }
+
+    function _renderMbRematchHint(match, rel, ctx, alreadyRipped) {
+        const hintEl = _byId("cd-mb-rematch-hint");
+        if (!hintEl || !match || match.matchLevel === "none" || !ctx) {
+            _hideMbRematchHint();
+            return;
+        }
+        const refDisc = Math.max(
+            1,
+            Math.floor(
+                Number(
+                    ctx.last_disc_number
+                    || (Array.isArray(ctx.ripped_discs) && ctx.ripped_discs[ctx.ripped_discs.length - 1])
+                    || 1
+                )
+            )
+        );
+        const editionMeta = [rel && rel.country, rel && rel.year].filter(Boolean).join(" / ");
+        const baseTemplate = match.matchLevel === "group"
+            ? _t("cdRip.mbRematchGroup", "Édition rapprochée du CD {disc}")
+            : _t("cdRip.mbRematchExact", "Édition recalée sur le CD {disc}");
+        let msg = baseTemplate.replace("{disc}", String(refDisc));
+        if (editionMeta) {
+            msg += ` (${editionMeta})`;
+        }
+        const hasManualOverrides = Boolean(
+            ctx.manual_overrides && Object.keys(ctx.manual_overrides).length > 0
+        );
+        if (hasManualOverrides) {
+            msg += ` — ${_t("cdRip.mbRematchManualTags", "tags manuels repris")}`;
+        }
+        if (alreadyRipped) {
+            msg += ` · ${_t("cdRip.mbAlreadyRippedWarn", "Ce disque a déjà été extrait dans cette session")}`;
+        }
+        hintEl.textContent = msg;
+        hintEl.className = alreadyRipped ? "cd-mb-rematch-hint is-warning" : "cd-mb-rematch-hint";
+        hintEl.style.display = "inline-flex";
     }
 
     function _previewIconSvg(isPlaying) {
@@ -448,6 +768,7 @@
             mbPill.textContent = "";
             mbPill.className = "cd-mb-pill";
         }
+        _hideMbRematchHint();
 
         _resetCoverPreview();
 
@@ -1204,7 +1525,7 @@
         }
     }
 
-    function _applyReleaseToForm(rel) {
+    function _applyReleaseToForm(rel, options = {}) {
         const albumEl = _byId("cd-field-album");
         const artistEl = _byId("cd-field-artist");
         const yearEl = _byId("cd-field-year");
@@ -1216,15 +1537,32 @@
         if (artistEl && rel.artist) artistEl.value = rel.artist;
         if (yearEl && rel.year) yearEl.value = rel.year;
         if (genreEl && rel.genre) genreEl.value = rel.genre;
-        if (discEl) discEl.value = String(rel.disc_number || 1);
-        if (totalDiscsEl) totalDiscsEl.value = String(rel.total_discs || 1);
+        const discNum = Math.max(1, Number(rel.disc_number || 1));
+        if (discEl) discEl.value = String(discNum);
+        if (totalDiscsEl) totalDiscsEl.value = String(Math.max(discNum, Number(rel.total_discs || 1)));
+
+        const overrides = options && options.overrides && typeof options.overrides === "object"
+            ? _sanitizeManualOverrides(options.overrides)
+            : null;
+        if (overrides) {
+            if (albumEl && overrides.album) albumEl.value = overrides.album;
+            if (artistEl && overrides.artist) artistEl.value = overrides.artist;
+            if (yearEl && Object.prototype.hasOwnProperty.call(overrides, "year")) yearEl.value = overrides.year;
+            if (genreEl && Object.prototype.hasOwnProperty.call(overrides, "genre")) genreEl.value = overrides.genre;
+            if (totalDiscsEl && overrides.total_discs) {
+                totalDiscsEl.value = String(Math.max(discNum, overrides.total_discs));
+            }
+        }
+
+        const effArtist = (artistEl ? artistEl.value.trim() : "") || rel.artist || "";
+        const effAlbum = (albumEl ? albumEl.value.trim() : "") || rel.title || "";
 
         _loadCoverPreview(
             {
                 release_mbid: rel.release_mbid || "",
                 release_group_mbid: rel.release_group_mbid || "",
-                artist: rel.artist || (artistEl ? artistEl.value.trim() : ""),
-                album: rel.title || (albumEl ? albumEl.value.trim() : ""),
+                artist: effArtist,
+                album: effAlbum,
             },
             { forceRefresh: false, resetOnStart: false }
         ).catch(() => {});
@@ -1234,16 +1572,17 @@
         relTracks.forEach((t) => byNum.set(Number(t.number), t));
 
         const tbody = _byId("cd-tracks-tbody");
-        if (!tbody) return;
-        tbody.querySelectorAll("tr[data-track-num]").forEach((tr) => {
-            const num = Number(tr.getAttribute("data-track-num"));
-            const match = byNum.get(num);
-            if (!match) return;
-            const titleIn = tr.querySelector(".cd-track-title-input");
-            const artistIn = tr.querySelector(".cd-track-artist-input");
-            if (titleIn && match.title) titleIn.value = match.title;
-            if (artistIn && match.artist) artistIn.value = match.artist;
-        });
+        if (tbody) {
+            tbody.querySelectorAll("tr[data-track-num]").forEach((tr) => {
+                const num = Number(tr.getAttribute("data-track-num"));
+                const match = byNum.get(num);
+                if (!match) return;
+                const titleIn = tr.querySelector(".cd-track-title-input");
+                const artistIn = tr.querySelector(".cd-track-artist-input");
+                if (titleIn && match.title) titleIn.value = match.title;
+                if (artistIn && match.artist) artistIn.value = match.artist;
+            });
+        }
         checkLibraryConflict().catch(() => {});
     }
 
@@ -1435,6 +1774,11 @@
                     mbPill.textContent = _t("cdRip.mbMatched", "Album reconnu via MusicBrainz");
                     mbPill.className = "cd-mb-pill cd-mb-ok";
                 }
+                const multiCtx = loadMultiDiscContext();
+                const match = selectMatchingReleaseIndex(releases, multiCtx);
+                const chosenIdx = (match.index >= 0 && match.index < releases.length) ? match.index : 0;
+                const chosenRel = releases[chosenIdx];
+
                 if (relSel) {
                     relSel.innerHTML = "";
                     releases.forEach((rel, idx) => {
@@ -1444,16 +1788,33 @@
                         opt.textContent = `${rel.artist || "?"} - ${rel.title || "?"}${suffix ? ` (${suffix})` : ""}`;
                         relSel.appendChild(opt);
                     });
-                    relSel.value = "0";
+                    relSel.value = String(chosenIdx);
                 }
                 if (relWrap) relWrap.style.display = releases.length > 1 ? "flex" : "none";
-                _applyReleaseToForm(releases[0]);
+
+                const appliedOverrides = (match.matchLevel !== "none" && multiCtx && multiCtx.manual_overrides)
+                    ? multiCtx.manual_overrides
+                    : null;
+                _applyReleaseToForm(chosenRel, { overrides: appliedOverrides });
+
+                if (match.matchLevel !== "none" && multiCtx) {
+                    const currentDiscId = String(data.discid || "").trim();
+                    const alreadyRipped = Boolean(
+                        currentDiscId
+                        && Array.isArray(multiCtx.ripped_discids)
+                        && multiCtx.ripped_discids.includes(currentDiscId)
+                    );
+                    _renderMbRematchHint(match, chosenRel, multiCtx, alreadyRipped);
+                } else {
+                    _hideMbRematchHint();
+                }
             } else {
                 if (mbPill) {
                     mbPill.textContent = _t("cdRip.mbOfflineOrUnknown", "Disque inconnu ou hors ligne : saisie manuelle et CD-Text disponibles.");
                     mbPill.className = "cd-mb-pill cd-mb-muted";
                 }
                 if (relWrap) relWrap.style.display = "none";
+                _hideMbRematchHint();
                 checkLibraryConflict().catch(() => {});
             }
         } catch (err) {
@@ -1536,8 +1897,46 @@
         const speedVal = Number((_byId("cd-speed-select") && _byId("cd-speed-select").value) || 0);
         const albumVal = (_byId("cd-field-album") && _byId("cd-field-album").value.trim()) || null;
         const artistVal = (_byId("cd-field-artist") && _byId("cd-field-artist").value.trim()) || null;
+        const yearVal = (_byId("cd-field-year") && _byId("cd-field-year").value.trim()) || null;
+        const genreVal = (_byId("cd-field-genre") && _byId("cd-field-genre").value.trim()) || null;
         const discNumVal = Math.max(1, Number((_byId("cd-field-disc-num") && _byId("cd-field-disc-num").value) || 1));
+        const totalDiscsVal = Math.max(1, Number((_byId("cd-field-total-discs") && _byId("cd-field-total-discs").value) || 1));
         const conflictChoice = _getSelectedConflictPayload(artistVal, albumVal, discNumVal);
+
+        const manualOverrides = {};
+        if (activeRel) {
+            if ((albumVal || "") !== String(activeRel.title || "").trim()) {
+                manualOverrides.album = albumVal || "";
+            }
+            if ((artistVal || "") !== String(activeRel.artist || "").trim()) {
+                manualOverrides.artist = artistVal || "";
+            }
+            if ((yearVal || "") !== String(activeRel.year || "").trim()) {
+                manualOverrides.year = yearVal || "";
+            }
+            if ((genreVal || "") !== String(activeRel.genre || "").trim()) {
+                manualOverrides.genre = genreVal || "";
+            }
+            const relTotalDiscs = Math.max(1, Math.floor(Number(activeRel.total_discs || 1)));
+            if (totalDiscsVal !== relTotalDiscs) {
+                manualOverrides.total_discs = totalDiscsVal;
+            }
+        }
+
+        const pendingRef = {
+            release_mbid: activeRel ? String(activeRel.release_mbid || "").trim() : "",
+            release_group_mbid: activeRel ? String(activeRel.release_group_mbid || "").trim() : "",
+            title: activeRel ? String(activeRel.title || "").trim() : (albumVal || ""),
+            artist: activeRel ? String(activeRel.artist || "").trim() : (artistVal || ""),
+            year: activeRel ? String(activeRel.year || "").trim() : (yearVal || ""),
+            country: activeRel ? String(activeRel.country || "").trim() : "",
+            genre: activeRel ? String(activeRel.genre || "").trim() : (genreVal || ""),
+            disc_number: discNumVal,
+            total_discs: totalDiscsVal,
+            discid: String((state.lastInspect && state.lastInspect.discid) || "").trim(),
+            manual_overrides: manualOverrides,
+        };
+
         const payload = {
             drive_letter: drive,
             audio_format: (_byId("cd-format-select") && _byId("cd-format-select").value) || "aac_256",
@@ -1545,10 +1944,10 @@
             read_speed: speedVal > 0 ? speedVal : 0,
             album: albumVal,
             artist: artistVal,
-            year: (_byId("cd-field-year") && _byId("cd-field-year").value.trim()) || null,
-            genre: (_byId("cd-field-genre") && _byId("cd-field-genre").value.trim()) || null,
+            year: yearVal,
+            genre: genreVal,
             disc_number: discNumVal,
-            total_discs: Math.max(1, Number((_byId("cd-field-total-discs") && _byId("cd-field-total-discs").value) || 1)),
+            total_discs: totalDiscsVal,
             release_mbid: activeRel ? activeRel.release_mbid : null,
             release_group_mbid: activeRel ? activeRel.release_group_mbid : null,
             cover_url: activeRel ? activeRel.cover_url : null,
@@ -1576,12 +1975,14 @@
                 const errData = await resp.json().catch(() => ({}));
                 throw new Error(errData.detail || `HTTP ${resp.status}`);
             }
+            state.pendingMultiDiscRef = pendingRef;
             state.lastRipAutoEject = Boolean(payload.eject_when_done);
             state.ripStartedAtMs = Date.now();
             state.speedSamples = [];
             state.emaInstSpeed = null;
             _setRippingControls(true);
         } catch (err) {
+            state.pendingMultiDiscRef = null;
             state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
             _setRippingControls(false);
@@ -2697,6 +3098,8 @@
         try {
             await fetch("/api/cd-rip/session-history/clear", { method: "POST" });
         } catch (_) {}
+        clearMultiDiscContext();
+        state.pendingMultiDiscRef = null;
         state.sessionHistory = [];
         state.selectedHistoryRipId = null;
         state.lastOutputAlbumDir = null;
@@ -2738,6 +3141,9 @@
 
         const keptPartialAlbum = st === "cancelled" && Boolean(data.output_album_dir);
         if (st === "completed" || keptPartialAlbum) {
+            const pendingRef = state.pendingMultiDiscRef;
+            state.pendingMultiDiscRef = null;
+            _commitMultiDiscContextOnSuccess(pendingRef, data);
             loadAutocompleteSuggestions(true).catch(() => {});
             if (progressCard) progressCard.style.display = "none";
             const entry = _normalizeReportEntry(data);
@@ -2761,6 +3167,7 @@
             }
             _syncPresencePollingState();
         } else if (st === "cancelled") {
+            state.pendingMultiDiscRef = null;
             state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
             const delRes = data.delete_result;
@@ -2792,6 +3199,7 @@
             }
             _syncPresencePollingState();
         } else if (st === "error") {
+            state.pendingMultiDiscRef = null;
             state.lastRipAutoEject = false;
             if (progressCard) progressCard.style.display = "none";
             _setBanner(data.error || "Erreur extraction CD", "error");
@@ -2919,6 +3327,7 @@
         const relSel = _byId("cd-mb-release-select");
         if (relSel) {
             relSel.addEventListener("change", () => {
+                _hideMbRematchHint();
                 const idx = Number(relSel.value);
                 if (idx >= 0 && state.mbReleases[idx]) {
                     _applyReleaseToForm(state.mbReleases[idx]);
@@ -3153,6 +3562,10 @@
         renderLibraryConflictBanner: _renderLibraryConflictBanner,
         applyReleaseToForm: _applyReleaseToForm,
         loadCoverPreview: _loadCoverPreview,
+        loadMultiDiscContext,
+        saveMultiDiscContext,
+        clearMultiDiscContext,
+        selectMatchingReleaseIndex,
         openReportModal,
         closeReportModal,
     };
