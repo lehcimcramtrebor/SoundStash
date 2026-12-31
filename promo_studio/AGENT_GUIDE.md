@@ -25,7 +25,7 @@ Ce guide permet a un humain ou un agent IA d'adapter rapidement une video promot
 | Champ | Type | Description |
 | :--- | :--- | :--- |
 | `appName` | `string` | Nom de l'application (ex. `"SoundStash"`). |
-| `version` | `string` | Etiquette de version affichee (ex. `"v8.4.0"`). |
+| `version` | `string` | Etiquette de version affichee (ex. `"v8.4.1"`). |
 | `tagline` | `string` | Accroche globale. |
 | `theme` | `string` | Theme visuel : `"outrun"`, `"minimal-dark"`, `"retro-crt"`, `"clean-light"`. |
 | `bpm` | `number` | Tempo musical utilise pour les pulsations visuelles et la duree en temps (`beats`). |
@@ -103,9 +103,9 @@ Chaque entree decrit un ecran a capturer automatiquement dans SoundStash (mode s
 
 ---
 
-## 4. Adapter a une future version (ex. `v8.4.0`)
+## 4. Adapter a une future version (ex. `v8.4.1`)
 
-1. Copier `promo_studio/storyboard.json` vers `promo_studio/storyboards/v8.4.0.json`.
+1. Copier `promo_studio/storyboard.json` vers `promo_studio/storyboards/v8.4.1.json`.
 2. Mettre a jour `meta.version`, les textes (`title`, `subtitle`, `badges`) et ajouter/modifier les `captures` si un nouvel onglet ou ecran apparait.
 3. Pour remplacer une capture automatique par un visuel prepare manuellement, deposer le fichier dans :
    - `promo_studio/assets/custom/<id>.mp4` (prioritaire), ou
@@ -114,17 +114,17 @@ Chaque entree decrit un ecran a capturer automatiquement dans SoundStash (mode s
 4. Previsualiser et ajuster en direct :
 
 ```powershell
-.\promo_studio\run_promo.ps1 -Mode preview -Storyboard promo_studio/storyboards/v8.4.0.json
+.\promo_studio\run_promo.ps1 -Mode preview -Storyboard promo_studio/storyboards/v8.4.1.json
 ```
 
 5. Exporter le JSON ajuste depuis le bouton **Telecharger storyboard.json** du studio, puis compiler la video :
 
 ```powershell
 # Rendu rapide 720p 30 fps
-.\promo_studio\run_promo.ps1 -Mode draft -Storyboard promo_studio/storyboards/v8.4.0.json
+.\promo_studio\run_promo.ps1 -Mode draft -Storyboard promo_studio/storyboards/v8.4.1.json
 
 # Rendu final 1080p 60 fps avec piste audio personnalisee
-.\promo_studio\run_promo.ps1 -Mode final -Storyboard promo_studio/storyboards/v8.4.0.json -Audio promo_studio/music.mp3 -Bpm 122
+.\promo_studio\run_promo.ps1 -Mode final -Storyboard promo_studio/storyboards/v8.4.1.json -Audio promo_studio/music.mp3 -Bpm 122
 
 # Sauter la phase de capture (reutilise les assets existants)
 .\promo_studio\run_promo.ps1 -Mode draft -SkipCapture -Duration 6
