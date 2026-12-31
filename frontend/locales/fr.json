@@ -775,6 +775,7 @@
     "cdRip.hdBadgeTitle": "FLAC sans perte",
     "cdRip.previewPlayTitle": "Pré-écouter la piste",
     "cdRip.previewStopTitle": "Arrêter la pré-écoute",
+    "cdRip.refreshCoverTitle": "Actualiser la pochette",
     "cdRip.reportBadgeAbortedKept": "Extraction partielle conservée",
     "cdRip.reportBadgeAbortedDeleted": "Arrêté et supprimé",
     "cdRip.report.aborted_kept": "Extraction arrêtée : les pistes déjà terminées ont été conservées dans le Sas.",

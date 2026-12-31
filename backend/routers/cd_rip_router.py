@@ -12,8 +12,9 @@ from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
+from backend.cd_ripper_pkg.metadata_mb import resolve_cd_cover_preview_bytes
 from backend.cd_ripper_pkg.service import cd_ripper_manager, check_library_duplicates
 from backend.cd_ripper_pkg.win32_ioctl import CdDriveError
 from backend.config import config
@@ -80,6 +81,45 @@ async def get_cd_drive_presence(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@_cd_router.get("/cover-preview")
+async def get_cd_cover_preview(
+    release_mbid: Optional[str] = Query(None, description="MusicBrainz release MBID"),
+    release_group_mbid: Optional[str] = Query(None, description="MusicBrainz release-group MBID"),
+    artist: Optional[str] = Query(None, description="Artiste de l'album"),
+    album: Optional[str] = Query(None, description="Titre de l'album"),
+    refresh: bool = Query(False, description="Contourner le cache RAM positif"),
+):
+    """Resolve and stream CD cover preview via CAA (release -> release-group) + iTunes/Deezer fallback."""
+    rel_id = (release_mbid or "").strip()
+    rg_id = (release_group_mbid or "").strip()
+    art = (artist or "").strip()
+    alb = (album or "").strip()
+    if not (rel_id or rg_id or (art and alb)):
+        raise HTTPException(
+            status_code=400,
+            detail="Paramètre release_mbid, release_group_mbid ou artiste/album requis.",
+        )
+
+    jpeg_bytes = await resolve_cd_cover_preview_bytes(
+        release_mbid=rel_id,
+        release_group_mbid=rg_id,
+        artist=art,
+        album=alb,
+        force_refresh=bool(refresh),
+    )
+    if not jpeg_bytes:
+        raise HTTPException(status_code=404, detail="Aucune pochette trouvée.")
+
+    return Response(
+        content=jpeg_bytes,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "no-store" if refresh else "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @_cd_router.get("/inspect")

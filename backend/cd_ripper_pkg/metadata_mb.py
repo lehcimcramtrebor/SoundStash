@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import io
 import time
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -32,9 +33,11 @@ MUSICBRAINZ_BASE_URL = "https://musicbrainz.org/ws/2"
 CAA_BASE_URL = "https://coverartarchive.org"
 USER_AGENT = f"SoundStash/{APP_VERSION} (https://github.com/soundstash)"
 MB_RATE_LIMIT_SECONDS = 1.1
+COVER_PREVIEW_CACHE_MAX_ENTRIES = 64
 
 _MB_RATE_LOCK = asyncio.Lock()
 _MB_LAST_REQUEST_TS = 0.0
+_COVER_PREVIEW_CACHE: OrderedDict[tuple[str, str, str, str], bytes] = OrderedDict()
 
 
 async def _respect_mb_rate_limit() -> None:
@@ -340,27 +343,155 @@ async def lookup_discid_musicbrainz(
             await client.aclose()
 
 
-def _validate_and_save_cover_bytes(raw_bytes: bytes, dest_path: Path) -> bool:
-    """Validate image bytes using Pillow and save as clean RGB JPEG."""
+def _validate_and_encode_cover_jpeg(raw_bytes: bytes) -> bytes | None:
+    """Validate image bytes using Pillow (>= 100x100) and return clean RGB JPEG bytes."""
     if not raw_bytes or len(raw_bytes) < 512:
-        return False
+        return None
     try:
         with Image.open(io.BytesIO(raw_bytes)) as img_check:
             img_check.verify()
         with Image.open(io.BytesIO(raw_bytes)) as img:
             w, h = img.size
             if w < 100 or h < 100:
-                return False
+                return None
             rgb = img.convert("RGB")
-            dest_path.parent.mkdir(parents=True, exist_ok=True)
             out_buf = io.BytesIO()
             rgb.save(out_buf, format="JPEG", quality=92, optimize=True)
-            with open(dest_path, "wb") as fh:
-                fh.write(out_buf.getvalue())
-        return dest_path.is_file() and dest_path.stat().st_size > 0
+            encoded = out_buf.getvalue()
+            return encoded if encoded else None
     except Exception as exc:
         logger.debug(f"Cover validation failed: {exc}")
+        return None
+
+
+def _validate_and_save_cover_bytes(raw_bytes: bytes, dest_path: Path) -> bool:
+    """Validate image bytes using Pillow and save as clean RGB JPEG."""
+    encoded = _validate_and_encode_cover_jpeg(raw_bytes)
+    if not encoded:
         return False
+    try:
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(dest_path, "wb") as fh:
+            fh.write(encoded)
+        return dest_path.is_file() and dest_path.stat().st_size > 0
+    except Exception as exc:
+        logger.debug(f"Cover save failed: {exc}")
+        return False
+
+
+async def _fetch_cover_jpeg_bytes(
+    *,
+    release_mbid: str | None = None,
+    release_group_mbid: str | None = None,
+    artist: str = "",
+    album: str = "",
+    direct_url: str | None = None,
+    size_suffix: str = "front-1200",
+    timeout_sec: float = 10.0,
+    http_client: httpx.AsyncClient | None = None,
+) -> bytes | None:
+    """Shared cover art resolution helper (CAA release -> CAA release-group -> direct_url -> iTunes/Deezer)."""
+    rel_id = (release_mbid or "").strip()
+    rg_id = (release_group_mbid or "").strip()
+    art = (artist or "").strip()
+    alb = (album or "").strip()
+
+    candidate_urls: list[str] = []
+    if rel_id:
+        candidate_urls.append(f"{CAA_BASE_URL}/release/{rel_id}/{size_suffix}")
+    if rg_id:
+        candidate_urls.append(f"{CAA_BASE_URL}/release-group/{rg_id}/{size_suffix}")
+    if direct_url and direct_url not in candidate_urls:
+        candidate_urls.append(direct_url)
+
+    headers = {"User-Agent": USER_AGENT}
+    owns_client = http_client is None
+    client = http_client or httpx.AsyncClient(
+        headers=headers,
+        timeout=httpx.Timeout(timeout_sec),
+        follow_redirects=True,
+    )
+
+    try:
+        for url in candidate_urls:
+            try:
+                resp = await client.get(url, headers=headers)
+                if resp.status_code == 200 and resp.content:
+                    encoded = _validate_and_encode_cover_jpeg(resp.content)
+                    if encoded:
+                        return encoded
+            except (httpx.HTTPError, OSError) as exc:
+                logger.debug(f"CAA fetch failed for {url}: {exc}")
+
+        # Fallback: existing SoundStash official album cover fetcher (iTunes / Deezer)
+        if art and alb:
+            try:
+                from backend.cover_restorer import fetch_official_album_cover
+
+                fallback_url = await asyncio.to_thread(
+                    fetch_official_album_cover, art, alb
+                )
+                if fallback_url:
+                    resp = await client.get(fallback_url, headers=headers)
+                    if resp.status_code == 200 and resp.content:
+                        encoded = _validate_and_encode_cover_jpeg(resp.content)
+                        if encoded:
+                            return encoded
+            except Exception as exc:
+                logger.debug(f"Fallback cover fetch failed for {art} - {alb}: {exc}")
+
+        return None
+    finally:
+        if owns_client:
+            await client.aclose()
+
+
+def clear_cd_cover_preview_cache() -> None:
+    """Clear the positive-only in-memory CD cover preview cache."""
+    _COVER_PREVIEW_CACHE.clear()
+
+
+async def resolve_cd_cover_preview_bytes(
+    release_mbid: str = "",
+    release_group_mbid: str = "",
+    artist: str = "",
+    album: str = "",
+    force_refresh: bool = False,
+    timeout_sec: float = 6.5,
+    http_client: httpx.AsyncClient | None = None,
+) -> bytes | None:
+    """Resolve and validate CD cover preview bytes in RAM (positive-only LRU cache, max 64)."""
+    rel_id = (release_mbid or "").strip()
+    rg_id = (release_group_mbid or "").strip()
+    art = (artist or "").strip()
+    alb = (album or "").strip()
+    if not (rel_id or rg_id or (art and alb)):
+        return None
+
+    cache_key = (rel_id, rg_id, art.lower(), alb.lower())
+    if not force_refresh and cache_key in _COVER_PREVIEW_CACHE:
+        _COVER_PREVIEW_CACHE.move_to_end(cache_key)
+        return _COVER_PREVIEW_CACHE[cache_key]
+
+    jpeg_bytes = await _fetch_cover_jpeg_bytes(
+        release_mbid=rel_id or None,
+        release_group_mbid=rg_id or None,
+        artist=art,
+        album=alb,
+        direct_url=None,
+        size_suffix="front-500",
+        timeout_sec=timeout_sec,
+        http_client=http_client,
+    )
+    if jpeg_bytes:
+        _COVER_PREVIEW_CACHE[cache_key] = jpeg_bytes
+        _COVER_PREVIEW_CACHE.move_to_end(cache_key)
+        while len(_COVER_PREVIEW_CACHE) > COVER_PREVIEW_CACHE_MAX_ENTRIES:
+            _COVER_PREVIEW_CACHE.popitem(last=False)
+        return jpeg_bytes
+
+    # Never cache negative results (404/429/5xx/timeout)
+    return None
 
 
 async def fetch_cd_cover_artwork(
@@ -382,49 +513,23 @@ async def fetch_cd_cover_artwork(
     4. Fallback via ``backend.cover_restorer.fetch_official_album_cover``
     """
     dest = Path(dest_path)
-    candidate_urls: list[str] = []
-    if release_mbid:
-        candidate_urls.append(f"{CAA_BASE_URL}/release/{release_mbid}/front-1200")
-    if release_group_mbid:
-        candidate_urls.append(f"{CAA_BASE_URL}/release-group/{release_group_mbid}/front-1200")
-    if direct_url and direct_url not in candidate_urls:
-        candidate_urls.append(direct_url)
-
-    headers = {"User-Agent": USER_AGENT}
-    owns_client = http_client is None
-    client = http_client or httpx.AsyncClient(
-        headers=headers,
-        timeout=httpx.Timeout(timeout_sec),
-        follow_redirects=True,
+    jpeg_bytes = await _fetch_cover_jpeg_bytes(
+        release_mbid=release_mbid,
+        release_group_mbid=release_group_mbid,
+        artist=artist,
+        album=album,
+        direct_url=direct_url,
+        size_suffix="front-1200",
+        timeout_sec=timeout_sec,
+        http_client=http_client,
     )
-
-    try:
-        for url in candidate_urls:
-            try:
-                resp = await client.get(url, headers=headers)
-                if resp.status_code == 200 and resp.content:
-                    if _validate_and_save_cover_bytes(resp.content, dest):
-                        return True
-            except (httpx.HTTPError, OSError) as exc:
-                logger.debug(f"CAA fetch failed for {url}: {exc}")
-
-        # Fallback: existing SoundStash official album cover fetcher
-        if artist and album:
-            try:
-                from backend.cover_restorer import fetch_official_album_cover
-
-                fallback_url = await asyncio.to_thread(
-                    fetch_official_album_cover, artist, album
-                )
-                if fallback_url:
-                    resp = await client.get(fallback_url, headers=headers)
-                    if resp.status_code == 200 and resp.content:
-                        if _validate_and_save_cover_bytes(resp.content, dest):
-                            return True
-            except Exception as exc:
-                logger.debug(f"Fallback cover fetch failed for {artist} - {album}: {exc}")
-
+    if not jpeg_bytes:
         return False
-    finally:
-        if owns_client:
-            await client.aclose()
+    try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with open(dest, "wb") as fh:
+            fh.write(jpeg_bytes)
+        return dest.is_file() and dest.stat().st_size > 0
+    except Exception as exc:
+        logger.debug(f"Cover write failed for {dest}: {exc}")
+        return False

@@ -4325,6 +4325,7 @@
         "cdRip.hdBadgeTitle": "Lossless FLAC",
         "cdRip.previewPlayTitle": "Preview track",
         "cdRip.previewStopTitle": "Stop preview",
+        "cdRip.refreshCoverTitle": "Refresh cover",
         "cdRip.reportBadgeAbortedKept": "Partial extraction kept",
         "cdRip.reportBadgeAbortedDeleted": "Stopped & deleted",
         "cdRip.report.aborted_kept": "Extraction stopped: completed tracks were kept in Staging.",

@@ -47,6 +47,9 @@
         lastOutputAlbumDir: null,
         sessionHistory: [],
         selectedHistoryRipId: null,
+        coverLoadSeq: 0,
+        coverLoadAbort: null,
+        coverBlobUrl: null,
         activePrompt: null,
         activePromptDrive: "",
         lastJobSnapshot: null,
@@ -354,6 +357,7 @@
             "cd-field-total-discs",
             "cd-mb-release-select",
             "cd-select-all-tracks",
+            "cd-cover-refresh-btn",
         ];
         fieldIds.forEach((id) => {
             const el = _byId(id);
@@ -445,8 +449,7 @@
             mbPill.className = "cd-mb-pill";
         }
 
-        const coverEl = _byId("cd-cover-preview");
-        if (coverEl) coverEl.src = "/static/placeholder-cover.svg";
+        _resetCoverPreview();
 
         const enhancedNotice = _byId("cd-enhanced-notice");
         if (enhancedNotice) enhancedNotice.style.display = "none";
@@ -1077,6 +1080,130 @@
         };
     }
 
+    const COVER_PLACEHOLDER_SRC = "/static/placeholder-cover.svg";
+
+    function _revokeCoverBlobUrl() {
+        if (state.coverBlobUrl) {
+            if (typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+                try {
+                    URL.revokeObjectURL(state.coverBlobUrl);
+                } catch (_) {}
+            }
+            state.coverBlobUrl = null;
+        }
+    }
+
+    function _resetCoverPreview() {
+        state.coverLoadSeq += 1;
+        if (state.coverLoadAbort) {
+            try {
+                state.coverLoadAbort.abort();
+            } catch (_) {}
+            state.coverLoadAbort = null;
+        }
+        _revokeCoverBlobUrl();
+        const coverEl = _byId("cd-cover-preview");
+        if (coverEl) {
+            coverEl.classList.remove("is-loading");
+            coverEl.src = COVER_PLACEHOLDER_SRC;
+        }
+        const refreshBtn = _byId("cd-cover-refresh-btn");
+        if (refreshBtn) {
+            refreshBtn.disabled = Boolean(state.metadataLocked);
+        }
+    }
+
+    async function _loadCoverPreview(params, options = {}) {
+        const forceRefresh = Boolean(options && options.forceRefresh);
+        const resetOnStart = Boolean(options && options.resetOnStart);
+        const coverEl = _byId("cd-cover-preview");
+        const refreshBtn = _byId("cd-cover-refresh-btn");
+
+        if (state.coverLoadAbort) {
+            try {
+                state.coverLoadAbort.abort();
+            } catch (_) {}
+            state.coverLoadAbort = null;
+        }
+
+        const seq = ++state.coverLoadSeq;
+        if (resetOnStart) {
+            _revokeCoverBlobUrl();
+            if (coverEl) coverEl.src = COVER_PLACEHOLDER_SRC;
+        }
+
+        const relId = String((params && params.release_mbid) || "").trim();
+        const rgId = String((params && params.release_group_mbid) || "").trim();
+        const artist = String((params && params.artist) || "").trim();
+        const album = String((params && params.album) || "").trim();
+
+        if (!relId && !rgId && !(artist && album)) {
+            _revokeCoverBlobUrl();
+            if (coverEl) {
+                coverEl.classList.remove("is-loading");
+                coverEl.src = COVER_PLACEHOLDER_SRC;
+            }
+            if (refreshBtn) refreshBtn.disabled = Boolean(state.metadataLocked);
+            return false;
+        }
+
+        const qs = new URLSearchParams();
+        if (relId) qs.set("release_mbid", relId);
+        if (rgId) qs.set("release_group_mbid", rgId);
+        if (artist) qs.set("artist", artist);
+        if (album) qs.set("album", album);
+        if (forceRefresh) qs.set("refresh", "1");
+
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        state.coverLoadAbort = ctrl;
+        if (coverEl) coverEl.classList.add("is-loading");
+        if (refreshBtn) refreshBtn.disabled = true;
+
+        try {
+            const resp = await fetch(`/api/cd/cover-preview?${qs.toString()}`, {
+                signal: ctrl ? ctrl.signal : undefined,
+            });
+            if (seq !== state.coverLoadSeq) return false;
+
+            if (resp && resp.ok && typeof resp.blob === "function") {
+                const blob = await resp.blob();
+                if (seq !== state.coverLoadSeq) return false;
+                if (blob && (blob.size === undefined || blob.size > 0)) {
+                    const objUrl = (typeof URL !== "undefined" && typeof URL.createObjectURL === "function")
+                        ? URL.createObjectURL(blob)
+                        : null;
+                    if (objUrl) {
+                        _revokeCoverBlobUrl();
+                        state.coverBlobUrl = objUrl;
+                        if (coverEl) coverEl.src = objUrl;
+                        return true;
+                    }
+                }
+            }
+
+            if (seq === state.coverLoadSeq) {
+                _revokeCoverBlobUrl();
+                if (coverEl) coverEl.src = COVER_PLACEHOLDER_SRC;
+            }
+            return false;
+        } catch (err) {
+            const isAbort = Boolean(err && (err.name === "AbortError" || String(err.message || "").includes("abort")));
+            if (!isAbort && seq === state.coverLoadSeq) {
+                _revokeCoverBlobUrl();
+                if (coverEl) coverEl.src = COVER_PLACEHOLDER_SRC;
+            }
+            return false;
+        } finally {
+            if (state.coverLoadAbort === ctrl) {
+                state.coverLoadAbort = null;
+            }
+            if (seq === state.coverLoadSeq) {
+                if (coverEl) coverEl.classList.remove("is-loading");
+                if (refreshBtn) refreshBtn.disabled = Boolean(state.metadataLocked);
+            }
+        }
+    }
+
     function _applyReleaseToForm(rel) {
         const albumEl = _byId("cd-field-album");
         const artistEl = _byId("cd-field-artist");
@@ -1084,7 +1211,6 @@
         const genreEl = _byId("cd-field-genre");
         const discEl = _byId("cd-field-disc-num");
         const totalDiscsEl = _byId("cd-field-total-discs");
-        const coverEl = _byId("cd-cover-preview");
 
         if (albumEl && rel.title) albumEl.value = rel.title;
         if (artistEl && rel.artist) artistEl.value = rel.artist;
@@ -1092,9 +1218,16 @@
         if (genreEl && rel.genre) genreEl.value = rel.genre;
         if (discEl) discEl.value = String(rel.disc_number || 1);
         if (totalDiscsEl) totalDiscsEl.value = String(rel.total_discs || 1);
-        if (coverEl) {
-            coverEl.src = rel.cover_url || "/static/placeholder-cover.svg";
-        }
+
+        _loadCoverPreview(
+            {
+                release_mbid: rel.release_mbid || "",
+                release_group_mbid: rel.release_group_mbid || "",
+                artist: rel.artist || (artistEl ? artistEl.value.trim() : ""),
+                album: rel.title || (albumEl ? albumEl.value.trim() : ""),
+            },
+            { forceRefresh: false, resetOnStart: false }
+        ).catch(() => {});
 
         const relTracks = Array.isArray(rel.tracks) ? rel.tracks : [];
         const byNum = new Map();
@@ -1277,7 +1410,6 @@
             const genreEl = _byId("cd-field-genre");
             const discEl = _byId("cd-field-disc-num");
             const totalDiscsEl = _byId("cd-field-total-discs");
-            const coverEl = _byId("cd-cover-preview");
 
             const cdText = data.cd_text || {};
             if (albumEl) albumEl.value = cdText.album_title || "";
@@ -1286,7 +1418,7 @@
             if (genreEl) genreEl.value = cdText.genre || "";
             if (discEl) discEl.value = "1";
             if (totalDiscsEl) totalDiscsEl.value = "1";
-            if (coverEl) coverEl.src = "/static/placeholder-cover.svg";
+            _resetCoverPreview();
 
             _renderTracksTable(data);
 
@@ -2794,6 +2926,38 @@
             });
         }
 
+        const coverPreviewEl = _byId("cd-cover-preview");
+        if (coverPreviewEl) {
+            coverPreviewEl.addEventListener("error", () => {
+                const curSrc = String(coverPreviewEl.getAttribute("src") || coverPreviewEl.src || "");
+                if (!curSrc.endsWith(COVER_PLACEHOLDER_SRC)) {
+                    _revokeCoverBlobUrl();
+                    coverPreviewEl.src = COVER_PLACEHOLDER_SRC;
+                }
+            });
+        }
+
+        const coverRefreshBtn = _byId("cd-cover-refresh-btn");
+        if (coverRefreshBtn) {
+            coverRefreshBtn.addEventListener("click", () => {
+                if (state.metadataLocked) return;
+                const sel = _byId("cd-mb-release-select");
+                const idx = sel ? Number(sel.value) : -1;
+                const activeRel = (idx >= 0 && state.mbReleases[idx]) ? state.mbReleases[idx] : null;
+                const artVal = (_byId("cd-field-artist") && _byId("cd-field-artist").value.trim()) || "";
+                const albVal = (_byId("cd-field-album") && _byId("cd-field-album").value.trim()) || "";
+                _loadCoverPreview(
+                    {
+                        release_mbid: activeRel ? (activeRel.release_mbid || "") : "",
+                        release_group_mbid: activeRel ? (activeRel.release_group_mbid || "") : "",
+                        artist: artVal,
+                        album: albVal,
+                    },
+                    { forceRefresh: true, resetOnStart: false }
+                ).catch(() => {});
+            });
+        }
+
         const selectAll = _byId("cd-select-all-tracks");
         if (selectAll) {
             selectAll.addEventListener("change", () => {
@@ -2987,6 +3151,8 @@
         closeStopDeleteConfirmModal,
         checkLibraryConflict,
         renderLibraryConflictBanner: _renderLibraryConflictBanner,
+        applyReleaseToForm: _applyReleaseToForm,
+        loadCoverPreview: _loadCoverPreview,
         openReportModal,
         closeReportModal,
     };
