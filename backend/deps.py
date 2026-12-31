@@ -253,7 +253,9 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
             missing_count = 0
 
     has_cover = any((alb_dir / cn).is_file() for cn in ("cover.jpg", "cover.png", "cover.webp", "folder.jpg", "folder.png"))
-    is_ready, missing_tags = _is_tag_valid(artist, title) if is_external else (True, [])
+    is_under_external = any(part.lower() == "_external" for part in alb_dir.parts)
+    is_external_resolved = bool(is_external or is_under_external)
+    is_ready, missing_tags = _is_tag_valid(artist, title) if is_external_resolved else (True, [])
 
     is_cd_rip = False
     cd_rip_report = None
@@ -281,6 +283,12 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
 
     audio_only_files = [f for f in media_files if f.suffix.lower() not in {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v"}]
     is_flac = bool(audio_only_files) and all(f.suffix.lower() == ".flac" for f in audio_only_files)
+    if is_cd_rip:
+        sas_source = "cd"
+    elif is_external_resolved:
+        sas_source = "local"
+    else:
+        sas_source = "web"
 
     return {
         "name": display_name,
@@ -297,7 +305,8 @@ def _build_temp_album_entry(alb_dir: Path, display_name: str, media_files: List[
         "cover_url": _build_cover_url(alb_dir, mtime=mtime),
         "has_missing_tracks": missing_count > 0,
         "missing_tracks_count": missing_count,
-        "is_external": is_external,
+        "source": sas_source,
+        "is_external": is_external_resolved,
         "is_ready_for_library": is_ready,
         "missing_tags": missing_tags,
         "is_cd_rip": is_cd_rip,

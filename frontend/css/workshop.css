@@ -4027,6 +4027,13 @@ body.light-mode .btn-preview-play-all:hover {
     color: #ffffff;
 }
 
+.temp-sas-filter-empty {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    padding: 10px 14px;
+    font-style: italic;
+}
+
 /* Pastille qualite CD sur les cartes du Sas */
 .cd-quality-badge,
 .sas-cd-quality-pill {

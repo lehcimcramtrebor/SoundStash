@@ -100,8 +100,18 @@ function setupLibrary() {
 
 window.tempSasSourceFilter = window.tempSasSourceFilter || "all";
 
+function getTempAlbumSource(album) {
+    if (!album || typeof album !== "object") return "web";
+    if (album.is_cd_rip || album.source === "cd") return "cd";
+    if (album.source === "local" || album.is_external) return "local";
+    const normPath = String(album.path || "").replace(/\\/g, "/").toLowerCase();
+    if (normPath.includes("/_external/")) return "local";
+    return "web";
+}
+window.getTempAlbumSource = getTempAlbumSource;
+
 function setTempSasSourceFilter(mode) {
-    const valid = (mode === "web" || mode === "cd") ? mode : "all";
+    const valid = (mode === "web" || mode === "cd" || mode === "local") ? mode : "all";
     window.tempSasSourceFilter = valid;
     const bar = document.getElementById("temp-sas-source-filter");
     if (bar) {
@@ -298,9 +308,8 @@ async function loadLibrary() {
         const allTempAlbums = (data && Array.isArray(data.temp_albums)) ? data.temp_albums : [];
         const sasFilter = window.tempSasSourceFilter || "all";
         const tempAlbums = allTempAlbums.filter((a) => {
-            if (sasFilter === "cd") return Boolean(a && a.is_cd_rip);
-            if (sasFilter === "web") return !Boolean(a && a.is_cd_rip);
-            return true;
+            if (sasFilter === "all") return true;
+            return getTempAlbumSource(a) === sasFilter;
         });
         tempAlbumsList = allTempAlbums.filter(a => a.track_count > 0);
         window.tempAlbumsList = tempAlbumsList;
@@ -357,6 +366,22 @@ async function loadLibrary() {
 
         const existingEmpty = tempGrid.querySelector(".empty-state");
         if (existingEmpty) existingEmpty.remove();
+
+        if (tempAlbums.length === 0 && !liveCard && sasFilter !== "all") {
+            const emptyEl = document.createElement("div");
+            emptyEl.className = "empty-state temp-sas-filter-empty";
+            const keyMap = {
+                local: ["cdRip.sasEmptyLocal", "Aucun album local en attente dans le sas."],
+                cd: ["cdRip.sasEmptyCd", "Aucun rip CD en attente dans le sas."],
+                web: ["cdRip.sasEmptyWeb", "Aucun téléchargement Web en attente dans le sas."],
+            };
+            const [i18nKey, fallbackTxt] = keyMap[sasFilter] || ["", "Aucun album dans cette catégorie."];
+            const translated = (i18nKey && window.I18n && typeof window.I18n.tk === "function")
+                ? window.I18n.tk(i18nKey)
+                : "";
+            emptyEl.textContent = (translated && translated !== i18nKey) ? translated : fallbackTxt;
+            tempGrid.appendChild(emptyEl);
+        }
 
         let anchorNode = liveCard || null;
         tempAlbums.forEach((album) => {

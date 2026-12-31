@@ -103,7 +103,7 @@ function renderTempLiveDownloadCardInGrid(gridEl = null) {
 
     const sasFilter = window.tempSasSourceFilter || "all";
     const isCdSource = _tempLiveDownloadState.source === "cd_rip";
-    const hiddenByFilter = (isCdSource && sasFilter === "web") || (!isCdSource && sasFilter === "cd");
+    const hiddenByFilter = (sasFilter === "local") || (isCdSource && sasFilter === "web") || (!isCdSource && sasFilter === "cd");
 
     if (!_tempLiveDownloadState.active || hiddenByFilter) {
         if (liveCard) {
